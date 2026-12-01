@@ -1,0 +1,84 @@
+[
+  {
+    "kind": "round",
+    "version": "0.3",
+    "date": "2026-12-01T16:48:45Z",
+    "sha": "654248ce369c5b75de41a96cd22591cde32c938e",
+    "title": "EPG nâng cao, sắp xếp kênh và lịch ghi hình",
+    "status": "CI đang chờ tại thời điểm ghi",
+    "changes": [
+      "Lịch theo kênh/ngày, cache EPG, ánh xạ XMLTV tự động/thủ công, thông tin phim/số tập.",
+      "Hẹn ghi từ lịch, kéo thả kênh, sắp xếp và yêu thích từng kênh."
+    ],
+    "tests": [
+      "33 ca × 20 lượt được cấu hình; chưa có kết quả CI."
+    ],
+    "gaps": [
+      "Cần port AI trực tiếp, Cast, Supabase, Timeshift, proxy/codec và giao diện Rust."
+    ],
+    "images": [],
+    "imageNote": "Chưa có ảnh của revision 0.3.",
+    "ci": "https://github.com/trisanghy/open-iptv-pro/actions/runs/46695693117"
+  },
+  {
+    "kind": "round",
+    "version": "0.2 · QA",
+    "date": "2026-12-01T16:42:29Z",
+    "sha": "94de58a4288bddf903bfc8c7f0bdf08cd1d47445",
+    "title": "Sửa chuyển link khi đứng hình",
+    "status": "CI đang chờ tại thời điểm ghi",
+    "changes": [
+      "Watchdog theo đồng hồ độc lập, cập nhật trạng thái player và không tự phát nguồn đã tắt."
+    ],
+    "tests": [
+      "26 ca mỗi lượt được cấu hình; kết quả CI chưa xác nhận."
+    ],
+    "gaps": [
+      "Chưa xác minh video thực tế."
+    ],
+    "images": [],
+    "imageNote": "Đang chờ bản build tương ứng.",
+    "ci": "https://github.com/trisanghy/open-iptv-pro/actions/runs/46694440543"
+  },
+  {
+    "kind": "round",
+    "version": "0.2",
+    "date": "2026-12-01T16:36:16Z",
+    "sha": "959d0f2009eb491d993d9b9f4243246d6a7e6270",
+    "title": "Quản lý thư viện, sao lưu và DVR",
+    "status": "CI thành công",
+    "changes": [
+      "Nhập dữ liệu Rust .iptvbackup; bật/tắt nguồn, làm mới playlist, tìm gần đúng và theo EPG, XMLTV gzip.",
+      "DVR Swift sử dụng FFmpeg ngoài; chỉnh tỷ lệ khung hình, chuyển link và tua trong cửa sổ HLS."
+    ],
+    "tests": [
+      "Build 46693181910 thành công; 23 × 20 kiểm thử lõi."
+    ],
+    "gaps": [
+      "DVR thực tế cần FFmpeg; chưa có Timeshift bộ đệm đầy đủ hoặc kiểm thử GUI."
+    ],
+    "images": [],
+    "imageNote": "Chưa lưu ảnh chụp CI của bản 0.2.",
+    "ci": "https://github.com/trisanghy/open-iptv-pro/actions/runs/46693181910"
+  },
+  {
+    "kind": "round",
+    "version": "0.1",
+    "date": "2026-12-01T16:05:25Z",
+    "sha": "2c89f7f499673fc6944d6eec168ff6da0866020f",
+    "title": "Bản SwiftUI native đầu tiên",
+    "status": "Đã build native",
+    "changes": [
+      "SwiftUI/AVKit độc lập, nhập M3U, yêu thích, XMLTV, tìm không dấu, chống sleep."
+    ],
+    "tests": [
+      "Native build thành công, 20 × 20 kiểm thử lõi; bước phát hành ban đầu bị lỗi."
+    ],
+    "gaps": [
+      "Chưa đạt toàn bộ giao diện, AI, DVR, Timeshift, Cast và Supabase."
+    ],
+    "images": [],
+    "imageNote": "Không có ảnh CI lưu trữ đúng commit này.",
+    "ci": "https://github.com/trisanghy/open-iptv-pro/actions/runs/46686946929"
+  }
+]

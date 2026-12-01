@@ -119,6 +119,33 @@ jobs:
                           'sha':positron_sha,'versions':len(positron_rows)},
                          indent=2)+'\n',encoding='utf-8')
           print('Positron changelog /positron/ prepared:',len(positron_rows),'versions, source',positron_sha)
+
+          # Swift Lab has its own route. Keep homepage and Positron unchanged.
+          # Read HTML and catalog from the SAME immutable Swift source commit.
+          swift_out=out/'swift'
+          swift_out.mkdir(parents=True,exist_ok=True)
+          try:
+              swift_api='https://api.github.com/repos/trisanghy/open-iptv-pro/branches/experiment/swift-native-macos'
+              swift_sha=json.loads(download(swift_api,250000))['commit']['sha']
+              if not re.fullmatch('[0-9a-f]{40}',swift_sha):
+                  raise ValueError('Invalid Swift revision')
+              swift_root='https://raw.githubusercontent.com/trisanghy/open-iptv-pro/'+swift_sha+'/docs/swift-changelog/'
+              swift_html=download(swift_root+'index.html',5000000)
+              swift_catalog=download(swift_root+'catalog.json',5000000)
+              swift_rows=json.loads(swift_catalog)
+              if not isinstance(swift_rows,list) or not swift_rows or b'id="catalog"' not in swift_html or b'SWIFT LAB' not in swift_html:
+                  raise ValueError('Invalid Swift changelog')
+              revision=json.dumps({'repo':'trisanghy/open-iptv-pro','branch':'experiment/swift-native-macos','sha':swift_sha,'entries':len(swift_rows)},indent=2)+'\n'
+              (swift_out/'index.html').write_bytes(swift_html)
+              (swift_out/'catalog.json').write_bytes(swift_catalog)
+              (swift_out/'source-revision.json').write_text(revision,encoding='utf-8')
+              print('Swift changelog /swift/ prepared:',len(swift_rows),'entries, source',swift_sha)
+          except Exception as exc:
+              # Keep the last published Swift page on a transient source error.
+              print('Swift sync failed; preserving last published revision:',exc)
+              previous='https://raw.githubusercontent.com/trisanghy/trisanghy.github.io/main/swift/'
+              for name in ('index.html','catalog.json','source-revision.json'):
+                  (swift_out/name).write_bytes(download(previous+name,5000000))
           PY
       - name: Persist gallery files on the user-site main branch
         shell: bash
@@ -134,10 +161,12 @@ jobs:
           # Giữ /positron/ trong nhánh main, kể cả khi Pages dùng chế độ deploy từ nhánh.
           # Đồng bộ từ đúng SHA đã được workflow kiểm tra phía trên.
           cp -f _site/positron/index.html _site/positron/catalog.json _site/positron/source-revision.json "$RUNNER_TEMP/site-root-repo/positron/"
+          mkdir -p "$RUNNER_TEMP/site-root-repo/swift"
+          cp -f _site/swift/index.html _site/swift/catalog.json _site/swift/source-revision.json "$RUNNER_TEMP/site-root-repo/swift/"
           cd "$RUNNER_TEMP/site-root-repo"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add index.html robots.txt sitemap.xml assets/gallery positron
+          git add index.html robots.txt sitemap.xml assets/gallery positron swift
           if ! git diff --cached --quiet; then
             git commit -qm "assets: refresh current Open IPTV Pro UI screenshots"
             git push origin HEAD:main
