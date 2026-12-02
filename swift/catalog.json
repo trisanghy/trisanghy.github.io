@@ -1,6 +1,114 @@
 [
   {
     "kind": "build",
+    "version": "CI 46827047120",
+    "date": "2026-12-02T06:49:03.687728+00:00",
+    "sha": "c0186d1de9fc6a8ab1b2102de46c01c972dcf291",
+    "title": "Build native và bằng chứng giao diện",
+    "status": "Build success · công bố skipped",
+    "changes": [
+      "Bản ghi bất biến theo workflow run và attempt."
+    ],
+    "tests": [
+      "Native job: success; bước công bố: skipped."
+    ],
+    "gaps": [
+      "Ảnh cửa sổ chính không thay thế QA từng chức năng hoặc kiểm thử trên máy người dùng."
+    ],
+    "images": [
+      {
+        "path": "screenshots/46827047120-1/home-real.png",
+        "sha256": "a41a5e5f1aa18e08d4fc7f27c229bf82e309513b8cdca68b74cba76b5785edcc",
+        "caption": "Cửa sổ chính · WindowServer · macOS Apple Silicon CI · c0186d1de9fc · 2026-12-02T06:48:33Z"
+      }
+    ],
+    "imageNote": "Đã chụp giao diện thật đúng revision bằng WindowServer; chưa kiểm chứng từng chức năng.",
+    "ci": "https://github.com/trisanghy/open-iptv-pro/actions/runs/46827047120",
+    "dmg": "https://raw.githubusercontent.com/trisanghy/open-iptv-pro/experiment/swift-native-macos/docs/swift-changelog/artifacts/46827047120-1/OpenIPTVPro-SwiftLab-mac-arm64.dmg",
+    "dmgSha256": "5508cee4eba0b335baebf99d9feb51d485371ea468958bd7763872b42d8be433",
+    "checksum": "https://raw.githubusercontent.com/trisanghy/open-iptv-pro/experiment/swift-native-macos/docs/swift-changelog/artifacts/46827047120-1/SHA256SUMS-SWIFT.txt",
+    "qa": "https://raw.githubusercontent.com/trisanghy/open-iptv-pro/experiment/swift-native-macos/docs/swift-changelog/artifacts/46827047120-1/QA20-ROUNDS.tsv",
+    "complete": true
+  },
+  {
+    "kind": "round",
+    "version": "0.13",
+    "date": "2026-12-02T06:44:02Z",
+    "sha": "f7dcfa8027131f37ccc14b1a16221be1d6b7a0bf",
+    "title": "Port bốn preset giao diện và sửa launcher lấy CI mới nhất",
+    "status": "Commit nguồn · CI native chưa xác minh",
+    "changes": [
+      "Port token bo góc và màu chính từ renderer/ui-styles.css, thêm Minimalism, Material 3, Apple HIG, Liquid Glass; lưu lựa chọn và reset.",
+      "Launcher chính trong repo chọn build CI thành công đã lưu đủ DMG/checksum/QA từ catalog cùng SHA nhánh; không đợi Release. Giữ cơ chế dọn file tạm.",
+      "Giữ nguyên artifact và ảnh 0.12 do CI vừa ghi; tăng bundle 0.13."
+    ],
+    "tests": [
+      "Kiểm tra tĩnh 60 hàm XCTest, thêm 2 ca; chưa chạy native 0.13. CI 0.12 đã thành công."
+    ],
+    "gaps": [
+      "Chưa kiểm thử preset trên Mac hoặc chạy launcher mới; chỉ port token bán kính và màu, chưa đủ CSS/pixel parity.",
+      "Sáu preset khác, AI, cloud, Cast và 20 vòng QA E2E còn thiếu."
+    ],
+    "images": [],
+    "imageNote": "Chưa có ảnh đúng revision 0.13.",
+    "ci": "https://github.com/trisanghy/open-iptv-pro/actions?query=branch%3Aexperiment%2Fswift-native-macos"
+  },
+  {
+    "kind": "build",
+    "version": "CI 46826110543",
+    "date": "2026-12-02T06:42:35.909427+00:00",
+    "sha": "6c50827269272c14f8b69a89724ed8b25ae79b85",
+    "title": "Build native và bằng chứng giao diện",
+    "status": "Build success · công bố skipped",
+    "changes": [
+      "Bản ghi bất biến theo workflow run và attempt."
+    ],
+    "tests": [
+      "Native job: success; bước công bố: skipped."
+    ],
+    "gaps": [
+      "Ảnh cửa sổ chính không thay thế QA từng chức năng hoặc kiểm thử trên máy người dùng."
+    ],
+    "images": [
+      {
+        "path": "screenshots/46826110543-1/home-real.png",
+        "sha256": "420c24609b979cf1ec4a0f9255f40098e3b15179102783fc614514f67d3acefb",
+        "caption": "Cửa sổ chính · WindowServer · macOS Apple Silicon CI · 6c5082726927 · 2026-12-02T06:40:50Z"
+      }
+    ],
+    "imageNote": "Đã chụp giao diện thật đúng revision bằng WindowServer; chưa kiểm chứng từng chức năng.",
+    "ci": "https://github.com/trisanghy/open-iptv-pro/actions/runs/46826110543",
+    "dmg": "https://raw.githubusercontent.com/trisanghy/open-iptv-pro/experiment/swift-native-macos/docs/swift-changelog/artifacts/46826110543-1/OpenIPTVPro-SwiftLab-mac-arm64.dmg",
+    "dmgSha256": "21ab9452514be2bfc829cd2c5916b88a28f2856acb15aa27655f98c93f8df737",
+    "checksum": "https://raw.githubusercontent.com/trisanghy/open-iptv-pro/experiment/swift-native-macos/docs/swift-changelog/artifacts/46826110543-1/SHA256SUMS-SWIFT.txt",
+    "qa": "https://raw.githubusercontent.com/trisanghy/open-iptv-pro/experiment/swift-native-macos/docs/swift-changelog/artifacts/46826110543-1/QA20-ROUNDS.tsv",
+    "complete": true
+  },
+  {
+    "kind": "round",
+    "version": "0.12",
+    "date": "2026-12-02T06:34:00Z",
+    "sha": "351a12829e746aa7fc7b94bc7ff483db4e3f38f2",
+    "title": "Port màu nhấn, mật độ và sửa SVG điều hướng từ Rust",
+    "status": "Đã chuẩn bị commit nguồn · CI native chưa xác minh",
+    "changes": [
+      "Đọc Rust hiện hành 47ac5129: theme-boot.js, ui-style.js; port kiểm tra #RRGGBB, màu tùy chọn và reset mặc định.",
+      "Mật độ Compact/Comfort lưu qua AppStorage, thay đổi hàng điều hướng, danh sách và lưới kênh thật.",
+      "Sửa ánh xạ SVG MultiView và Khám phá nguồn; tăng phiên bản bundle 0.12."
+    ],
+    "tests": [
+      "Kiểm tra tĩnh số hàm XCTest: 58, gồm 4 ca mới. Chưa chạy XCTest native tại thời điểm ghi."
+    ],
+    "gaps": [
+      "Chưa xác minh build ARM64, ảnh đúng revision, trạng thái lưu sau restart hoặc parity hình ảnh.",
+      "Khoảng cách native là xấp xỉ; các preset khác, AI, cloud, Cast và QA E2E còn thiếu."
+    ],
+    "images": [],
+    "imageNote": "Chưa có ảnh đúng revision 0.12; CI sẽ thử chụp cửa sổ thật.",
+    "ci": "https://github.com/trisanghy/open-iptv-pro/actions?query=branch%3Aexperiment%2Fswift-native-macos"
+  },
+  {
+    "kind": "build",
     "version": "CI 46803211302",
     "date": "2026-12-02T03:49:54.646804+00:00",
     "sha": "4fcd037780beca75d0b46d89de0a74bc8da038b6",

@@ -15,18 +15,18 @@
       },
       "commits": [
         {
-          "sha": "ec60cf4b19146741f83943df0cc8acb0f0df6749",
-          "subject": "fix: migrate legacy English UI preference to Vietnamese once",
+          "sha": "03bad6480f84a7e491bb9e471fd3d0309ac544aa",
+          "subject": "docs: refresh eight READMEs for published v0.2.7 Stable [skip ci]",
           "date": "2026-12-02"
         },
         {
-          "sha": "fa6044b3a6d7ec6cf6564e0b64ef7090eec7ec29",
-          "subject": "Refresh README screenshots for v0.2.7 RC 1",
+          "sha": "4cfff0480d31e0c7b5d9bbf5d3a5ac5d3504e5cf",
+          "subject": "release: publish verified v0.2.7 Stable packages without overwriting RC",
           "date": "2026-12-02"
         },
         {
-          "sha": "2225871d6dd3a04e45ff6f68b041b30e8e4e60b6",
-          "subject": "docs: make Vietnamese the default GitHub README and preserve English translation",
+          "sha": "6c4a8aace471c859bedb714fc5e6f7416620d079",
+          "subject": "fix(macOS): restore fast single-paste large mixed batches and reusable clipboard",
           "date": "2026-12-02"
         }
       ]
@@ -45,19 +45,19 @@
       },
       "commits": [
         {
-          "sha": "ccc0121d81ff8ed416e141a9057c142c4e9d1f4d",
-          "subject": "fix: default existing English installations to Vietnamese once on macOS and Windows",
+          "sha": "9b33bbc0ffdb808fd76552a091aac19f23fb25dd",
+          "subject": "Retry transient macOS DiskImages resource busy and verify DMG integrity",
           "date": "2026-12-02"
         },
         {
-          "sha": "f621fc372d2dc2b9b0d32d8bf1750ac83ec4ecc1",
-          "subject": "Stable 2.0.1: organize macOS power settings into a readable battery/AC matrix",
+          "sha": "c86e8ce5dbfc708c12834f5c816587826646a038",
+          "subject": "docs: update VI EN ZH READMEs for immutable Stable v2.0.1 [skip ci]",
           "date": "2026-12-02"
         },
         {
-          "sha": "bd1d5922c9fc0eb4a244b43ad215a6fd2ac7786a",
-          "subject": "docs: include verified Stable feature screenshots in English and Chinese README [skip ci]",
-          "date": "2026-12-01"
+          "sha": "852c9ce67e641b3b0a79d775394d66b0a6823fc9",
+          "subject": "Fix native scheduler test language fixtures and trigger CI for test changes",
+          "date": "2026-12-02"
         }
       ]
     },
