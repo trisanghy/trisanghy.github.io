@@ -15,18 +15,18 @@
       },
       "commits": [
         {
-          "sha": "59a1bfbce90752064b9da342ccc7b1e5102de008",
-          "subject": "fix(installer): update existing Mac app in place, prevent duplicate installations and preserve rollback",
+          "sha": "98b3a9debed913ef065e272084d71b3a282b7c34",
+          "subject": "docs: highlight language flags and native macOS/Windows install commands in current README guides",
           "date": "2026-12-02"
         },
         {
-          "sha": "f4c02bb0d70fd0f8a7d7384334f3b6e64c1c1094",
-          "subject": "docs: append Terminal installation guide to existing Stable release notes only",
+          "sha": "c3445d30d9a3b988f2d5e46975f31ea705931a47",
+          "subject": "feat(install): create desktop shortcuts and open macOS Accessibility settings after installation",
           "date": "2026-12-02"
         },
         {
-          "sha": "03bad6480f84a7e491bb9e471fd3d0309ac544aa",
-          "subject": "docs: refresh eight READMEs for published v0.2.7 Stable [skip ci]",
+          "sha": "6a403150dfe9f95e4040c496f165a2a005758c6c",
+          "subject": "docs: remove remaining outdated preview installation wording in localized Stable guides [skip ci]",
           "date": "2026-12-02"
         }
       ]
@@ -45,18 +45,18 @@
       },
       "commits": [
         {
-          "sha": "4a9dc6f211a876280787972c63edc8d41dccd373",
-          "subject": "fix(macOS): localize scheduler and shutdown dates to selected language; add regression test",
+          "sha": "626e933ccac8ffe35be41dc935a362f239c6abf9",
+          "subject": "docs: highlight language flags and one-command native installations in all three README languages",
           "date": "2026-12-02"
         },
         {
-          "sha": "e2b1afa68cc2ea013a3c442d3c7f5a9ef9171900",
-          "subject": "docs: append Terminal installation guide to existing Stable release notes only",
+          "sha": "7015e524608c09e69df69cd4e241b71818a1cfcf",
+          "subject": "feat(install): native Windows Stable installer and macOS desktop shortcut",
           "date": "2026-12-02"
         },
         {
-          "sha": "9b33bbc0ffdb808fd76552a091aac19f23fb25dd",
-          "subject": "Retry transient macOS DiskImages resource busy and verify DMG integrity",
+          "sha": "53b17000ca1912334da474d084f614874dd455ab",
+          "subject": "docs: align README with current Stable, CI validation and installation policy [skip ci]",
           "date": "2026-12-02"
         }
       ]
@@ -70,23 +70,23 @@
         "date": "2026-11-21"
       },
       "preview": {
-        "tag": "rust-lab-mac-portable-46888465610-1",
+        "tag": "rust-lab-mac-portable-46889593609-1",
         "date": "2026-12-02"
       },
       "commits": [
         {
-          "sha": "8afca4219426ef12b08ea4ad85c055774905cd13",
-          "subject": "ci: verify corrected Rust checkout and require non-skipped FFmpeg regression before dual Stable",
+          "sha": "10dfb240db21b878e0e27251659a25b342f2c46a",
+          "subject": "fix(release): seal macOS bundles with ad-hoc signatures and verify mounted DMGs before Stable",
           "date": "2026-12-02"
         },
         {
-          "sha": "28034bd41543c6ccc02a8df05c446b5d52a8ff2a",
-          "subject": "ci(stable): pin Rust 23.8.154 with corrected real FFmpeg HLS integration",
+          "sha": "0037ac4709239dd2fc9a42e98bb2737306b6151d",
+          "subject": "fix(docs): remove duplicate Mac installer blocks and validate README changes in CI",
           "date": "2026-12-02"
         },
         {
-          "sha": "e642e61484f88c722479c5e4e4ac7514da6c2838",
-          "subject": "ci(main): gate coordinated Rust/Tauri and Electron Stable on full tests and verified installers",
+          "sha": "c0e7c99cbbfdf9321bddaf707490392bb02a3a45",
+          "subject": "ci: validate native macOS and Windows installer script syntax and README commands",
           "date": "2026-12-02"
         }
       ]
