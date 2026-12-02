@@ -75,6 +75,11 @@
       },
       "commits": [
         {
+          "sha": "f37ea3acae5fc1af1ab6ee880270bb6819e7e427",
+          "subject": "install: add latest verified Stable macOS installer and README command",
+          "date": "2026-12-02"
+        },
+        {
           "sha": "29db5e55d84a694843c6cd6ecdf89c5474e20dac",
           "subject": "ci(main): stop archived publish-portfolio-v42370.yml from triggering on push",
           "date": "2026-11-23"
@@ -82,11 +87,6 @@
         {
           "sha": "81fd550b62503f8424a8cfebc1c5092cbcdda762",
           "subject": "ci(main): stop archived finalize-v42370-verified-assets.yml from triggering on push",
-          "date": "2026-11-23"
-        },
-        {
-          "sha": "5381bef45c11baafe3211b575d9aac04c8178010",
-          "subject": "ci(main): stop archived publish-portfolio-v42369.yml from triggering on push",
           "date": "2026-11-23"
         }
       ]
