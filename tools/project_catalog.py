@@ -34,6 +34,7 @@ KNOWN = {
 }
 ORDER = list(KNOWN)
 MAC_INSTALL_COMMANDS = {
+    "open-iptv-pro": "/bin/bash -c 'set -e; p=$(mktemp); trap \"rm -f \\\"$p\\\"\" EXIT; curl -fsSL https://raw.githubusercontent.com/trisanghy/open-iptv-pro/main/scripts/install-mac-stable.sh -o \"$p\"; chmod u+x \"$p\"; /bin/bash \"$p\"'",
     "open-clipboard-pro": "/bin/bash -c 'set -e; p=$(mktemp); trap \"rm -f \\\"$p\\\"\" EXIT; curl -fsSL https://raw.githubusercontent.com/trisanghy/open-clipboard-pro/main/install/macos.sh -o \"$p\"; chmod u+x \"$p\"; /bin/bash \"$p\"'",
     "keep-screen-on-apps-schedule": "/bin/bash -c 'set -e; p=$(mktemp); trap \"rm -f \\\"$p\\\"\" EXIT; curl -fsSL https://raw.githubusercontent.com/trisanghy/keep-screen-on-apps-schedule/main/scripts/INSTALL_MAC_STABLE.sh -o \"$p\"; chmod u+x \"$p\"; /bin/bash \"$p\"'"
 }
@@ -264,6 +265,7 @@ def test():
     assert all("/" + name not in result for name in EXCLUDED)
     assert "data-project-terminal-copy" in result and "install/macos.sh" in result
     assert "INSTALL_MAC_STABLE.sh" not in result
+    assert "scripts/install-mac-stable.sh" in result
     assert result.count('id="du-an"') == 1 and result.count('href="#du-an"') == 2
     assert "/releases/tag/v1.2.3" in result and "/releases/tag/beta" not in result
     assert "&lt;script&gt;alert(1)&lt;/script&gt;" in result and "<script>alert(1)</script>" not in result
