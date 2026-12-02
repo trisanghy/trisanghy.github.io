@@ -15,6 +15,11 @@
       },
       "commits": [
         {
+          "sha": "3940224fb0d721e60300301e1738f0acdc30fd89",
+          "subject": "fix(installer): distinguish GitHub API rate-limit failures and support authenticated CI metadata requests",
+          "date": "2026-12-02"
+        },
+        {
           "sha": "98b3a9debed913ef065e272084d71b3a282b7c34",
           "subject": "docs: highlight language flags and native macOS/Windows install commands in current README guides",
           "date": "2026-12-02"
@@ -22,11 +27,6 @@
         {
           "sha": "c3445d30d9a3b988f2d5e46975f31ea705931a47",
           "subject": "feat(install): create desktop shortcuts and open macOS Accessibility settings after installation",
-          "date": "2026-12-02"
-        },
-        {
-          "sha": "6a403150dfe9f95e4040c496f165a2a005758c6c",
-          "subject": "docs: remove remaining outdated preview installation wording in localized Stable guides [skip ci]",
           "date": "2026-12-02"
         }
       ]
@@ -45,6 +45,11 @@
       },
       "commits": [
         {
+          "sha": "e29852c39dea718f58cbc562bd31af3cd349c88c",
+          "subject": "release: prepare v2.0.2 native locale fix with full integration and visual release gates",
+          "date": "2026-12-02"
+        },
+        {
           "sha": "626e933ccac8ffe35be41dc935a362f239c6abf9",
           "subject": "docs: highlight language flags and one-command native installations in all three README languages",
           "date": "2026-12-02"
@@ -52,11 +57,6 @@
         {
           "sha": "7015e524608c09e69df69cd4e241b71818a1cfcf",
           "subject": "feat(install): native Windows Stable installer and macOS desktop shortcut",
-          "date": "2026-12-02"
-        },
-        {
-          "sha": "53b17000ca1912334da474d084f614874dd455ab",
-          "subject": "docs: align README with current Stable, CI validation and installation policy [skip ci]",
           "date": "2026-12-02"
         }
       ]
@@ -75,6 +75,11 @@
       },
       "commits": [
         {
+          "sha": "5436e6800d6b59bfb2c41f85c64a5e13a468ab42",
+          "subject": "fix(release): sign Electron bundle inside-out using codesign before creating verified DMG",
+          "date": "2026-12-02"
+        },
+        {
           "sha": "10dfb240db21b878e0e27251659a25b342f2c46a",
           "subject": "fix(release): seal macOS bundles with ad-hoc signatures and verify mounted DMGs before Stable",
           "date": "2026-12-02"
@@ -82,11 +87,6 @@
         {
           "sha": "0037ac4709239dd2fc9a42e98bb2737306b6151d",
           "subject": "fix(docs): remove duplicate Mac installer blocks and validate README changes in CI",
-          "date": "2026-12-02"
-        },
-        {
-          "sha": "c0e7c99cbbfdf9321bddaf707490392bb02a3a45",
-          "subject": "ci: validate native macOS and Windows installer script syntax and README commands",
           "date": "2026-12-02"
         }
       ]
