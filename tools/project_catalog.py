@@ -45,6 +45,9 @@ WINDOWS_INSTALL_COMMANDS = {
 }
 RUST_WINDOWS_COMMAND = "powershell.exe -NoProfile -Command \"& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/trisanghy/open-iptv-pro/main/scripts/install-windows-stable.ps1').Content)) -Edition rust\""
 TERMINAL_LABELS = {
+    "Cài / cập nhật Mac": "Install / update Mac",
+    "Cài / cập nhật Windows": "Install / update Windows",
+    "Đóng": "Close",
     "Cài / cập nhật Windows bằng CMD / PowerShell": "Install / update Windows via CMD / PowerShell",
     "Thoát ứng dụng cũ, mở CMD hoặc PowerShell, dán lệnh rồi nhấn Enter.": "Quit the old app, open CMD or PowerShell, paste the command and press Enter.",
     "Tạo shortcut Desktop, mở ứng dụng; xác nhận UAC nếu được hỏi. Không cần cài thêm công cụ.": "Creates a desktop shortcut and launches; approve UAC if prompted. No extra tools required.",
@@ -59,8 +62,8 @@ TERMINAL_LABELS = {
     "Tự tải Stable mới nhất, xác minh SHA-256, cài và mở ứng dụng.": "Downloads the latest Stable, verifies SHA-256, installs and opens the app.",
     "Quyền Trợ năng hoặc Giám sát đầu vào phải được xác nhận trong Cài đặt hệ thống.": "Accessibility or Input Monitoring permission must be approved in System Settings."
 }
-TERMINAL_STYLE = ".project-terminal{border-top:1px solid var(--border);padding-top:10px;min-width:0}.project-terminal summary{cursor:pointer;font-weight:650;font-size:13px;color:#ddd3ff}.project-terminal code{display:block;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;padding:10px;margin:9px 0;background:#0d1322;border:1px solid var(--border);border-radius:8px;font-size:11px}.project-terminal p{font-size:12px;line-height:1.5;margin:7px 0;color:var(--muted)}.project-terminal .btn{font:inherit;font-size:12px;cursor:pointer;min-height:44px;padding:8px 12px}.project-terminal-output{font-size:12px;margin-left:8px}"
-TERMINAL_COPY = "<script id=\"project-terminal-copy\">\ndocument.addEventListener('click',async function(e){\n const b=e.target.closest('button[data-project-terminal-copy]');if(!b)return;\n const panel=b.closest('.project-command'),code=panel.querySelector('code'),status=panel.querySelector('.project-terminal-output');\n try{\n  if(navigator.clipboard && window.isSecureContext){try{await navigator.clipboard.writeText(code.textContent)}catch(err){fallback()}}else{fallback()}\n  status.textContent='✓';status.setAttribute('aria-label','Copied');\n }catch(err){const r=document.createRange();r.selectNodeContents(code);const s=window.getSelection();s.removeAllRanges();s.addRange(r);status.textContent='⌘C / Ctrl+C'}\n function fallback(){const a=document.createElement('textarea');a.value=code.textContent;a.style.position='fixed';a.style.opacity='0';document.body.append(a);a.select();try{if(!document.execCommand('copy'))throw Error('copy unavailable')}finally{a.remove()}}\n});\n</script>"
+TERMINAL_STYLE = ".project-install-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;border-top:1px solid var(--border);padding-top:12px}.project-install-actions .btn{min-height:44px;padding:9px;font:inherit;font-size:12px;cursor:pointer;white-space:normal;text-align:center}.project-terminal{box-sizing:border-box;position:fixed;inset:0;margin:auto;width:min(680px,calc(100% - 32px));max-width:680px;max-height:calc(100vh - 32px);max-height:calc(100dvh - 32px);overflow:auto;overscroll-behavior:contain;padding:24px;border:1px solid #414966;border-radius:20px;background:#141d2e;color:#eef1fb;box-shadow:0 24px 90px #0009;min-width:0}.project-terminal:not([open]){display:none}.project-terminal::backdrop{background:#050812b8;backdrop-filter:blur(5px)}.project-modal-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:14px}.project-modal-head h3{font-size:20px;line-height:1.3;margin:0 0 5px;color:#f5f3ff}.project-modal-head small{color:#b7c1d4;font-size:13px}.project-modal-close{border:1px solid #414966;background:#202a3d;color:#eef1fb;border-radius:11px;width:40px;height:40px;flex:none;font-size:23px;cursor:pointer}.project-terminal code{display:block;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;padding:12px;margin:9px 0;background:#0d1322;border:1px solid #30394e;border-radius:10px;font-size:12px;color:#eef1fb}.project-terminal p{font-size:13px;line-height:1.6;margin:8px 0;color:#b7c1d4;flex:none}.project-terminal .btn{font:inherit;font-size:13px;cursor:pointer;min-height:44px;padding:9px 14px}.project-command{margin:12px 0;padding:12px;border:1px solid #30394e;border-radius:12px;background:#101827}.project-command strong{color:#ddd3ff}.project-terminal-output{font-size:12px;margin-left:8px;color:#a6e5bc}body.project-modal-open{overflow:hidden}@media(max-width:540px){.project-terminal{width:calc(100% - 20px);max-height:calc(100dvh - 20px);padding:16px;border-radius:16px}.project-modal-head h3{font-size:18px}.project-command{padding:10px}}"
+TERMINAL_COPY = "<script id=\"project-terminal-copy\">\ndocument.addEventListener('click',async function(e){\n const target=e.target;\n if(!(target instanceof Element))return;\n const opener=target.closest('button[data-project-modal]');\n if(opener){\n  const dialog=document.getElementById(opener.dataset.projectModal);\n  if(dialog && !dialog.open){\n   dialog.showModal();document.body.classList.add('project-modal-open');\n   dialog.addEventListener('close',()=>{document.body.classList.remove('project-modal-open');opener.focus({preventScroll:true})},{once:true});\n  }\n  return;\n }\n const close=target.closest('button[data-project-modal-close]');\n if(close){close.closest('dialog').close();return}\n if(target.matches('dialog.project-terminal')){\n  const rect=target.getBoundingClientRect();\n  if(e.clientX<rect.left||e.clientX>rect.right||e.clientY<rect.top||e.clientY>rect.bottom)target.close();\n  return;\n }\n const b=target.closest('button[data-project-terminal-copy]');if(!b)return;\n const panel=b.closest('.project-command'),code=panel.querySelector('code'),status=panel.querySelector('.project-terminal-output');\n try{\n  if(navigator.clipboard && window.isSecureContext){try{await navigator.clipboard.writeText(code.textContent)}catch(err){fallback()}}else{fallback()}\n  status.textContent='✓';status.setAttribute('aria-label','Copied');\n }catch(err){const r=document.createRange();r.selectNodeContents(code);const s=window.getSelection();s.removeAllRanges();s.addRange(r);status.textContent='⌘C / Ctrl+C'}\n function fallback(){const a=document.createElement('textarea');a.value=code.textContent;a.style.position='fixed';a.style.opacity='0';panel.append(a);a.select();try{if(!document.execCommand('copy'))throw Error('copy unavailable')}finally{a.remove();b.focus({preventScroll:true})}}\n});\n</script>"
 
 ICONS = {
     "clipboard": '<rect x="5" y="5" width="14" height="16" rx="2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M8 11h8M8 15h8"/>',
@@ -184,6 +187,7 @@ def terminal_panel(name):
     win = WINDOWS_INSTALL_COMMANDS.get(name)
     if not mac or not win:
         return ""
+    title = KNOWN[name][0]
     mac_commands = command_box(mac, "Electron — macOS" if name == "open-iptv-pro" else "")
     win_commands = command_box(win, "Electron — Windows" if name == "open-iptv-pro" else "")
     rust_note = ""
@@ -191,14 +195,18 @@ def terminal_panel(name):
         mac_commands += command_box(mac[:-1] + " rust'", "Rust/Tauri — macOS")
         win_commands += command_box(RUST_WINDOWS_COMMAND, "Rust/Tauri — Windows")
         rust_note = "<p>Rust chỉ cài được khi có bộ cài Stable tương ứng.</p>"
-    return (f'<details class="project-terminal"><summary>Cài / cập nhật Mac bằng Terminal</summary>'
-            f'<p>Thoát ứng dụng cũ, mở Terminal, dán lệnh rồi nhấn Enter.</p>{mac_commands}'
-            f'<p>Tự tải Stable mới nhất, xác minh SHA-256, cài và mở ứng dụng.</p>'
-            f'<p>Quyền Trợ năng hoặc Giám sát đầu vào phải được xác nhận trong Cài đặt hệ thống.</p>{rust_note}</details>'
-            f'<details class="project-terminal"><summary>Cài / cập nhật Windows bằng CMD / PowerShell</summary>'
-            f'<p>Thoát ứng dụng cũ, mở CMD hoặc PowerShell, dán lệnh rồi nhấn Enter.</p>{win_commands}'
-            f'<p>Tự tải Stable mới nhất, xác minh SHA-256, cài và mở ứng dụng.</p>'
-            f'<p>Tạo shortcut Desktop, mở ứng dụng; xác nhận UAC nếu được hỏi. Không cần cài thêm công cụ.</p>{rust_note}</details>')
+    def modal(platform, heading, intro, commands, note):
+        ident = f'install-{name}-{platform}'
+        return (f'<dialog class="project-terminal" id="{ident}" aria-labelledby="{ident}-title">'
+                f'<div class="project-modal-head"><div><h3 id="{ident}-title">{esc(title)}</h3><small>{heading}</small></div>'
+                f'<button class="project-modal-close" type="button" data-project-modal-close aria-label="Đóng" autofocus>×</button></div>'
+                f'<p>{intro}</p>{commands}'
+                f'<p>Tự tải Stable mới nhất, xác minh SHA-256, cài và mở ứng dụng.</p><p>{note}</p>{rust_note}</dialog>')
+    return (f'<div class="project-install-actions">'
+            f'<button class="btn" type="button" data-project-modal="install-{name}-mac" aria-haspopup="dialog">Cài / cập nhật Mac</button>'
+            f'<button class="btn" type="button" data-project-modal="install-{name}-win" aria-haspopup="dialog">Cài / cập nhật Windows</button></div>'
+            + modal("mac", "Cài / cập nhật Mac bằng Terminal", "Thoát ứng dụng cũ, mở Terminal, dán lệnh rồi nhấn Enter.", mac_commands, "Quyền Trợ năng hoặc Giám sát đầu vào phải được xác nhận trong Cài đặt hệ thống.")
+            + modal("win", "Cài / cập nhật Windows bằng CMD / PowerShell", "Thoát ứng dụng cũ, mở CMD hoặc PowerShell, dán lệnh rồi nhấn Enter.", win_commands, "Tạo shortcut Desktop, mở ứng dụng; xác nhận UAC nếu được hỏi. Không cần cài thêm công cụ."))
 
 
 def render(source, rows):
@@ -247,7 +255,7 @@ def render(source, rows):
 <div class="project-labs"><h3>Các nhánh nghiên cứu IPTV</h3><p>Chỉ giới thiệu bản thử nghiệm qua mã nguồn và changelog, không quảng bá là Stable.</p><div class="links"><a href="/positron/">Nhật ký Positron</a><a href="/swift/">Nhật ký Swift Lab</a><a href="https://github.com/trisanghy?tab=repositories">Toàn bộ repository công khai</a></div></div>
 </section>'''
     css = '''<style id="public-project-styles">
-.project-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.project-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;align-items:start}
 .project-card{display:flex;flex-direction:column;gap:13px;min-width:0;overflow:hidden}
 .project-card-head{display:flex;align-items:center;gap:12px;min-height:60px}
 .project-card-head h3{margin:0 0 3px;font-size:19px;overflow-wrap:anywhere}
@@ -304,6 +312,11 @@ def test():
     assert "-Edition electron" in result and "-Edition rust" in result
     assert result.count("data-project-terminal-copy>") == 6
     assert result.count('class="project-command"') == 6
+    assert result.count('<dialog class="project-terminal"') == 4
+    assert result.count('data-project-modal="install-') == 4
+    assert '<details class="project-terminal">' not in result
+    assert "dialog.showModal()" in TERMINAL_COPY and "project-modal-open" in TERMINAL_STYLE
+    assert "align-items:start" in result
     assert "Cài / cập nhật Windows bằng CMD / PowerShell" in result
     awake = terminal_panel("keep-screen-on-apps-schedule")
     assert "INSTALL_WINDOWS_STABLE.ps1" in awake and "INSTALL_MAC_STABLE.sh" in awake
