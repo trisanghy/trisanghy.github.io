@@ -15,18 +15,18 @@
       },
       "commits": [
         {
+          "sha": "cfc52657eebc340252d7d3875f88b3e1ea8503f6",
+          "subject": "Add reusable persistent paste queues and opt-in Cmd+V mode on macOS",
+          "date": "2026-12-02"
+        },
+        {
+          "sha": "b62f22581f275533821d049680761a7a375a93e1",
+          "subject": "Fix macOS login launch to run quietly in background",
+          "date": "2026-12-02"
+        },
+        {
           "sha": "3940224fb0d721e60300301e1738f0acdc30fd89",
           "subject": "fix(installer): distinguish GitHub API rate-limit failures and support authenticated CI metadata requests",
-          "date": "2026-12-02"
-        },
-        {
-          "sha": "98b3a9debed913ef065e272084d71b3a282b7c34",
-          "subject": "docs: highlight language flags and native macOS/Windows install commands in current README guides",
-          "date": "2026-12-02"
-        },
-        {
-          "sha": "c3445d30d9a3b988f2d5e46975f31ea705931a47",
-          "subject": "feat(install): create desktop shortcuts and open macOS Accessibility settings after installation",
           "date": "2026-12-02"
         }
       ]
@@ -36,7 +36,7 @@
       "description": "A modern, lightweight screen awake and task scheduling utility for Windows and macOS.",
       "branch": "main",
       "stable": {
-        "tag": "v2.0.1",
+        "tag": "v2.0.2",
         "date": "2026-12-02"
       },
       "preview": {
@@ -69,11 +69,13 @@
         "tag": "v4.23.76",
         "date": "2026-11-21"
       },
-      "preview": {
-        "tag": "rust-lab-mac-portable-46889593609-1",
-        "date": "2026-12-02"
-      },
+      "preview": null,
       "commits": [
+        {
+          "sha": "2dd9df1fd2a3a8706d6fce1dc7c7f1a37a6ff3ce",
+          "subject": "docs(main): register consolidated Samsung TV and IPTV Studio branches",
+          "date": "2026-12-02"
+        },
         {
           "sha": "5436e6800d6b59bfb2c41f85c64a5e13a468ab42",
           "subject": "fix(release): sign Electron bundle inside-out using codesign before creating verified DMG",
@@ -82,11 +84,6 @@
         {
           "sha": "10dfb240db21b878e0e27251659a25b342f2c46a",
           "subject": "fix(release): seal macOS bundles with ad-hoc signatures and verify mounted DMGs before Stable",
-          "date": "2026-12-02"
-        },
-        {
-          "sha": "0037ac4709239dd2fc9a42e98bb2737306b6151d",
-          "subject": "fix(docs): remove duplicate Mac installer blocks and validate README changes in CI",
           "date": "2026-12-02"
         }
       ]

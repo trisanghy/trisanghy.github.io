@@ -1,5 +1,27 @@
 [
   {
+    "kind": "build",
+    "version": "CI 46895297178",
+    "date": "2026-12-02T13:57:03.368206+00:00",
+    "sha": "7ee5124af9a14ddb696fec944fa7ad4376a94929",
+    "title": "Build native và bằng chứng giao diện",
+    "status": "Build failure · công bố skipped · thiếu bằng chứng",
+    "changes": [
+      "Bản ghi bất biến theo workflow run và attempt."
+    ],
+    "tests": [
+      "Native job: failure; bước công bố: skipped."
+    ],
+    "gaps": [
+      "Ảnh cửa sổ chính không thay thế QA từng chức năng hoặc kiểm thử trên máy người dùng.",
+      "Không đánh dấu vòng hoàn tất nếu thiếu ảnh thật hoặc DMG đúng commit."
+    ],
+    "images": [],
+    "imageNote": "Không có ảnh đúng revision: build thất bại hoặc chưa có GUI trên runner.",
+    "ci": "https://github.com/trisanghy/open-iptv-pro/actions/runs/46895297178",
+    "complete": false
+  },
+  {
     "kind": "round",
     "version": "0.15",
     "date": "2026-12-02T13:46:56Z",
