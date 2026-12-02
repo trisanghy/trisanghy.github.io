@@ -1,6 +1,6 @@
-# Open IPTV Pro — User Homepage (trisanghy.github.io)
+# TriSang — Public Projects Homepage (trisanghy.github.io)
 
-Trang này là **trang giới thiệu**, không phải trình phát IPTV. Các địa chỉ chính:
+Trang này là **trang giới thiệu các dự án công khai**, không phải trình phát IPTV. Các địa chỉ chính:
 
 - Trang chủ: https://trisanghy.github.io/
 - Trình phát: https://trisanghy.github.io/open-iptv-pro/
@@ -37,3 +37,7 @@ Người dùng tự chịu trách nhiệm đối với playlist/nội dung mình
 
 
 Bootstrap: repository activated on 2026-11-19; website managed by `web/online`.
+
+## Danh mục dự án tự động
+
+`tools/project_catalog.py` tạo khu vực `#du-an` trên trang chủ sau khi lấy bản IPTV gốc. Mỗi lần workflow chạy, danh sách repository công khai đang hoạt động của `trisanghy`, release Stable chính thức, bản thử nghiệm gần nhất và ba commit mới nhất trên nhánh mặc định được cập nhật từ GitHub. Repo mới tự xuất hiện; repo riêng tư, lưu trữ, vô hiệu hóa và chính repo trang chủ không được đưa vào danh mục. `projects.json` lưu snapshot công khai. Link tải Stable chỉ xuất hiện nếu GitHub xác nhận release không phải draft/prerelease. Không công bố link launcher thử nghiệm riêng. Các nhánh Positron/Swift tiếp tục có changelog riêng, đồng bộ như trước. Thay đổi dữ liệu được xuất bản theo lịch phút 07/37; nếu GitHub API lỗi thì workflow không triển khai danh mục thiếu. Không chỉnh sửa source của các ứng dụng khác. Tự kiểm tra overlay bằng `python3 tools/project_catalog.py --self-test`.

@@ -1,0 +1,267 @@
+#!/usr/bin/env python3
+"""Public project directory overlay for the root Pages site.
+
+The IPTV homepage upstream remains untouched. All project metadata comes from
+public GitHub endpoints; private, archived, disabled and homepage repos excluded.
+"""
+import argparse
+import html
+import json
+import os
+from pathlib import Path
+import re
+import urllib.error
+import urllib.parse
+import urllib.request
+
+OWNER = "trisanghy"
+API = "https://api.github.com"
+ROOT = OWNER + ".github.io"
+KNOWN = {
+    "open-clipboard-pro": ("Open Clipboard Pro", "macOS · Windows",
+        "Sao chép trên Mac, dán trên Windows và ngược lại. Đồng bộ clipboard hai chiều qua Wi-Fi/LAN, lịch sử thông minh, ảnh và tệp nhỏ; ghép đôi một lần bằng mã 6 số.",
+        "Copy on Mac, paste on Windows and back again. Two-way LAN clipboard sync, searchable history, images and small files; pair once with a six-digit code.",
+        "clipboard", "https://github.com/trisanghy/open-clipboard-pro/blob/main/docs/LAN-PAIRING.md"),
+    "keep-screen-on-apps-schedule": ("Keep Screen On – Apps Schedule", "macOS · Windows",
+        "Giữ màn hình sáng, lên lịch mở/đóng ứng dụng và ngủ, tắt hoặc khởi động lại máy. Native Swift/Go, không cần Electron.",
+        "Keep the screen awake and schedule app launches, closures, sleep, shutdown or restart. Native Swift/Go, no Electron.",
+        "clock", None),
+    "open-iptv-pro": ("Open IPTV Pro", "Web · macOS · Windows · Mobile",
+        "Trình phát IPTV/M3U mã nguồn mở, quản lý nguồn, EPG và kênh yêu thích. Các nhánh native, mobile và nghiên cứu được phát triển riêng.",
+        "Open-source IPTV/M3U player with source management, EPG and favorites. Native, mobile and research branches develop separately.",
+        "tv", "https://trisanghy.github.io/open-iptv-pro/"),
+    "iptv-studio": ("IPTV Studio & Lite", "macOS · Windows · Linux",
+        "Hợp nhất M3U, kiểm tra HLS/media nhiều vòng, xuất playlist và cập nhật định kỳ. Có giao diện Studio và bản Lite chạy nền.",
+        "Merge M3U, run multi-pass HLS/media checks, export playlists and schedule updates. Studio GUI and Lite background edition.",
+        "layers", None),
+    "open-iptv-pro-tizen": ("Open IPTV Pro – Samsung Tizen", "Samsung Smart TV · Tizen",
+        "Ứng dụng IPTV điều khiển bằng remote, AVPlay và HLS/DASH. Chờ gói WGT được ký và kiểm thử trên TV thật.",
+        "Remote-friendly IPTV app with AVPlay and HLS/DASH. Awaiting a signed WGT package and real-TV validation.",
+        "tv", None),
+}
+ORDER = list(KNOWN)
+ICONS = {
+    "clipboard": '<rect x="5" y="5" width="14" height="16" rx="2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M8 11h8M8 15h8"/>',
+    "clock": '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    "tv": '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/>',
+    "layers": '<path d="m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5"/>',
+    "code": '<path d="m9 6-6 6 6 6m6-12 6 6-6 6m-2-15-2 18"/>',
+}
+LABELS = {
+    "Dự án": "Projects",
+    "Các dự án mã nguồn mở": "Open-source projects",
+    "Kho dự án luôn cập nhật": "Live project directory",
+    "Khám phá ứng dụng desktop, công cụ IPTV và các dự án đang phát triển. Phiên bản và lịch sử cập nhật được lấy từ GitHub.": "Explore desktop apps, IPTV tools and projects in development. Releases and recent changes are synchronized from GitHub.",
+    "Bản Stable": "Stable release",
+    "Chưa có Stable": "No stable release yet",
+    "Bản thử nghiệm": "Preview",
+    "Chưa có bản phát hành": "No release yet",
+    "Cập nhật gần đây": "Recent changes",
+    "Xem mã nguồn": "Source code",
+    "Xem lịch sử cập nhật": "View commit history",
+    "Tải Stable": "Download stable",
+    "Hướng dẫn": "Guide",
+    "Mở Web": "Open Web",
+    "Các nhánh nghiên cứu IPTV": "IPTV research branches",
+    "Nhật ký Positron": "Positron changelog",
+    "Nhật ký Swift Lab": "Swift Lab changelog",
+    "Chỉ giới thiệu bản thử nghiệm qua mã nguồn và changelog, không quảng bá là Stable.": "Research builds are documented through source and changelogs, not advertised as stable releases.",
+    "Toàn bộ repository công khai": "All public repositories",
+}
+EXTRA = {
+    "zh": ["项目","开源项目","实时项目目录","稳定版","尚无稳定版","预览版","尚无发布","最近更新","查看源码","提交记录","下载稳定版"],
+    "ja": ["プロジェクト","オープンソースプロジェクト","最新のプロジェクト一覧","安定版","安定版なし","プレビュー","リリースなし","最近の変更","ソースコード","コミット履歴","安定版を取得"],
+    "ko": ["프로젝트","오픈 소스 프로젝트","최신 프로젝트 목록","안정판","안정판 없음","미리 보기","릴리스 없음","최근 변경","소스 코드","커밋 기록","안정판 다운로드"],
+    "fr": ["Projets","Projets open source","Catalogue actualisé","Version stable","Pas encore de version stable","Aperçu","Aucune version","Modifications récentes","Code source","Historique des commits","Télécharger la version stable"],
+    "de": ["Projekte","Open-Source-Projekte","Aktuelles Projektverzeichnis","Stabile Version","Noch keine stabile Version","Vorschau","Keine Veröffentlichung","Letzte Änderungen","Quellcode","Commit-Verlauf","Stabile Version laden"],
+    "es": ["Proyectos","Proyectos de código abierto","Catálogo actualizado","Versión estable","Aún sin versión estable","Vista previa","Sin publicación","Cambios recientes","Código fuente","Historial de cambios","Descargar estable"],
+    "ru": ["Проекты","Проекты с открытым кодом","Актуальный каталог","Стабильная версия","Стабильной версии пока нет","Предварительная версия","Нет релизов","Недавние изменения","Исходный код","История коммитов","Скачать стабильную версию"],
+}
+EXTRA_KEYS = ["Dự án","Các dự án mã nguồn mở","Kho dự án luôn cập nhật","Bản Stable","Chưa có Stable","Bản thử nghiệm","Chưa có bản phát hành","Cập nhật gần đây","Xem mã nguồn","Xem lịch sử cập nhật","Tải Stable"]
+
+def api(path, missing=False):
+    token = os.environ.get("GITHUB_TOKEN", "")
+    headers = {"Accept": "application/vnd.github+json", "User-Agent": "trisanghy-public-projects"}
+    if token:
+        headers["Authorization"] = "Bearer " + token
+    try:
+        with urllib.request.urlopen(urllib.request.Request(API + path, headers=headers), timeout=25) as response:
+            return json.load(response)
+    except urllib.error.HTTPError as e:
+        # Public endpoints do not require authentication; installations can lack
+        # permission to read public repositories outside the installed repo.
+        if token and e.code in (401,403,404):
+            headers.pop("Authorization", None)
+            try:
+                with urllib.request.urlopen(urllib.request.Request(API + path, headers=headers), timeout=25) as response:
+                    return json.load(response)
+            except urllib.error.HTTPError as public_error:
+                if missing and public_error.code == 404:
+                    return None
+                raise
+        if missing and e.code == 404:
+            return None
+        raise
+
+def collect():
+    rows = []
+    for page in range(1, 21):
+        repos = api(f"/users/{OWNER}/repos?type=owner&per_page=100&page={page}")
+        if not isinstance(repos, list):
+            raise ValueError("Unexpected repository listing")
+        for repo in repos:
+            name = repo.get("name", "")
+            if (repo.get("owner", {}).get("login", "").lower() != OWNER or repo.get("private") is not False
+                or repo.get("visibility", "public") != "public" or repo.get("archived") or repo.get("disabled")
+                or name == ROOT or not re.fullmatch(r"[A-Za-z0-9_.-]+", name)):
+                continue
+            branch = repo.get("default_branch") or "main"
+            prefix = "/repos/" + OWNER + "/" + name
+            stable = api(prefix + "/releases/latest", missing=True)
+            if stable and (stable.get("draft") or stable.get("prerelease")):
+                stable = None
+            releases = api(prefix + "/releases?per_page=5")
+            preview = next((x for x in releases if x.get("prerelease") and not x.get("draft")), None)
+            try:
+                commits = api(prefix + "/commits?sha=" + urllib.parse.quote(branch, safe="") + "&per_page=3")
+            except urllib.error.HTTPError as e:
+                if e.code != 409:
+                    raise
+                commits = []
+            def release_data(r):
+                return {"tag": r.get("tag_name", ""), "date": (r.get("published_at") or "")[:10]} if r else None
+            changes = []
+            for commit in commits:
+                sha = commit.get("sha", "")
+                if not re.fullmatch(r"[a-f0-9]{40}", sha):
+                    continue
+                info = commit.get("commit", {})
+                subject = (info.get("message") or "").splitlines()
+                changes.append({"sha": sha, "subject": (subject[0] if subject else "")[:160],
+                    "date": (info.get("committer", {}).get("date") or "")[:10]})
+            rows.append({"name": name, "description": (repo.get("description") or "")[:300],
+                "branch": branch, "stable": release_data(stable), "preview": release_data(preview), "commits": changes})
+        if len(repos) < 100:
+            break
+    else:
+        raise ValueError("Too many repositories; refusing partial directory")
+    names = {x["name"] for x in rows}
+    if "open-iptv-pro" not in names:
+        raise ValueError("Missing primary public project; do not deploy an incomplete catalog")
+    return sorted(rows, key=lambda x: (ORDER.index(x["name"]) if x["name"] in ORDER else len(ORDER), x["name"].lower()))
+
+def esc(value):
+    return html.escape(str(value), quote=True)
+
+def render(source, rows):
+    if 'id="du-an"' in source:
+        raise ValueError("Project overlay already present; expected pristine upstream")
+    translations = {"en": dict(LABELS)}
+    for language, labels in EXTRA.items():
+        translations[language] = dict(zip(EXTRA_KEYS, labels))
+    cards = []
+    for row in rows:
+        name = row["name"]
+        if not re.fullmatch(r"[A-Za-z0-9_.-]+", name):
+            raise ValueError("Invalid project identifier")
+        title, platform, vi, en, icon, guide = KNOWN.get(name, (name, "", row["description"], row["description"], "code", None))
+        if vi:
+            translations["en"][vi] = en
+        url = "https://github.com/" + OWNER + "/" + name
+        stable, preview = row.get("stable"), row.get("preview")
+        status = '<span class="project-state">' + ("Bản Stable" if stable else "Chưa có Stable") + '</span>'
+        if stable:
+            status += '<strong>' + esc(stable["tag"]) + '</strong>'
+        elif preview:
+            status += '<span>Bản thử nghiệm</span><strong>' + esc(preview["tag"]) + '</strong>'
+        else:
+            status += '<span>Chưa có bản phát hành</span>'
+        changes = []
+        for c in row.get("commits", [])[:3]:
+            sha = c["sha"]
+            if re.fullmatch(r"[a-f0-9]{40}", sha):
+                changes.append(f'<li><a href="{url}/commit/{sha}" title="{esc(c["subject"])}">{esc(c["subject"])}</a><time>{esc(c["date"])}</time></li>')
+        recent = ('<details class="project-changes"><summary>Cập nhật gần đây</summary><ul>' + "".join(changes) + '</ul></details>') if changes else ""
+        download = f'<a class="btn primary" href="{url}/releases/tag/{urllib.parse.quote(stable["tag"], safe="")}">Tải Stable</a>' if stable else ""
+        extra = f'<a href="{esc(guide)}">' + ("Mở Web" if name == "open-iptv-pro" else "Hướng dẫn") + '</a>' if guide else ""
+        cards.append(f'''<article class="card project-card">
+<div class="project-card-head"><span class="project-icon"><svg viewBox="0 0 24 24" aria-hidden="true">{ICONS[icon]}</svg></span><div><h3>{esc(title)}</h3><small>{esc(platform)}</small></div></div>
+<div class="project-version">{status}</div><p>{esc(vi)}</p>{recent}
+<div class="project-actions">{download}<a class="btn" href="{url}">Xem mã nguồn</a></div>
+<div class="project-links">{extra}<a href="{url}/commits/{urllib.parse.quote(row["branch"], safe="/")}">Xem lịch sử cập nhật</a></div></article>''')
+    section = '''<section class="section" id="du-an" aria-labelledby="projects-title">
+<div class="eyebrow">Kho dự án luôn cập nhật</div><h2 id="projects-title">Các dự án mã nguồn mở</h2>
+<p class="intro">Khám phá ứng dụng desktop, công cụ IPTV và các dự án đang phát triển. Phiên bản và lịch sử cập nhật được lấy từ GitHub.</p>
+<div class="project-grid">''' + "\n".join(cards) + '''</div>
+<div class="project-labs"><h3>Các nhánh nghiên cứu IPTV</h3><p>Chỉ giới thiệu bản thử nghiệm qua mã nguồn và changelog, không quảng bá là Stable.</p><div class="links"><a href="/positron/">Nhật ký Positron</a><a href="/swift/">Nhật ký Swift Lab</a><a href="https://github.com/trisanghy?tab=repositories">Toàn bộ repository công khai</a></div></div>
+</section>'''
+    css = '''<style id="public-project-styles">
+.project-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.project-card{display:flex;flex-direction:column;gap:13px;min-width:0;overflow:hidden}
+.project-card-head{display:flex;align-items:center;gap:12px;min-height:60px}
+.project-card-head h3{margin:0 0 3px;font-size:19px;overflow-wrap:anywhere}
+.project-card-head small{font-size:12px;color:var(--muted)}
+.project-icon{width:46px;height:46px;flex:none;display:grid;place-items:center;background:#282340;color:#c4b3ff;border:1px solid rgba(167,139,250,.22);border-radius:13px}
+.project-icon svg{width:25px;height:25px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.project-version{display:flex;align-items:center;flex-wrap:wrap;gap:7px;font-size:12px;color:var(--muted)}
+.project-version strong{color:#e2d6ff;overflow-wrap:anywhere}.project-state{border:1px solid var(--border);border-radius:7px;padding:3px 7px}
+.project-card p{overflow-wrap:anywhere;flex:1}
+.project-changes{border-top:1px solid var(--border);padding-top:9px;font-size:12px;color:var(--muted)}
+.project-changes summary{cursor:pointer;font-weight:650}.project-changes ul{list-style:none;padding:7px 0 0;margin:0}
+.project-changes li{display:flex;gap:10px;justify-content:space-between;padding:5px 0;font-size:12px}
+.project-changes li a{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.project-changes time{flex:none;font-variant-numeric:tabular-nums}
+.project-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:auto}.project-actions .btn{padding:10px 13px;min-height:42px;font-size:12px}
+.project-links{display:flex;gap:12px;flex-wrap:wrap;font-size:12px}
+.project-labs{padding:22px;margin-top:20px;border:1px solid var(--border);border-radius:18px;background:var(--surface)}
+.project-labs h3{margin:0 0 6px}.project-labs p{color:var(--muted);font-size:13px;margin:0}.project-labs .links{margin-bottom:0}
+@media(max-width:1100px){.head>.nav{gap:3px;min-width:0}.head>.nav a{padding:7px 6px;font-size:12px}.project-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:700px){.project-grid{grid-template-columns:1fr}.home-mobile-tabs{grid-template-columns:repeat(6,minmax(0,1fr))!important}.home-mobile-tabs>a{font-size:10px!important}.project-card{padding:19px}}
+</style>'''
+    def replace_once(a, b):
+        nonlocal source
+        if source.count(a) != 1:
+            raise ValueError("Unexpected upstream insertion marker: " + a[:80])
+        source = source.replace(a, b, 1)
+    replace_once("</head>", css + "\n</head>")
+    replace_once('<section class="section" id="tinh-nang">', section + '\n<section class="section" id="tinh-nang">')
+    replace_once('<nav class="nav" aria-label="Điều hướng">', '<nav class="nav" aria-label="Điều hướng"><a href="#du-an">Dự án</a>')
+    marker = '<nav class="home-mobile-tabs" aria-label="Điều hướng trang chủ trên điện thoại">'
+    replace_once(marker, marker + '<a href="#du-an" data-home-tab="projects" aria-label="Dự án"><svg class="home-tab-icon" viewBox="0 0 24 24" aria-hidden="true">' + ICONS["layers"] + '</svg><span>Dự án</span></a>')
+    # The existing homepage captures text nodes at initialization. Merge our
+    # translations BEFORE that step. Other locales use its English fallback.
+    data = json.dumps(translations, ensure_ascii=False).replace("<", "\\u003c")
+    replace_once('const supported=["vi","en","zh"', 'const projectLocales=' + data + ';\nfor(const [language,items] of Object.entries(projectLocales)){Object.assign(translations[language]||(translations[language]={}),items);}\nconst supported=["vi","en","zh"')
+    replace_once('document.title=titles[code]||titles.en;', 'document.title=(titles[code]||titles.en)+" · TriSang Projects";')
+    # Keep original IPTV SEO and add portfolio context.
+    source = re.sub(r'(<meta name="description" content=")[^"]*(">)', r'\1Các dự án mã nguồn mở TriSang: Open IPTV Pro, Open Clipboard Pro, Keep Screen On, IPTV Studio và các công cụ đa nền tảng.\2', source, count=1)
+    return source
+
+def test():
+    fixture = '''<head><meta name="description" content="old"></head><nav class="nav" aria-label="Điều hướng"></nav><main><section class="section" id="tinh-nang"></section></main><nav class="home-mobile-tabs" aria-label="Điều hướng trang chủ trên điện thoại"></nav><script>const supported=["vi","en","zh"];document.title=titles[code]||titles.en;</script>'''
+    rows = [{"name":"open-iptv-pro","description":"","branch":"main","stable":{"tag":"v1.2.3"},"preview":None,"commits":[]},
+            {"name":"new-project","description":"<script>alert(1)</script>","branch":"main","stable":None,"preview":{"tag":"beta"},"commits":[{"sha":"a"*40,"subject":"<unsafe>","date":"2026-12-02"}]}]
+    result = render(fixture, rows)
+    assert result.count('id="du-an"') == 1 and result.count('href="#du-an"') == 2
+    assert "/releases/tag/v1.2.3" in result and "/releases/tag/beta" not in result
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in result and "<script>alert(1)</script>" not in result
+    assert "&lt;unsafe&gt;" in result and "new-project" in result
+    assert "projectLocales" in result and "public-project-styles" in result
+    print("PASS overlay, release policy, escaping, automatic unknown project, navigation")
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--site", type=Path)
+    parser.add_argument("--self-test", action="store_true")
+    args = parser.parse_args()
+    if args.self_test:
+        test()
+    if args.site:
+        rows = collect()
+        index = args.site / "index.html"
+        output = render(index.read_text(encoding="utf-8"), rows)
+        index.write_text(output, encoding="utf-8")
+        (args.site / "projects.json").write_text(json.dumps({"owner": OWNER, "projects": rows}, ensure_ascii=False, indent=2)+"\n", encoding="utf-8")
+        print("Rendered", len(rows), "public projects with verified release and commit metadata")
+
+if __name__ == "__main__":
+    main()
