@@ -1,5 +1,232 @@
 [
   {
+    "kind": "build",
+    "version": "CI 46713492157",
+    "date": "2026-12-01T18:38:48.702362+00:00",
+    "sha": "4e6954b26cd986a70f82de59c31e82254bd1883d",
+    "title": "Build native và bằng chứng giao diện",
+    "status": "Build success · công bố skipped · thiếu bằng chứng",
+    "changes": [
+      "Bản ghi bất biến theo workflow run và attempt."
+    ],
+    "tests": [
+      "Native job: success; bước công bố: skipped."
+    ],
+    "gaps": [
+      "Ảnh cửa sổ chính không thay thế QA từng chức năng hoặc kiểm thử trên máy người dùng.",
+      "Không đánh dấu vòng hoàn tất nếu thiếu ảnh thật hoặc DMG đúng commit."
+    ],
+    "images": [],
+    "imageNote": "Không có ảnh cửa sổ thật hợp lệ (WindowServer và nội dung NSWindow đều thất bại).",
+    "ci": "https://github.com/trisanghy/open-iptv-pro/actions/runs/46713492157",
+    "dmg": "https://raw.githubusercontent.com/trisanghy/open-iptv-pro/experiment/swift-native-macos/docs/swift-changelog/artifacts/46713492157-1/OpenIPTVPro-SwiftLab-mac-arm64.dmg",
+    "dmgSha256": "67508bdcbd6d3e711a4e20e0f5d814a81b88f2dac22b7243edfffee59bf02a13",
+    "checksum": "https://raw.githubusercontent.com/trisanghy/open-iptv-pro/experiment/swift-native-macos/docs/swift-changelog/artifacts/46713492157-1/SHA256SUMS-SWIFT.txt",
+    "qa": "https://raw.githubusercontent.com/trisanghy/open-iptv-pro/experiment/swift-native-macos/docs/swift-changelog/artifacts/46713492157-1/QA20-ROUNDS.tsv",
+    "complete": false
+  },
+  {
+    "kind": "build",
+    "version": "CI 46713445524",
+    "date": "2026-12-01T18:35:12.174897+00:00",
+    "sha": "5acce4ed82aeeeba09db7672e4792d45307d1c9e",
+    "title": "Build native và bằng chứng giao diện",
+    "status": "Build abandoned · công bố skipped · thiếu bằng chứng",
+    "changes": [
+      "Bản ghi bất biến theo workflow run và attempt."
+    ],
+    "tests": [
+      "Native job: abandoned; bước công bố: skipped."
+    ],
+    "gaps": [
+      "Ảnh cửa sổ chính không thay thế QA từng chức năng hoặc kiểm thử trên máy người dùng.",
+      "Không đánh dấu vòng hoàn tất nếu thiếu ảnh thật hoặc DMG đúng commit."
+    ],
+    "images": [],
+    "imageNote": "Không có ảnh đúng revision: build thất bại hoặc chưa có GUI trên runner.",
+    "ci": "https://github.com/trisanghy/open-iptv-pro/actions/runs/46713445524",
+    "complete": false
+  },
+  {
+    "kind": "round",
+    "version": "0.7 · binding fix",
+    "date": "2026-12-01T18:20:02Z",
+    "sha": "4e6954b26cd986a70f82de59c31e82254bd1883d",
+    "title": "Sửa binding âm lượng và tỷ lệ khung hình",
+    "status": "Đã commit · CI đang chờ",
+    "changes": [
+      "Dùng Binding trực tiếp vào PlayerController thay vì writable key path qua LibraryModel."
+    ],
+    "tests": [
+      "Chờ build SwiftUI và 40 ca × 20 lượt."
+    ],
+    "gaps": [
+      "Chưa có ảnh và DMG đúng commit."
+    ],
+    "images": [],
+    "imageNote": "Chờ ảnh thật đúng revision.",
+    "ci": "https://github.com/trisanghy/open-iptv-pro/actions/runs/46713492157"
+  },
+  {
+    "kind": "round",
+    "version": "0.7",
+    "date": "2026-12-01T18:19:45Z",
+    "sha": "5acce4ed82aeeeba09db7672e4792d45307d1c9e",
+    "title": "Dịch SVG và bố cục player Rust sang Swift native",
+    "status": "Đã commit · CI đang chờ",
+    "changes": [
+      "Dịch 41 glyph SVG gốc thành Path/Canvas Swift; gắn vào sidebar và cụm điều khiển hiện có.",
+      "Sidebar thu gọn 72, hàng 42, logo kênh 44, play 51; cụm player 65/59, EPG hai dòng, âm lượng, chọn nguồn chính/dự phòng.",
+      "Kích hoạt NSWindow đúng tiến trình trước khi chụp CI."
+    ],
+    "tests": [
+      "Chưa xác minh compile và ảnh."
+    ],
+    "gaps": [
+      "Cast/PiP và Live AI chưa port. Không xác nhận parity khi thiếu ảnh."
+    ],
+    "images": [],
+    "imageNote": "Chờ ảnh thật đúng revision.",
+    "ci": "https://github.com/trisanghy/open-iptv-pro/actions/runs/46713445524"
+  },
+  {
+    "kind": "build",
+    "version": "CI 46702902955",
+    "date": "2026-12-01T17:39:26.478341+00:00",
+    "sha": "400c33b2d2a7e360eb33efced1e45fe35e2a4814",
+    "title": "Build native và bằng chứng giao diện",
+    "status": "Build success · công bố skipped · thiếu bằng chứng",
+    "changes": [
+      "Bản ghi bất biến theo workflow run và attempt."
+    ],
+    "tests": [
+      "Native job: success; bước công bố: skipped."
+    ],
+    "gaps": [
+      "Ảnh cửa sổ chính không thay thế QA từng chức năng hoặc kiểm thử trên máy người dùng.",
+      "Không đánh dấu vòng hoàn tất nếu thiếu ảnh thật hoặc DMG đúng commit."
+    ],
+    "images": [],
+    "imageNote": "Không có ảnh cửa sổ thật hợp lệ (WindowServer và nội dung NSWindow đều thất bại).",
+    "ci": "https://github.com/trisanghy/open-iptv-pro/actions/runs/46702902955",
+    "dmg": "https://raw.githubusercontent.com/trisanghy/open-iptv-pro/experiment/swift-native-macos/docs/swift-changelog/artifacts/46702902955-1/OpenIPTVPro-SwiftLab-mac-arm64.dmg",
+    "dmgSha256": "2f39272c00f6a5f73f497272452c40896311e89e3c54b7966fd7e9233ac86f8f",
+    "checksum": "https://raw.githubusercontent.com/trisanghy/open-iptv-pro/experiment/swift-native-macos/docs/swift-changelog/artifacts/46702902955-1/SHA256SUMS-SWIFT.txt",
+    "qa": "https://raw.githubusercontent.com/trisanghy/open-iptv-pro/experiment/swift-native-macos/docs/swift-changelog/artifacts/46702902955-1/QA20-ROUNDS.tsv",
+    "complete": false
+  },
+  {
+    "kind": "build",
+    "version": "CI 46700106213",
+    "date": "2026-12-01T17:26:21.689700+00:00",
+    "sha": "8882d28261da1db320defdf53962954c6d8b5a78",
+    "title": "Build native và bằng chứng giao diện",
+    "status": "Build abandoned · công bố skipped · thiếu bằng chứng",
+    "changes": [
+      "Bản ghi bất biến theo workflow run và attempt."
+    ],
+    "tests": [
+      "Native job: abandoned; bước công bố: skipped."
+    ],
+    "gaps": [
+      "Ảnh cửa sổ chính không thay thế QA từng chức năng hoặc kiểm thử trên máy người dùng.",
+      "Không đánh dấu vòng hoàn tất nếu thiếu ảnh thật hoặc DMG đúng commit."
+    ],
+    "images": [],
+    "imageNote": "Không có ảnh đúng revision: build thất bại hoặc chưa có GUI trên runner.",
+    "ci": "https://github.com/trisanghy/open-iptv-pro/actions/runs/46700106213",
+    "complete": false
+  },
+  {
+    "kind": "round",
+    "version": "0.6",
+    "date": "2026-12-01T17:25:05Z",
+    "sha": "400c33b2d2a7e360eb33efced1e45fe35e2a4814",
+    "title": "Lưới kênh native và lưu bằng chứng từng phiên bản",
+    "status": "Đã commit · chưa có kết quả CI",
+    "changes": [
+      "Port browser dạng lưới/danh sách từ Rust: logo, nhóm, yêu thích, phân trang 20 kênh, lọc chung, sắp xếp và phát thật bằng LibraryModel.",
+      "Lưu DMG, SHA-256, QA 20 vòng và ảnh PNG theo run/attempt, kiểm tra SHA nguồn, không ghi đè hồ sơ cũ.",
+      "Chặn công bố DMG latest khi ảnh thật không hợp lệ; thêm phương pháp dự phòng lấy nội dung NSWindow từ ứng dụng chạy thật.",
+      "Trang changelog lấy catalog mới từ nhánh Swift và ghép ảnh, DMG theo đúng commit."
+    ],
+    "tests": [
+      "CI 46702902955 chưa hoàn thành."
+    ],
+    "gaps": [
+      "Chưa có bằng chứng ảnh thực tế hoặc DMG 0.6. Chưa xác nhận compile native; MultiView, Cast, Live AI vẫn thiếu."
+    ],
+    "images": [],
+    "imageNote": "Chờ ảnh của đúng revision 0.6; không dùng ảnh cũ.",
+    "ci": "https://github.com/trisanghy/open-iptv-pro/actions/runs/46702902955"
+  },
+  {
+    "kind": "round",
+    "version": "0.5",
+    "date": "2026-12-01T17:18:00Z",
+    "sha": "22d0b8f0c426f326e273da73002e2a31add84ecc",
+    "title": "Port giao diện Rust: sidebar độc lập, transport và công cụ nhanh",
+    "status": "Đã commit · CI chưa hoàn thành",
+    "changes": [
+      "Đối chiếu renderer/index.html và các CSS Rust v23.8.149: tách thanh điều hướng khỏi danh sách kênh, lưu trạng thái thu gọn, tôn trọng Reduce Motion.",
+      "Port bảng màu semantic, ô tìm kiếm, viền kênh chọn, cụm transport dưới video với Play 51 px, toolbar thích ứng độ rộng.",
+      "Thu gọn EPG, thêm công cụ nhanh dùng các hành động hiện có, tăng phiên bản bundle 0.5.0."
+    ],
+    "tests": [
+      "CI 46701884833 đã được tạo; 40 ca × 20 lượt theo workflow hiện hành, chưa có kết quả."
+    ],
+    "gaps": [
+      "Chưa có ảnh thật của 0.5; chưa xác nhận compile SwiftUI hoặc đánh giá tỷ lệ giao diện.",
+      "Chưa port đầy đủ browser lưới, MultiView, Cast/PiP, Live AI và các màn hình còn thiếu."
+    ],
+    "images": [],
+    "imageNote": "Chỉ chấp nhận ảnh cửa sổ thực tế từ build đúng commit, không dùng ảnh bản cũ.",
+    "ci": "https://github.com/trisanghy/open-iptv-pro/actions/runs/46701884833"
+  },
+  {
+    "kind": "round",
+    "version": "0.4",
+    "date": "2026-12-01T17:10:58Z",
+    "sha": "8882d28261da1db320defdf53962954c6d8b5a78",
+    "title": "Port trực tiếp module Rust: kiểm tra luồng, dữ liệu và bộ lọc ASR",
+    "status": "Đã commit · CI đang chờ",
+    "changes": [
+      "Dịch link_checker.rs sang Swift: GET, master/media HLS, segment mới nhất, phân biệt 404/410 với 403, 4 luồng và hủy kiểm tra.",
+      "Dịch primary_store.rs: giới hạn 64 MiB, lưu nguyên tử, giữ bản trước và phục hồi thư viện.",
+      "Dịch bộ lọc ASR asr_quality.rs; chưa nối Live Caption. Ẩn thanh AVPlayer khi chưa chọn kênh.",
+      "Thêm bảng ánh xạ 18 tệp Rust backend và 170 tệp renderer."
+    ],
+    "tests": [
+      "Bổ sung 7 bài test, cấu hình 40 × 20 lượt. Kết quả CI chưa có."
+    ],
+    "gaps": [
+      "Chưa port strict DNS pinning của safe_network.rs, toàn bộ AI, Timeshift, Cast và giao diện tương đương. HLS mã hóa chưa có bằng chứng media được đánh dấu chưa rõ."
+    ],
+    "images": [],
+    "imageNote": "Chờ ảnh thật đúng commit 0.4 trên macOS CI; không dùng ảnh cũ thay thế.",
+    "ci": "https://github.com/trisanghy/open-iptv-pro/actions/runs/46700106213"
+  },
+  {
+    "kind": "build",
+    "version": "CI 46697194422",
+    "date": "2026-12-01T17:07:01.904032+00:00",
+    "sha": "ace93ecc078b3dcdf77aafdf461ad34ecf425184",
+    "title": "Build native và bằng chứng giao diện",
+    "status": "Build success · công bố success",
+    "changes": [
+      "Bản ghi kết quả pipeline; xem vòng phát triển tương ứng theo commit."
+    ],
+    "tests": [
+      "Native job: success; bước công bố: success. Xem log CI để biết chi tiết số test."
+    ],
+    "gaps": [
+      "Ảnh cửa sổ chính không thay thế QA từng chức năng hoặc kiểm thử trên máy người dùng."
+    ],
+    "images": [],
+    "imageNote": "Ảnh trống/không đủ nội dung; chưa xác minh GUI.",
+    "ci": "https://github.com/trisanghy/open-iptv-pro/actions/runs/46697194422"
+  },
+  {
     "kind": "round",
     "version": "0.3",
     "date": "2026-12-01T16:48:45Z",
