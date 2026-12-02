@@ -1,6 +1,6 @@
 # TriSang — Public Projects Homepage (trisanghy.github.io)
 
-Open IPTV Pro: [Rust/Tauri Desktop và Electron Desktop — hai phiên bản chính ngang hàng](https://github.com/trisanghy/open-iptv-pro/blob/main/docs/DESKTOP_EDITIONS.md). Rust hiện Preview; Electron Stable. Không gọi bản Preview là Stable.
+Open IPTV Pro: [Rust/Tauri Desktop và Electron Desktop — hai phiên bản chính ngang hàng](https://github.com/trisanghy/open-iptv-pro/blob/main/docs/DESKTOP_EDITIONS.md). Trạng thái và file Stable lấy từ Releases Latest; không gọi bản Preview là Stable.
 
 
 Trang này là **trang giới thiệu các dự án công khai**, không phải trình phát IPTV. Các địa chỉ chính:
@@ -10,6 +10,76 @@ Trang này là **trang giới thiệu các dự án công khai**, không phải 
 - Hướng dẫn: https://trisanghy.github.io/open-iptv-pro/huong-dan.html
 - Mã nguồn: https://github.com/trisanghy/open-iptv-pro/tree/web/online
 - Bộ cài: https://github.com/trisanghy/open-iptv-pro/releases/latest
+
+## Cài đặt/cập nhật ứng dụng — một lệnh
+
+Không cần công cụ ngoài hệ điều hành. Thoát ứng dụng trước khi cập nhật. Script tải Stable đã công bố, kiểm tra SHA-256, cài, tạo shortcut Desktop và mở ứng dụng. Quyền macOS và UAC cần xác nhận thủ công; nếu chưa có asset Stable tương ứng, lệnh dừng.
+
+### Open Clipboard Pro
+
+**macOS Terminal**
+
+```bash
+/bin/bash -c 'set -e; p=$(mktemp); trap "rm -f \"$p\"" EXIT; curl -fsSL https://raw.githubusercontent.com/trisanghy/open-clipboard-pro/main/install/macos.sh -o "$p"; /bin/bash "$p"'
+```
+
+**Windows CMD / PowerShell**
+
+```bat
+powershell.exe -NoProfile -Command "& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/trisanghy/open-clipboard-pro/main/install/windows.ps1').Content))"
+```
+
+[Stable Releases](https://github.com/trisanghy/open-clipboard-pro/releases/latest)
+
+### Open Awake
+
+**macOS Terminal**
+
+```bash
+/bin/bash -c 'set -e; p=$(mktemp); trap "rm -f \"$p\"" EXIT; curl -fsSL https://raw.githubusercontent.com/trisanghy/keep-screen-on-apps-schedule/main/scripts/INSTALL_MAC_STABLE.sh -o "$p"; /bin/bash "$p"'
+```
+
+**Windows CMD / PowerShell**
+
+```bat
+powershell.exe -NoProfile -Command "& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/trisanghy/keep-screen-on-apps-schedule/main/scripts/INSTALL_WINDOWS_STABLE.ps1').Content))"
+```
+
+[Stable Releases](https://github.com/trisanghy/keep-screen-on-apps-schedule/releases/latest)
+
+### Open IPTV Pro — Electron
+
+**macOS Terminal**
+
+```bash
+/bin/bash -c 'set -e; p=$(mktemp); trap "rm -f \"$p\"" EXIT; curl -fsSL https://raw.githubusercontent.com/trisanghy/open-iptv-pro/main/scripts/install-mac-stable.sh -o "$p"; /bin/bash "$p" electron'
+```
+
+**Windows CMD / PowerShell**
+
+```bat
+powershell.exe -NoProfile -Command "& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/trisanghy/open-iptv-pro/main/scripts/install-windows-stable.ps1').Content)) -Edition electron"
+```
+
+[Stable Releases](https://github.com/trisanghy/open-iptv-pro/releases/latest)
+
+### Open IPTV Pro — Rust/Tauri
+
+**macOS Terminal**
+
+```bash
+/bin/bash -c 'set -e; p=$(mktemp); trap "rm -f \"$p\"" EXIT; curl -fsSL https://raw.githubusercontent.com/trisanghy/open-iptv-pro/main/scripts/install-mac-stable.sh -o "$p"; /bin/bash "$p" rust'
+```
+
+**Windows CMD / PowerShell**
+
+```bat
+powershell.exe -NoProfile -Command "& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/trisanghy/open-iptv-pro/main/scripts/install-windows-stable.ps1').Content)) -Edition rust"
+```
+
+[Stable Releases](https://github.com/trisanghy/open-iptv-pro/releases/latest)
+
+**Web:** [Open IPTV Pro](https://trisanghy.github.io/open-iptv-pro/) không cần cài đặt. IPTV Studio và Tizen chưa có bộ cài Stable độc lập; không đưa lại hai repo đã loại khỏi danh mục công khai.
 
 ## Một nguồn mã duy nhất
 
