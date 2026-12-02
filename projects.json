@@ -6,21 +6,24 @@
       "description": "Free, open-source native clipboard manager for macOS and Windows. Advanced clipboard history, customizable shortcuts, pinned items and floating notes.",
       "branch": "main",
       "stable": null,
-      "preview": null,
+      "preview": {
+        "tag": "v0.2.7-rc.1",
+        "date": "2026-12-02"
+      },
       "commits": [
         {
-          "sha": "fec88691b7ab126a6bc9f2450c93f864194bc590",
-          "subject": "fix: enable paste audio by default and reinforce Vietnamese locale",
+          "sha": "ec60cf4b19146741f83943df0cc8acb0f0df6749",
+          "subject": "fix: migrate legacy English UI preference to Vietnamese once",
           "date": "2026-12-02"
         },
         {
-          "sha": "08b482d935bdc55f20276fac9c17cb79ec39bff9",
-          "subject": "docs: explain macOS Accessibility reauthorization after updates",
+          "sha": "fa6044b3a6d7ec6cf6564e0b64ef7090eec7ec29",
+          "subject": "Refresh README screenshots for v0.2.7 RC 1",
           "date": "2026-12-02"
         },
         {
-          "sha": "c4335aaea42ace2924501514c5fc1b4e5c854554",
-          "subject": "docs: explain macOS Accessibility reauthorization after updates",
+          "sha": "2225871d6dd3a04e45ff6f68b041b30e8e4e60b6",
+          "subject": "docs: make Vietnamese the default GitHub README and preserve English translation",
           "date": "2026-12-02"
         }
       ]
@@ -39,6 +42,11 @@
       },
       "commits": [
         {
+          "sha": "ccc0121d81ff8ed416e141a9057c142c4e9d1f4d",
+          "subject": "fix: default existing English installations to Vietnamese once on macOS and Windows",
+          "date": "2026-12-02"
+        },
+        {
           "sha": "f621fc372d2dc2b9b0d32d8bf1750ac83ec4ecc1",
           "subject": "Stable 2.0.1: organize macOS power settings into a readable battery/AC matrix",
           "date": "2026-12-02"
@@ -46,11 +54,6 @@
         {
           "sha": "bd1d5922c9fc0eb4a244b43ad215a6fd2ac7786a",
           "subject": "docs: include verified Stable feature screenshots in English and Chinese README [skip ci]",
-          "date": "2026-12-01"
-        },
-        {
-          "sha": "787b0162ee166184ff1a64c967eced0195e4b606",
-          "subject": "Refresh multilingual README and published Stable/Legacy release notes with verified downloads and test reports",
           "date": "2026-12-01"
         }
       ]
@@ -63,7 +66,10 @@
         "tag": "v4.23.76",
         "date": "2026-11-21"
       },
-      "preview": null,
+      "preview": {
+        "tag": "rust-lab-mac-portable-46820952639-1",
+        "date": "2026-12-02"
+      },
       "commits": [
         {
           "sha": "29db5e55d84a694843c6cd6ecdf89c5474e20dac",
