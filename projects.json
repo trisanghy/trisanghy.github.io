@@ -15,6 +15,11 @@
       },
       "commits": [
         {
+          "sha": "32838ccffd50df6d6b0992b1d598a858587fd1dd",
+          "subject": "Add macOS version picker and verified DMG update handoff",
+          "date": "2026-12-02"
+        },
+        {
           "sha": "cfc52657eebc340252d7d3875f88b3e1ea8503f6",
           "subject": "Add reusable persistent paste queues and opt-in Cmd+V mode on macOS",
           "date": "2026-12-02"
@@ -22,11 +27,6 @@
         {
           "sha": "b62f22581f275533821d049680761a7a375a93e1",
           "subject": "Fix macOS login launch to run quietly in background",
-          "date": "2026-12-02"
-        },
-        {
-          "sha": "3940224fb0d721e60300301e1738f0acdc30fd89",
-          "subject": "fix(installer): distinguish GitHub API rate-limit failures and support authenticated CI metadata requests",
           "date": "2026-12-02"
         }
       ]
