@@ -1,0 +1,80 @@
+name: Audit published Stable installers
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/stable-audit.yml','tools/stable_audit.py']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: stable-install-audit
+  cancel-in-progress: false
+jobs:
+  assets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        repo: [open-iptv-pro, open-clipboard-pro, keep-screen-on-apps-schedule]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download actual published Stable assets and verify checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/stable_audit.py "${{ matrix.repo }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stable-assets-${{ matrix.repo }}
+          path: audit.json
+          if-no-files-found: warn
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - repo: open-iptv-pro
+            script: scripts/install-mac-stable.sh
+            app: Open IPTV Pro.app
+            bundle: org.openiptvpro.desktop
+          - repo: open-clipboard-pro
+            script: install/macos.sh
+            app: Open Clipboard Pro.app
+            bundle: com.openclipboardpro.mac
+          - repo: keep-screen-on-apps-schedule
+            script: scripts/INSTALL_MAC_STABLE.sh
+            app: Keep Screen On - Apps Schedule.app
+            bundle: io.github.trisanghy.keepscreenon
+    steps:
+      - name: Run official installer on clean macOS runner
+        shell: bash
+        env:
+          REPO: ${{ matrix.repo }}
+          SCRIPT: ${{ matrix.script }}
+          APP: ${{ matrix.app }}
+          BUNDLE: ${{ matrix.bundle }}
+        run: |
+          set -Eeuo pipefail
+          curl -fsSL --retry 3 "https://raw.githubusercontent.com/trisanghy/$REPO/main/$SCRIPT" -o "$RUNNER_TEMP/install.sh"
+          bash -n "$RUNNER_TEMP/install.sh"
+          /bin/bash "$RUNNER_TEMP/install.sh"
+          if [[ -d "/Applications/$APP" ]]; then installed="/Applications/$APP"
+          elif [[ -d "$HOME/Applications/$APP" ]]; then installed="$HOME/Applications/$APP"
+          else echo 'Installed bundle not found'; exit 1; fi
+          [[ ! -d "/Applications/$APP" || ! -d "$HOME/Applications/$APP" ]]
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$installed/Contents/Info.plist")" = "$BUNDLE"
+          codesign --verify --deep --strict "$installed"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$installed/Contents/Info.plist"
+          /usr/bin/open "$installed"
+          for i in $(seq 1 20); do
+            if /usr/bin/osascript -l JavaScript -e "ObjC.import('AppKit'); $.NSRunningApplication.runningApplicationsWithBundleIdentifier('$BUNDLE').count" | grep -Eq '^[1-9][0-9]*$'; then
+              echo "PASS installed application running"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo 'Installed application did not remain running'
+          exit 1
