@@ -15,6 +15,11 @@
       },
       "commits": [
         {
+          "sha": "f4c02bb0d70fd0f8a7d7384334f3b6e64c1c1094",
+          "subject": "docs: append Terminal installation guide to existing Stable release notes only",
+          "date": "2026-12-02"
+        },
+        {
           "sha": "03bad6480f84a7e491bb9e471fd3d0309ac544aa",
           "subject": "docs: refresh eight READMEs for published v0.2.7 Stable [skip ci]",
           "date": "2026-12-02"
@@ -22,11 +27,6 @@
         {
           "sha": "4cfff0480d31e0c7b5d9bbf5d3a5ac5d3504e5cf",
           "subject": "release: publish verified v0.2.7 Stable packages without overwriting RC",
-          "date": "2026-12-02"
-        },
-        {
-          "sha": "6c4a8aace471c859bedb714fc5e6f7416620d079",
-          "subject": "fix(macOS): restore fast single-paste large mixed batches and reusable clipboard",
           "date": "2026-12-02"
         }
       ]
@@ -45,6 +45,11 @@
       },
       "commits": [
         {
+          "sha": "e2b1afa68cc2ea013a3c442d3c7f5a9ef9171900",
+          "subject": "docs: append Terminal installation guide to existing Stable release notes only",
+          "date": "2026-12-02"
+        },
+        {
           "sha": "9b33bbc0ffdb808fd76552a091aac19f23fb25dd",
           "subject": "Retry transient macOS DiskImages resource busy and verify DMG integrity",
           "date": "2026-12-02"
@@ -53,17 +58,12 @@
           "sha": "c86e8ce5dbfc708c12834f5c816587826646a038",
           "subject": "docs: update VI EN ZH READMEs for immutable Stable v2.0.1 [skip ci]",
           "date": "2026-12-02"
-        },
-        {
-          "sha": "852c9ce67e641b3b0a79d775394d66b0a6823fc9",
-          "subject": "Fix native scheduler test language fixtures and trigger CI for test changes",
-          "date": "2026-12-02"
         }
       ]
     },
     {
       "name": "open-iptv-pro",
-      "description": "Open-source IPTV/M3U player with two equal primary desktop editions: Rust/Tauri (lightweight system WebView) and Electron (bundled Chromium). Rust Preview; Electron Stable.",
+      "description": "Open IPTV Pro — A powerful, beautifully designed IPTV player for Windows & macOS. Enjoy smarter streaming, seamless playback, intuitive channel management, EPG, FFmpeg, Timeshift, DVR, MultiView, AirPlay & more.",
       "branch": "main",
       "stable": {
         "tag": "v4.23.76",
@@ -75,19 +75,19 @@
       },
       "commits": [
         {
-          "sha": "f37ea3acae5fc1af1ab6ee880270bb6819e7e427",
-          "subject": "install: add latest verified Stable macOS installer and README command",
+          "sha": "8b22523883ab37353f11bf7fb2aa805e242a7816",
+          "subject": "docs: promote Rust/Tauri to primary desktop edition alongside Electron",
           "date": "2026-12-02"
         },
         {
-          "sha": "29db5e55d84a694843c6cd6ecdf89c5474e20dac",
-          "subject": "ci(main): stop archived publish-portfolio-v42370.yml from triggering on push",
-          "date": "2026-11-23"
+          "sha": "382478b3c56c2e3ebde3a59b7131e028705712b2",
+          "subject": "docs: append Terminal installation guide to existing Stable release notes only",
+          "date": "2026-12-02"
         },
         {
-          "sha": "81fd550b62503f8424a8cfebc1c5092cbcdda762",
-          "subject": "ci(main): stop archived finalize-v42370-verified-assets.yml from triggering on push",
-          "date": "2026-11-23"
+          "sha": "f37ea3acae5fc1af1ab6ee880270bb6819e7e427",
+          "subject": "install: add latest verified Stable macOS installer and README command",
+          "date": "2026-12-02"
         }
       ]
     }
