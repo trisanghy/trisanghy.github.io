@@ -38,7 +38,21 @@ MAC_INSTALL_COMMANDS = {
     "open-clipboard-pro": "/bin/bash -c 'set -e; p=$(mktemp); trap \"rm -f \\\"$p\\\"\" EXIT; curl -fsSL https://raw.githubusercontent.com/trisanghy/open-clipboard-pro/main/install/macos.sh -o \"$p\"; chmod u+x \"$p\"; /bin/bash \"$p\"'",
     "keep-screen-on-apps-schedule": "/bin/bash -c 'set -e; p=$(mktemp); trap \"rm -f \\\"$p\\\"\" EXIT; curl -fsSL https://raw.githubusercontent.com/trisanghy/keep-screen-on-apps-schedule/main/scripts/INSTALL_MAC_STABLE.sh -o \"$p\"; chmod u+x \"$p\"; /bin/bash \"$p\"'"
 }
+WINDOWS_INSTALL_COMMANDS = {
+    "open-iptv-pro": "powershell.exe -NoProfile -Command \"& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/trisanghy/open-iptv-pro/main/scripts/install-windows-stable.ps1').Content)) -Edition electron\"",
+    "open-clipboard-pro": "powershell.exe -NoProfile -Command \"& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/trisanghy/open-clipboard-pro/main/install/windows.ps1').Content))\"",
+    "keep-screen-on-apps-schedule": "powershell.exe -NoProfile -Command \"& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/trisanghy/keep-screen-on-apps-schedule/main/scripts/INSTALL_WINDOWS_STABLE.ps1').Content))\""
+}
+RUST_WINDOWS_COMMAND = "powershell.exe -NoProfile -Command \"& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/trisanghy/open-iptv-pro/main/scripts/install-windows-stable.ps1').Content)) -Edition rust\""
 TERMINAL_LABELS = {
+    "Cài / cập nhật Windows bằng CMD / PowerShell": "Install / update Windows via CMD / PowerShell",
+    "Thoát ứng dụng cũ, mở CMD hoặc PowerShell, dán lệnh rồi nhấn Enter.": "Quit the old app, open CMD or PowerShell, paste the command and press Enter.",
+    "Tạo shortcut Desktop, mở ứng dụng; xác nhận UAC nếu được hỏi. Không cần cài thêm công cụ.": "Creates a desktop shortcut and launches; approve UAC if prompted. No extra tools required.",
+    "Electron — Windows": "Electron — Windows",
+    "Rust/Tauri — Windows": "Rust/Tauri — Windows",
+    "Rust/Tauri — macOS": "Rust/Tauri — macOS",
+    "Electron — macOS": "Electron — macOS",
+    "Rust chỉ cài được khi có bộ cài Stable tương ứng.": "Rust requires a published Stable installer.",
     "Cài / cập nhật Mac bằng Terminal": "Install / update Mac via Terminal",
     "Sao chép lệnh": "Copy command",
     "Thoát ứng dụng cũ, mở Terminal, dán lệnh rồi nhấn Enter.": "Quit the old app, open Terminal, paste the command and press Enter.",
@@ -46,7 +60,7 @@ TERMINAL_LABELS = {
     "Quyền Trợ năng hoặc Giám sát đầu vào phải được xác nhận trong Cài đặt hệ thống.": "Accessibility or Input Monitoring permission must be approved in System Settings."
 }
 TERMINAL_STYLE = ".project-terminal{border-top:1px solid var(--border);padding-top:10px;min-width:0}.project-terminal summary{cursor:pointer;font-weight:650;font-size:13px;color:#ddd3ff}.project-terminal code{display:block;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;padding:10px;margin:9px 0;background:#0d1322;border:1px solid var(--border);border-radius:8px;font-size:11px}.project-terminal p{font-size:12px;line-height:1.5;margin:7px 0;color:var(--muted)}.project-terminal .btn{font:inherit;font-size:12px;cursor:pointer;min-height:44px;padding:8px 12px}.project-terminal-output{font-size:12px;margin-left:8px}"
-TERMINAL_COPY = "<script id=\"project-terminal-copy\">\ndocument.addEventListener('click',async function(e){\n const b=e.target.closest('button[data-project-terminal-copy]');if(!b)return;\n const panel=b.closest('.project-terminal'),code=panel.querySelector('code'),status=panel.querySelector('.project-terminal-output');\n try{\n  if(navigator.clipboard && window.isSecureContext){try{await navigator.clipboard.writeText(code.textContent)}catch(err){fallback()}}else{fallback()}\n  status.textContent='✓';status.setAttribute('aria-label','Copied');\n }catch(err){const r=document.createRange();r.selectNodeContents(code);const s=window.getSelection();s.removeAllRanges();s.addRange(r);status.textContent='⌘C / Ctrl+C'}\n function fallback(){const a=document.createElement('textarea');a.value=code.textContent;a.style.position='fixed';a.style.opacity='0';document.body.append(a);a.select();try{if(!document.execCommand('copy'))throw Error('copy unavailable')}finally{a.remove()}}\n});\n</script>"
+TERMINAL_COPY = "<script id=\"project-terminal-copy\">\ndocument.addEventListener('click',async function(e){\n const b=e.target.closest('button[data-project-terminal-copy]');if(!b)return;\n const panel=b.closest('.project-command'),code=panel.querySelector('code'),status=panel.querySelector('.project-terminal-output');\n try{\n  if(navigator.clipboard && window.isSecureContext){try{await navigator.clipboard.writeText(code.textContent)}catch(err){fallback()}}else{fallback()}\n  status.textContent='✓';status.setAttribute('aria-label','Copied');\n }catch(err){const r=document.createRange();r.selectNodeContents(code);const s=window.getSelection();s.removeAllRanges();s.addRange(r);status.textContent='⌘C / Ctrl+C'}\n function fallback(){const a=document.createElement('textarea');a.value=code.textContent;a.style.position='fixed';a.style.opacity='0';document.body.append(a);a.select();try{if(!document.execCommand('copy'))throw Error('copy unavailable')}finally{a.remove()}}\n});\n</script>"
 
 ICONS = {
     "clipboard": '<rect x="5" y="5" width="14" height="16" rx="2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M8 11h8M8 15h8"/>',
@@ -161,11 +175,31 @@ def collect():
 def esc(value):
     return html.escape(str(value), quote=True)
 
+def command_box(command, label=""):
+    title = f'<p><strong>{esc(label)}</strong></p>' if label else ""
+    return f'<div class="project-command">{title}<code>{esc(command)}</code><button class="btn" type="button" data-project-terminal-copy>Sao chép lệnh</button><span class="project-terminal-output" aria-live="polite"></span></div>'
+
 def terminal_panel(name):
-    command = MAC_INSTALL_COMMANDS.get(name)
-    if not command:
+    mac = MAC_INSTALL_COMMANDS.get(name)
+    win = WINDOWS_INSTALL_COMMANDS.get(name)
+    if not mac or not win:
         return ""
-    return f'<details class="project-terminal"><summary>Cài / cập nhật Mac bằng Terminal</summary><p>Thoát ứng dụng cũ, mở Terminal, dán lệnh rồi nhấn Enter.</p><code>{esc(command)}</code><button class="btn" type="button" data-project-terminal-copy>Sao chép lệnh</button><span class="project-terminal-output" aria-live="polite"></span><p>Tự tải Stable mới nhất, xác minh SHA-256, cài và mở ứng dụng.</p><p>Quyền Trợ năng hoặc Giám sát đầu vào phải được xác nhận trong Cài đặt hệ thống.</p></details>'
+    mac_commands = command_box(mac, "Electron — macOS" if name == "open-iptv-pro" else "")
+    win_commands = command_box(win, "Electron — Windows" if name == "open-iptv-pro" else "")
+    rust_note = ""
+    if name == "open-iptv-pro":
+        mac_commands += command_box(mac[:-1] + " rust'", "Rust/Tauri — macOS")
+        win_commands += command_box(RUST_WINDOWS_COMMAND, "Rust/Tauri — Windows")
+        rust_note = "<p>Rust chỉ cài được khi có bộ cài Stable tương ứng.</p>"
+    return (f'<details class="project-terminal"><summary>Cài / cập nhật Mac bằng Terminal</summary>'
+            f'<p>Thoát ứng dụng cũ, mở Terminal, dán lệnh rồi nhấn Enter.</p>{mac_commands}'
+            f'<p>Tự tải Stable mới nhất, xác minh SHA-256, cài và mở ứng dụng.</p>'
+            f'<p>Quyền Trợ năng hoặc Giám sát đầu vào phải được xác nhận trong Cài đặt hệ thống.</p>{rust_note}</details>'
+            f'<details class="project-terminal"><summary>Cài / cập nhật Windows bằng CMD / PowerShell</summary>'
+            f'<p>Thoát ứng dụng cũ, mở CMD hoặc PowerShell, dán lệnh rồi nhấn Enter.</p>{win_commands}'
+            f'<p>Tự tải Stable mới nhất, xác minh SHA-256, cài và mở ứng dụng.</p>'
+            f'<p>Tạo shortcut Desktop, mở ứng dụng; xác nhận UAC nếu được hỏi. Không cần cài thêm công cụ.</p>{rust_note}</details>')
+
 
 def render(source, rows):
     if 'id="du-an"' in source:
@@ -265,6 +299,15 @@ def test():
     assert all("/" + name not in result for name in EXCLUDED)
     assert "data-project-terminal-copy" in result and "install/macos.sh" in result
     assert "INSTALL_MAC_STABLE.sh" not in result
+    assert "INSTALL_WINDOWS_STABLE.ps1" not in result
+    assert "install/windows.ps1" in result and "scripts/install-windows-stable.ps1" in result
+    assert "-Edition electron" in result and "-Edition rust" in result
+    assert result.count("data-project-terminal-copy>") == 6
+    assert result.count('class="project-command"') == 6
+    assert "Cài / cập nhật Windows bằng CMD / PowerShell" in result
+    awake = terminal_panel("keep-screen-on-apps-schedule")
+    assert "INSTALL_WINDOWS_STABLE.ps1" in awake and "INSTALL_MAC_STABLE.sh" in awake
+    assert terminal_panel("new-project") == ""
     assert "scripts/install-mac-stable.sh" in result
     assert result.count('id="du-an"') == 1 and result.count('href="#du-an"') == 2
     assert "/releases/tag/v1.2.3" in result and "/releases/tag/beta" not in result
