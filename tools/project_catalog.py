@@ -28,8 +28,8 @@ KNOWN = {
         "Keep the screen awake and schedule app launches, closures, sleep, shutdown or restart. Native Swift/Go, no Electron.",
         "clock", None),
     "open-iptv-pro": ("Open IPTV Pro", "Web · macOS · Windows · Mobile",
-        "Trình phát IPTV/M3U mã nguồn mở, quản lý nguồn, EPG và kênh yêu thích. Các nhánh native, mobile và nghiên cứu được phát triển riêng.",
-        "Open-source IPTV/M3U player with source management, EPG and favorites. Native, mobile and research branches develop separately.",
+        "Trình phát IPTV/M3U mã nguồn mở với hai bản Desktop chính ngang hàng: Rust/Tauri (gọn nhẹ, WebView hệ thống) và Electron (Chromium tích hợp).",
+        "Open-source IPTV/M3U player with two equal primary desktop editions: Rust/Tauri (lightweight system WebView) and Electron (bundled Chromium).",
         "tv", "https://trisanghy.github.io/open-iptv-pro/"),
 }
 ORDER = list(KNOWN)

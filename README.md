@@ -1,5 +1,8 @@
 # TriSang — Public Projects Homepage (trisanghy.github.io)
 
+Open IPTV Pro: [Rust/Tauri Desktop và Electron Desktop — hai phiên bản chính ngang hàng](https://github.com/trisanghy/open-iptv-pro/blob/main/docs/DESKTOP_EDITIONS.md). Rust hiện Preview; Electron Stable. Không gọi bản Preview là Stable.
+
+
 Trang này là **trang giới thiệu các dự án công khai**, không phải trình phát IPTV. Các địa chỉ chính:
 
 - Trang chủ: https://trisanghy.github.io/

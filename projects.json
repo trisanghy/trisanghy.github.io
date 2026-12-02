@@ -63,7 +63,7 @@
     },
     {
       "name": "open-iptv-pro",
-      "description": "Open IPTV Pro — A powerful, beautifully designed IPTV player for Windows & macOS. Enjoy smarter streaming, seamless playback, intuitive channel management, EPG, FFmpeg, Timeshift, DVR, MultiView, AirPlay & more.",
+      "description": "Open-source IPTV/M3U player with two equal primary desktop editions: Rust/Tauri (lightweight system WebView) and Electron (bundled Chromium). Rust Preview; Electron Stable.",
       "branch": "main",
       "stable": {
         "tag": "v4.23.76",
