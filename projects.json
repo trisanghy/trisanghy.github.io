@@ -15,6 +15,11 @@
       },
       "commits": [
         {
+          "sha": "59a1bfbce90752064b9da342ccc7b1e5102de008",
+          "subject": "fix(installer): update existing Mac app in place, prevent duplicate installations and preserve rollback",
+          "date": "2026-12-02"
+        },
+        {
           "sha": "f4c02bb0d70fd0f8a7d7384334f3b6e64c1c1094",
           "subject": "docs: append Terminal installation guide to existing Stable release notes only",
           "date": "2026-12-02"
@@ -22,11 +27,6 @@
         {
           "sha": "03bad6480f84a7e491bb9e471fd3d0309ac544aa",
           "subject": "docs: refresh eight READMEs for published v0.2.7 Stable [skip ci]",
-          "date": "2026-12-02"
-        },
-        {
-          "sha": "4cfff0480d31e0c7b5d9bbf5d3a5ac5d3504e5cf",
-          "subject": "release: publish verified v0.2.7 Stable packages without overwriting RC",
           "date": "2026-12-02"
         }
       ]
@@ -45,6 +45,11 @@
       },
       "commits": [
         {
+          "sha": "4a9dc6f211a876280787972c63edc8d41dccd373",
+          "subject": "fix(macOS): localize scheduler and shutdown dates to selected language; add regression test",
+          "date": "2026-12-02"
+        },
+        {
           "sha": "e2b1afa68cc2ea013a3c442d3c7f5a9ef9171900",
           "subject": "docs: append Terminal installation guide to existing Stable release notes only",
           "date": "2026-12-02"
@@ -52,11 +57,6 @@
         {
           "sha": "9b33bbc0ffdb808fd76552a091aac19f23fb25dd",
           "subject": "Retry transient macOS DiskImages resource busy and verify DMG integrity",
-          "date": "2026-12-02"
-        },
-        {
-          "sha": "c86e8ce5dbfc708c12834f5c816587826646a038",
-          "subject": "docs: update VI EN ZH READMEs for immutable Stable v2.0.1 [skip ci]",
           "date": "2026-12-02"
         }
       ]
@@ -70,23 +70,23 @@
         "date": "2026-11-21"
       },
       "preview": {
-        "tag": "rust-lab-mac-portable-46820952639-1",
+        "tag": "rust-lab-mac-portable-46888465610-1",
         "date": "2026-12-02"
       },
       "commits": [
         {
-          "sha": "8b22523883ab37353f11bf7fb2aa805e242a7816",
-          "subject": "docs: promote Rust/Tauri to primary desktop edition alongside Electron",
+          "sha": "8afca4219426ef12b08ea4ad85c055774905cd13",
+          "subject": "ci: verify corrected Rust checkout and require non-skipped FFmpeg regression before dual Stable",
           "date": "2026-12-02"
         },
         {
-          "sha": "382478b3c56c2e3ebde3a59b7131e028705712b2",
-          "subject": "docs: append Terminal installation guide to existing Stable release notes only",
+          "sha": "28034bd41543c6ccc02a8df05c446b5d52a8ff2a",
+          "subject": "ci(stable): pin Rust 23.8.154 with corrected real FFmpeg HLS integration",
           "date": "2026-12-02"
         },
         {
-          "sha": "f37ea3acae5fc1af1ab6ee880270bb6819e7e427",
-          "subject": "install: add latest verified Stable macOS installer and README command",
+          "sha": "e642e61484f88c722479c5e4e4ac7514da6c2838",
+          "subject": "ci(main): gate coordinated Rust/Tauri and Electron Stable on full tests and verified installers",
           "date": "2026-12-02"
         }
       ]

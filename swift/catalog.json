@@ -1,6 +1,61 @@
 [
   {
     "kind": "build",
+    "version": "CI 46888029384",
+    "date": "2026-12-02T13:10:53.698617+00:00",
+    "sha": "b2df58a839cadf3352d0e9122fc99f4a0d0235fe",
+    "title": "Build native và bằng chứng giao diện",
+    "status": "Build success · công bố skipped",
+    "changes": [
+      "Bản ghi bất biến theo workflow run và attempt."
+    ],
+    "tests": [
+      "Native job: success; bước công bố: skipped."
+    ],
+    "gaps": [
+      "Ảnh cửa sổ chính không thay thế QA từng chức năng hoặc kiểm thử trên máy người dùng."
+    ],
+    "images": [
+      {
+        "path": "screenshots/46888029384-1/home-real.png",
+        "sha256": "da8f11a0e37f52b662a5cfee6c9a43ff76468235361d93dfde2c1f50d078d142",
+        "caption": "Cửa sổ chính · WindowServer · macOS Apple Silicon CI · b2df58a839ca · 2026-12-02T13:10:24Z"
+      }
+    ],
+    "imageNote": "Đã chụp giao diện thật đúng revision bằng WindowServer; chưa kiểm chứng từng chức năng.",
+    "ci": "https://github.com/trisanghy/open-iptv-pro/actions/runs/46888029384",
+    "dmg": "https://raw.githubusercontent.com/trisanghy/open-iptv-pro/experiment/swift-native-macos/docs/swift-changelog/artifacts/46888029384-1/OpenIPTVPro-SwiftLab-mac-arm64.dmg",
+    "dmgSha256": "1bbc9c3b80a67d2ba798bbc88b33bbd840fb4fef032efd92c49d39a949bde996",
+    "checksum": "https://raw.githubusercontent.com/trisanghy/open-iptv-pro/experiment/swift-native-macos/docs/swift-changelog/artifacts/46888029384-1/SHA256SUMS-SWIFT.txt",
+    "qa": "https://raw.githubusercontent.com/trisanghy/open-iptv-pro/experiment/swift-native-macos/docs/swift-changelog/artifacts/46888029384-1/QA20-ROUNDS.tsv",
+    "complete": true
+  },
+  {
+    "kind": "round",
+    "version": "0.14",
+    "date": "2026-12-02T13:06:09Z",
+    "sha": "f27fc2febdbc6bf9224b94a8972c1a0a2c982802",
+    "title": "Port vòng đời chống sleep và sửa lỗi phát luồng / checksum",
+    "status": "Commit nguồn · chờ native CI",
+    "changes": [
+      "Đối chiếu Rust 11eccd2ae6d1bb588d168c6b6e665d7f627a6519: kiểm tra nguồn, trạng thái sẵn sàng, ý định phát, kết thúc và trạng thái phát thực; đồng bộ chống idle sleep mỗi giây.",
+      "Giải phóng caffeinate khi pause, đổi nguồn, kết thúc, dừng, chuyển relay; xử lý callback kết thúc đúng AVPlayerItem.",
+      "Sửa link không hợp lệ còn phát video cũ; loại bỏ ý định phát bị ghi đè bởi callback đệm; xử lý phát lại video đã kết thúc.",
+      "Launcher chỉ lấy build CI đủ bằng chứng, kiểm tra checksum catalog khớp file SHA256 trước khi mở DMG."
+    ],
+    "tests": [
+      "Kiểm tra tĩnh số ca XCTest: 62, gồm 2 ca mới. Chưa chạy native 0.14; CI 0.13 thành công."
+    ],
+    "gaps": [
+      "Chưa xác minh caffeinate bằng pmset và màn hình Mac thật; chưa có ảnh hoặc DMG 0.14.",
+      "AI, cloud, Cast, GUI và QA end-to-end còn thiếu."
+    ],
+    "images": [],
+    "imageNote": "Chưa có ảnh đúng revision 0.14; không dùng ảnh 0.13 thay thế.",
+    "ci": "https://github.com/trisanghy/open-iptv-pro/actions?query=branch%3Aexperiment%2Fswift-native-macos"
+  },
+  {
+    "kind": "build",
     "version": "CI 46827047120",
     "date": "2026-12-02T06:49:03.687728+00:00",
     "sha": "c0186d1de9fc6a8ab1b2102de46c01c972dcf291",
