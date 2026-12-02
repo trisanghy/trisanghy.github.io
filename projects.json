@@ -5,7 +5,10 @@
       "name": "open-clipboard-pro",
       "description": "Free, open-source native clipboard manager for macOS and Windows. Advanced clipboard history, customizable shortcuts, pinned items and floating notes.",
       "branch": "main",
-      "stable": null,
+      "stable": {
+        "tag": "v0.2.7",
+        "date": "2026-12-02"
+      },
       "preview": {
         "tag": "v0.2.7-rc.1",
         "date": "2026-12-02"
@@ -85,49 +88,6 @@
           "sha": "5381bef45c11baafe3211b575d9aac04c8178010",
           "subject": "ci(main): stop archived publish-portfolio-v42369.yml from triggering on push",
           "date": "2026-11-23"
-        }
-      ]
-    },
-    {
-      "name": "iptv-studio",
-      "description": "IPTV Studio 5.2 & Lite: gop M3U, kiem tra HLS/stream nhieu vong, chay nen Mac Windows Linux",
-      "branch": "main",
-      "stable": null,
-      "preview": null,
-      "commits": [
-        {
-          "sha": "cbab50cfa68818dfc84457be6d7c4175e61817e8",
-          "subject": "docs: license source as MIT and update public README",
-          "date": "2026-11-07"
-        },
-        {
-          "sha": "5f58ae655615017869c052920b4ce8e258d2e897",
-          "subject": "Initial source: IPTV Studio 5.2 + Lite 5.2",
-          "date": "2026-11-07"
-        }
-      ]
-    },
-    {
-      "name": "open-iptv-pro-tizen",
-      "description": "Samsung Tizen WGT release repository for Open IPTV Pro; packages require valid TV signing.",
-      "branch": "main",
-      "stable": null,
-      "preview": null,
-      "commits": [
-        {
-          "sha": "1c172e1349d12422a776b171c56c8a637072499b",
-          "subject": "Document verified build and cryptographic release gate",
-          "date": "2026-11-24"
-        },
-        {
-          "sha": "c481d23be1fb2b2bb2885ac92faf48a0580c52b2",
-          "subject": "Correct verified Tizen build run link",
-          "date": "2026-11-24"
-        },
-        {
-          "sha": "0c2077f5a2b94775c62789cdbf3f4b9d94959fb4",
-          "subject": "Point TV installer repository to verified isolated WGT build",
-          "date": "2026-11-24"
         }
       ]
     }

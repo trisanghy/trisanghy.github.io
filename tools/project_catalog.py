@@ -17,6 +17,7 @@ import urllib.request
 OWNER = "trisanghy"
 API = "https://api.github.com"
 ROOT = OWNER + ".github.io"
+EXCLUDED = frozenset({"iptv-studio", "open-iptv-pro-tizen"})
 KNOWN = {
     "open-clipboard-pro": ("Open Clipboard Pro", "macOS · Windows",
         "Sao chép trên Mac, dán trên Windows và ngược lại. Đồng bộ clipboard hai chiều qua Wi-Fi/LAN, lịch sử thông minh, ảnh và tệp nhỏ; ghép đôi một lần bằng mã 6 số.",
@@ -30,14 +31,6 @@ KNOWN = {
         "Trình phát IPTV/M3U mã nguồn mở, quản lý nguồn, EPG và kênh yêu thích. Các nhánh native, mobile và nghiên cứu được phát triển riêng.",
         "Open-source IPTV/M3U player with source management, EPG and favorites. Native, mobile and research branches develop separately.",
         "tv", "https://trisanghy.github.io/open-iptv-pro/"),
-    "iptv-studio": ("IPTV Studio & Lite", "macOS · Windows · Linux",
-        "Hợp nhất M3U, kiểm tra HLS/media nhiều vòng, xuất playlist và cập nhật định kỳ. Có giao diện Studio và bản Lite chạy nền.",
-        "Merge M3U, run multi-pass HLS/media checks, export playlists and schedule updates. Studio GUI and Lite background edition.",
-        "layers", None),
-    "open-iptv-pro-tizen": ("Open IPTV Pro – Samsung Tizen", "Samsung Smart TV · Tizen",
-        "Ứng dụng IPTV điều khiển bằng remote, AVPlay và HLS/DASH. Chờ gói WGT được ký và kiểm thử trên TV thật.",
-        "Remote-friendly IPTV app with AVPlay and HLS/DASH. Awaiting a signed WGT package and real-TV validation.",
-        "tv", None),
 }
 ORDER = list(KNOWN)
 ICONS = {
@@ -113,7 +106,7 @@ def collect():
             name = repo.get("name", "")
             if (repo.get("owner", {}).get("login", "").lower() != OWNER or repo.get("private") is not False
                 or repo.get("visibility", "public") != "public" or repo.get("archived") or repo.get("disabled")
-                or name == ROOT or not re.fullmatch(r"[A-Za-z0-9_.-]+", name)):
+                or name == ROOT or name.lower() in EXCLUDED or not re.fullmatch(r"[A-Za-z0-9_.-]+", name)):
                 continue
             branch = repo.get("default_branch") or "main"
             prefix = "/repos/" + OWNER + "/" + name
@@ -162,6 +155,8 @@ def render(source, rows):
     cards = []
     for row in rows:
         name = row["name"]
+        if name.lower() in EXCLUDED:
+            continue
         if not re.fullmatch(r"[A-Za-z0-9_.-]+", name):
             raise ValueError("Invalid project identifier")
         title, platform, vi, en, icon, guide = KNOWN.get(name, (name, "", row["description"], row["description"], "code", None))
@@ -233,14 +228,16 @@ def render(source, rows):
     replace_once('const supported=["vi","en","zh"', 'const projectLocales=' + data + ';\nfor(const [language,items] of Object.entries(projectLocales)){Object.assign(translations[language]||(translations[language]={}),items);}\nconst supported=["vi","en","zh"')
     replace_once('document.title=titles[code]||titles.en;', 'document.title=(titles[code]||titles.en)+" · TriSang Projects";')
     # Keep original IPTV SEO and add portfolio context.
-    source = re.sub(r'(<meta name="description" content=")[^"]*(">)', r'\1Các dự án mã nguồn mở TriSang: Open IPTV Pro, Open Clipboard Pro, Keep Screen On, IPTV Studio và các công cụ đa nền tảng.\2', source, count=1)
+    source = re.sub(r'(<meta name="description" content=")[^"]*(">)', r'\1Các dự án mã nguồn mở TriSang: Open IPTV Pro, Open Clipboard Pro, Keep Screen On và các công cụ đa nền tảng.\2', source, count=1)
     return source
 
 def test():
     fixture = '''<head><meta name="description" content="old"></head><nav class="nav" aria-label="Điều hướng"></nav><main><section class="section" id="tinh-nang"></section></main><nav class="home-mobile-tabs" aria-label="Điều hướng trang chủ trên điện thoại"></nav><script>const supported=["vi","en","zh"];document.title=titles[code]||titles.en;</script>'''
     rows = [{"name":"open-iptv-pro","description":"","branch":"main","stable":{"tag":"v1.2.3"},"preview":None,"commits":[]},
             {"name":"new-project","description":"<script>alert(1)</script>","branch":"main","stable":None,"preview":{"tag":"beta"},"commits":[{"sha":"a"*40,"subject":"<unsafe>","date":"2026-12-02"}]}]
+    rows.extend({"name": name, "description": "excluded", "branch": "main", "stable": None, "preview": None, "commits": []} for name in EXCLUDED)
     result = render(fixture, rows)
+    assert all("/" + name not in result for name in EXCLUDED)
     assert result.count('id="du-an"') == 1 and result.count('href="#du-an"') == 2
     assert "/releases/tag/v1.2.3" in result and "/releases/tag/beta" not in result
     assert "&lt;script&gt;alert(1)&lt;/script&gt;" in result and "<script>alert(1)</script>" not in result
@@ -256,7 +253,18 @@ def main():
     if args.self_test:
         test()
     if args.site:
-        rows = collect()
+        try:
+            rows = collect()
+        except (urllib.error.URLError, TimeoutError) as exc:
+            # A public API failure must not restore excluded projects or block the site.
+            cached = Path(__file__).resolve().parent.parent / "projects.json"
+            snapshot = json.loads(cached.read_text(encoding="utf-8"))
+            if snapshot.get("owner") != OWNER:
+                raise ValueError("Invalid cached project owner") from exc
+            rows = [row for row in snapshot["projects"] if row["name"].lower() not in EXCLUDED]
+            if not any(row["name"] == "open-iptv-pro" for row in rows):
+                raise ValueError("Missing primary cached project") from exc
+            print("::warning::GitHub metadata refresh failed; preserving last verified project snapshot:", exc)
         index = args.site / "index.html"
         output = render(index.read_text(encoding="utf-8"), rows)
         index.write_text(output, encoding="utf-8")
