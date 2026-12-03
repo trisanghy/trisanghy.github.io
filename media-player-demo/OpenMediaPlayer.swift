@@ -490,7 +490,6 @@ final class PlayerState: ObservableObject {
         explicitPlaybackList=true
         playbackList.removeAll{$0.id==item.id};items.removeAll{$0.id==item.id}
         playedBack.removeAll{$0.id==item.id};playedForward.removeAll{$0.id==item.id}
-        if current?.id==item.id{stop()}
         status="Removed from playlist"
     }
     func revealSong(_ item:MediaEntry){
@@ -809,7 +808,7 @@ final class PlayerState: ObservableObject {
             return
         }
         if let i=list.firstIndex(where:{$0.id==current.id}),i+1<list.count{enqueue([list[i+1]]);transitionTrack(list[i+1])}
-        else if repeatAll,let first=list.first{enqueue([first]);transitionTrack(first)}
+        else if (repeatAll || !list.contains(where:{$0.id==current.id})),let first=list.first{enqueue([first]);transitionTrack(first)}
     }
     func previous() {
         guard let current else{return}
@@ -1632,7 +1631,7 @@ struct PlayerView: View {
                 TextField(I18n.text("Song title"),text:$manualTitle).textFieldStyle(.roundedBorder)
                 TextField(I18n.text("Artist"),text:$manualArtist).textFieldStyle(.roundedBorder)
                 Text(I18n.text("Changes are saved in the app, not in the original file")).font(.caption).foregroundStyle(.secondary)
-                HStack{Button(I18n.text("Cancel")){showEditMetadata=false};Spacer();Button(I18n.text("Save")){if let item=editingSong{state.editMetadata(item,title:manualTitle,artist:manualArtist)};showEditMetadata=false};Button(I18n.text("Find lyrics")){if let item=editingSong{state.editMetadata(item,title:manualTitle,artist:manualArtist,findLyrics:true)};showEditMetadata=false}.buttonStyle(.borderedProminent).disabled(manualTitle.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)}
+                HStack{Button(I18n.text("Cancel")){showEditMetadata=false};Spacer();Button(I18n.text("Save")){if let item=editingSong{state.editMetadata(item,title:manualTitle,artist:manualArtist)};showEditMetadata=false}.disabled(manualTitle.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty);Button(I18n.text("Find lyrics")){if let item=editingSong{state.editMetadata(item,title:manualTitle,artist:manualArtist,findLyrics:true)};showEditMetadata=false}.buttonStyle(.borderedProminent).disabled(manualTitle.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)}
             }.padding(22).frame(width:440)
         }
         .sheet(isPresented:$showFolders){
