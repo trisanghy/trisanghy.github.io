@@ -1133,6 +1133,14 @@ final class PlayerState: ObservableObject {
     private var playedForward:[MediaEntry]=[]
     private let systemControls=PlayerSystemControls()
     @Published var selectedSubtitle = ""
+    private var subtitleSourceURL:URL?
+    func disableSubtitles(){
+        player.currentVideoSubTitleIndex = -1;selectedSubtitle="";autoSubtitleAttempted=true;subtitleSourceURL=nil
+    }
+    func applySubtitleStyle(){
+        guard let source=subtitleSourceURL else{metadataStatus="Select an SRT subtitle to apply custom style";return}
+        attachSubtitle(source)
+    }
     private var enrichmentTask: Task<Void,Never>?
     private var subtitleTask: Task<Void,Never>?
     private var tempSubtitles: [URL] = []
@@ -1643,7 +1651,7 @@ final class PlayerState: ObservableObject {
             resumePositions.removeValue(forKey:item.id)
             UserDefaults.standard.set(resumePositions,forKey:"media.resumePositions")
         }
-        autoSubtitleAttempted=false
+        autoSubtitleAttempted=false;subtitleSourceURL=nil
         pendingResume = !restartFromBeginning && restoreLastPosition && item.kind == .video && item.url.isFileURL ? resumePositions[item.id] : nil
         enrichmentTask?.cancel(); subtitleTask?.cancel()
         loadingSongInfo=item.kind == .music
@@ -1902,8 +1910,17 @@ final class PlayerState: ObservableObject {
     }
     func attachSubtitle(_ url:URL) {
         guard current?.kind == .video else{return}
-        let code=player.addPlaybackSlave(url,type:.subtitle,enforce:true)
-        if code==0{selectedSubtitle=url.lastPathComponent;metadataStatus="Subtitle loaded"}
+        var target=url
+        if url.pathExtension.lowercased()=="srt",let data=try? Data(contentsOf:url),
+           let text=String(data:data,encoding:.utf8) ?? String(data:data,encoding:.utf16){
+            let d=UserDefaults.standard
+            if let ass=LibraryTools.styledSRT(text,font:d.string(forKey:"media.cc.font") ?? "Helvetica Neue",size:d.object(forKey:"media.cc.size") as? Int ?? 48,foreground:d.string(forKey:"media.cc.foreground") ?? "FFFFFF",background:d.string(forKey:"media.cc.background") ?? "000000",opacity:d.object(forKey:"media.cc.opacity") as? Int ?? 0,bold:d.bool(forKey:"media.cc.bold")){
+                let file=FileManager.default.temporaryDirectory.appendingPathComponent("omp-style-"+UUID().uuidString+".ass")
+                if (try? Data(ass.utf8).write(to:file,options:.atomic)) != nil{target=file;tempSubtitles.append(file)}
+            }
+        }
+        let code=player.addPlaybackSlave(target,type:.subtitle,enforce:true)
+        if code==0{subtitleSourceURL=url;selectedSubtitle=url.lastPathComponent;metadataStatus="Subtitle loaded"}
         else{metadataStatus="VLC could not attach subtitle (\(code))"}
     }
     func downloadSubtitle(_ choice:SubtitleChoice) {
@@ -2384,6 +2401,81 @@ struct PlayerView: View {
     private var reduceMotion:Bool{systemReduceMotion || !effectsEnabled}
     @OMPState private var expandedPlayer = false
     @AppStorage("media.videoSizing") private var videoSizing="fit"
+    @AppStorage("media.avoidNotch") private var avoidNotch=true
+    @OMPState private var notchTop:CGFloat=0
+    @AppStorage("media.cc.font") private var ccFont="Helvetica Neue"
+    @AppStorage("media.cc.size") private var ccSize=48
+    @AppStorage("media.cc.foreground") private var ccForeground="FFFFFF"
+    @AppStorage("media.cc.background") private var ccBackground="000000"
+    @AppStorage("media.cc.opacity") private var ccOpacity=0
+    @AppStorage("media.cc.bold") private var ccBold=false
+    private func refreshNotchInset(){
+        guard let window=playerHostWindow,let screen=window.screen,let content=window.contentView else{notchTop=0;return}
+        let rect=window.convertToScreen(content.convert(content.bounds,to:nil))
+        notchTop=CGFloat(LibraryTools.notchInset(contentTop:Double(rect.maxY),screenTop:Double(screen.frame.maxY),safeTop:Double(screen.safeAreaInsets.top)))
+    }
+    private var videoSizingMenu:some View{
+        Menu{
+            Picker(I18n.text("Video sizing"),selection:$videoSizing){
+                Text(I18n.text("Fit video")).tag("fit")
+                Text(I18n.text("Fill video")).tag("fill")
+                Text(I18n.text("Stretch video")).tag("stretch")
+                Text(I18n.text("Original size (100%)")).tag("original")
+            }
+            Divider()
+            Toggle(I18n.text("Avoid display notch"),isOn:$avoidNotch)
+        }label:{Image(systemName:"aspectratio").frame(width:25,height:28)}
+        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help(I18n.text("Video sizing"))
+    }
+    private var subtitleCCMenu:some View{
+        Menu{
+            Button(I18n.text("Find subtitles")){wakeFullscreen();showSubtitles=true}
+            Button(I18n.text("Import subtitles"),action:pickSubtitleFile)
+            Button(I18n.text("Subtitle appearance")){wakeFullscreen();showSubtitles=true}
+            Divider()
+            Button(I18n.text("Off")){state.disableSubtitles()}
+        }label:{Image(systemName:"captions.bubble").frame(width:25,height:28)}
+        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help(I18n.text("Subtitles"))
+    }
+    private func ccColor(_ hex:String)->Color{
+        let v=UInt32(hex,radix:16) ?? 0
+        return Color(red:Double((v>>16)&255)/255,green:Double((v>>8)&255)/255,blue:Double(v&255)/255)
+    }
+    private func ccHex(_ color:Color)->String{
+        guard let c=NSColor(color).usingColorSpace(.sRGB) else{return "FFFFFF"}
+        return String(format:"%02X%02X%02X",Int(c.redComponent*255),Int(c.greenComponent*255),Int(c.blueComponent*255))
+    }
+    private var ccAppearanceOptions:some View{
+        VStack(alignment:.leading,spacing:8){
+            Text(I18n.text("Subtitle appearance")).font(.headline)
+            Picker(I18n.text("Font style"),selection:$ccFont){
+                ForEach(["Helvetica Neue","Arial","Times New Roman","Menlo","Verdana"],id:\.self){Text($0).tag($0)}
+            }
+            HStack{
+                Text(I18n.text("Font size"))
+                Slider(value:Binding(get:{Double(ccSize)},set:{ccSize=Int($0)}),in:18...100,step:1)
+                Text(String(ccSize))
+                Toggle(I18n.text("Bold"),isOn:$ccBold)
+            }
+            HStack{
+                ColorPicker(I18n.text("Text color"),selection:Binding(get:{ccColor(ccForeground)},set:{ccForeground=ccHex($0)}),supportsOpacity:false)
+                ColorPicker(I18n.text("Background color"),selection:Binding(get:{ccColor(ccBackground)},set:{ccBackground=ccHex($0)}),supportsOpacity:false)
+            }
+            HStack{
+                Text(I18n.text("Background opacity"))
+                Slider(value:Binding(get:{Double(ccOpacity)},set:{ccOpacity=Int($0)}),in:0...255,step:1)
+                Text(String(Int(Double(ccOpacity)*100/255))+"%")
+            }
+            Text(I18n.text("Subtitle preview")).font(.custom(ccFont,size:CGFloat(ccSize)*0.5)).fontWeight(ccBold ? .bold:.regular)
+                .foregroundStyle(ccColor(ccForeground)).padding(6).background(ccColor(ccBackground).opacity(Double(ccOpacity)/255))
+                .frame(maxWidth:.infinity).padding(10).background(Color.gray.opacity(0.25),in:RoundedRectangle(cornerRadius:8))
+            HStack{
+                Text(I18n.text("Custom style applies to external SRT subtitles.")).font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Button(I18n.text("Apply")){state.applySubtitleStyle()}
+            }
+        }
+    }
     @OMPState private var videoFullscreen=false
     @OMPState private var ownsVideoFullscreen=false
     @OMPState private var fullscreenControls=true
@@ -2411,17 +2503,8 @@ struct PlayerView: View {
                 Spacer(minLength:8)
                 icon(state.volume==0 ? "speaker.slash":"speaker.wave.2","Mute"){state.volume=state.volume==0 ? 0.8:0}
                 Slider(value:$state.volume,in:0...1).frame(width:90).tint(accent)
-                Menu{
-                    Button(I18n.text("Fit video")){videoSizing="fit"}
-                    Button(I18n.text("Fill video")){videoSizing="fill"}
-                    Button(I18n.text("Stretch video")){videoSizing="stretch"}
-                }label:{Image(systemName:"aspectratio").frame(width:30,height:30)}.help(I18n.text("Video sizing"))
-                if state.current?.kind == .video{
-                    Menu{
-                        Button(I18n.text("Subtitles")){showSubtitles=true}
-                        Button(I18n.text("Import subtitles"),action:pickSubtitleFile)
-                    }label:{Image(systemName:"captions.bubble").frame(width:30,height:30)}
-                }
+                videoSizingMenu
+                if state.current?.kind == .video{subtitleCCMenu}
                 icon("arrow.down.right.and.arrow.up.left","Exit video fullscreen",action:leaveVideoFullscreen)
             }.foregroundStyle(.white)
         }.padding(12)
@@ -2493,27 +2576,12 @@ struct PlayerView: View {
                             }.foregroundStyle(.white)
                         }
                     }
-                if !videoFullscreen{
-                    HStack(spacing:5){
-                        Text(trackName).font(.caption.weight(.medium)).lineLimit(1)
-                        if state.current?.kind == .video{
-                            Button(I18n.text("Subtitles")){showSubtitles=true}
-                            Button(I18n.text("Import subtitles"),action:pickSubtitleFile)
-                        }
-                        Spacer(minLength:3)
-                        Picker(I18n.text("Video sizing"),selection:$videoSizing){
-                            Text(I18n.text("Fit video")).tag("fit")
-                            Text(I18n.text("Fill video")).tag("fill")
-                            Text(I18n.text("Stretch video")).tag("stretch")
-                        }.labelsHidden().frame(width:130).help(I18n.text("Video sizing"))
-                        icon("arrow.up.left.and.arrow.down.right","Video fullscreen",action:toggleVideoFullscreen)
-                    }.padding(.horizontal,8).frame(height:40).background(panel)
-                }
             }
             if videoFullscreen{fullscreenToolbar}
-        }.background(.black).padding(videoFullscreen ? 0:6)
+        }.padding(.top,videoFullscreen && avoidNotch ? notchTop:0).background(.black).padding(videoFullscreen ? 0:6)
         .task(id:videoFullscreen){
             guard videoFullscreen else{return}
+            refreshNotchInset()
             fullscreenIdle.mouse=NSEvent.mouseLocation
             while !Task.isCancelled{
                 let point=NSEvent.mouseLocation
@@ -3810,6 +3878,8 @@ struct PlayerView: View {
                         photoMusicMenu
                     }
                     if isVideo{
+                        if state.current?.kind == .video{subtitleCCMenu}
+                        videoSizingMenu
                         icon(pipActive ? "pip.exit":"pip.enter","Picture in picture",action:togglePiP).foregroundStyle(pipActive ? accent:Color.primary)
                     }
                     Menu {
@@ -3834,7 +3904,7 @@ struct PlayerView: View {
                     icon("arrow.up.left.and.arrow.down.right",isVideo ? "Video fullscreen":"Fullscreen"){if isVideo{toggleVideoFullscreen()}else if state.current?.kind == .photos{togglePhotoFullscreen()}else{NSApp.keyWindow?.toggleFullScreen(nil)}}
                 }
                 HStack(spacing:3){icon(state.volume==0 ? "speaker.slash":"speaker.wave.2","Mute"){state.volume=state.volume==0 ? 0.8:0};Slider(value:$state.volume,in:0...1).tint(accent)}
-            }.frame(width:state.current?.kind == .photos ? 205:(isVideo ? 166:128))
+            }.frame(width:state.current?.kind == .photos ? 205:(isVideo ? 232:128))
         }.padding(.horizontal,12).padding(.vertical,8).ompLayoutProbe("transportContent")
             .background(panel.opacity(0.87),in:RoundedRectangle(cornerRadius:14))
             .overlay(RoundedRectangle(cornerRadius:14).strokeBorder(Color.primary.opacity(0.075),lineWidth:1).allowsHitTesting(false)).padding(8)
@@ -4043,7 +4113,7 @@ struct PlayerView: View {
             }
             Button(I18n.text("Find versions")){if !state.onlineMetadata{state.onlineMetadata=true};state.searchSubtitles(query:subtitleQuery)}
             Button(I18n.text("Import subtitles"),action:pickSubtitleFile)
-            Button(I18n.text("Off")) { state.player.currentVideoSubTitleIndex = -1; state.selectedSubtitle = "" }
+            Button(I18n.text("Off"),action:state.disableSubtitles)
         }
     }
     private func subtitleRow(_ choice: SubtitleChoice) -> some View {
@@ -4063,6 +4133,13 @@ struct PlayerView: View {
             TextField(I18n.text("Search subtitles by title"),text:$subtitleQuery).textFieldStyle(.roundedBorder).onSubmit{if !state.onlineMetadata{state.onlineMetadata=true};state.searchSubtitles(query:subtitleQuery)}
             subtitleToolbar
             Text(I18n.message(state.metadataStatus)).font(.caption).foregroundStyle(.secondary)
+            DisclosureGroup(I18n.text("Subtitle appearance")){ccAppearanceOptions}
+            Menu(I18n.text("Subtitle tracks")){
+                Button(I18n.text("Off"),action:state.disableSubtitles)
+                ForEach(Array(zip(state.player.videoSubTitlesIndexes as? [NSNumber] ?? [],state.player.videoSubTitlesNames as? [String] ?? [])).filter{$0.0.intValue>=0},id:\.0){track in
+                    Button(track.1){state.player.currentVideoSubTitleIndex=track.0.int32Value;state.selectedSubtitle=track.1}
+                }
+            }
             if !state.localSubtitles.isEmpty { Text(I18n.text("Local versions")).font(.headline) }
             ForEach(state.localSubtitles,id:\.self) { url in
                 Button(url.lastPathComponent) { state.attachSubtitle(url) }
@@ -4154,6 +4231,11 @@ struct PlayerView: View {
             if playerHostWindow !== window{playerHostWindow=window;applyAlwaysOnTop(window)}
         }.allowsHitTesting(false))
         .onChange(of:alwaysOnTop){_ in applyAlwaysOnTop()}
+        .onReceive(NotificationCenter.default.publisher(for:NSWindow.didEnterFullScreenNotification)){_ in refreshNotchInset()}
+        .onReceive(NotificationCenter.default.publisher(for:NSWindow.didChangeScreenNotification)){_ in refreshNotchInset()}
+        .onReceive(NotificationCenter.default.publisher(for:NSWindow.didResizeNotification)){note in
+            if let window=note.object as? NSWindow,window === playerHostWindow,videoFullscreen{refreshNotchInset()}
+        }
         .onChange(of:showMetadata){shown in if shown{refreshLoginItem()}}
         .onReceive(NotificationCenter.default.publisher(for:NSApplication.didBecomeActiveNotification)){_ in refreshLoginItem()}
         .onReceive(NotificationCenter.default.publisher(for:NSApplication.didResignActiveNotification)){_ in maybeAutoPiP()}

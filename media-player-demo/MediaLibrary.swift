@@ -128,6 +128,37 @@ enum LibraryTools {
         let angle=atan2(y,x)/(2*Double.pi)
         return (angle<0 ? angle+1:angle,min(1,hypot(x,y)/radius))
     }
+    static func notchInset(contentTop:Double,screenTop:Double,safeTop:Double)->Double{
+        guard contentTop.isFinite,screenTop.isFinite,safeTop.isFinite else{return 0}
+        return max(0,min(max(0,safeTop),contentTop-(screenTop-max(0,safeTop))))
+    }
+    static func styledSRT(_ source:String,font:String,size:Int,foreground:String,background:String,opacity:Int,bold:Bool)->String?{
+        let text=source.replacingOccurrences(of:"\r\n",with:"\n").replacingOccurrences(of:"\r",with:"\n").replacingOccurrences(of:"\u{FEFF}",with:"")
+        let pattern = #"(?m)^\s*(\d{1,2}):(\d{2}):(\d{2})[,.](\d{3})\s*-->\s*(\d{1,2}):(\d{2}):(\d{2})[,.](\d{3})[^\n]*\n"#
+        guard let re=try? NSRegularExpression(pattern:pattern) else{return nil}
+        func assColor(_ hex:String,_ alpha:Int)->String{
+            let rgb=UInt32(hex,radix:16) ?? 0
+            return String(format:"&H%02X%02X%02X%02X",alpha,Int(rgb&255),Int((rgb>>8)&255),Int((rgb>>16)&255))
+        }
+        let safeFont=font.replacingOccurrences(of:",",with:" ").replacingOccurrences(of:"\n",with:" ").replacingOccurrences(of:"\r",with:" ")
+        let bg=assColor(background,255-min(255,max(0,opacity)))
+        var lines=["[Script Info]","ScriptType: v4.00+","PlayResX: 1920","PlayResY: 1080","WrapStyle: 0","ScaledBorderAndShadow: yes","[V4+ Styles]","Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
+            "Style: Default,\(safeFont),\(max(18,min(100,size))),\(assColor(foreground,0)),\(assColor(foreground,0)),\(opacity>0 ? bg:"&H00000000"),\(bg),\(bold ? -1:0),0,0,0,100,100,0,0,\(opacity>0 ? 3:1),\(opacity>0 ? 5:2),0,2,48,48,42,1",
+            "[Events]","Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"]
+        let headerCount=lines.count
+        for block in text.components(separatedBy:"\n\n"){
+            guard let match=re.firstMatch(in:block,range:NSRange(block.startIndex...,in:block)),let range=Range(match.range,in:block) else{continue}
+            func timestamp(_ offset:Int)->String{
+                let parts=(offset..<(offset+4)).map{i in Range(match.range(at:i),in:block).map{Int(block[$0]) ?? 0} ?? 0}
+                return String(format:"%d:%02d:%02d.%02d",parts[0],parts[1],parts[2],parts[3]/10)
+            }
+            let body=String(block[range.upperBound...]).trimmingCharacters(in:.whitespacesAndNewlines)
+                .replacingOccurrences(of:"\\",with:"＼").replacingOccurrences(of:"{",with:"｛").replacingOccurrences(of:"}",with:"｝")
+                .replacingOccurrences(of:"<[^>]+>",with:"",options:.regularExpression).replacingOccurrences(of:"\n",with:"\\N")
+            if !body.isEmpty{lines.append("Dialogue: 0,\(timestamp(1)),\(timestamp(5)),Default,,0,0,0,,\(body)")}
+        }
+        return lines.count>headerCount ? lines.joined(separator:"\n")+"\n":nil
+    }
     static func canPinStartupVideo(_ item:MediaEntry)->Bool{
         item.kind == .video && item.url.isFileURL
     }

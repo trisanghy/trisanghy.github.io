@@ -112,7 +112,8 @@ static void Display(void *opaque,void *picture) {
 }
 - (void)applySizing:(NSString *)mode player:(NSObject *)player width:(double)width height:(double)height native:(BOOL)native {
     BOOL fill=[mode isEqualToString:@"fill"],stretch=[mode isEqualToString:@"stretch"];
-    self.layer.contentsGravity=fill?kCAGravityResizeAspectFill:stretch?kCAGravityResize:kCAGravityResizeAspect;
+    BOOL original=[mode isEqualToString:@"original"];
+    self.layer.contentsGravity=original?kCAGravityCenter:fill?kCAGravityResizeAspectFill:stretch?kCAGravityResize:kCAGravityResizeAspect;
     if(!native || width<1 || height<1)return;
     void *mp=PlayerPointer(player);if(!mp)return;
     typedef void (*SetGeometry)(void *,const char *);
@@ -121,6 +122,9 @@ static void Display(void *opaque,void *picture) {
     NSString *ratio=[NSString stringWithFormat:@"%d:%d",(int)round(width),(int)round(height)];
     if(aspect)aspect(mp,stretch?ratio.UTF8String:NULL);
     if(crop)crop(mp,fill?ratio.UTF8String:NULL);
+    typedef void (*SetScale)(void *,float);
+    SetScale scale=(SetScale)VLCFunction("libvlc_video_set_scale");
+    if(scale)scale(mp,original?1.0f:0.0f);
 }
 - (BOOL)attachPlayer:(NSObject *)player {
     void *mp=PlayerPointer(player);

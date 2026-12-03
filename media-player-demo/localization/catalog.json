@@ -653,7 +653,18 @@
       "Auto picture in picture": "Tự bật PiP khi chuyển ứng dụng",
       "Open a floating video when switching apps.": "Mở cửa sổ video nổi khi trình phát mất tiêu điểm.",
       "Play this video at startup": "Tự phát video này khi khởi động ứng dụng",
-      "Remove startup video": "Bỏ video khởi động"
+      "Remove startup video": "Bỏ video khởi động",
+      "Original size (100%)": "Kích thước gốc (100%)",
+      "Avoid display notch": "Tránh tai thỏ",
+      "Find subtitles": "Tìm phụ đề",
+      "Subtitle appearance": "Giao diện phụ đề",
+      "Subtitle tracks": "Track phụ đề",
+      "Text color": "Màu chữ",
+      "Background color": "Màu nền",
+      "Background opacity": "Độ đậm nền",
+      "Subtitle preview": "Xem trước phụ đề",
+      "Custom style applies to external SRT subtitles.": "Tùy chỉnh kiểu chữ áp dụng cho phụ đề SRT rời.",
+      "Select an SRT subtitle to apply custom style": "Chọn phụ đề SRT để áp dụng kiểu chữ"
     },
     "es": {
       "Ready": "Listo",
