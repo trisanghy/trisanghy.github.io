@@ -41,13 +41,16 @@ enum LibraryTools {
     }
 
     static let maximum = 30000
-    static func scan(_ folders: [URL], limit: Int = maximum) -> [MediaEntry] {
+    static func scan(_ folders: [URL], limit: Int = maximum,excluding:Set<String> = []) -> [MediaEntry] {
         var seen = Set<String>(); var result: [MediaEntry] = []
         let fm = FileManager.default
+        func excluded(_ url:URL)->Bool{let path=url.standardizedFileURL.path;return excluding.contains{root in path==root || path.hasPrefix(root.hasSuffix("/") ? root:root+"/")}}
         for root in folders {
+            if excluded(root){continue}
             guard let it = fm.enumerator(at: root, includingPropertiesForKeys: [.isRegularFileKey,.isSymbolicLinkKey], options:[.skipsHiddenFiles,.skipsPackageDescendants], errorHandler:{ _,_ in true }) else { continue }
             for case let url as URL in it {
                 if result.count >= limit { return result }
+                if excluded(url){it.skipDescendants();continue}
                 guard let values = try? url.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey]) else { continue }
                 if values.isSymbolicLink == true { it.skipDescendants(); continue }
                 guard values.isRegularFile == true, MediaKind.classify(url) != nil else { continue }

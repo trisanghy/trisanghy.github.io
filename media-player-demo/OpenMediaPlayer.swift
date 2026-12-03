@@ -64,6 +64,7 @@ private struct OMPMediaThumbnail:View {
     @OMPState private var image:NSImage?
     @OMPState private var duration:Double?
     private static let cache=NSCache<NSString,NSImage>()
+    static func cached(_ id:String)->NSImage?{cache.object(forKey:id as NSString)}
     var body:some View{
         GeometryReader{geo in
             ZStack(alignment:.bottomTrailing){
@@ -99,6 +100,28 @@ private struct OMPMediaThumbnail:View {
                 if item.kind == .video,let value=try? await AVURLAsset(url:item.url).load(.duration),!Task.isCancelled{duration=value.seconds}
             }
             if let image,!Task.isCancelled{Self.cache.countLimit=300;Self.cache.setObject(image,forKey:item.id as NSString)}
+        }
+    }
+}
+private struct OMPFolderRow:View{
+    @ObservedObject var state:PlayerState
+    let path:String
+    let depth:Int
+    let onChange:()->Void
+    let onRemove:(()->Void)?
+    @OMPState private var expanded=false
+    @OMPState private var children:[String]=[]
+    var body:some View{
+        VStack(alignment:.leading,spacing:5){
+            HStack(spacing:8){
+                Button{if !expanded{children=state.childFolders(path)};expanded.toggle()}label:{Image(systemName:expanded ? "chevron.down":"chevron.right").frame(width:22,height:28).contentShape(Rectangle())}.buttonStyle(.plain)
+                Image(systemName:"folder").foregroundStyle(.purple)
+                VStack(alignment:.leading,spacing:3){Text(URL(fileURLWithPath:path).lastPathComponent).font(.system(size:13,weight:.medium)).lineLimit(1);if depth==0{Text(path).font(.caption).foregroundStyle(.secondary).lineLimit(1)}}
+                Spacer(minLength:5)
+                Toggle(I18n.text("Show folder"),isOn:Binding(get:{state.folderVisible(path) && !state.folderHiddenByParent(path)},set:{state.setFolderVisible(path,$0);onChange()})).toggleStyle(.switch).labelsHidden().disabled(state.folderHiddenByParent(path)).help(I18n.text("Show folder"))
+                if let onRemove{Button(action:onRemove){Image(systemName:"minus.circle")}.buttonStyle(.plain).help(I18n.text("Remove folder"))}
+            }.padding(7).background(Color.primary.opacity(0.045),in:RoundedRectangle(cornerRadius:8))
+            if expanded{ForEach(children,id:\.self){child in OMPFolderRow(state:state,path:child,depth:depth+1,onChange:onChange,onRemove:nil).padding(.leading,14)}}
         }
     }
 }
@@ -159,7 +182,25 @@ final class PlayerState: ObservableObject {
     private var scanTimer: Timer?
     private var pendingResume: Double?
     private var autoSubtitleAttempted=false
+    @Published var reopenLastFile=UserDefaults.standard.bool(forKey:"media.reopenLastFile"){didSet{UserDefaults.standard.set(reopenLastFile,forKey:"media.reopenLastFile")}}
+    @Published var restoreLastPosition=UserDefaults.standard.object(forKey:"media.restoreLastPosition") as? Bool ?? true {didSet{UserDefaults.standard.set(restoreLastPosition,forKey:"media.restoreLastPosition")}}
+    private var startupRestored=false
+    func restoreSession(){
+        guard !startupRestored,ProcessInfo.processInfo.environment["CI"] != "true" else{return}
+        startupRestored=true
+        guard reopenLastFile,current==nil,let data=UserDefaults.standard.data(forKey:"media.lastSession"),let item=try? JSONDecoder().decode(MediaEntry.self,from:data),item.url.isFileURL,FileManager.default.fileExists(atPath:item.url.path) else{return}
+        let pos=restoreLastPosition ? UserDefaults.standard.double(forKey:"media.lastSessionPosition"):0
+        setPlaybackList([item],for:item);enqueue([item]);load(item);pendingResume=pos>0 && item.kind != .photos ? pos:nil
+    }
+    func saveSession(){
+        guard ProcessInfo.processInfo.environment["CI"] != "true",let item=current,item.url.isFileURL,let data=try? JSONEncoder().encode(item) else{return}
+        let time=max(0,Double(player.time.intValue)/1000)
+        let pos=pendingResume ?? (duration>0 && time>=duration-0.5 ? 0:time)
+        UserDefaults.standard.set(data,forKey:"media.lastSession")
+        UserDefaults.standard.set(pos.isFinite ? pos:0,forKey:"media.lastSessionPosition")
+    }
     func saveProgress() {
+        saveSession()
         guard ProcessInfo.processInfo.environment["CI"] != "true", let item=current,item.url.isFileURL,item.kind == .video, duration > 15 else{return}
         if LibraryTools.resumable(elapsed,duration) { resumePositions[item.id]=elapsed }
         else if elapsed >= duration - 8 {resumePositions.removeValue(forKey:item.id)}
@@ -169,7 +210,9 @@ final class PlayerState: ObservableObject {
 
     @Published var hiddenFolders=Set(UserDefaults.standard.stringArray(forKey:"media.hiddenFolders") ?? [])
     func folderVisible(_ path:String)->Bool{!hiddenFolders.contains(path)}
-    func setFolderVisible(_ path:String,_ visible:Bool){if visible{hiddenFolders.remove(path)}else{hiddenFolders.insert(path)};UserDefaults.standard.set(Array(hiddenFolders),forKey:"media.hiddenFolders")}
+    func folderHiddenByParent(_ path:String)->Bool{hiddenFolders.contains{root in path != root && path.hasPrefix(root.hasSuffix("/") ? root:root+"/")}}
+    func childFolders(_ path:String)->[String]{let keys:Set<URLResourceKey>=[.isDirectoryKey,.isSymbolicLinkKey,.isPackageKey];return ((try? FileManager.default.contentsOfDirectory(at:URL(fileURLWithPath:path),includingPropertiesForKeys:Array(keys),options:[.skipsHiddenFiles])) ?? []).filter{let values=try? $0.resourceValues(forKeys:keys);return values?.isDirectory==true && values?.isSymbolicLink != true && values?.isPackage != true}.map{$0.standardizedFileURL.path}.sorted{ $0.localizedStandardCompare($1) == .orderedAscending }}
+    func setFolderVisible(_ path:String,_ visible:Bool){if visible{hiddenFolders.remove(path)}else{hiddenFolders.insert(path)};UserDefaults.standard.set(Array(hiddenFolders),forKey:"media.hiddenFolders");rescan()}
     func removeFolder(_ path:String){folderPaths.removeAll{$0==path};hiddenFolders.remove(path);UserDefaults.standard.set(folderPaths,forKey:"media.scanFolders");UserDefaults.standard.set(Array(hiddenFolders),forKey:"media.hiddenFolders");rescan()}
     func isVisibleInLibrary(_ item:MediaEntry)->Bool{
         guard item.url.isFileURL else{return true}
@@ -183,6 +226,7 @@ final class PlayerState: ObservableObject {
     @Published var cover: NSImage?
     @Published var lyrics: [TimedLyric] = []
     @Published var plainLyrics = ""
+    @Published var loadingSongInfo=false
     @Published var lyricOffset: Double = 0
     @Published private(set) var seekTarget:Double?
     private var seekDeadline=Date.distantPast
@@ -330,7 +374,7 @@ final class PlayerState: ObservableObject {
         playing = player.isPlaying
         if let resume=pendingResume,playing,duration>0,player.isSeekable {
             pendingResume=nil
-            if LibraryTools.resumable(resume,duration) { seek(resume) }
+            if restoreLastPosition,resume.isFinite,resume>0,resume<duration-0.5 {commitSeek(resume)}
         }
         if Date().timeIntervalSince(lastSaved)>=5,playing,pendingResume==nil {lastSaved=Date();saveProgress()}
         if pendingVideo { startVideoIfReady() }
@@ -447,8 +491,9 @@ final class PlayerState: ObservableObject {
     func rescan() {
         let generation=UUID(); scanGeneration=generation; scanning=true
         let roots=folderPaths.map{URL(fileURLWithPath:$0,isDirectory:true)}
+        let excluded=hiddenFolders
         DispatchQueue.global(qos:.utility).async { [weak self] in
-            let found=LibraryTools.scan(roots)
+            let found=LibraryTools.scan(roots,excluding:excluded)
             DispatchQueue.main.async {
                 guard let self, self.scanGeneration==generation else{return}
                 self.library=found;self.scanning=false
@@ -568,9 +613,10 @@ final class PlayerState: ObservableObject {
     func load(_ item: MediaEntry) {cancelTrackTransition();loadNow(item)}
     private func loadNow(_ item:MediaEntry){
         cancelSeekFade();saveProgress();autoSubtitleAttempted=false
-        pendingResume = item.kind == .video && item.url.isFileURL ? resumePositions[item.id] : nil
+        pendingResume = restoreLastPosition && item.kind == .video && item.url.isFileURL ? resumePositions[item.id] : nil
         enrichmentTask?.cancel(); subtitleTask?.cancel()
-        cover=nil;lyrics=[];plainLyrics="";lyricOffset=0;subtitleChoices=[];localSubtitles=[];selectedSubtitle="";metadataStatus="";artist="";trackTitle=""
+        loadingSongInfo=item.kind == .music
+        cover=OMPMediaThumbnail.cached(item.id);lyrics=[];plainLyrics="";lyricOffset=0;subtitleChoices=[];localSubtitles=[];selectedSubtitle="";metadataStatus="";artist=metadataOverrides[item.id].flatMap{$0.count>1 ? $0[1]:nil} ?? "";trackTitle=metadataOverrides[item.id]?.first ?? EnrichmentTools.cleanTitle(item.url)
         seekTarget=nil;playbackGeneration = UUID(); pendingVideo = false
         softwareDecode = ProcessInfo.processInfo.environment["MEDIA_SMOKE_REPORT"] != nil
         videoOutputDeadline = nil; videoOutputRetryPosition = nil; outputFailureReported=false
@@ -581,6 +627,7 @@ final class PlayerState: ObservableObject {
         tempSubtitles.forEach{try? FileManager.default.removeItem(at:$0)};tempSubtitles=[]
         photo=nil
         current = item
+        if ProcessInfo.processInfo.environment["CI"] != "true",let data=try? JSONEncoder().encode(item),item.url.isFileURL{UserDefaults.standard.set(data,forKey:"media.lastSession");UserDefaults.standard.set(pendingResume ?? 0,forKey:"media.lastSessionPosition")}
         history.removeAll { $0.id == item.id }; history.insert(item, at: 0)
         if ProcessInfo.processInfo.environment["CI"] != "true",item.url.isFileURL {
             savedHistory.removeAll{$0.id==item.id};savedHistory.insert(item,at:0)
@@ -640,6 +687,7 @@ final class PlayerState: ObservableObject {
         let id=item.id
         enrichmentTask=Task { @MainActor [weak self] in
             guard let self else{return}
+            defer{if self.current?.id==id,!Task.isCancelled{self.loadingSongInfo=false}}
             let asset=AVURLAsset(url:item.url)
             let tags=(try? await asset.load(.commonMetadata)) ?? []
             var title=EnrichmentTools.cleanTitle(item.url), performer="", album=""
@@ -1276,6 +1324,8 @@ struct PlayerView: View {
                 }
             }else if !state.plainLyrics.isEmpty {
                 ScrollView{Text(state.plainLyrics).frame(maxWidth:.infinity,alignment:.leading).foregroundStyle(.secondary)}
+            }else if state.loadingSongInfo{
+                Spacer(minLength:0);ProgressView().controlSize(.small).frame(maxWidth:.infinity);Spacer(minLength:0)
             }else{
                 Spacer(minLength:0)
                 VStack(spacing:12){
@@ -1310,8 +1360,8 @@ struct PlayerView: View {
                     }else{
                         artwork(max(70,min(260,min(geo.size.height*(compact ? 0.4:0.53),geo.size.width*(showCard ? 0.35:0.55)))))
                     }
-                    Text(trackName).font(.system(size:compact ? 17:25,weight:.semibold)).lineLimit(2).multilineTextAlignment(.center).id(trackName).transition(.opacity).animation(reduceMotion ? nil:.easeInOut(duration:0.25),value:trackName)
-                    if !state.artist.isEmpty{Text(state.artist).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)}
+                    Text(trackName).font(.system(size:compact ? 17:25,weight:.semibold)).lineLimit(2).multilineTextAlignment(.center).animation(nil,value:trackName)
+                    Text(state.artist.isEmpty ? " ":state.artist).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                     if video {HStack{Button(I18n.text("Subtitles")){showSubtitles=true};Button(I18n.text("Import subtitles"),action:pickSubtitleFile)}}else{trackActions}
                     if state.seekTarget != nil{Label(I18n.text("Seeking…"),systemImage:"arrow.triangle.2.circlepath").font(.caption).foregroundStyle(accent)}
                 }.frame(maxWidth:.infinity,maxHeight:.infinity)
@@ -1481,6 +1531,8 @@ struct PlayerView: View {
                 Text(I18n.text("Artwork, lyrics & subtitles")).font(.headline)
                 Toggle(I18n.text("Automatically look up media online"),isOn:$state.onlineMetadata)
                 Toggle(I18n.text("Auto-refresh library every minute"),isOn:$state.autoRefresh)
+                Toggle(I18n.text("Reopen last media on startup"),isOn:$state.reopenLastFile)
+                Toggle(I18n.text("Resume last playback position"),isOn:$state.restoreLastPosition)
                  Toggle(I18n.text("Show quick playback controls"),isOn:$state.quickControls)
                 Picker(I18n.text("Theme"),selection:$theme) { ForEach(["Graphite Purple","Midnight Blue","Pure Black","Light Minimal","Forest Green"],id:\.self){Text(I18n.text($0)).tag($0)} }
                 Text(I18n.text("Only the media title, artist, release year or duration is sent to the selected provider. Local scanning never uploads media. Online lookup is opt-in.")).font(.caption).foregroundStyle(.secondary)
@@ -1637,12 +1689,7 @@ struct PlayerView: View {
         .sheet(isPresented:$showFolders){
             VStack(alignment:.leading,spacing:12){
                 Text(I18n.text("Manage folders")).font(.title2.bold())
-                ScrollView{VStack(spacing:8){ForEach(state.folderPaths,id:\.self){path in
-                    HStack{Image(systemName:"folder").foregroundStyle(accent);VStack(alignment:.leading){Text(URL(fileURLWithPath:path).lastPathComponent).font(.headline);Text(path).font(.caption).foregroundStyle(.secondary).lineLimit(2)}
-                        Spacer();Toggle(I18n.text("Show folder"),isOn:Binding(get:{state.folderVisible(path)},set:{visible in state.setFolderVisible(path,visible);if !visible && folderFilter==path{folderFilter=""}})).toggleStyle(.switch).labelsHidden().help(I18n.text("Show folder"))
-                        Button{if folderFilter==path{folderFilter=""};state.removeFolder(path)}label:{Image(systemName:"minus.circle")}.buttonStyle(.plain).help(I18n.text("Remove folder"))
-                    }.padding(8).background(panel,in:RoundedRectangle(cornerRadius:8))
-                }}}
+                ScrollView{VStack(spacing:6){ForEach(state.folderPaths,id:\.self){path in OMPFolderRow(state:state,path:path,depth:0,onChange:{if !state.folderVisible(folderFilter)||state.folderHiddenByParent(folderFilter){folderFilter=""}},onRemove:{state.removeFolder(path);if folderFilter==path{folderFilter=""}})}}}
                 HStack{Button(I18n.text("Add folder"),action:state.chooseFolders);Spacer();Button(I18n.text("Done")){showFolders=false}.buttonStyle(.borderedProminent)}
             }.padding(20).frame(width:540,height:390)
         }
@@ -1658,14 +1705,14 @@ struct PlayerView: View {
 @main struct OpenMediaPlayerApp: App {
     @StateObject private var player = PlayerState()
     var body: some Scene {
-        WindowGroup(I18n.text("Open Media Player · Preview")) { PlayerView(state:player).onOpenURL { url in if url.isFileURL { player.add([url]) } }.task {
+        WindowGroup(I18n.text("Open Media Player · Preview")) { PlayerView(state:player).onReceive(NotificationCenter.default.publisher(for:NSApplication.willTerminateNotification)){_ in player.saveProgress()}.onOpenURL { url in if url.isFileURL { player.add([url]) } }.task {
             if ProcessInfo.processInfo.environment["CI"] == "true",let folder=ProcessInfo.processInfo.environment["OMP_LIBRARY_FIXTURE"]{
                 player.library=LibraryTools.scan([URL(fileURLWithPath:folder,isDirectory:true)])
             }
             if ProcessInfo.processInfo.environment["CI"] == "true",
                let path = ProcessInfo.processInfo.environment["MEDIA_SMOKE_FILE"], player.current == nil {
                 player.add([URL(fileURLWithPath:path)])
-            }
+            }else{player.restoreSession()}
         } }
             .defaultSize(width:1060,height:680)
             .windowResizability(.contentMinSize)

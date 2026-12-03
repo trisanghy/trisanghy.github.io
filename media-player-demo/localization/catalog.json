@@ -218,7 +218,9 @@
       "Move to Trash": "Move to Trash",
       "Added to playlist": "Added to playlist",
       "Removed from playlist": "Removed from playlist",
-      "Changes are saved in the app, not in the original file": "Changes are saved in the app, not in the original file"
+      "Changes are saved in the app, not in the original file": "Changes are saved in the app, not in the original file",
+      "Reopen last media on startup": "Reopen last media on startup",
+      "Resume last playback position": "Resume last playback position"
     },
     "vi": {
       "Ready to play": "Sẵn sàng phát",
@@ -423,7 +425,9 @@
       "Move to Trash": "Chuyển vào thùng rác",
       "Added to playlist": "Đã thêm vào danh sách",
       "Removed from playlist": "Đã xóa khỏi danh sách",
-      "Changes are saved in the app, not in the original file": "Thông tin được lưu trong ứng dụng, không sửa tệp gốc"
+      "Changes are saved in the app, not in the original file": "Thông tin được lưu trong ứng dụng, không sửa tệp gốc",
+      "Reopen last media on startup": "Mở lại tệp cuối cùng khi khởi động",
+      "Resume last playback position": "Tiếp tục tại vị trí trước khi thoát"
     },
     "es": {
       "Ready": "Listo",

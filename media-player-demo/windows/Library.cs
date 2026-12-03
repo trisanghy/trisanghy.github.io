@@ -40,10 +40,13 @@ static class Library {
    title=group="";if(result.Count>=30000)break;
   }return result;
  }
- public static List<Entry> Scan(IEnumerable<string> folders){
+ public static List<Entry> Scan(IEnumerable<string> folders,IEnumerable<string>? excluding=null){
   var result=new List<Entry>();var seen=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-  var opts=new EnumerationOptions{RecurseSubdirectories=true,IgnoreInaccessible=true,AttributesToSkip=FileAttributes.Hidden|FileAttributes.System|FileAttributes.ReparsePoint};
-  foreach(var root in folders){try{foreach(var f in Directory.EnumerateFiles(root,"*",opts)){if(result.Count>=30000)return result;var e=Entry.From(new Uri(Path.GetFullPath(f)));if(e.Kind!="Other"&&seen.Add(e.Location))result.Add(e);}}catch(IOException){}catch(UnauthorizedAccessException){}}
+  var opts=new EnumerationOptions{RecurseSubdirectories=false,IgnoreInaccessible=true,AttributesToSkip=FileAttributes.Hidden|FileAttributes.System|FileAttributes.ReparsePoint};
+  var hidden=(excluding??Array.Empty<string>()).Select(Path.GetFullPath).ToArray();
+  bool Hidden(string path)=>hidden.Any(root=>path.Equals(root,StringComparison.OrdinalIgnoreCase)||path.StartsWith(Path.TrimEndingDirectorySeparator(root)+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase));
+  var todo=new Stack<string>(folders);var visited=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+  while(todo.Count>0){try{var root=Path.GetFullPath(todo.Pop());if(Hidden(root)||!visited.Add(root))continue;foreach(var child in Directory.EnumerateDirectories(root,"*",opts))if(!Hidden(child))todo.Push(child);foreach(var f in Directory.EnumerateFiles(root,"*",opts)){if(result.Count>=30000)return result;var e=Entry.From(new Uri(Path.GetFullPath(f)));if(e.Kind!="Other"&&seen.Add(e.Location))result.Add(e);}}catch(IOException){}catch(UnauthorizedAccessException){}}
   return result.OrderBy(x=>x.Name,StringComparer.CurrentCultureIgnoreCase).ToList();
  }
  public static string[] Sidecars(Uri u,params string[] extensions){
@@ -113,7 +116,7 @@ static class LyricsLookup {
  }
 }
 sealed class Preferences {
- public string UiLanguage{get;set;}="en"; public string Theme{get;set;}="Graphite Purple"; public bool AutoRefresh{get;set;}=true; public Dictionary<string,double> Resume{get;set;}=new(); public List<Entry> History{get;set;}=new(); public bool DefaultPromptShown{get;set;} public List<string>? Folders{get;set;} public List<string> HiddenFolders{get;set;}=new(); public HashSet<string> Favorites{get;set;}=new();public bool LyricSeek{get;set;}=true; public bool QuickControls{get;set;} public Dictionary<string,string[]> MetadataOverrides{get;set;}=new(); public bool Online{get;set;} public string Language{get;set;}="vi";
+ public string UiLanguage{get;set;}="en"; public string Theme{get;set;}="Graphite Purple"; public bool AutoRefresh{get;set;}=true; public bool ReopenLastFile{get;set;} public bool RestoreLastPosition{get;set;}=true; public Entry? LastSession{get;set;} public double LastSessionPosition{get;set;} public Dictionary<string,double> Resume{get;set;}=new(); public List<Entry> History{get;set;}=new(); public bool DefaultPromptShown{get;set;} public List<string>? Folders{get;set;} public List<string> HiddenFolders{get;set;}=new(); public HashSet<string> Favorites{get;set;}=new();public bool LyricSeek{get;set;}=true; public bool QuickControls{get;set;} public Dictionary<string,string[]> MetadataOverrides{get;set;}=new(); public bool Online{get;set;} public string Language{get;set;}="vi";
  static string FileName=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"OpenMediaPlayer","settings.json");
  public static Preferences Load(){try{return JsonSerializer.Deserialize<Preferences>(File.ReadAllText(FileName))??new();}catch{return new();}}
  public void Save(){try{Directory.CreateDirectory(Path.GetDirectoryName(FileName)!);File.WriteAllText(FileName,JsonSerializer.Serialize(this));}catch{}}
