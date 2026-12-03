@@ -90,6 +90,11 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add -f "$out"
+          if test "$DMG_RESULT" = success; then
+            version=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "media-player-demo/dist/Open Media Player.app/Contents/Info.plist")
+            printf '%s\n%s\n%s\n%s\n' "$GITHUB_SHA" "$version" "$(cat "$out/APP-SHA256.txt")" "$(cat "$out/VLCKIT-ARCHIVE-SHA256.txt")" > media-player-demo/previews-local/mac-local-current.txt
+            git add -f media-player-demo/previews-local/mac-local-current.txt
+          fi
           if test "$CAPTURE_RESULT" = success && test "$DMG_RESULT" = success; then
             verified="media-player-demo/previews/$GITHUB_SHA"
             mkdir -p "$verified"
