@@ -12,7 +12,7 @@ local_test=false
 local_base="https://raw.githubusercontent.com/trisanghy/trisanghy.github.io/experiment/open-media-player-demo/media-player-demo/previews-local"
 if [[ "$mode" == try ]]; then
   if ! curl -fsSL --retry 3 -H 'Cache-Control: no-cache' "$local_base/mac-local-current.txt?ts=$(date +%s)" -o "$d/current"; then
-    echo "Latest local-test manifest unavailable; refusing to launch an old build." >&2
+    echo "Latest local-test manifest unavailable; cannot determine newest downloadable build." >&2
     exit 1
   fi
   base="$local_base"
@@ -26,15 +26,12 @@ fi
 { read -r sha; read -r version; read -r apphash; read -r vlchash; } < "$d/current"
 [[ "$sha" =~ ^[0-9a-f]{40}$ && "$apphash" =~ ^[0-9a-f]{64}$ && "$vlchash" =~ ^[0-9a-f]{64}$ && "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid preview manifest"; exit 1; }
 [[ "$version" != 0.1.0 ]] || { echo "Old AVFoundation build rejected"; exit 1; }
-if [[ "$local_test" == true && "$version" == 0.7.* ]]; then
-  echo "Latest published local-test build is still $version ($sha). The 0.8 preview has not been archived yet; refusing to launch 0.7." >&2
-  exit 1
-fi
+# Always open the newest archived preview, even while a newer build is queued.
 if [[ "$local_test" == true ]]; then
   curl -fsSL --retry 3 "$base/$sha/source-sha.txt" -o "$d/source-sha"
   test "$(cat "$d/source-sha")" = "$sha"
   curl -fsSL --retry 3 "$base/$sha/MAC-PLAYBACK-TEST-STATUS.txt" -o "$d/test-status"
-  echo "Downloading Open Media Player $version ($sha); playback test: $(cat "$d/test-status"). Local test only."
+  echo "Downloading latest available Open Media Player $version ($sha); playback test: $(cat "$d/test-status"). Local test only."
 else
   echo "Downloading verified Open Media Player $version ($sha)"
 fi
