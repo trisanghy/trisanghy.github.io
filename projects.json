@@ -15,6 +15,11 @@
       },
       "commits": [
         {
+          "sha": "5a53608ab153179dc91b116b3b22ec9e777b202e",
+          "subject": "docs: improve reader-facing language",
+          "date": "2026-12-03"
+        },
+        {
           "sha": "d8183d1b6dfe6f3203d59ff381b6b8172c51022f",
           "subject": "docs: polish Vietnamese README for readers",
           "date": "2026-12-03"
@@ -22,11 +27,6 @@
         {
           "sha": "32838ccffd50df6d6b0992b1d598a858587fd1dd",
           "subject": "Add macOS version picker and verified DMG update handoff",
-          "date": "2026-12-02"
-        },
-        {
-          "sha": "cfc52657eebc340252d7d3875f88b3e1ea8503f6",
-          "subject": "Add reusable persistent paste queues and opt-in Cmd+V mode on macOS",
           "date": "2026-12-02"
         }
       ]
@@ -45,6 +45,11 @@
       },
       "commits": [
         {
+          "sha": "1e15c0b6bfc4b254568b178c468eda195eab52e9",
+          "subject": "docs: improve reader-facing language",
+          "date": "2026-12-03"
+        },
+        {
           "sha": "bb2a81714711c4b06de3731f03ae08c349d2e9d3",
           "subject": "docs: polish Vietnamese README for readers",
           "date": "2026-12-03"
@@ -52,11 +57,6 @@
         {
           "sha": "ade41c029a5963a7d91dbbdff6fc69238d647971",
           "subject": "docs: restore published v2.0.2 changelog entry [skip ci]",
-          "date": "2026-12-03"
-        },
-        {
-          "sha": "21edca8b4e7413da74359c5e8c42c9c4db27b6c6",
-          "subject": "docs: replace obsolete Electron test guide with native CI evidence and limitations [skip ci]",
           "date": "2026-12-03"
         }
       ]
@@ -72,6 +72,11 @@
       "preview": null,
       "commits": [
         {
+          "sha": "61769b088c69c808d4612e3d53b132ce63477029",
+          "subject": "docs: improve reader-facing language",
+          "date": "2026-12-03"
+        },
+        {
           "sha": "ae74c2cbafd770181e528c5d63157ae1db5cb323",
           "subject": "docs: polish Vietnamese README for readers",
           "date": "2026-12-03"
@@ -79,11 +84,6 @@
         {
           "sha": "69ab537928784a66e0aeaa4b8017db9fee49c1ad",
           "subject": "docs: require explicit owner authorization for coordinated Stable [skip ci]",
-          "date": "2026-12-03"
-        },
-        {
-          "sha": "9e09ad0ff13939fa3289c943e5983b9c2f3f3216",
-          "subject": "docs: distinguish published Electron Stable from dual desktop candidate [skip ci]",
           "date": "2026-12-03"
         }
       ]
