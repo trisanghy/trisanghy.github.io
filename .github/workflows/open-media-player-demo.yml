@@ -10,6 +10,11 @@ concurrency:
   cancel-in-progress: true
 jobs:
   preview:
+    name: Mac ARM64 build, DMG and GUI
+    outputs:
+      playback: ${{ steps.capture.outcome }}
+      home: ${{ steps.home.outcome }}
+      dmg: ${{ steps.dmg.outcome }}
     runs-on: macos-15
     timeout-minutes: 20
     steps:
@@ -24,11 +29,6 @@ jobs:
       - name: Build native ARM64 preview (no release)
         id: native_build
         run: OMP_SKIP_DMG=1 bash media-player-demo/build.sh
-      - name: Prepare synthetic test clip tool
-        run: command -v ffmpeg || brew install ffmpeg
-      - name: Capture actual native window
-        id: capture
-        run: bash media-player-demo/capture.sh
       - name: Create and verify full DMG internally (not uploaded)
         id: dmg
         if: ${{ always() && !cancelled() && steps.native_build.outcome == 'success' }}
@@ -36,6 +36,19 @@ jobs:
           cd media-player-demo
           bash package-dmg.sh "$PWD/dist/Open Media Player.app" "$PWD/dist/OpenMediaPlayer-mac-arm64.dmg"
           printf '%s\n' 'verified' > dist/DMG-VALIDATION.txt
+      - name: Capture actual Mac home window
+        id: home
+        if: ${{ always() && !cancelled() && steps.native_build.outcome == 'success' }}
+        run: bash media-player-demo/capture.sh home
+      - name: Prepare synthetic test clip tool
+        id: fixture
+        if: ${{ always() && !cancelled() && steps.native_build.outcome == 'success' }}
+        run: command -v ffmpeg || brew install ffmpeg
+      - name: Verify actual VLC video output (strict parity gate)
+        id: capture
+        if: ${{ always() && !cancelled() && steps.native_build.outcome == 'success' && steps.fixture.outcome == 'success' }}
+        continue-on-error: true
+        run: bash media-player-demo/capture.sh playback
       - name: Package first-party app for local assembly
         id: local_package
         if: ${{ always() && !cancelled() && steps.native_build.outcome == 'success' }}
@@ -45,6 +58,7 @@ jobs:
           mkdir -p thin
           printf '%s\n' '${{ steps.dmg.outcome }}' > MAC-DMG-TEST-STATUS.txt
           printf '%s\n' '${{ steps.capture.outcome }}' > MAC-PLAYBACK-TEST-STATUS.txt
+          printf '%s\n' '${{ steps.home.outcome }}' > MAC-HOME-TEST-STATUS.txt
           ditto "Open Media Player.app" "thin/Open Media Player.app"
           rm -rf "thin/Open Media Player.app/Contents/Frameworks" "thin/Open Media Player.app/Contents/_CodeSignature"
           ditto -c -k --keepParent "thin/Open Media Player.app" OpenMediaPlayer-mac-app.zip
@@ -58,6 +72,9 @@ jobs:
             media-player-demo/dist/APP-SHA256.txt
             media-player-demo/dist/MAC-PLAYBACK-TEST-STATUS.txt
             media-player-demo/dist/MAC-DMG-TEST-STATUS.txt
+            media-player-demo/dist/MAC-HOME-TEST-STATUS.txt
+            media-player-demo/dist/playback-failed.png
+            media-player-demo/dist/playback-failure.txt
             media-player-demo/dist/DMG-VALIDATION.txt
             media-player-demo/dist/SHA256SUMS.txt
             media-player-demo/dist/OpenMediaPlayer-mac-app.zip
@@ -71,6 +88,7 @@ jobs:
         if: ${{ always() && !cancelled() && steps.local_package.outcome == 'success' }}
         env:
           CAPTURE_RESULT: ${{ steps.capture.outcome }}
+          HOME_RESULT: ${{ steps.home.outcome }}
           DMG_RESULT: ${{ steps.dmg.outcome }}
         run: |
           set -euo pipefail
@@ -82,8 +100,8 @@ jobs:
           fi
           out="media-player-demo/previews-local/$GITHUB_SHA"
           mkdir -p "$out"
-          cp media-player-demo/dist/APP-SHA256.txt media-player-demo/dist/OpenMediaPlayer-mac-app.zip media-player-demo/dist/VLCKIT-ARCHIVE-SHA256.txt media-player-demo/dist/MAC-PLAYBACK-TEST-STATUS.txt media-player-demo/dist/MAC-DMG-TEST-STATUS.txt "$out/"
-          for file in home-real.png playback-real.png playback.json DMG-VALIDATION.txt SHA256SUMS.txt; do
+          cp media-player-demo/dist/APP-SHA256.txt media-player-demo/dist/OpenMediaPlayer-mac-app.zip media-player-demo/dist/VLCKIT-ARCHIVE-SHA256.txt media-player-demo/dist/MAC-PLAYBACK-TEST-STATUS.txt media-player-demo/dist/MAC-DMG-TEST-STATUS.txt media-player-demo/dist/MAC-HOME-TEST-STATUS.txt "$out/"
+          for file in home-real.png playback-real.png playback-failed.png playback-failure.txt playback.json DMG-VALIDATION.txt SHA256SUMS.txt; do
             if test -s "media-player-demo/dist/$file"; then cp "media-player-demo/dist/$file" "$out/"; fi
           done
           printf '%s\n' "$GITHUB_SHA" > "$out/source-sha.txt"
@@ -95,7 +113,7 @@ jobs:
             printf '%s\n%s\n%s\n%s\n' "$GITHUB_SHA" "$version" "$(cat "$out/APP-SHA256.txt")" "$(cat "$out/VLCKIT-ARCHIVE-SHA256.txt")" > media-player-demo/previews-local/mac-local-current.txt
             git add -f media-player-demo/previews-local/mac-local-current.txt
           fi
-          if test "$CAPTURE_RESULT" = success && test "$DMG_RESULT" = success; then
+          if test "$CAPTURE_RESULT" = success && test "$DMG_RESULT" = success && test "$HOME_RESULT" = success; then
             verified="media-player-demo/previews/$GITHUB_SHA"
             mkdir -p "$verified"
             cp "$out/"* "$verified/"
@@ -161,10 +179,16 @@ jobs:
       - name: Require both platforms to pass
         env:
           MAC_RESULT: ${{ needs.preview.result }}
+          MAC_VIDEO: ${{ needs.preview.outputs.playback }}
+          MAC_HOME: ${{ needs.preview.outputs.home }}
+          MAC_DMG: ${{ needs.preview.outputs.dmg }}
           WIN_RESULT: ${{ needs.windows-preview.result }}
           LOCALE_RESULT: ${{ needs.localization-gate.result }}
         run: |
-          echo "macOS: $MAC_RESULT; Windows: $WIN_RESULT"
+          echo "macOS build: $MAC_RESULT; home: $MAC_HOME; DMG: $MAC_DMG; VLC video: $MAC_VIDEO; Windows: $WIN_RESULT"
           test "$MAC_RESULT" = success
+          test "$MAC_HOME" = success
+          test "$MAC_DMG" = success
+          test "$MAC_VIDEO" = success
           test "$WIN_RESULT" = success
           test "$LOCALE_RESULT" = success
