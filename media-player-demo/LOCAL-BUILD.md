@@ -15,3 +15,6 @@ SwiftUI compatibility: the player explicitly uses the existing `SwiftUI.State<Va
 Version 0.9.0 is anchored at c9d1d9c. Each subsequent first-parent commit touching project source, docs, build or workflow increments the patch automatically; preview archives and dist-only changes are excluded. Local source builds and Mac/Windows CI use the same Git history. Rebuilding the same commit keeps its version. No automatic Stable publishing.
 
 Older launchers using shallow clones are supported: version.sh automatically fetches missing commit/tree history before calculating the patch. The checkout stays pinned to the originally selected source SHA; no preview app archives are downloaded for version calculation.
+
+## VLCKit cache
+The first local build saves the verified official VLCKit 3.7.3 archive in `~/Downloads/VLCKit-3.7.3-319ed2c0-79128878.tar.xz`. Future builds reuse it after checking the expected size and pinned SHA-256. A missing or invalid archive is downloaded to a temporary file, validated, and atomically moved into place. Quit still deletes the temporary source and app, not the reusable archive. CI uses an isolated temporary cache. If the upstream version changes, update the name, URL, expected digest and size together in prepare-vlckit.sh.

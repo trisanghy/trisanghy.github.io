@@ -31,15 +31,17 @@ fi
 rm -rf "$PROBE"
 APP="$PWD/dist/Open Media Player.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-# Official fixed-version VideoLAN binary; checksum recorded for audit, not a publisher signature.
+# The official archive is verified against the fixed digest recorded by previous CI.
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
-URL='https://download.videolan.org/pub/cocoapods/prod/VLCKit-3.7.3-319ed2c0-79128878.tar.xz'
-echo "Downloading dependency only: official VLCKit framework (not the Open Media Player app)."
-curl --proto '=https' -fL --retry 3 "$URL" -o "$WORK/vlckit.tar.xz"
-test "$(stat -f %z "$WORK/vlckit.tar.xz")" = 88186488
-shasum -a 256 "$WORK/vlckit.tar.xz" | awk '{print $1}' > dist/VLCKIT-ARCHIVE-SHA256.txt
-tar -xf "$WORK/vlckit.tar.xz" -C "$WORK"
+if [[ "${CI:-false}" == true ]]; then
+  cache_dir="$WORK"
+else
+  cache_dir="$HOME/Downloads"
+fi
+ARCHIVE="$(/bin/bash ./prepare-vlckit.sh "$cache_dir")"
+shasum -a 256 "$ARCHIVE" | awk '{print $1}' > dist/VLCKIT-ARCHIVE-SHA256.txt
+tar -xf "$ARCHIVE" -C "$WORK"
 FRAMEWORK="$(find "$WORK" -type d -name VLCKit.framework -print -quit)"
 test -n "$FRAMEWORK"
 mkdir -p "$APP/Contents/Frameworks"
