@@ -184,6 +184,10 @@ sealed class Preferences {
  public HashSet<string> DisabledStreamSources{get;set;}=new();
  public bool AlwaysOnTop{get;set;}
  public bool DisableEffects{get;set;}
+ public bool KeepDisplayAwake{get;set;}=true;
+ public bool KeepDisplayAwakeForMusic{get;set;}
+ public string LibrarySort{get;set;}="Name";
+ public bool LibrarySortDescending{get;set;}
  public Entry? StartupVideo{get;set;}
  public string SubtitleFont{get;set;}="Segoe UI";
  public int SubtitleSize{get;set;}=36;
