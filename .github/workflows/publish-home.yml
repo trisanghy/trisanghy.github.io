@@ -95,6 +95,26 @@ jobs:
           urls=[node.text for node in ET.parse(out/'sitemap.xml').findall('.//{http://www.sitemaps.org/schemas/sitemap/0.9}loc')]
           if urls!=['https://trisanghy.github.io/','https://trisanghy.github.io/open-iptv-pro/','https://trisanghy.github.io/open-iptv-pro/huong-dan.html']:
               raise ValueError('Unexpected canonical sitemap URLs')
+          # Include the support page in both GitHub Pages publishing modes.
+          donate_out=out/'donate'
+          donate_out.mkdir(exist_ok=True)
+          (donate_out/'index.html').write_bytes(pathlib.Path('donate/index.html').read_bytes())
+
+          support_link='<a href="/donate/" lang="vi">Ủng hộ / Support</a>'
+          if html.count('</footer>') != 1 or html.count('</p></div></footer>') != 1:
+              raise ValueError('Homepage footer does not match support link location')
+          footer_end='</p></div></footer>'
+          (out/'index.html').write_text(html.replace(footer_end, ' · '+support_link+footer_end, 1), encoding='utf-8')
+
+          sitemap_path=out/'sitemap.xml'
+          sitemap=sitemap_path.read_text(encoding='utf-8')
+          donate_url='https://trisanghy.github.io/donate/'
+          if donate_url not in urls:
+              sitemap=sitemap.replace('</urlset>', '  <url><loc>'+donate_url+'</loc></url>\n</urlset>', 1)
+          published_urls=[node.text for node in ET.fromstring(sitemap).findall('.//{http://www.sitemaps.org/schemas/sitemap/0.9}loc')]
+          if published_urls.count(donate_url) != 1:
+              raise ValueError('Missing or duplicated support page in sitemap')
+          sitemap_path.write_text(sitemap, encoding='utf-8')
           (out/'source-revision.json').write_text(json.dumps({'repo':'trisanghy/open-iptv-pro','branch':'web/online','sha':sha},indent=2)+'\n',encoding='utf-8')
           print('Homepage synced and validated from commit',sha)
 
