@@ -72,18 +72,18 @@
       "preview": null,
       "commits": [
         {
+          "sha": "69ab537928784a66e0aeaa4b8017db9fee49c1ad",
+          "subject": "docs: require explicit owner authorization for coordinated Stable [skip ci]",
+          "date": "2026-12-03"
+        },
+        {
+          "sha": "9e09ad0ff13939fa3289c943e5983b9c2f3f3216",
+          "subject": "docs: distinguish published Electron Stable from dual desktop candidate [skip ci]",
+          "date": "2026-12-03"
+        },
+        {
           "sha": "05363e63130c097e78e3beda8996019355e86e05",
           "subject": "fix(release): seal Electron helper bundles and verify candidates before publishing Stable",
-          "date": "2026-12-02"
-        },
-        {
-          "sha": "2dd9df1fd2a3a8706d6fce1dc7c7f1a37a6ff3ce",
-          "subject": "docs(main): register consolidated Samsung TV and IPTV Studio branches",
-          "date": "2026-12-02"
-        },
-        {
-          "sha": "5436e6800d6b59bfb2c41f85c64a5e13a468ab42",
-          "subject": "fix(release): sign Electron bundle inside-out using codesign before creating verified DMG",
           "date": "2026-12-02"
         }
       ]
