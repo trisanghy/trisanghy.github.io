@@ -7,6 +7,7 @@ import QuickLookThumbnailing
 import CryptoKit
 import ImageIO
 import ServiceManagement
+import QuartzCore
 
 // Explicitly name SwiftUI's existing property-wrapper type instead of invoking
 // the newer @State macro (its plugin is missing in some standalone CLT SDKs).
@@ -2306,14 +2307,68 @@ final class PlayerSystemControls: NSObject {
     }
     deinit{items.forEach{NSStatusBar.system.removeStatusItem($0)}}
 }
+// The monitor observes only events inside the media viewport, without
+// installing a hit-testing overlay over the native VLC view or the controls.
+private struct OMPViewportGestureProbe:NSViewRepresentable{
+    let enabled:Bool
+    let handle:(NSEvent,CGSize,CGPoint)->Bool
+    final class Coordinator{
+        weak var view:NSView?
+        var enabled=false
+        var handle:((NSEvent,CGSize,CGPoint)->Bool)?
+        var monitor:Any?
+        func detach(){if let monitor{NSEvent.removeMonitor(monitor);self.monitor=nil}}
+        deinit{detach()}
+    }
+    func makeCoordinator()->Coordinator{Coordinator()}
+    func makeNSView(context:Context)->NSView{
+        let view=NSView(frame:.zero),c=context.coordinator
+        c.view=view;c.enabled=enabled;c.handle=handle
+        c.monitor=NSEvent.addLocalMonitorForEvents(matching:[.magnify,.rotate,.smartMagnify,.scrollWheel]){[weak c] event in
+            guard let c,c.enabled,let view=c.view,let window=view.window,
+                  event.window === window,window.isKeyWindow,window.attachedSheet==nil,NSApp.modalWindow==nil,
+                  !view.isHiddenOrHasHiddenAncestor,view.bounds.width>0,view.bounds.height>0 else{return event}
+            let p=view.convert(event.locationInWindow,from:nil)
+            guard view.bounds.contains(p) else{return event}
+            let anchor=CGPoint(x:p.x-view.bounds.midX,y:view.isFlipped ? p.y-view.bounds.midY:view.bounds.midY-p.y)
+            return c.handle?(event,view.bounds.size,anchor)==true ? nil:event
+        }
+        return view
+    }
+    func updateNSView(_ view:NSView,context:Context){context.coordinator.enabled=enabled;context.coordinator.handle=handle}
+    static func dismantleNSView(_ view:NSView,coordinator:Coordinator){coordinator.detach()}
+}
 final class OMPVideoHost: NSView {
     let native = VLCVideoView(frame:.zero)
     var sizingMode="fit"
     var nativeOutput=true
     weak var sizingPlayer:VLCMediaPlayer?
     private var lastSizing=""
+    private var viewportTransform=OMPViewportTransform()
+    private var viewportKey=""
+    func setViewportTransform(_ value:OMPViewportTransform){
+        if viewportTransform != value{viewportTransform=value;viewportKey=""}
+        applyViewportTransform()
+    }
+    private func applyViewportTransform(){
+        guard let layer,bounds.width>0,bounds.height>0 else{return}
+        let size=sizingPlayer?.videoSize ?? .zero
+        let key="\(viewportTransform)|\(bounds.width)|\(bounds.height)|\(size)|\(sizingMode)"
+        guard key != viewportKey else{return};viewportKey=key
+        var value=viewportTransform
+        let w=Double(bounds.width),h=Double(bounds.height)
+        let fitted=OMPViewportTransform.fittedSize(width:Double(size.width),height:Double(size.height),viewportWidth:w,viewportHeight:h,mode:sizingMode)
+        value.constrain(width:fitted.0,height:fitted.1,viewportWidth:w,viewportHeight:h)
+        let fit=value.degrees==0 ? 1:value.rotationFit(width:fitted.0,height:fitted.1,viewportWidth:w,viewportHeight:h)
+        let scale=CGFloat(value.zoom*fit)
+        let angle=CGFloat(value.radians)*(isFlipped ? 1:-1)
+        let transform=CGAffineTransform(translationX:CGFloat(value.x),y:CGFloat(value.y)*(isFlipped ? 1:-1)).rotated(by:angle).scaledBy(x:scale,y:scale)
+        CATransaction.begin();CATransaction.setDisableActions(true)
+        layer.setAffineTransform(transform)
+        CATransaction.commit()
+    }
     func invalidateSizing(){lastSizing="";needsLayout=true;applySizingIfNeeded()}
-    override func layout(){super.layout();applySizingIfNeeded()}
+    override func layout(){super.layout();applySizingIfNeeded();applyViewportTransform()}
     func applySizingIfNeeded(){
         guard let player=sizingPlayer,bounds.width>0,bounds.height>0 else{return}
         let key=sizingMode+"|"+String(Int(bounds.width))+":"+String(Int(bounds.height))+"|"+String(nativeOutput)+"|"+String(player.hasVideoOut)+"|"+String(describing:player.media)
@@ -2324,6 +2379,7 @@ final class OMPVideoHost: NSView {
     init(frames:OMPFrameView) {
         self.frames=frames
         super.init(frame:.zero)
+        wantsLayer=true
         for view in [native as NSView,frames as NSView] {
             view.frame=bounds
             view.autoresizingMask=[.width,.height]
@@ -2337,7 +2393,7 @@ final class OMPVideoContainer:NSView{
     init(host:OMPVideoHost,attach:Bool){
         self.host=host
         super.init(frame:.zero)
-        wantsLayer=true;layer?.backgroundColor=NSColor.black.cgColor
+        wantsLayer=true;layer?.backgroundColor=NSColor.black.cgColor;layer?.masksToBounds=true
         if attach{restoreHost()}
     }
     func restoreHost(){
@@ -2352,6 +2408,7 @@ final class OMPVideoContainer:NSView{
 struct NativeVideo: NSViewRepresentable {
     @ObservedObject var state: PlayerState
     var sizingMode="fit"
+    var viewport=OMPViewportTransform()
     func makeNSView(context:Context)->OMPVideoContainer {
         let host=state.videoHost ?? OMPVideoHost(frames:state.frameOutput)
         state.videoHost=host
@@ -2368,6 +2425,7 @@ struct NativeVideo: NSViewRepresentable {
         host.sizingMode=sizingMode;host.sizingPlayer=state.player;host.nativeOutput = !state.useFrameOutput;host.applySizingIfNeeded()
         host.native.isHidden=state.useFrameOutput
         host.frames.isHidden = !state.useFrameOutput
+        if !state.videoHostInPiP{host.setViewportTransform(viewport)}
         DispatchQueue.main.async{[weak host] in
             guard let host,state.videoHost === host else{return}
             state.reconnectVideoSurface(host)
@@ -2944,6 +3002,12 @@ struct PlayerView: View {
                     }
                     Divider()
                     Toggle(I18n.text("Avoid display notch"),isOn:$avoidNotch).padding(7)
+                    Divider()
+                    Toggle(I18n.text("Trackpad gestures"),isOn:$trackpadGestures).padding(7)
+                    transportPopoverRow("Rotate left"){mediaViewport.rotate(-90);mediaViewport.x=0;mediaViewport.y=0;showVideoSizing=false}
+                    transportPopoverRow("Rotate right"){mediaViewport.rotate(90);mediaViewport.x=0;mediaViewport.y=0;showVideoSizing=false}
+                    transportPopoverRow("Reset view"){resetMediaViewport();showVideoSizing=false}
+                    Text(I18n.text("Pinch to zoom, twist to rotate, scroll with two fingers to pan.")).font(.caption).foregroundStyle(.secondary).padding(7)
                 }.padding(8).frame(width:220)
                 .transaction{tx in tx.animation=nil;tx.disablesAnimations=true}
             }
@@ -3105,6 +3169,7 @@ struct PlayerView: View {
     @OMPState private var pipClosedAt=Date.distantPast
     private func enterPiP(automatic:Bool=false){
         guard isVideo,!state.casting,!pipActive,!contentFullscreen,state.videoHost?.window != nil else{return}
+        state.videoHost?.setViewportTransform(OMPViewportTransform())
         let started=pipController.open(state:state,window:playerHostWindow,onClose:{
             pipClosedAt=Date();pipActive=false;pipAutomatic=false
             if isVideo{expandedPlayer=true}
@@ -3176,11 +3241,51 @@ struct PlayerView: View {
         applyAlwaysOnTop()
         DispatchQueue.main.async{if let host=state.videoHost{host.invalidateSizing();state.reconnectVideoSurface(host)}}
     }
+    @OMPState private var mediaViewport=OMPViewportTransform()
+    @AppStorage("media.trackpadGestures") private var trackpadGestures=true
+    private var viewportModalOpen:Bool{
+        showCastPicker || showVideoSizing || showTransportCC || showTransportOptions || showSlideshow || showPhotoMusicPicker || showSavedFilePicker || showMetadata || showSubtitles || showFolders || showURL || showStreamSources || showListEditor
+    }
+    private func resetMediaViewport(){mediaViewport=OMPViewportTransform()}
+    private func handleViewportGesture(_ event:NSEvent,size:CGSize,anchor:CGPoint,photo:Bool)->Bool{
+        guard trackpadGestures,!browsing,!viewportModalOpen,!pipActive,!state.casting || photo else{return false}
+        guard !(videoFullscreen && fullscreenHover),!(photoFullscreen && photoControlsHover) else{return false}
+        let dimensions=photo ? (state.slideshowRunning && state.slideshowCompanion != nil ? size:state.photo?.size ?? size):state.player.videoSize
+        let fitted=OMPViewportTransform.fittedSize(width:Double(dimensions.width),height:Double(dimensions.height),viewportWidth:Double(size.width),viewportHeight:Double(size.height),mode:photo ? "fit":videoSizing)
+        var next=mediaViewport
+        switch event.type{
+        case .magnify:
+            next.magnify(Double(event.magnification),anchorX:Double(anchor.x),anchorY:Double(anchor.y))
+        case .rotate:
+            next.rotate(-Double(event.rotation))
+        case .smartMagnify:
+            if next.zoom>1{next.zoom=1;next.x=0;next.y=0}
+            else{next.magnify(1,anchorX:Double(anchor.x),anchorY:Double(anchor.y))}
+        case .scrollWheel:
+            guard event.hasPreciseScrollingDeltas,next.zoom>1 else{return false}
+            next.pan(Double(event.scrollingDeltaX),Double(event.scrollingDeltaY))
+        default:return false
+        }
+        next.constrain(width:fitted.0,height:fitted.1,viewportWidth:Double(size.width),viewportHeight:Double(size.height))
+        if next != mediaViewport{
+            var transaction=Transaction();transaction.disablesAnimations=true
+            withTransaction(transaction){mediaViewport=next}
+        }
+        return true
+    }
+    private func photoViewportScale(_ size:CGSize)->CGFloat{
+        let dimensions=state.slideshowRunning && state.slideshowCompanion != nil ? size:state.photo?.size ?? size
+        let fitted=OMPViewportTransform.fittedSize(width:Double(dimensions.width),height:Double(dimensions.height),viewportWidth:Double(size.width),viewportHeight:Double(size.height))
+        return CGFloat(mediaViewport.zoom*mediaViewport.rotationFit(width:fitted.0,height:fitted.1,viewportWidth:Double(size.width),viewportHeight:Double(size.height)))
+    }
     private var videoPanel:some View{
         ZStack(alignment:.bottom){
             VStack(spacing:0){
-                NativeVideo(state:state,sizingMode:videoSizing)
+                NativeVideo(state:state,sizingMode:videoSizing,viewport:mediaViewport)
                     .frame(maxWidth:.infinity,maxHeight:.infinity).background(.black).clipped()
+                    .background(OMPViewportGestureProbe(enabled:trackpadGestures && !pipActive && !state.casting,handle:{event,size,anchor in
+                        handleViewportGesture(event,size:size,anchor:anchor,photo:false)
+                    }).allowsHitTesting(false))
                     .overlay{
                         if pipActive{
                             VStack(spacing:12){
@@ -3572,6 +3677,7 @@ struct PlayerView: View {
                 Text(state.songDisplay(song)).font(.caption).lineLimit(1)
                 transportIcon(state.photoMusicPlaying ? "pause.fill":"play.fill","Background music",action:state.togglePhotoMusic)
             }
+            if !mediaViewport.isDefault{transportIcon("arrow.counterclockwise","Reset view",action:resetMediaViewport)}
             photoMusicMenu
             castButton(photos:true)
             Slider(value:$state.volume,in:0...1).frame(width:85).tint(accent)
@@ -3941,6 +4047,7 @@ struct PlayerView: View {
         }
         switch event.keyCode {
         case 53: if photoFullscreen{if state.slideshowRunning{state.stopSlideshow()};leavePhotoFullscreen();return true};if state.slideshowRunning{state.stopSlideshow();return true};if videoFullscreen{leaveVideoFullscreen();return true};return false
+        case 29,82: if !browsing && (isVideo || state.current?.kind == .photos){resetMediaViewport();return true};return false
         case 3: if !event.isARepeat{if isVideo{toggleVideoFullscreen();return true};if state.current?.kind == .photos{togglePhotoFullscreen();return true}};return false
         case 49: if !event.isARepeat{if state.current?.kind == .photos{slideshowAction()}else{state.toggle()}};return true
         case 36,76: if !event.isARepeat{if photoFullscreen{slideshowAction()}else if videoFullscreen{state.toggle()}else{playSelected()}};return true
@@ -4550,6 +4657,7 @@ struct PlayerView: View {
                         if let photo=state.photo {
                             if state.slideshowRunning{slideshowBackground}
                             else if photoFullscreen{Color.black}
+                            GeometryReader{viewportGeometry in
                             ZStack{
                                 Group{
                                     if state.slideshowRunning,let companion=state.slideshowCompanion{
@@ -4565,7 +4673,15 @@ struct PlayerView: View {
                                         slideshowImage(photo).frame(maxWidth:.infinity,maxHeight:.infinity)
                                     }
                                 }.padding(state.slideshowRunning ? 12:(photoFullscreen ? 0:12)).id(state.current?.id).transition(photoTransition)
-                            }.animation(photoAnimation,value:state.current?.id).clipped()
+                            }.frame(width:viewportGeometry.size.width,height:viewportGeometry.size.height)
+                            .scaleEffect(photoViewportScale(viewportGeometry.size))
+                            .rotationEffect(.degrees(mediaViewport.degrees))
+                            .offset(x:CGFloat(mediaViewport.x),y:CGFloat(mediaViewport.y))
+                            .animation(photoAnimation,value:state.current?.id)
+                            }.clipped()
+                            .background(OMPViewportGestureProbe(enabled:trackpadGestures,handle:{event,size,anchor in
+                                handleViewportGesture(event,size:size,anchor:anchor,photo:true)
+                            }).allowsHitTesting(false))
                             if photoFullscreen{photoControlOverlay}
                         }
                         else if state.current?.kind == .music {
@@ -4653,6 +4769,12 @@ struct PlayerView: View {
                                 }
                                 if state.current?.kind == .photos{
                                     Toggle(I18n.text("Pair portrait photos"),isOn:$slideshowPairPortraits)
+                                }
+                                if isVideo || state.current?.kind == .photos{
+                                    Toggle(I18n.text("Trackpad gestures"),isOn:$trackpadGestures)
+                                    transportPopoverRow("Rotate left"){mediaViewport.rotate(-90);mediaViewport.x=0;mediaViewport.y=0;showTransportOptions=false}
+                                    transportPopoverRow("Rotate right"){mediaViewport.rotate(90);mediaViewport.x=0;mediaViewport.y=0;showTransportOptions=false}
+                                    transportPopoverRow("Reset view"){resetMediaViewport();showTransportOptions=false}
                                 }
                                 Divider()
                                 if state.current?.kind == .music{transportPopoverRow("Lyrics"){showTransportOptions=false;showLyrics.toggle()}}
@@ -5101,7 +5223,7 @@ struct PlayerView: View {
         .onChange(of:query){_ in clearMediaSelection()}
         .onChange(of:state.scanning){scanning in if !scanning{fileFacts.sizes.removeAll();fileFacts.dates.removeAll();fileFacts.visibleKey=""}}
         .onChange(of:state.onlineMetadata){enabled in if enabled{state.scheduleLibraryMetadata()}}
-        .onChange(of:state.current?.id){id in if !isVideo && pipActive{pipController.close()};if !isVideo && videoFullscreen{leaveVideoFullscreen()};if state.current?.kind != .photos && photoFullscreen{leavePhotoFullscreen()};if id != nil && !browsing{expandedPlayer=true}}
+        .onChange(of:state.current?.id){id in resetMediaViewport();if !isVideo && pipActive{pipController.close()};if !isVideo && videoFullscreen{leaveVideoFullscreen()};if state.current?.kind != .photos && photoFullscreen{leavePhotoFullscreen()};if id != nil && !browsing{expandedPlayer=true}}
         .onReceive(NotificationCenter.default.publisher(for:NSWindow.didExitFullScreenNotification)){notification in
             if videoFullscreen,let window=notification.object as? NSWindow,window === videoFullscreenWindow{
                 videoFullscreen=false;ownsVideoFullscreen=false;videoFullscreenFallback=false;videoFullscreenWindow=nil;videoFullscreenSnapshot=nil;videoFullscreenRequest=UUID();showVideoSizing=false

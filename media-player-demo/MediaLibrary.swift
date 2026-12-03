@@ -126,6 +126,54 @@ enum OMPRepeatMode:Int,CaseIterable {
     var next:Self{Self(rawValue:(rawValue+1)%3) ?? .off}
     var label:String{switch self{case .off:return "Repeat off";case .all:return "Repeat all";case .one:return "Repeat one"}}
 }
+// Display-only transform. Coordinates are in view points, positive Y down.
+struct OMPViewportTransform:Equatable{
+    var zoom=1.0
+    var degrees=0.0
+    var x=0.0
+    var y=0.0
+    var isDefault:Bool{zoom==1 && degrees==0 && x==0 && y==0}
+    var radians:Double{degrees*Double.pi/180}
+    func rotationFit(width:Double,height:Double,viewportWidth:Double,viewportHeight:Double)->Double{
+        guard width>0,height>0,viewportWidth>0,viewportHeight>0 else{return 1}
+        let w=abs(cos(radians))*width+abs(sin(radians))*height
+        let h=abs(sin(radians))*width+abs(cos(radians))*height
+        return min(1,viewportWidth/max(1,w),viewportHeight/max(1,h))
+    }
+    mutating func constrain(width:Double,height:Double,viewportWidth:Double,viewportHeight:Double){
+        guard width>0,height>0,viewportWidth>0,viewportHeight>0 else{x=0;y=0;return}
+        let fit=rotationFit(width:width,height:height,viewportWidth:viewportWidth,viewportHeight:viewportHeight)
+        let w=(abs(cos(radians))*width+abs(sin(radians))*height)*zoom*fit
+        let h=(abs(sin(radians))*width+abs(cos(radians))*height)*zoom*fit
+        let limitX=max(0,(w-viewportWidth)/2),limitY=max(0,(h-viewportHeight)/2)
+        x=min(limitX,max(-limitX,x));y=min(limitY,max(-limitY,y))
+    }
+    mutating func magnify(_ delta:Double,anchorX:Double=0,anchorY:Double=0){
+        guard delta.isFinite,anchorX.isFinite,anchorY.isFinite else{return}
+        let before=zoom
+        zoom=max(1,min(8,zoom*max(0.1,1+delta)))
+        let ratio=zoom/before
+        x=anchorX+(x-anchorX)*ratio;y=anchorY+(y-anchorY)*ratio
+        if zoom==1{x=0;y=0}
+    }
+    mutating func rotate(_ delta:Double){
+        guard delta.isFinite else{return}
+        degrees=(degrees+delta).truncatingRemainder(dividingBy:360)
+        if degrees>180{degrees-=360};if degrees < -180{degrees+=360}
+        if abs(degrees)<0.0001{degrees=0}
+    }
+    mutating func pan(_ dx:Double,_ dy:Double){
+        guard dx.isFinite,dy.isFinite else{return}
+        x+=dx;y+=dy
+    }
+    static func fittedSize(width:Double,height:Double,viewportWidth:Double,viewportHeight:Double,mode:String="fit")->(Double,Double){
+        guard width>0,height>0,viewportWidth>0,viewportHeight>0 else{return (max(1,viewportWidth),max(1,viewportHeight))}
+        if mode=="stretch" || mode=="fill"{return (viewportWidth,viewportHeight)}
+        if mode=="original"{return (width,height)}
+        let f=min(viewportWidth/width,viewportHeight/height)
+        return (width*f,height*f)
+    }
+}
 enum LibraryTools {
     static func nextEntry(_ entries:[MediaEntry],current:MediaEntry,repeatMode:OMPRepeatMode,automatic:Bool,mixed:Bool=false)->MediaEntry?{
         if automatic && repeatMode == .one{return current}

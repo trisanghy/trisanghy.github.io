@@ -819,7 +819,12 @@
       "Photo Cast is experimental; background music stays on Mac.": "Cast ảnh đang thử nghiệm; nhạc nền vẫn phát trên Mac.",
       "AirPlay audio output": "Đầu ra âm thanh AirPlay",
       "AirPlay screen mirroring": "Phản chiếu màn hình qua AirPlay",
-      "Choose AirPlay in macOS Sound or Displays. System routing, not direct media Cast.": "Chọn thiết bị trong Âm thanh hoặc Màn hình macOS. Đây là định tuyến hệ thống, không phải Cast nội dung trực tiếp."
+      "Choose AirPlay in macOS Sound or Displays. System routing, not direct media Cast.": "Chọn thiết bị trong Âm thanh hoặc Màn hình macOS. Đây là định tuyến hệ thống, không phải Cast nội dung trực tiếp.",
+      "Trackpad gestures": "Thao tác trackpad",
+      "Rotate left": "Xoay trái 90°",
+      "Rotate right": "Xoay phải 90°",
+      "Reset view": "Đặt lại góc nhìn",
+      "Pinch to zoom, twist to rotate, scroll with two fingers to pan.": "Chụm hai ngón để zoom, xoay hai ngón để xoay hình, kéo hai ngón để di chuyển khi đã zoom."
     },
     "es": {
       "Ready": "Listo",
