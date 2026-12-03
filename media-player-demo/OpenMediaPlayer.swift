@@ -167,7 +167,9 @@ private struct OMPMediaThumbnail:View {
     var revision:Int=0
     @OMPState private var image:NSImage?
     @OMPState private var duration:Double?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    @AppStorage("media.effectsEnabled") private var effectsEnabled=true
+    private var reduceMotion:Bool{systemReduceMotion || !effectsEnabled}
     private static let cache=NSCache<NSString,NSImage>()
     @MainActor private static var activeLoads=0
     @MainActor private static var completedDurations:[String:Double]=[:]
@@ -296,6 +298,12 @@ final class PlayerState: ObservableObject {
         guard let data=UserDefaults.standard.data(forKey:"media.history"),let list=try? JSONDecoder().decode([MediaEntry].self,from:data) else{return []}
         return list
     }()
+    @Published var effectsEnabled = UserDefaults.standard.object(forKey:"media.effectsEnabled") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(effectsEnabled,forKey:"media.effectsEnabled")
+            if !effectsEnabled && oldValue{finishEffectsImmediately()}
+        }
+    }
     @Published var autoRefresh = UserDefaults.standard.object(forKey:"media.autoRefresh") as? Bool ?? true {
         didSet { UserDefaults.standard.set(autoRefresh,forKey:"media.autoRefresh") }
     }
@@ -369,8 +377,16 @@ final class PlayerState: ObservableObject {
     private var trackFromGain=1.0
     private func applyVolume(){player.audio?.volume=Int32((max(0,min(1,volume))*seekGain*trackGain*100).rounded())}
     private func cancelTrackTransition(){trackTimer?.invalidate();trackTimer=nil;pendingTrack=nil;trackPhase=0;trackGain=1;applyVolume()}
+    private func finishEffectsImmediately(){
+        // Complete a requested track change or seek rather than dropping it.
+        let next=pendingTrack
+        let target=fadePhase==1 ? fadeRequested:nil
+        cancelTrackTransition();cancelSeekFade()
+        if let next{loadNow(next)}
+        else if let target{commitSeek(target)}
+    }
     private func transitionTrack(_ item:MediaEntry){
-        guard current?.kind == .music,item.kind == .music,volume>0,player.isPlaying || trackPhase != 0 else{load(item);return}
+        guard effectsEnabled,current?.kind == .music,item.kind == .music,volume>0,player.isPlaying || trackPhase != 0 else{load(item);return}
         cancelSeekFade();pendingTrack=item
         trackFromGain=trackGain;trackPhase=1;trackStarted=ProcessInfo.processInfo.systemUptime
         if trackTimer==nil{let timer=Timer(timeInterval:0.02,repeats:true){[weak self] _ in self?.tickTrackTransition()};trackTimer=timer;RunLoop.main.add(timer,forMode:.common)}
@@ -1095,7 +1111,7 @@ final class PlayerState: ObservableObject {
         guard canSeek,seconds.isFinite else{return}
         let target=max(0,min(duration,seconds))
         seekTarget=target;seekDeadline=Date().addingTimeInterval(2);elapsed=target
-        if current?.kind == .music || !player.isPlaying || volume<=0{cancelTrackTransition();cancelSeekFade();commitSeek(target);return}
+        if !effectsEnabled || current?.kind == .music || !player.isPlaying || volume<=0{cancelTrackTransition();cancelSeekFade();commitSeek(target);return}
         fadeRequested=target
         if fadePhase != 1 {fadePhase=1;fadeStart=ProcessInfo.processInfo.systemUptime;fadeStartGain=seekGain}
         if seekFadeTimer==nil{
@@ -1158,7 +1174,7 @@ final class PlayerSystemControls: NSObject {
         add(center.previousTrackCommand){$0.previous()}
     }
     private func pulse(_ sender:NSStatusBarButton) {
-        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else{return}
+        guard state?.effectsEnabled != false,!NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else{sender.alphaValue=1;return}
         NSAnimationContext.runAnimationGroup { context in
             context.duration=0
             sender.animator().alphaValue=0.42
@@ -1275,10 +1291,12 @@ struct PlayerKeyboardBridge: NSViewRepresentable {
     }
 }
 private struct OMPPressFadeStyle: ButtonStyle {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    @AppStorage("media.effectsEnabled") private var effectsEnabled=true
+    private var reduceMotion:Bool{systemReduceMotion || !effectsEnabled}
     func makeBody(configuration:Configuration)->some View {
         configuration.label
-            .opacity(configuration.isPressed ? 0.66:1)
+            .opacity(configuration.isPressed && !reduceMotion ? 0.66:1)
             .animation(reduceMotion ? nil : .easeOut(duration:configuration.isPressed ? 0.07:0.16),value:configuration.isPressed)
     }
 }
@@ -1290,7 +1308,9 @@ private struct OMPTimedLyricsView: View, Equatable {
     let canSeek:Bool
     let accent:Color
     let seek:(Int)->Void
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    @AppStorage("media.effectsEnabled") private var effectsEnabled=true
+    private var reduceMotion:Bool{systemReduceMotion || !effectsEnabled}
     @OMPState private var hover:Int?
     static func ==(lhs:Self,rhs:Self)->Bool {
         lhs.songID==rhs.songID && lhs.lines==rhs.lines && lhs.active==rhs.active && lhs.canSeek==rhs.canSeek && lhs.accent==rhs.accent
@@ -1347,7 +1367,9 @@ struct PlayerView: View {
     @AppStorage("media.uiLanguage") private var uiLanguage = "en"
     @OMPState private var sidebar = true
     @OMPState private var section = "home"
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    @AppStorage("media.effectsEnabled") private var effectsEnabled=true
+    private var reduceMotion:Bool{systemReduceMotion || !effectsEnabled}
     @OMPState private var expandedPlayer = false
     @AppStorage("media.videoSizing") private var videoSizing="fit"
     @OMPState private var videoFullscreen=false
@@ -2006,6 +2028,8 @@ struct PlayerView: View {
                 Text(I18n.text("Artwork, lyrics & subtitles")).font(.headline)
                 Toggle(I18n.text("Automatically look up media online"),isOn:$state.onlineMetadata)
                 Toggle(I18n.text("Auto-refresh library every minute"),isOn:$state.autoRefresh)
+                Toggle(I18n.text("Enable all effects"),isOn:$state.effectsEnabled)
+                Text(I18n.text("Disable animations and audio fades for immediate controls.")).font(.caption).foregroundStyle(.secondary)
                 Toggle(I18n.text("Reopen last media on startup"),isOn:$state.reopenLastFile)
                 Toggle(I18n.text("Resume last playback position"),isOn:$state.restoreLastPosition)
                  Toggle(I18n.text("Show quick playback controls"),isOn:$state.quickControls)
@@ -2126,6 +2150,9 @@ struct PlayerView: View {
                 playbackControls.opacity(videoFullscreen ? 0:1).allowsHitTesting(!videoFullscreen).frame(width:width,height:transportHeight).ompLayoutProbe("transport").clipped()
                 statusBar.opacity(videoFullscreen ? 0:1).frame(width:width,height:statusHeight).ompLayoutProbe("status").clipped()
             }.frame(width:width,height:height,alignment:.top).ompLayoutProbe("viewport").coordinateSpace(name:"ompViewport").clipped()
+        }
+        .transaction{tx in
+            if reduceMotion{tx.animation=nil;tx.disablesAnimations=true}
         }
         .onPreferenceChange(OMPLayoutBounds.self){frames in
             guard let path=ProcessInfo.processInfo.environment["OMP_LAYOUT_REPORT"],let viewport=frames["viewport"],viewport.width>0,viewport.height>0 else{return}
