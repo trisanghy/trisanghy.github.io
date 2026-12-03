@@ -439,6 +439,8 @@ final class PlayerState: ObservableObject {
         streamSources.removeAll{$0.id==url.absoluteString}
         streamSources.append(OMPStreamSource(url:url,entries:entries))
         removeOrphanedStreams(old)
+        let replacement=Dictionary(entries.map{($0.id,$0)},uniquingKeysWith:{first,_ in first})
+        items=items.map{replacement[$0.id] ?? $0}
         enqueue(entries)
         persistSources()
     }
@@ -453,6 +455,8 @@ final class PlayerState: ObservableObject {
         playedBack.removeAll{removed.contains($0.id)}
         playedForward.removeAll{removed.contains($0.id)}
         history.removeAll{removed.contains($0.id)}
+        savedHistory.removeAll{removed.contains($0.id)}
+        if let data=try? JSONEncoder().encode(savedHistory){UserDefaults.standard.set(data,forKey:"media.history")}
     }
     func removeStreamSource(_ source:OMPStreamSource){
         guard !importingStream else{return}
@@ -832,7 +836,7 @@ final class PlayerState: ObservableObject {
     }
     func enqueue(_ added: [MediaEntry]) {
         var seen=Set(items.map(\.id))
-        items.append(contentsOf:added.filter{seen.insert($0.id).inserted})
+        items.append(contentsOf:added.filter{ $0.kind != .playlists && ($0.kind != .streams || sourceAccepted($0)) && seen.insert($0.id).inserted })
     }
     func chooseFolders() {
         let panel=NSOpenPanel(); panel.canChooseFiles=false; panel.canChooseDirectories=true; panel.allowsMultipleSelection=true

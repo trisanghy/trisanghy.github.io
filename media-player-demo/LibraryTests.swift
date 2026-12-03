@@ -52,6 +52,10 @@ import Foundation
     precondition(classified.first{$0.url==hls}?.kind == .streams)
     precondition(classified.first{$0.url==list}?.kind == .playlists)
     precondition(LibraryTools.parse(manifest,base:hls).isEmpty)
+    let source=OMPStreamSource(url:list,entries:items)
+    let decodedSource=try JSONDecoder().decode(OMPStreamSource.self,from:JSONEncoder().encode(source))
+    precondition(decodedSource.id==source.id && decodedSource.entries==items)
+    print("Library: IPTV source persistence regression passed")
     print("Library: HLS/playlist classification regression checks passed")
     print("Library: recursive exclusion regression checks passed")
  }

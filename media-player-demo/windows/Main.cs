@@ -50,6 +50,9 @@ static class Program {
    if(Library.Scan(new[]{root},new[]{root}).Count!=0)throw new Exception("Hidden root");
    foreach(var ext in new[]{"flac","alac","wav","aiff","ape","wv","tta","tak","aifc","caf","w64","dsf","dff","thd","oga"})if(Entry.KindOf(new Uri(Path.Combine(root,"lossless."+ext)))!="Music")throw new Exception("Lossless classification: "+ext);
    var hlsFile=Path.Combine(root,"live.m3u8");var listFile=Path.Combine(root,"channels.m3u8");var manifest="#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6,\nsegment.ts";File.WriteAllText(hlsFile,manifest);File.WriteAllText(listFile,"#EXTM3U\n#EXTINF:-1,Channel\nhttps://example.com/live.m3u8");var classified=Library.Scan(new[]{root});if(classified.First(x=>x.Uri.LocalPath==hlsFile).Kind!="IPTV / Streams"||classified.First(x=>x.Uri.LocalPath==listFile).Kind!="Playlists"||Library.Parse(manifest,new Uri(hlsFile)).Count!=0)throw new Exception("HLS/playlist classification");
+   var source=new StreamSource(new Uri(listFile).AbsoluteUri,playlist);
+   var restoredSource=JsonSerializer.Deserialize<StreamSource>(JsonSerializer.Serialize(source));
+   if(restoredSource==null||restoredSource.Location!=source.Location||!restoredSource.Entries.SequenceEqual(playlist))throw new Exception("IPTV source persistence");
    Console.WriteLine("Windows library regression PASS");
   }finally{Directory.Delete(root,true);}
  }
@@ -389,10 +392,10 @@ sealed class MainWindow:Window {
  Button MakeRepeatButton(){var button=B("↻",()=>{prefs.RepeatMode=(RepeatMode)(((int)prefs.RepeatMode+1)%3);prefs.Save();RefreshRepeatButtons();});repeatButtons.Add(button);RefreshRepeatButtons();return button;}
  void RefreshRepeatButtons(){foreach(var button in repeatButtons){button.Content=prefs.RepeatMode==RepeatMode.One?"↻¹":"↻";button.Foreground=prefs.RepeatMode==RepeatMode.Off?ink:accent;button.Opacity=prefs.RepeatMode==RepeatMode.Off?.65:1;button.ToolTip=I18n.T(RepeatLabel());System.Windows.Automation.AutomationProperties.SetName(button,I18n.T(RepeatLabel()));}}
  void HandlePlaybackEnd(){if(closing||endHandled||current==null||current.Kind=="Photos")return;endHandled=true;CancelTrackTransition();CancelSeekFade();prefs.Resume.Remove(current.Location);prefs.Save();pendingResume=null;if(prefs.RepeatMode==RepeatMode.One){Play(current);pendingResume=null;return;}NextCore(true);}
- void Enqueue(IEnumerable<Entry> items){foreach(var e in items)if(!queue.Any(x=>x.Location==e.Location))queue.Add(e);Render();}
+ void Enqueue(IEnumerable<Entry> items){foreach(var e in items)if(e.Kind!="Playlists"&&(e.Kind!="IPTV / Streams"||SourceAccepted(e))&&!queue.Any(x=>x.Location==e.Location))queue.Add(e);Render();}
  bool importingStream;
  bool SourceAccepted(Entry item)=>prefs.StreamSources.Any(s=>s.Entries.Any(x=>x.Location==item.Location));
- bool ConsentToSource()=>MessageBox.Show(this,I18n.T("Only import streams and playlists you have permission to use. You are responsible for checking copyright and provider terms. This app does not supply channels or bypass access restrictions."),I18n.T("IPTV / M3U usage terms"),MessageBoxButton.OKCancel,MessageBoxImage.Information)==MessageBoxResult.OK;
+ bool ConsentToSource()=>MessageBox.Show(System.Windows.Application.Current.Windows.OfType<Window>().FirstOrDefault(x=>x.IsActive)??this,I18n.T("Only import streams and playlists you have permission to use. You are responsible for checking copyright and provider terms. This app does not supply channels or bypass access restrictions."),I18n.T("IPTV / M3U usage terms"),MessageBoxButton.OKCancel,MessageBoxImage.Information)==MessageBoxResult.OK;
  void RemoveOrphanedStreams(IEnumerable<string> previous){
   var remaining=prefs.StreamSources.SelectMany(s=>s.Entries).Select(e=>e.Location).ToHashSet();var removed=previous.Where(id=>!remaining.Contains(id)).ToHashSet();
   if(current!=null&&removed.Contains(current.Location))Stop();
@@ -401,7 +404,7 @@ sealed class MainWindow:Window {
  void StoreSource(Uri uri,List<Entry> entries){
   var old=prefs.StreamSources.Where(s=>s.Location==uri.AbsoluteUri).SelectMany(s=>s.Entries).Select(e=>e.Location).ToArray();
   prefs.StreamSources.RemoveAll(s=>s.Location==uri.AbsoluteUri);prefs.StreamSources.Add(new(uri.AbsoluteUri,entries));
-  RemoveOrphanedStreams(old);prefs.Save();Enqueue(entries);
+  RemoveOrphanedStreams(old);var replacements=entries.DistinctBy(e=>e.Location).ToDictionary(e=>e.Location);for(int i=0;i<queue.Count;i++)if(replacements.TryGetValue(queue[i].Location,out var replacement))queue[i]=replacement;prefs.Save();Enqueue(entries);
  }
  async Task ImportStream(Uri u,bool playFirst=false){
   if(importingStream||!ConsentToSource())return;importingStream=true;
