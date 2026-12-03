@@ -9,17 +9,7 @@ echo "Requested mode: $mode"
 revision="${2:-latest}"
 destination="${3:-$HOME/Applications/Open Media Player.app}"
 [[ "$revision" == latest || "$revision" =~ ^[0-9a-f]{40}$ ]] || { echo "Invalid source revision." >&2; exit 2; }
-if [[ "$mode" == install ]]; then
-  case "$destination" in
-    "$HOME/Applications/Open Media Player.app"|"/Applications/Open Media Player.app") ;;
-    *) echo "Unsupported application destination." >&2; exit 2 ;;
-  esac
-  mkdir -p "$HOME/Library/Caches/org.openprojects.mediaplayer.preview"
-  lock="$HOME/Library/Caches/org.openprojects.mediaplayer.preview/update.lock"
-  mkdir "$lock" 2>/dev/null || { echo "Another update is running (or a stale update lock exists)." >&2; exit 1; }
-else
-  lock=""
-fi
+lock=""
 export GIT_TERMINAL_PROMPT=0
 unset CI MEDIA_SMOKE_FILE MEDIA_SMOKE_REPORT
 [[ "$(uname -s)" == Darwin && "$(uname -m)" == arm64 ]] || { echo "Requires Apple Silicon macOS (native Terminal, not Rosetta)." >&2; exit 1; }
@@ -34,6 +24,18 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+if [[ "$mode" == install ]]; then
+  case "$destination" in
+    "$HOME/Applications/Open Media Player.app"|"/Applications/Open Media Player.app") ;;
+    *) echo "Unsupported application destination." >&2; exit 2 ;;
+  esac
+  mkdir -p "$HOME/Library/Caches/org.openprojects.mediaplayer.preview"
+  candidate_lock="$HOME/Library/Caches/org.openprojects.mediaplayer.preview/update.lock"
+  mkdir "$candidate_lock" 2>/dev/null || { echo "Another update is running (or a stale update lock exists)." >&2; exit 1; }
+  lock="$candidate_lock"
+else
+  lock=""
+fi
 # Probe all installed developer directories without altering global xcode-select.
 tools_ready() {
   local developer="$1"

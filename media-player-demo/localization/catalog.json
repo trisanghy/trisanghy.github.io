@@ -789,7 +789,11 @@
       "Building update…": "Đang biên dịch bản cập nhật…",
       "The current app remains open until the new build is verified. It then restarts automatically.": "Ứng dụng hiện tại vẫn mở đến khi bản mới được kiểm tra thành công, sau đó tự khởi động lại.",
       "Open update log": "Mở nhật ký cập nhật",
-      "This may install an older experimental version. Your library and settings are kept.": "Có thể cài phiên bản thử nghiệm cũ hơn. Thư viện và cài đặt được giữ nguyên."
+      "This may install an older experimental version. Your library and settings are kept.": "Có thể cài phiên bản thử nghiệm cũ hơn. Thư viện và cài đặt được giữ nguyên.",
+      "Select this folder": "Chọn thư mục này",
+      "Import M3U files in this folder": "Nhập các tệp M3U trong thư mục",
+      "You are up to date": "Đang dùng bản mới nhất",
+      "Update to latest": "Cập nhật bản mới nhất"
     },
     "es": {
       "Ready": "Listo",

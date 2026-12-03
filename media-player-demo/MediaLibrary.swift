@@ -71,6 +71,20 @@ struct OMPChannelFolder: Identifiable {
     let entries: [MediaEntry]
 }
 enum OMPChannelFolders {
+    static func containsFile(_ url:URL,in folder:String)->Bool{
+        guard url.isFileURL else{return false}
+        if folder.isEmpty{return true}
+        let root=URL(fileURLWithPath:folder,isDirectory:true).standardizedFileURL.path
+        let path=url.standardizedFileURL.path
+        return path.hasPrefix(root.hasSuffix("/") ? root:root+"/")
+    }
+    static func localSourceRoots(_ folders:[String],files:[URL])->[String]{
+        var roots=folders.map{URL(fileURLWithPath:$0,isDirectory:true).standardizedFileURL.path}
+        for file in files where file.isFileURL{
+            if !roots.contains(where:{containsFile(file,in:$0)}){roots.append(file.deletingLastPathComponent().standardizedFileURL.path)}
+        }
+        return Array(Set(roots)).sorted{$0.localizedStandardCompare($1) == .orderedAscending}
+    }
     static let ungrouped = "\u{0}"
     static func key(_ item: MediaEntry) -> String {
         let name=(item.group ?? "").trimmingCharacters(in:.whitespacesAndNewlines)

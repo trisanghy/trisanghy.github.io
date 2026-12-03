@@ -2623,7 +2623,12 @@ private struct OMPUpdateSettings:View{
             Divider()
             Text(I18n.text("Experimental versions")).font(.headline)
             if let latest=updater.latest{
-                Text(I18n.text("Latest version")+": "+latest.version+" · "+String(latest.sha.prefix(8))).font(.caption).foregroundStyle(.secondary)
+                HStack{
+                    Text(I18n.text("Latest version")+": "+latest.version+" · "+String(latest.sha.prefix(8))).font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    if latest.sha==updater.currentSHA{Text(I18n.text("You are up to date")).font(.caption)}
+                    else{Button(I18n.text("Update to latest")){updater.selection=latest.sha;confirm=true}.disabled(!installed || updater.updating || updater.checking)}
+                }
             }
             if !updater.versions.isEmpty{
                 Picker(I18n.text("Choose version"),selection:$updater.selection){
@@ -3034,14 +3039,89 @@ struct PlayerView: View {
     @OMPState private var savedListID:UUID?
     @OMPState private var sourceID=""
     @OMPState private var channelGroup=""
+    @OMPState private var iptvFolder=""
+    @OMPState private var iptvBrowsePath=""
+    @OMPState private var showIPTVFolders=false
     @OMPState private var channelFavorites=false
+    private var iptvLocalFiles:[MediaEntry]{
+        let scanned=state.library.filter{$0.kind == .playlists && state.isVisibleInLibrary($0)}
+        let imported=state.streamSources.filter{$0.url.isFileURL}.map{MediaEntry(url:$0.url)}
+        return OMPPlaylistTools.unique(scanned+imported).filter{state.isVisibleInLibrary($0)}
+    }
+    private var iptvRoots:[String]{
+        OMPChannelFolders.localSourceRoots(state.folderPaths,files:iptvLocalFiles.map(\.url))
+            .filter{state.folderVisible($0) && !state.folderHiddenByParent($0)}
+    }
+    private var iptvFolderPicker:some View{
+        let files=iptvLocalFiles
+        let children=iptvBrowsePath.isEmpty ? iptvRoots:state.childFolders(iptvBrowsePath).filter{state.folderVisible($0) && !state.folderHiddenByParent($0)}
+        let directFiles=iptvBrowsePath.isEmpty ? []:files.filter{$0.url.deletingLastPathComponent().standardizedFileURL.path==iptvBrowsePath}
+            .sorted{$0.name.localizedStandardCompare($1.name) == .orderedAscending}
+        return VStack(alignment:.leading,spacing:10){
+            HStack{
+                Label(I18n.text("Folders"),systemImage:"folder").font(.headline)
+                Spacer()
+                Button(I18n.text("All folders")){iptvFolder="";sourceID="";channelGroup="";showIPTVFolders=false}
+            }
+            if !iptvBrowsePath.isEmpty{
+                HStack{
+                    Button{
+                        if iptvRoots.contains(iptvBrowsePath){iptvBrowsePath=""}
+                        else{iptvBrowsePath=URL(fileURLWithPath:iptvBrowsePath).deletingLastPathComponent().path}
+                    }label:{Image(systemName:"chevron.left")}
+                    Text(iptvBrowsePath).font(.caption).lineLimit(2).foregroundStyle(.secondary)
+                    Spacer()
+                }
+                Button{
+                    iptvFolder=iptvBrowsePath;sourceID="";channelGroup="";clearMediaSelection();showIPTVFolders=false
+                }label:{Label(I18n.text("Select this folder"),systemImage:"checkmark.circle")}
+                    .buttonStyle(.borderedProminent)
+            }
+            Divider()
+            ScrollView{
+                LazyVStack(alignment:.leading,spacing:4){
+                    ForEach(children,id:\.self){path in
+                        Button{iptvBrowsePath=path}label:{
+                            HStack{
+                                Image(systemName:"folder.fill").foregroundStyle(accent)
+                                Text(URL(fileURLWithPath:path).lastPathComponent).lineLimit(1)
+                                Spacer();Image(systemName:"chevron.right").font(.caption).foregroundStyle(.secondary)
+                            }.padding(7).contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                    }
+                    ForEach(directFiles){item in
+                        Button{
+                            if !state.streamSources.contains(where:{$0.id==item.id}){state.add([item.url],playFirst:false)}
+                            guard state.enabledStreamSources.contains(where:{$0.id==item.id}) else{return}
+                            iptvFolder=iptvBrowsePath;sourceID=item.id;channelGroup="";clearMediaSelection();showIPTVFolders=false
+                        }label:{
+                            HStack{
+                                Image(systemName:"list.bullet.rectangle").foregroundStyle(accent)
+                                Text(item.name).lineLimit(1);Spacer()
+                                if state.enabledStreamSources.contains(where:{$0.id==item.id}){Image(systemName:"checkmark.circle")}
+                                else{Image(systemName:"square.and.arrow.down")}
+                            }.padding(7).contentShape(Rectangle())
+                        }.buttonStyle(.plain).disabled(state.importingStream || !state.sourceEnabled(item.id))
+                    }
+                    if children.isEmpty && directFiles.isEmpty{Text(I18n.text("No media found")).foregroundStyle(.secondary).padding(12)}
+                }
+            }.frame(height:250)
+            if !iptvBrowsePath.isEmpty{
+                let missing=files.filter{item in OMPChannelFolders.containsFile(item.url,in:iptvBrowsePath) && !state.streamSources.contains(where:{source in source.id==item.id})}
+                if !missing.isEmpty{
+                    Button(I18n.text("Import M3U files in this folder")){state.add(missing.map(\.url),playFirst:false)}
+                        .disabled(state.importingStream)
+                }
+            }
+        }.padding(14).frame(width:380)
+    }
     @AppStorage("media.iptvFolderSort.v1") private var iptvFolderSort="source"
     @AppStorage("media.iptvChannelSort.v1") private var iptvChannelSort="source"
     @AppStorage("media.iptvGrid.v1") private var iptvGrid=false
     @AppStorage("media.iptvFolderOrder.v1") private var iptvFolderOrder=Data()
     @AppStorage("media.iptvExpanded.v1") private var iptvExpanded=Data()
     @AppStorage("media.collectionSort.v1") private var collectionSort="source"
-    private var folderScope:String{sourceID.isEmpty ? "all":sourceID}
+    private var folderScope:String{sourceID.isEmpty ? (iptvFolder.isEmpty ? "all":"folder:"+iptvFolder):sourceID}
     private func folderPreferences(_ data:Data)->[String:[String]]{
         (try? JSONDecoder().decode([String:[String]].self,from:data)) ?? [:]
     }
@@ -3082,7 +3162,14 @@ struct PlayerView: View {
     private var selectedSource:OMPStreamSource?{state.enabledStreamSources.first{$0.id==sourceID}}
     private var managementBase:[MediaEntry]{
         if isIPTVManager{
-            let rows=selectedSource?.entries ?? OMPPlaylistTools.unique(state.enabledStreamSources.flatMap(\.entries))
+            let sources=state.enabledStreamSources.filter{source in
+                if !sourceID.isEmpty{return source.id==sourceID}
+                if iptvFolder.isEmpty{return true}
+                return OMPChannelFolders.containsFile(source.url,in:iptvFolder)
+            }.filter{source in
+                !source.url.isFileURL || (state.folderVisible(source.url.deletingLastPathComponent().path) && !state.folderHiddenByParent(source.url.deletingLastPathComponent().path))
+            }
+            let rows=OMPPlaylistTools.unique(sources.flatMap(\.entries))
             return rows.filter{$0.kind == .streams && state.isVisibleInLibrary($0)}
         }
         guard let selectedSaved else{return []}
@@ -3582,7 +3669,7 @@ struct PlayerView: View {
     }
     private var sections:[String] { ["home","queue","recent","favorites"]+MediaKind.allCases.map(\.rawValue) }
     private func changeSection(_ value:String) {
-        if value != section{savedListID=nil;sourceID="";channelGroup="";channelFavorites=false}
+        if value != section{savedListID=nil;sourceID="";channelGroup="";channelFavorites=false;showIPTVFolders=false}
         section=value
         expandedPlayer=value=="queue" && state.current != nil
         mediaFilter=["video","music","photos"].contains(value) ? value:"all"
@@ -3609,6 +3696,10 @@ struct PlayerView: View {
         }else if state.current != nil { state.toggle() }
     }
     private func routeKey(_ event:NSEvent)->Bool {
+        if showIPTVFolders{
+            if event.keyCode==53{showIPTVFolders=false;return true}
+            return false
+        }
         if showVideoSizing || showTransportCC || showTransportOptions{
             if event.keyCode==53{showVideoSizing=false;showTransportCC=false;showTransportOptions=false;return true}
             return false
@@ -4127,12 +4218,22 @@ struct PlayerView: View {
             ScrollView(.horizontal,showsIndicators:false){
                 HStack(spacing:8){
                     Menu{
-                        Button(I18n.text(isIPTVManager ? "All channels":"All saved playlists")){savedListID=nil;sourceID="";channelGroup=""}
+                        Button(I18n.text(isIPTVManager ? "All channels":"All saved playlists")){savedListID=nil;sourceID="";channelGroup="";iptvFolder=""}
                         if !isIPTVManager{
                             ForEach(state.savedPlaylists){list in Button(list.name){savedListID=list.id;sourceID="";channelGroup=""}}
                         }
-                        ForEach(state.enabledStreamSources){source in Button(source.name){savedListID=nil;sourceID=source.id;channelGroup=""}}
+                        if isIPTVManager{
+                            ForEach(state.enabledStreamSources.filter{source in iptvFolder.isEmpty || OMPChannelFolders.containsFile(source.url,in:iptvFolder)}){source in
+                                Button(source.name){savedListID=nil;sourceID=source.id;channelGroup=""}
+                            }
+                        }
                     }label:{Label(selectedSaved?.name ?? selectedSource?.name ?? I18n.text(isIPTVManager ? "All channels":"All saved playlists"),systemImage:"list.bullet").lineLimit(1)}.frame(maxWidth:190)
+                    if isIPTVManager{
+                        Button{
+                            iptvBrowsePath=iptvFolder;showIPTVFolders.toggle()
+                        }label:{Label(iptvFolder.isEmpty ? I18n.text("Folders"):URL(fileURLWithPath:iptvFolder).lastPathComponent,systemImage:"folder").lineLimit(1)}
+                        .popover(isPresented:$showIPTVFolders,arrowEdge:.bottom){iptvFolderPicker}
+                    }
                     Button{beginListEditor("rename")}label:{Image(systemName:"pencil")}.help(I18n.text("Rename playlist")).disabled(selectedSaved==nil && selectedSource==nil)
                     Button{if let source=selectedSource{state.refreshStreamSource(source)}}label:{Image(systemName:"arrow.clockwise")}.help(I18n.text("Refresh source")).disabled(selectedSource==nil || state.importingStream)
                     Button{
@@ -4149,6 +4250,14 @@ struct PlayerView: View {
                     Button{state.exportPlaylist(managementRows.map{item in var row=item;row.title=state.mediaDisplay(item);return row})}label:{Label(I18n.text("Export M3U"),systemImage:"square.and.arrow.up")}.disabled(managementRows.isEmpty)
                     // IPTV sources remain separate from personal media collections.
                 }
+            }
+            if isIPTVManager && !iptvFolder.isEmpty{
+                HStack{
+                    Image(systemName:"folder")
+                    Text(iptvFolder).lineLimit(1)
+                    Spacer()
+                    Button{iptvFolder="";sourceID="";channelGroup=""}label:{Image(systemName:"xmark.circle.fill")}.buttonStyle(.plain)
+                }.font(.caption).foregroundStyle(.secondary)
             }
             HStack{
                 let groups=sortedGroups(managementBase).map(\.id)
