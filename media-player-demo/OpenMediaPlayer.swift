@@ -16,7 +16,27 @@ private typealias OMPState<Value> = SwiftUI.State<Value>
     static var misses:[String:Date]=[:]
     static var nextRequest=Date.distantPast
     static var pending=0
-    static func find(title:String,artist:String,filename:String) async -> NSImage?{
+    private static func storeLookup(title:String,artist:String,filename:String,duration:Double) async -> NSImage? {
+        let a=EnrichmentTools.artistKey(artist)
+        let titles=Set(EnrichmentTools.songTitles(title,filename,artist).map{EnrichmentTools.songKey($0)})
+        guard !titles.isEmpty,!a.isEmpty else{return nil}
+        let terms=[title+" "+artist,EnrichmentTools.songKey(title)+" "+a]
+        for term in Array(NSOrderedSet(array:terms)) as? [String] ?? terms {
+            guard !Task.isCancelled,let u=EnrichmentTools.url("https://itunes.apple.com/search",[("term",term),("country","VN"),("entity","song"),("limit","20")]),
+                  let data=try? await EnrichmentTools.json(u),let rows=data["results"] as? [[String:Any]] else{continue}
+            for row in rows {
+                guard let name=row["trackName"] as? String,titles.contains(EnrichmentTools.songKey(name)),
+                      let performer=row["artistName"] as? String,EnrichmentTools.similarity(a,EnrichmentTools.artistKey(performer))>=0.92,
+                      let art=row["artworkUrl100"] as? String,let url=URL(string:art),url.scheme=="https",
+                      let host=url.host,host.hasSuffix(".mzstatic.com") else{continue}
+                let seconds=((row["trackTimeMillis"] as? NSNumber)?.doubleValue ?? 0)/1000
+                guard !duration.isFinite || duration<=0 || seconds<=0 || abs(duration-seconds)<=max(8,duration*0.04) else{continue}
+                if let bytes=try? await EnrichmentTools.request(url,limit:2*1024*1024),let image=NSImage(data:bytes),!Task.isCancelled{return image}
+            }
+        }
+        return nil
+    }
+    static func find(title:String,artist:String,filename:String,duration:Double=0) async -> NSImage?{
         let clean=EnrichmentTools.songTitle(title.isEmpty ? filename:title)
         let artistKey=EnrichmentTools.artistKey(artist)
         let titleKey=EnrichmentTools.songKey(clean)
@@ -31,6 +51,9 @@ private typealias OMPState<Value> = SwiftUI.State<Value>
         if wait>0{try? await Task.sleep(nanoseconds:UInt64(wait*1_000_000_000))}
         guard !Task.isCancelled else{return nil}
         if let image=cache.object(forKey:key as NSString){return image}
+        if let image=await storeLookup(title:clean,artist:artist,filename:filename,duration:duration),!Task.isCancelled{
+            cache.countLimit=300;cache.setObject(image,forKey:key as NSString);return image
+        }
         let quoted=clean.replacingOccurrences(of:"\"",with:"")
         var q="recording:\""+quoted+"\""
         if !artistKey.isEmpty{q+=" AND artist:\""+artist.replacingOccurrences(of:"\"",with:"")+"\""}
@@ -605,9 +628,9 @@ final class PlayerState: ObservableObject {
         libraryMetadataTask=Task { @MainActor [weak self] in
             guard let self else{return}
             defer{self.libraryMetadataTask=nil}
-            for item in candidates.prefix(6) {
+            for item in candidates {
                 guard !Task.isCancelled,self.onlineMetadata else{return}
-                self.metadataAttempts[item.id]=Date()
+                if OMPSongArt.load(item.id) != nil && self.savedSong(item.id) != nil {continue}
                 let asset=AVURLAsset(url:item.url)
                 let tags=(try? await asset.load(.commonMetadata)) ?? []
                 var title=EnrichmentTools.cleanTitle(item.url),artist="",album=""
@@ -621,8 +644,13 @@ final class PlayerState: ObservableObject {
                 guard !Task.isCancelled,self.onlineMetadata else{return}
                 title=EnrichmentTools.repairMetadata(title);artist=EnrichmentTools.repairMetadata(artist)
                 if let saved=self.savedSong(item.id),saved.count==2{title=saved[0];artist=saved[1]}
+                let duration=(try? await asset.load(.duration))?.seconds ?? 0
+                if OMPSongArt.load(item.id)==nil {
+                    if let embedded{self.rememberArtwork(embedded,item)}
+                    else if let side=EnrichmentTools.sidecars(item.url,extensions:["jpg","jpeg","png"]).first,let image=NSImage(contentsOf:side){self.rememberArtwork(image,item)}
+                    else if let art=await OMPCoverLookup.find(title:title,artist:artist,filename:item.name,duration:duration),!Task.isCancelled,self.onlineMetadata{self.rememberArtwork(art,item)}
+                }
                 if self.metadataOverrides[item.id]==nil,self.resolvedSongs[item.id]==nil {
-                    let duration=(try? await asset.load(.duration))?.seconds ?? 0
                     if let row=await EnrichmentTools.findLyrics(title:title,filename:item.name,artist:artist,album:album,duration:duration),
                        let pair=EnrichmentTools.canonicalSong(title:title,filename:item.name,artist:artist,duration:duration,row:row),!Task.isCancelled,self.onlineMetadata{
                         title=pair[0];artist=pair[1];self.rememberSong(item,pair)
@@ -630,8 +658,10 @@ final class PlayerState: ObservableObject {
                 }
                 if OMPSongArt.load(item.id)==nil,!Task.isCancelled,self.onlineMetadata{
                     if let embedded{self.rememberArtwork(embedded,item)}
-                    else if let art=await OMPCoverLookup.find(title:title,artist:artist,filename:item.name),!Task.isCancelled,self.onlineMetadata{self.rememberArtwork(art,item)}
+                    else if let art=await OMPCoverLookup.find(title:title,artist:artist,filename:item.name,duration:duration),!Task.isCancelled,self.onlineMetadata{self.rememberArtwork(art,item)}
                 }
+                guard !Task.isCancelled else{return}
+                self.metadataAttempts[item.id]=Date()
                 try? await Task.sleep(nanoseconds:1_500_000_000)
             }
         }
@@ -770,6 +800,11 @@ final class PlayerState: ObservableObject {
               view.bounds.width > 1, view.bounds.height > 1 else {return}
         beginPlayback()
     }
+    private func refreshPlayingArtwork(_ item:MediaEntry,title:String,artist:String,duration:Double) async {
+        guard cover==nil,current?.id==item.id,onlineMetadata,!Task.isCancelled else{return}
+        if let image=await OMPCoverLookup.find(title:title,artist:artist,filename:item.name,duration:duration),
+           current?.id==item.id,onlineMetadata,!Task.isCancelled{rememberArtwork(image,item)}
+    }
     func enrich(_ item:MediaEntry,manual:Bool = false) {
         enrichmentTask?.cancel()
         let id=item.id
@@ -824,8 +859,10 @@ final class PlayerState: ObservableObject {
                 self.lyrics=EnrichmentTools.lrc(text)
             }
             guard self.onlineMetadata,!Task.isCancelled,self.current?.id==id else{return}
+            let duration=(try? await asset.load(.duration))?.seconds ?? 0
+            let originalTitle=title,originalArtist=performer
+            async let artwork:Void=self.refreshPlayingArtwork(item,title:originalTitle,artist:originalArtist,duration:duration)
             if self.lyrics.isEmpty,self.plainLyrics.isEmpty {
-                let duration=(try? await asset.load(.duration))?.seconds ?? 0
                 let filename=self.metadataOverrides[id] != nil ? title:item.url.deletingPathExtension().lastPathComponent
                 if let row=await EnrichmentTools.findLyrics(title:title,filename:filename,artist:performer,album:album,duration:duration),
                    self.current?.id==id,!Task.isCancelled {
@@ -842,9 +879,9 @@ final class PlayerState: ObservableObject {
                     }
                 }
             }
-            if self.cover==nil,!Task.isCancelled {
-                let art=await OMPCoverLookup.find(title:title,artist:performer,filename:item.name)
-                if self.current?.id==id,!Task.isCancelled,let art{self.rememberArtwork(art,item)}
+            _ = await artwork
+            if self.cover==nil,!Task.isCancelled,(title != originalTitle || performer != originalArtist){
+                await self.refreshPlayingArtwork(item,title:title,artist:performer,duration:duration)
             }
             if self.current?.id==id,!Task.isCancelled{self.metadataStatus=self.lyrics.isEmpty ? (self.plainLyrics.isEmpty ? "No timed lyrics found":""):"Timed lyrics ready"}
         }
