@@ -3357,30 +3357,22 @@ struct PlayerView: View {
         let target=commit ? session.target:nil
         let direction=session.direction
         session.active=false;session.settling=true
-        let token=UUID();session.token=token
-        let duration=reduceMotion ? 0.0:0.24
-        let end:CGFloat=target != nil ? CGFloat(-direction):0
-        if reduceMotion{swipeFraction=end}
-        else{withAnimation(.timingCurve(0.20,0.78,0.22,1,duration:duration)){swipeFraction=end}}
-        let settle={
-            guard session.token==token else{return}
-            var tx=Transaction();tx.disablesAnimations=true
-            withTransaction(tx){
-                if let target,state.current?.id==session.origin{state.commitMediaSwipe(target,direction:direction)}
-                else{state.resumeSlideshowAfterSwipe()}
-                swipeFraction=0;swipePreview=nil;swipePreviewDirection=0
-            }
-            session.settling=false;session.target=nil
+        // The page follows the fingers during the gesture. Release commits
+        // immediately; no trailing animation, timer, or input lockout.
+        var tx=Transaction();tx.animation=nil;tx.disablesAnimations=true
+        withTransaction(tx){
+            if let target,state.current?.id==session.origin{state.commitMediaSwipe(target,direction:direction)}
+            else{state.resumeSlideshowAfterSwipe()}
+            swipeFraction=0;swipePreview=nil;swipePreviewDirection=0
         }
-        if duration==0{settle()}
-        else{DispatchQueue.main.asyncAfter(deadline:.now()+duration,execute:settle)}
+        session.settling=false;session.target=nil
     }
     private func handleHorizontalMediaSwipe(_ event:NSEvent,width:CGFloat,pan:Bool=false)->Bool{
         guard event.type == .scrollWheel,event.hasPreciseScrollingDeltas else{return false}
         let session=swipeSession
         if !event.momentumPhase.isEmpty{return session.suppressMomentum}
         if session.settling{return true}
-        if event.phase.contains(.began) || event.phase.contains(.mayBegin){
+        if event.phase.contains(.began) || (event.phase.contains(.mayBegin) && !session.active){
             session.tracker.reset();session.active=true;session.blockedByPan=pan
             session.direction=0;session.target=nil;session.origin=state.current?.id;session.suppressMomentum=false
             clearSwipeVisuals()
@@ -3440,17 +3432,20 @@ struct PlayerView: View {
     }
     private func resetMediaViewport(){mediaViewport=OMPViewportTransform()}
     private func handleViewportGesture(_ event:NSEvent,size:CGSize,anchor:CGPoint,photo:Bool)->Bool{
-        guard trackpadGestures,!browsing,!viewportModalOpen,!pipActive,!state.casting || photo else{return false}
+        guard trackpadGestures,!browsing,!viewportModalOpen,!pipActive,(!state.casting || photo) else{return false}
         guard !(videoFullscreen && fullscreenHover),!(photoFullscreen && photoControlsHover) else{return false}
         let dimensions=photo ? (state.slideshowRunning && state.slideshowCompanion != nil ? size:state.photo?.size ?? size):state.player.videoSize
         let fitted=OMPViewportTransform.fittedSize(width:Double(dimensions.width),height:Double(dimensions.height),viewportWidth:Double(size.width),viewportHeight:Double(size.height),mode:photo ? "fit":videoSizing)
         var next=mediaViewport
         switch event.type{
         case .magnify:
+            if swipeSession.active{cancelMediaSwipe()}
             next.magnify(Double(event.magnification),anchorX:Double(anchor.x),anchorY:Double(anchor.y))
         case .rotate:
-            next.rotate(-Double(event.rotation))
+            if swipeSession.active{cancelMediaSwipe()}
+            next.rotateAround(-Double(event.rotation),anchorX:Double(anchor.x),anchorY:Double(anchor.y),width:fitted.0,height:fitted.1,viewportWidth:Double(size.width),viewportHeight:Double(size.height))
         case .smartMagnify:
+            if swipeSession.active{cancelMediaSwipe()}
             if next.zoom>1{next.zoom=1;next.x=0;next.y=0}
             else{next.magnify(1,anchorX:Double(anchor.x),anchorY:Double(anchor.y))}
         case .scrollWheel:
