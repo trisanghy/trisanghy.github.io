@@ -57,6 +57,41 @@ struct OMPStreamSource: Codable, Identifiable {
     var id:String{url.absoluteString}
     var name:String{customName ?? (url.isFileURL ? url.lastPathComponent : (url.host ?? "IPTV / HLS")+(url.lastPathComponent.isEmpty ? "":" / "+url.lastPathComponent))}
 }
+struct OMPChannelFolder: Identifiable {
+    let id: String
+    let entries: [MediaEntry]
+}
+enum OMPChannelFolders {
+    static let ungrouped = "\u{0}"
+    static func key(_ item: MediaEntry) -> String {
+        let name=(item.group ?? "").trimmingCharacters(in:.whitespacesAndNewlines)
+        return name.isEmpty ? ungrouped:name
+    }
+    static func group(_ rows:[MediaEntry],order:[String]=[],alphabetical:Bool=false)->[OMPChannelFolder]{
+        var keys:[String]=[]
+        var buckets:[String:[MediaEntry]]=[:]
+        for item in rows{
+            let key=key(item)
+            if buckets[key]==nil{keys.append(key)}
+            buckets[key,default:[]].append(item)
+        }
+        if alphabetical{
+            keys.sort{a,b in
+                if a==ungrouped{return false}
+                if b==ungrouped{return true}
+                return a.localizedStandardCompare(b) == .orderedAscending
+            }
+        }else{
+            var seen=Set<String>()
+            keys=(order.filter{buckets[$0] != nil}+keys).filter{seen.insert($0).inserted}
+        }
+        return keys.map{OMPChannelFolder(id:$0,entries:buckets[$0] ?? [])}
+    }
+    static func moved(_ order:[String],from:String,to:String)->[String]{
+        guard from != to,let a=order.firstIndex(of:from),let b=order.firstIndex(of:to) else{return order}
+        var result=order;result.remove(at:a);result.insert(from,at:b);return result
+    }
+}
 enum OMPRepeatMode:Int,CaseIterable {
     case off=0,all,one
     var next:Self{Self(rawValue:(rawValue+1)%3) ?? .off}

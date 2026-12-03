@@ -563,7 +563,22 @@
       "Channel group": "Nhóm kênh",
       "Save as playlist": "Lưu thành danh sách",
       "Import library playlist": "Nhập danh sách trong thư viện",
-      "Original files will not be deleted.": "Tệp gốc sẽ không bị xóa."
+      "Original files will not be deleted.": "Tệp gốc sẽ không bị xóa.",
+      "Ungrouped channels": "Chưa phân loại",
+      "Folder order": "Thứ tự thư mục",
+      "Channel order": "Thứ tự kênh",
+      "Source order": "Thứ tự gốc",
+      "Custom order": "Tùy chỉnh",
+      "Expand all folders": "Mở tất cả thư mục",
+      "Collapse all folders": "Thu gọn tất cả",
+      "All collections": "Tất cả bộ sưu tập",
+      "New collection": "Tạo bộ sưu tập",
+      "Remove collection": "Xóa bộ sưu tập",
+      "Add to collection": "Thêm vào bộ sưu tập",
+      "Created order": "Thứ tự tạo",
+      "{0} collections": "{0} bộ sưu tập",
+      "Add music, photos and videos to this collection.": "Thêm nhạc, ảnh và video vào bộ sưu tập này.",
+      "Create a collection for music, photos and videos.": "Tạo bộ sưu tập nhạc, ảnh và video theo chủ đề."
     },
     "es": {
       "Ready": "Listo",

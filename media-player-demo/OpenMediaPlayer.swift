@@ -1907,6 +1907,43 @@ struct PlayerView: View {
     @OMPState private var sourceID=""
     @OMPState private var channelGroup=""
     @OMPState private var channelFavorites=false
+    @AppStorage("media.iptvFolderSort.v1") private var iptvFolderSort="source"
+    @AppStorage("media.iptvChannelSort.v1") private var iptvChannelSort="source"
+    @AppStorage("media.iptvGrid.v1") private var iptvGrid=false
+    @AppStorage("media.iptvFolderOrder.v1") private var iptvFolderOrder=Data()
+    @AppStorage("media.iptvExpanded.v1") private var iptvExpanded=Data()
+    @AppStorage("media.collectionSort.v1") private var collectionSort="source"
+    private var folderScope:String{sourceID.isEmpty ? "all":sourceID}
+    private func folderPreferences(_ data:Data)->[String:[String]]{
+        (try? JSONDecoder().decode([String:[String]].self,from:data)) ?? [:]
+    }
+    private var expandedGroups:Set<String>{Set(folderPreferences(iptvExpanded)[folderScope] ?? [])}
+    private func setExpandedGroups(_ ids:Set<String>){
+        var values=folderPreferences(iptvExpanded);values[folderScope]=Array(ids)
+        if let data=try? JSONEncoder().encode(values){iptvExpanded=data}
+    }
+    private func toggleGroup(_ id:String){
+        var ids=expandedGroups
+        if ids.contains(id){ids.remove(id)}else{ids.insert(id)}
+        setExpandedGroups(ids)
+    }
+    private func groupName(_ id:String)->String{id==OMPChannelFolders.ungrouped ? I18n.text("Ungrouped channels"):id}
+    private func sortedGroups(_ rows:[MediaEntry])->[OMPChannelFolder]{
+        let order=iptvFolderSort=="custom" ? folderPreferences(iptvFolderOrder)[folderScope] ?? []:[]
+        return OMPChannelFolders.group(rows,order:order,alphabetical:iptvFolderSort=="name")
+    }
+    private func reorderGroup(_ from:String,_ to:String){
+        let keys=sortedGroups(managementBase).map(\.id)
+        guard keys.contains(from),keys.contains(to),from != to else{return}
+        var values=folderPreferences(iptvFolderOrder)
+        values[folderScope]=OMPChannelFolders.moved(keys,from:from,to:to)
+        if let data=try? JSONEncoder().encode(values){iptvFolderOrder=data;iptvFolderSort="custom"}
+    }
+    private func moveGroup(_ id:String,_ delta:Int){
+        let keys=sortedGroups(managementBase).map(\.id)
+        guard let i=keys.firstIndex(of:id),keys.indices.contains(i+delta) else{return}
+        reorderGroup(id,keys[i+delta])
+    }
     @OMPState private var listEditor=""
     @OMPState private var showListEditor=false
     @OMPState private var listName=""
@@ -1920,16 +1957,28 @@ struct PlayerView: View {
             let rows=selectedSource?.entries ?? OMPPlaylistTools.unique(state.streamSources.flatMap(\.entries))
             return rows.filter{$0.kind == .streams && state.isVisibleInLibrary($0)}
         }
-        if let selectedSaved{return selectedSaved.entries.filter{state.isVisibleInLibrary($0)}}
-        if let selectedSource{return selectedSource.entries.filter{state.isVisibleInLibrary($0)}}
-        return OMPPlaylistTools.unique(state.savedPlaylists.flatMap(\.entries)+state.streamSources.flatMap(\.entries)).filter{state.isVisibleInLibrary($0)}
+        guard let selectedSaved else{return []}
+        return selectedSaved.entries.filter{($0.kind == .music || $0.kind == .video || $0.kind == .photos) && state.isVisibleInLibrary($0)}
     }
-    private var managementRows:[MediaEntry]{
+    private var filteredManagementRows:[MediaEntry]{
         managementBase.filter{item in
-            (channelGroup.isEmpty || item.group==channelGroup) &&
-            (!channelFavorites || state.favorites.contains(item.id)) &&
+            (!isIPTVManager || channelGroup.isEmpty || OMPChannelFolders.key(item)==channelGroup) &&
+            (!isIPTVManager || !channelFavorites || state.favorites.contains(item.id)) &&
             (query.isEmpty || LibraryTools.matches(state.mediaDisplay(item)+" "+(item.group ?? "")+" "+item.url.absoluteString,query))
         }
+    }
+    private var channelFolders:[OMPChannelFolder]{
+        sortedGroups(filteredManagementRows).map{folder in
+            guard iptvChannelSort != "source" else{return folder}
+            let rows=folder.entries.sorted{
+                let order=state.mediaDisplay($0).localizedStandardCompare(state.mediaDisplay($1))
+                return iptvChannelSort=="name-desc" ? order == .orderedDescending:order == .orderedAscending
+            }
+            return OMPChannelFolder(id:folder.id,entries:rows)
+        }
+    }
+    private var managementRows:[MediaEntry]{
+        isIPTVManager ? channelFolders.flatMap(\.entries):filteredManagementRows
     }
     private func managePlay(_ item:MediaEntry){
         state.select(item,context:managementRows,mixed:!isIPTVManager)
@@ -2269,8 +2318,8 @@ struct PlayerView: View {
         Button(I18n.text("Favorites")){state.toggleFavorite(item)}
         Divider()
         Button(I18n.text("Add to playlist")){state.addToPlaybackList(item)}
-        if item.kind != .playlists && !state.savedPlaylists.isEmpty{
-            Menu(I18n.text("Add to saved playlist")){ForEach(state.savedPlaylists){list in Button(list.name){state.appendSavedPlaylist(list.id,[item])}}}
+        if [.music,.video,.photos].contains(item.kind) && !state.savedPlaylists.isEmpty{
+            Menu(I18n.text("Add to collection")){ForEach(state.savedPlaylists){list in Button(list.name){state.appendSavedPlaylist(list.id,[item])}}}
         }
         if item.kind == .music{
             Button(I18n.text("Edit song information")){openSongEditor(item)}
@@ -2462,7 +2511,7 @@ struct PlayerView: View {
                 VStack(alignment:.leading,spacing:6){
                     OMPMediaThumbnail(item:item,accent:accent,online:state.onlineMetadata,revision:state.artworkRevision(item.id)).frame(width:max(1,width-12),height:112).clipShape(RoundedRectangle(cornerRadius:9))
                     Text(state.mediaDisplay(item)).font(.system(size:12,weight:.medium)).lineLimit(1).truncationMode(.tail)
-                    Text(item.url.pathExtension.uppercased()+" • "+ByteCountFormatter.string(fromByteCount:mediaFileSize(item),countStyle:.file)).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                    Text(item.kind == .streams ? (item.group ?? I18n.text("IPTV / Streams")):item.url.pathExtension.uppercased()+" • "+ByteCountFormatter.string(fromByteCount:mediaFileSize(item),countStyle:.file)).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                 }.padding(6).frame(width:width,height:166,alignment:.topLeading).contentShape(Rectangle()).clipped()
             }.buttonStyle(OMPPressFadeStyle())
             Button{state.toggleFavorite(item)}label:{Image(systemName:state.favorites.contains(item.id) ? "heart.fill":"heart").font(.system(size:20)).foregroundStyle(state.favorites.contains(item.id) ? accent:Color.white).frame(width:34,height:34).background(.black.opacity(0.42),in:RoundedRectangle(cornerRadius:8)).contentShape(Rectangle())}.buttonStyle(OMPPressFadeStyle()).padding(10).opacity(hoveredItemID==item.id || state.favorites.contains(item.id) ? 1:0).allowsHitTesting(hoveredItemID==item.id || state.favorites.contains(item.id)).help(I18n.text("Favorites"))
@@ -2477,7 +2526,7 @@ struct PlayerView: View {
             Button{openMediaSelection(item)}label:{
                 HStack(spacing:10){
                     OMPMediaThumbnail(item:item,accent:accent,online:state.onlineMetadata,revision:state.artworkRevision(item.id)).frame(width:84,height:48).clipShape(RoundedRectangle(cornerRadius:6))
-                    VStack(alignment:.leading){Text(state.mediaDisplay(item)).lineLimit(1);Text(item.url.pathExtension.uppercased()+" • "+ByteCountFormatter.string(fromByteCount:mediaFileSize(item),countStyle:.file)).font(.caption).foregroundStyle(.secondary)}
+                    VStack(alignment:.leading){Text(state.mediaDisplay(item)).lineLimit(1);Text(item.kind == .streams ? (item.group ?? I18n.text("IPTV / Streams")):item.url.pathExtension.uppercased()+" • "+ByteCountFormatter.string(fromByteCount:mediaFileSize(item),countStyle:.file)).font(.caption).foregroundStyle(.secondary)}
                     Spacer(minLength:0)
                 }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle()).clipped()
             }.buttonStyle(OMPPressFadeStyle())
@@ -2511,6 +2560,145 @@ struct PlayerView: View {
             else if selectedSource != nil{Button(I18n.text("Remove channel from source")){state.removeSourceEntry(sourceID,item)}}
         }.id(item.id)
     }
+    private var collectionRows:[OMPSavedPlaylist]{
+        let rows=state.savedPlaylists.filter{query.isEmpty || LibraryTools.matches($0.name,query) || $0.entries.contains{LibraryTools.matches(state.mediaDisplay($0),query)}}
+        return collectionSort=="name" ? rows.sorted{$0.name.localizedStandardCompare($1.name) == .orderedAscending}:rows
+    }
+    private var collectionManager:some View{
+        VStack(alignment:.leading,spacing:10){
+            HStack{
+                if selectedSaved != nil{Button{savedListID=nil;clearMediaSelection()}label:{Label(I18n.text("All collections"),systemImage:"chevron.left")}}
+                Text(selectedSaved?.name ?? I18n.text("Playlists")).font(.title2.bold()).lineLimit(1)
+                Spacer()
+                Button{beginListEditor("new")}label:{Label(I18n.text("New collection"),systemImage:"folder.badge.plus")}
+            }
+            if let list=selectedSaved{
+                HStack{
+                    Button(action:chooseSavedFiles){Label(I18n.text("Add files"),systemImage:"plus")}
+                    icon("pencil","Rename playlist"){beginListEditor("rename")}
+                    icon("trash","Remove collection"){confirmListDelete=true}
+                    Spacer()
+                    Text(I18n.text("{0} items",String(managementRows.count))).font(.caption).foregroundStyle(.secondary)
+                    Button{if let first=managementRows.first{managePlay(first)}}label:{Label(I18n.text("Play"),systemImage:"play.fill")}.disabled(managementRows.isEmpty)
+                }
+                Divider()
+                if managementRows.isEmpty{
+                    VStack(spacing:10){Image(systemName:"folder").font(.largeTitle);Text(I18n.text("Add music, photos and videos to this collection.")).foregroundStyle(.secondary);Button(action:chooseSavedFiles){Text(I18n.text("Add files"))}}
+                        .frame(maxWidth:.infinity,maxHeight:.infinity)
+                }else{
+                    ScrollViewReader{proxy in
+                        ScrollView{LazyVStack(spacing:4){ForEach(managementRows){item in managedRow(item)}}.ompThinScrollIndicator()}
+                        .onChange(of:keyboardItemID){id in if let id{proxy.scrollTo(id,anchor:.center)}}
+                    }
+                }
+            }else{
+                HStack{
+                    Picker(I18n.text("Sort by"),selection:$collectionSort){
+                        Text(I18n.text("Created order")).tag("source")
+                        Text(I18n.text("Name")).tag("name")
+                    }.labelsHidden().frame(width:140)
+                    Spacer()
+                    Text(I18n.text("{0} collections",String(collectionRows.count))).font(.caption).foregroundStyle(.secondary)
+                }
+                Divider()
+                if collectionRows.isEmpty{
+                    VStack(spacing:12){Image(systemName:"folder.badge.plus").font(.largeTitle).foregroundStyle(accent);Text(I18n.text("Create a collection for music, photos and videos.")).foregroundStyle(.secondary);Button(I18n.text("New collection")){beginListEditor("new")}}
+                        .frame(maxWidth:.infinity,maxHeight:.infinity)
+                }else{
+                    ScrollView{
+                        LazyVGrid(columns:[GridItem(.adaptive(minimum:180),spacing:10)],spacing:10){
+                            ForEach(collectionRows){list in
+                                Button{savedListID=list.id;sourceID="";clearMediaSelection()}label:{
+                                    VStack(alignment:.leading,spacing:8){
+                                        Image(systemName:"folder.fill").font(.system(size:30)).foregroundStyle(accent)
+                                        Text(list.name).font(.headline).lineLimit(1)
+                                        Text(I18n.text("{0} items",String(list.entries.filter{[.music,.video,.photos].contains($0.kind)}.count))).font(.caption).foregroundStyle(.secondary)
+                                    }.padding(12).frame(maxWidth:.infinity,alignment:.leading).background(panel,in:RoundedRectangle(cornerRadius:10)).contentShape(Rectangle())
+                                }.buttonStyle(.plain)
+                                .contextMenu{
+                                    Button(I18n.text("Rename playlist")){savedListID=list.id;beginListEditor("rename")}
+                                    Button(I18n.text("Remove collection"),role:.destructive){savedListID=list.id;confirmListDelete=true}
+                                }
+                            }
+                        }.ompThinScrollIndicator()
+                    }
+                }
+            }
+        }.padding(14).frame(maxWidth:.infinity,maxHeight:.infinity).background(dark)
+        .transaction{tx in tx.animation=nil;tx.disablesAnimations=true}
+    }
+    private var iptvFolderToolbar:some View{
+        HStack(spacing:8){
+            Picker(I18n.text("Folder order"),selection:$iptvFolderSort){
+                Text(I18n.text("Source order")).tag("source")
+                Text(I18n.text("Name")).tag("name")
+                Text(I18n.text("Custom order")).tag("custom")
+            }.labelsHidden().frame(width:130).help(I18n.text("Folder order"))
+            Picker(I18n.text("Channel order"),selection:$iptvChannelSort){
+                Text(I18n.text("Source order")).tag("source")
+                Text("A–Z").tag("name")
+                Text("Z–A").tag("name-desc")
+            }.labelsHidden().frame(width:115).help(I18n.text("Channel order"))
+            icon("square.grid.2x2","Grid view"){iptvGrid=true}.foregroundStyle(iptvGrid ? accent:Color.secondary)
+            icon("list.bullet","List view"){iptvGrid=false}.foregroundStyle(!iptvGrid ? accent:Color.secondary)
+            Spacer(minLength:0)
+            icon("chevron.down.circle","Expand all folders"){setExpandedGroups(Set(sortedGroups(managementBase).map(\.id)))}
+            icon("chevron.up.circle","Collapse all folders"){setExpandedGroups([])}
+        }
+    }
+    private func iptvGroupHeader(_ folder:OMPChannelFolder,expanded:Bool)->some View{
+        HStack(spacing:8){
+            Button{toggleGroup(folder.id)}label:{
+                HStack(spacing:8){
+                    Image(systemName:expanded ? "chevron.down":"chevron.right")
+                    Image(systemName:expanded ? "folder.fill":"folder").foregroundStyle(accent)
+                    Text(groupName(folder.id)).font(.headline).lineLimit(1)
+                    Text(String(folder.entries.count)).font(.caption).foregroundStyle(.secondary)
+                    Spacer(minLength:0)
+                }.contentShape(Rectangle())
+            }.buttonStyle(.plain)
+            icon("chevron.up","Move up"){moveGroup(folder.id,-1)}
+            icon("chevron.down","Move down"){moveGroup(folder.id,1)}
+            Image(systemName:"line.3.horizontal").foregroundStyle(.secondary)
+                .onDrag{NSItemProvider(object:("omp-iptv-folder:"+folder.id) as NSString)}
+        }.padding(8).background(panel,in:RoundedRectangle(cornerRadius:8))
+        .onDrop(of:[UTType.text],isTargeted:nil){providers in
+            guard let provider=providers.first,provider.canLoadObject(ofClass:NSString.self) else{return false}
+            let scope=folderScope
+            _=provider.loadObject(ofClass:NSString.self){object,_ in
+                guard let value=object as? String,value.hasPrefix("omp-iptv-folder:") else{return}
+                let from=String(value.dropFirst("omp-iptv-folder:".count))
+                DispatchQueue.main.async{if folderScope==scope{reorderGroup(from,folder.id)}}
+            }
+            return true
+        }
+    }
+    private var iptvFolderBrowser:some View{
+        ScrollViewReader{proxy in
+            ScrollView{
+                LazyVStack(alignment:.leading,spacing:6){
+                    ForEach(channelFolders){folder in
+                        let open=expandedGroups.contains(folder.id) || !query.isEmpty || !channelGroup.isEmpty || channelFavorites
+                        iptvGroupHeader(folder,expanded:open)
+                        if open{
+                            if iptvGrid{
+                                LazyVGrid(columns:[GridItem(.adaptive(minimum:215),spacing:6)],spacing:6){ForEach(folder.entries){item in managedRow(item)}}
+                                    .padding(.leading,12)
+                            }else{
+                                ForEach(folder.entries){item in managedRow(item).padding(.leading,12)}
+                            }
+                        }
+                    }
+                }.ompThinScrollIndicator()
+            }.onChange(of:keyboardItemID){id in
+                if let id,let row=managementRows.first(where:{$0.id==id}){
+                    let key=OMPChannelFolders.key(row)
+                    if !expandedGroups.contains(key){var groups=expandedGroups;groups.insert(key);setExpandedGroups(groups)}
+                    DispatchQueue.main.async{proxy.scrollTo(id,anchor:.center)}
+                }
+            }.transaction{tx in tx.animation=nil;tx.disablesAnimations=true}
+        }
+    }
     private var listManager:some View{
         VStack(alignment:.leading,spacing:10){
             HStack{
@@ -2543,20 +2731,21 @@ struct PlayerView: View {
                     if isIPTVManager{Button{beginListEditor("channel")}label:{Label(I18n.text("Add URL"),systemImage:"plus")}.disabled(state.importingStream)}
                     else{Button(action:chooseSavedFiles){Label(I18n.text("Add files"),systemImage:"plus")}.disabled(selectedSaved==nil)}
                     Button{state.exportPlaylist(managementRows.map{item in var row=item;row.title=state.mediaDisplay(item);return row})}label:{Label(I18n.text("Export M3U"),systemImage:"square.and.arrow.up")}.disabled(managementRows.isEmpty)
-                    if isIPTVManager && !managementRows.isEmpty{Button{beginListEditor("save")}label:{Label(I18n.text("Save as playlist"),systemImage:"plus.rectangle")}}
+                    // IPTV sources remain separate from personal media collections.
                 }
             }
             HStack{
-                let groups=Array(Set(managementBase.compactMap(\.group).filter{!$0.isEmpty})).sorted()
+                let groups=sortedGroups(managementBase).map(\.id)
                 Picker(I18n.text("Channel group"),selection:$channelGroup){
                     Text(I18n.text("All groups")).tag("")
-                    ForEach(groups,id:\.self){Text($0).tag($0)}
+                    ForEach(groups,id:\.self){Text(groupName($0)).tag($0)}
                 }.labelsHidden().frame(width:160)
                 Button{channelFavorites.toggle()}label:{Label(I18n.text("Favorites"),systemImage:channelFavorites ? "heart.fill":"heart")}.foregroundStyle(channelFavorites ? accent:Color.primary)
                 Spacer()
                 Text(I18n.text("{0} items",String(managementRows.count))).font(.caption).foregroundStyle(.secondary)
                 Button{if let first=managementRows.first{managePlay(first)}}label:{Label(I18n.text("Play"),systemImage:"play.fill")}.disabled(managementRows.isEmpty)
             }
+            iptvFolderToolbar
             Divider()
             if managementRows.isEmpty{
                 VStack(spacing:12){
@@ -2571,17 +2760,13 @@ struct PlayerView: View {
                     }
                 }.frame(maxWidth:.infinity,maxHeight:.infinity)
             }else{
-                ScrollViewReader{proxy in
-                    ScrollView{LazyVStack(spacing:4){ForEach(managementRows){item in managedRow(item)}}.ompThinScrollIndicator()}
-                    .onChange(of:keyboardItemID){id in if let id{proxy.scrollTo(id,anchor:.center)}}
-                    .transaction{tx in tx.animation=nil;tx.disablesAnimations=true}
-                }
+                iptvFolderBrowser
             }
         }.padding(14).frame(maxWidth:.infinity,maxHeight:.infinity).background(dark)
     }
     private var listEditorSheet:some View{
         VStack(alignment:.leading,spacing:12){
-            Text(I18n.text(listEditor=="url" ? "Import playlist URL":listEditor=="channel" ? "Add URL":listEditor=="rename" ? "Rename playlist":"New playlist")).font(.headline)
+            Text(I18n.text(listEditor=="url" ? "Import playlist URL":listEditor=="channel" ? "Add URL":listEditor=="rename" ? "Rename playlist":"New collection")).font(.headline)
             TextField(listEditor=="url" || listEditor=="channel" ? "https://…":I18n.text("Name"),text:$listName).textFieldStyle(.roundedBorder)
             HStack{Button(I18n.text("Cancel")){showListEditor=false};Spacer();Button(I18n.text("Save")){
                 let value=listName.trimmingCharacters(in:.whitespacesAndNewlines)
@@ -2803,7 +2988,7 @@ struct PlayerView: View {
                         let available=geometry.size.height
                         ZStack{
                             if state.current != nil{displayPanel.opacity(browsing ? 0:1).allowsHitTesting(!browsing)}
-                            if browsing{if isListManager{listManager}else{homePanel.transition(.opacity)}}
+                            if browsing{if section=="playlists"{collectionManager}else if isIPTVManager{listManager}else{homePanel.transition(.opacity)}}
                         }.frame(width:geometry.size.width,height:available).clipped()
                             .animation(reduceMotion ? nil:.easeInOut(duration:0.22),value:browsing)
                     }
