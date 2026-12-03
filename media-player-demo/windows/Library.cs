@@ -21,20 +21,34 @@ record Entry(string Location,string Title,string Kind,string Group="") {
    ".m3u" or ".m3u8"=>"Playlists",_=>"Other"};
  }
 }
+sealed class SavedCollection {
+ public Guid Id{get;set;}=Guid.NewGuid();
+ public string Name{get;set;}="";
+ public List<Entry> Entries{get;set;}=new();
+}
 record Lyric(double Seconds,string Text);
 record Subtitle(int Id,string Name,string Language,string Release,int Downloads);
 enum RepeatMode{Off,All,One}
 static class Library {
- public static Entry? NextEntry(IEnumerable<Entry> entries,Entry current,RepeatMode mode,bool automatic){
+ public static bool IsWithinFolder(Uri uri,string folder){
+  if(!uri.IsFile)return false;
+  try{var rel=Path.GetRelativePath(Path.GetFullPath(folder),Path.GetFullPath(uri.LocalPath));return !Path.IsPathRooted(rel)&&rel!=".."&&rel!="."&&!rel.StartsWith(".."+Path.DirectorySeparatorChar,StringComparison.Ordinal)&&!rel.StartsWith(".."+Path.AltDirectorySeparatorChar,StringComparison.Ordinal);}catch{return false;}
+ }
+ public static List<Entry> CollectionFiles(IEnumerable<Entry> rows,IEnumerable<string> ids,IEnumerable<Entry> existing){
+  var excluded=existing.Select(e=>e.Location).ToHashSet(StringComparer.OrdinalIgnoreCase);
+  var byId=rows.Where(e=>e.Uri.IsFile&&(e.Kind is "Music" or "Videos" or "Photos")&&!excluded.Contains(e.Location)).DistinctBy(e=>e.Location,StringComparer.OrdinalIgnoreCase).ToDictionary(e=>e.Location,StringComparer.OrdinalIgnoreCase);
+  return ids.Distinct(StringComparer.OrdinalIgnoreCase).Where(byId.ContainsKey).Select(id=>byId[id]).ToList();
+ }
+ public static Entry? NextEntry(IEnumerable<Entry> entries,Entry current,RepeatMode mode,bool automatic,bool mixed=false){
   if(automatic&&mode==RepeatMode.One)return current;
-  var list=entries.Where(e=>e.Kind==current.Kind).ToList();var index=list.FindIndex(e=>e.Location==current.Location);
+  var list=entries.Where(e=>mixed||e.Kind==current.Kind).ToList();var index=list.FindIndex(e=>e.Location==current.Location);
   if(index<0)return list.FirstOrDefault();if(index+1<list.Count)return list[index+1];return mode==RepeatMode.All?list.FirstOrDefault():null;
  }
  public static bool NearEnd(double time,double length)=>double.IsFinite(time)&&double.IsFinite(length)&&length>0&&time>0&&time>=length-Math.Min(.65,length*.15);
  public static bool AudioEndFallback(bool observed,bool handled,bool paused,bool seeking,bool buffering,bool running,double position,double length,double stalledSeconds){
   return observed&&!handled&&!paused&&!seeking&&!buffering&&double.IsFinite(position)&&double.IsFinite(length)&&double.IsFinite(stalledSeconds)&&length>0&&position>0&&position>=length-Math.Min(.30,length*.10)&&stalledSeconds>=(running?1.2:.45);
  }
- public static List<Entry> ShuffleCandidates(IEnumerable<Entry> entries,Entry current)=>entries.Where(e=>e.Kind==current.Kind&&e.Location!=current.Location).DistinctBy(e=>e.Location).ToList();
+ public static List<Entry> ShuffleCandidates(IEnumerable<Entry> entries,Entry current,bool mixed=false)=>entries.Where(e=>(mixed||e.Kind==current.Kind)&&e.Location!=current.Location).DistinctBy(e=>e.Location).ToList();
 
  public static string Normalized(string text)=>string.Concat(text.ToLowerInvariant().Replace('đ','d').Normalize(System.Text.NormalizationForm.FormD).Where(c=>System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c)!=System.Globalization.UnicodeCategory.NonSpacingMark)).Normalize(System.Text.NormalizationForm.FormC);
  public static bool Matches(string text,string query)=>Normalized(text).Contains(Normalized(query),StringComparison.Ordinal);
@@ -166,6 +180,8 @@ record StreamSource(string Location,List<Entry> Entries){
 }
 sealed class Preferences {
  public List<StreamSource> StreamSources{get;set;}=new();
+ public List<SavedCollection> Collections{get;set;}=new();
+ public HashSet<string> DisabledStreamSources{get;set;}=new();
  public bool AlwaysOnTop{get;set;}
  public bool DisableEffects{get;set;}
  public Entry? StartupVideo{get;set;}

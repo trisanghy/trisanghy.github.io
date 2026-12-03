@@ -446,7 +446,12 @@
       "Two-finger swipe to change media": "Two-finger swipe to change media",
       "Pinch to zoom, twist to rotate, swipe left or right to change media. When zoomed, scroll to pan.": "Pinch to zoom, twist to rotate, swipe left or right to change media. When zoomed, scroll to pan.",
       "Disable all effects": "Disable all effects",
-      "Start slideshow on launch": "Start slideshow on launch"
+      "Start slideshow on launch": "Start slideshow on launch",
+      "Collections": "Collections",
+      "Enable / disable source": "Enable / disable source",
+      "Remove selected": "Remove selected",
+      "Rename": "Rename",
+      "Import files": "Import files"
     },
     "vi": {
       "Ready to play": "Sẵn sàng phát",
@@ -879,7 +884,12 @@
       "Two-finger swipe to change media": "Vuốt hai ngón để chuyển nội dung",
       "Pinch to zoom, twist to rotate, swipe left or right to change media. When zoomed, scroll to pan.": "Chụm để zoom, xoay hai ngón để xoay hình, vuốt ngang để chuyển nội dung. Khi đã zoom, kéo hai ngón để di chuyển khung hình.",
       "Disable all effects": "Tắt toàn bộ hiệu ứng",
-      "Start slideshow on launch": "Tự chạy trình chiếu khi mở ứng dụng"
+      "Start slideshow on launch": "Tự chạy trình chiếu khi mở ứng dụng",
+      "Collections": "Bộ sưu tập",
+      "Enable / disable source": "Bật / tắt nguồn",
+      "Remove selected": "Xóa mục đã chọn",
+      "Rename": "Đổi tên",
+      "Import files": "Nhập tệp"
     },
     "es": {
       "Ready": "Listo",

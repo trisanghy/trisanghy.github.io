@@ -48,4 +48,6 @@ Do not count implementation as verified parity. Each change must update both pla
 - Fix missing WPF visual-tree descendant helper (CS0103) and English/Vietnamese key-set mismatch.
 - Match the Mac audio EOF stall fallback with pause, seek and buffering guards; add policy tests.
 - Add persistent always-on-top, effects toggle, pinned startup video, basic photo slideshow, photo fullscreen, mouse zoom/pan and 90-degree rotation. Native Windows verification pending.
-- Remaining gaps: precision-touchpad interactive swipe/pinch/rotation, video viewport transforms, borderless PiP/auto PiP, slideshow pairing/background music/effect selection, full mixed collections and multi-select picker, nested IPTV browsing parity, Cast/AirPlay, subtitle styling/automatic provider lookup and version selection/updater. Do not label the Windows build feature-complete or publish Stable until verified.
+- Remaining gaps: precision-touchpad interactive swipe/pinch/rotation, video viewport transforms, borderless PiP/auto PiP, slideshow pairing/background music/effect selection, Cast/AirPlay, subtitle styling/automatic provider lookup and version selection/updater. Do not label the Windows build feature-complete or publish Stable until verified.
+
+- Windows second parity batch: mixed-media collections persisted separately from M3U, multi-select scanned library picker with category/search/favorites, nested folder/source selector and persisted source enablement. Added mixed navigation and path boundary tests. UI remains a dialog-based Windows implementation; native testing pending.
