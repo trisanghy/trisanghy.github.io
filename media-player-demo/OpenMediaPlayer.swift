@@ -2522,6 +2522,142 @@ private struct OMPTransportSymbol:View{
         }.frame(width:34,height:34).contentShape(Rectangle())
     }
 }
+private struct OMPSourceVersion:Identifiable{
+    let version:String
+    let sha:String
+    let date:String
+    let summary:String
+    var id:String{sha}
+}
+private final class OMPVersionUpdater:ObservableObject{
+    @Published private(set) var versions:[OMPSourceVersion]=[]
+    @Published private(set) var checking=false
+    @Published private(set) var updating=false
+    @Published private(set) var error=""
+    @Published var selection=""
+    private var worker:Process?
+    var currentSHA:String{Bundle.main.object(forInfoDictionaryKey:"OMPSourceSHA") as? String ?? ""}
+    var currentVersion:String{Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "?"}
+    var latest:OMPSourceVersion?{versions.first}
+    var chosen:OMPSourceVersion?{versions.first{$0.sha==selection}}
+    var logURL:URL{
+        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/OpenMediaPlayer-Update.log")
+    }
+    private func start(arguments:[String],listing:Bool){
+        guard worker==nil else{return}
+        error=""
+        let fm=FileManager.default
+        guard let resource=Bundle.main.url(forResource:"omp-updater",withExtension:"sh") else{
+            error="Updater is unavailable in this build";return
+        }
+        let temp=fm.temporaryDirectory.appendingPathComponent("omp-updater-"+UUID().uuidString,isDirectory:true)
+        do{
+            try fm.createDirectory(at:temp,withIntermediateDirectories:false)
+            let script=temp.appendingPathComponent("update.sh")
+            try fm.copyItem(at:resource,to:script)
+            let output=listing ? temp.appendingPathComponent("versions.txt"):logURL
+            try fm.createDirectory(at:output.deletingLastPathComponent(),withIntermediateDirectories:true)
+            _=fm.createFile(atPath:output.path,contents:nil)
+            let handle=try FileHandle(forWritingTo:output)
+            let process=Process()
+            process.executableURL=URL(fileURLWithPath:"/bin/bash")
+            // The staged script lives outside the bundle being replaced.
+            // Remove it when the helper exits, even if the app has quit.
+            process.arguments=["-c","script=\"$1\"; shift; trap 'rm -f \"$script\"' EXIT; /bin/bash \"$script\" \"$@\"","omp-updater",script.path]+arguments
+            process.standardInput=FileHandle.nullDevice
+            process.standardOutput=handle;process.standardError=handle
+            var env=ProcessInfo.processInfo.environment
+            env["OMP_GUI_UPDATE"]="1";process.environment=env
+            process.terminationHandler={[weak self] p in
+                try? handle.close()
+                let result=(try? String(contentsOf:output,encoding:.utf8)) ?? ""
+                let status=p.terminationStatus
+                DispatchQueue.main.async{
+                    guard let self else{try? fm.removeItem(at:temp);return}
+                    self.worker=nil;self.checking=false;self.updating=false
+                    if status != 0{
+                        self.error=String(result.split(separator:"\n").suffix(5).joined(separator:"\n"))
+                        if self.error.isEmpty{self.error="Update failed"}
+                    }else if listing{
+                        var seen=Set<String>()
+                        self.versions=result.split(separator:"\n").compactMap{line in
+                            let fields=line.split(separator:"\t",maxSplits:4,omittingEmptySubsequences:false).map(String.init)
+                            guard fields.count==5,fields[0]=="OMP_VERSION",fields[2].count==40,seen.insert(fields[2]).inserted else{return nil}
+                            return OMPSourceVersion(version:fields[1],sha:fields[2],date:fields[3],summary:fields[4])
+                        }
+                        self.selection=self.latest?.sha ?? ""
+                        if self.versions.isEmpty{self.error="No versions found"}
+                    }
+                    try? fm.removeItem(at:temp)
+                }
+            }
+            checking=listing;updating = !listing
+            worker=process
+            do{try process.run()}catch{worker=nil;checking=false;updating=false;try? handle.close();try? fm.removeItem(at:temp);throw error}
+        }catch{self.error=error.localizedDescription;try? fm.removeItem(at:temp)}
+    }
+    func check(){start(arguments:["list"],listing:true)}
+    func install(_ sha:String){
+        guard versions.contains(where:{$0.sha==sha}),sha != currentSHA else{return}
+        start(arguments:["install",sha,Bundle.main.bundleURL.standardizedFileURL.path],listing:false)
+    }
+}
+private struct OMPUpdateSettings:View{
+    @ObservedObject var updater:OMPVersionUpdater
+    let accent:Color
+    let installed:Bool
+    let beforeUpdate:()->Void
+    @OMPState private var confirm=false
+    var body:some View{
+        VStack(alignment:.leading,spacing:12){
+            HStack{
+                VStack(alignment:.leading,spacing:4){
+                    Text(I18n.text("Current version")).foregroundStyle(.secondary).font(.caption)
+                    Text(updater.currentVersion).font(.title2.bold())
+                    Text(String(updater.currentSHA.prefix(8))).font(.caption.monospaced()).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button(I18n.text("Check for updates"),action:updater.check).disabled(updater.checking || updater.updating)
+                if updater.checking{ProgressView().controlSize(.small)}
+            }
+            Divider()
+            Text(I18n.text("Experimental versions")).font(.headline)
+            if let latest=updater.latest{
+                Text(I18n.text("Latest version")+": "+latest.version+" · "+String(latest.sha.prefix(8))).font(.caption).foregroundStyle(.secondary)
+            }
+            if !updater.versions.isEmpty{
+                Picker(I18n.text("Choose version"),selection:$updater.selection){
+                    ForEach(updater.versions){v in
+                        Text(v.version+" · "+String(v.sha.prefix(8))+(v.sha==updater.currentSHA ? " · "+I18n.text("Current version"):"")).tag(v.sha)
+                    }
+                }.disabled(updater.updating)
+                if let v=updater.chosen{
+                    Text(v.date+" · "+v.summary).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                }
+            }
+            if !installed{
+                Text(I18n.text("Install the app in Applications before updating.")).font(.caption).foregroundStyle(.secondary)
+            }
+            HStack{
+                if updater.updating{ProgressView().controlSize(.small);Text(I18n.text("Building update…")).font(.caption)}
+                Spacer()
+                Button(I18n.text("Install selected version")){confirm=true}.buttonStyle(.borderedProminent).tint(accent)
+                    .disabled(!installed || updater.checking || updater.updating || updater.chosen==nil || updater.selection==updater.currentSHA)
+            }
+            if updater.updating{
+                Text(I18n.text("The current app remains open until the new build is verified. It then restarts automatically.")).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+            }
+            if !updater.error.isEmpty{Text(updater.error).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)}
+            Button(I18n.text("Open update log")){NSWorkspace.shared.open(updater.logURL)}
+                .disabled(!FileManager.default.fileExists(atPath:updater.logURL.path))
+        }.padding(14).background(Color.secondary.opacity(0.09),in:RoundedRectangle(cornerRadius:12))
+        .onAppear{if updater.versions.isEmpty && !updater.checking && !updater.updating{updater.check()}}
+        .alert(I18n.text("Install selected version"),isPresented:$confirm){
+            Button(I18n.text("Cancel"),role:.cancel){}
+            Button(I18n.text("Install selected version")){beforeUpdate();updater.install(updater.selection)}
+        }message:{Text(I18n.text("This may install an older experimental version. Your library and settings are kept."))}
+    }
+}
 private struct OMPPressFadeStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @AppStorage("media.effectsEnabled") private var effectsEnabled=true
@@ -4252,6 +4388,10 @@ struct PlayerView: View {
         }
     }
     @OMPState private var settingsPage="general"
+    @OMPState private var updater=OMPVersionUpdater()
+    private var updateSettings:some View{
+        OMPUpdateSettings(updater:updater,accent:accent,installed:installed,beforeUpdate:{state.saveProgress()})
+    }
     @OMPState private var advancedProviders=false
     private func settingsNav(_ key:String,_ title:String,_ glyph:String)->some View{
         Button{settingsPage=key}label:{
@@ -4286,6 +4426,9 @@ struct PlayerView: View {
     }
     @ViewBuilder private var settingsContent:some View{
         switch settingsPage{
+        case "updates":
+            Text(I18n.text("Updates")).font(.title2.bold())
+            updateSettings
         case "appearance":
             Text(I18n.text("Appearance")).font(.title2.bold())
             VStack(alignment:.leading,spacing:8){
@@ -4447,6 +4590,7 @@ struct PlayerView: View {
                     settingsNav("slideshow","Slideshow","photo.on.rectangle.angled")
                     settingsNav("metadata","Artwork & lyrics","music.note")
                     settingsNav("subtitles","Subtitles","captions.bubble")
+                    settingsNav("updates","Updates","arrow.triangle.2.circlepath")
                     Spacer()
                 }.padding(12).frame(width:190).background(panel.opacity(0.55))
                 Divider()

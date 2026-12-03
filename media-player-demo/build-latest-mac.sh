@@ -5,7 +5,21 @@ export LC_ALL=C
 printf '%s\n' 'Open Media Player — LOCAL SOURCE BUILD ONLY / launcher v10 — try or install from source'
 mode="${1:-try}"
 echo "Requested mode: $mode"
-[[ "$mode" == try || "$mode" == install ]] || { echo "Usage: build-latest-mac.sh [try|install]" >&2; exit 2; }
+[[ "$mode" == try || "$mode" == install || "$mode" == list ]] || { echo "Usage: build-latest-mac.sh [try|install|list] [commit|latest] [installed-app-path]" >&2; exit 2; }
+revision="${2:-latest}"
+destination="${3:-$HOME/Applications/Open Media Player.app}"
+[[ "$revision" == latest || "$revision" =~ ^[0-9a-f]{40}$ ]] || { echo "Invalid source revision." >&2; exit 2; }
+if [[ "$mode" == install ]]; then
+  case "$destination" in
+    "$HOME/Applications/Open Media Player.app"|"/Applications/Open Media Player.app") ;;
+    *) echo "Unsupported application destination." >&2; exit 2 ;;
+  esac
+  mkdir -p "$HOME/Library/Caches/org.openprojects.mediaplayer.preview"
+  lock="$HOME/Library/Caches/org.openprojects.mediaplayer.preview/update.lock"
+  mkdir "$lock" 2>/dev/null || { echo "Another update is running (or a stale update lock exists)." >&2; exit 1; }
+else
+  lock=""
+fi
 export GIT_TERMINAL_PROMPT=0
 unset CI MEDIA_SMOKE_FILE MEDIA_SMOKE_REPORT
 [[ "$(uname -s)" == Darwin && "$(uname -m)" == arm64 ]] || { echo "Requires Apple Silicon macOS (native Terminal, not Rosetta)." >&2; exit 1; }
@@ -15,6 +29,7 @@ own_marker=0
 cleanup() {
   if [[ "$own_marker" == 1 ]]; then rm -f "$marker"; fi
   rm -rf "$work"
+  if [[ -n "$lock" ]]; then rmdir "$lock" 2>/dev/null || true; fi
 }
 trap cleanup EXIT
 trap 'exit 130' INT
@@ -40,6 +55,9 @@ find_tools() {
   return 1
 }
 if ! find_tools; then
+  if [[ "${OMP_GUI_UPDATE:-0}" == 1 ]]; then
+    echo "Apple developer tools are missing. Run the Terminal installer first." >&2; exit 1
+  fi
   echo "Checking Apple Command Line Tools; installing only if needed."
   # Request administrator authorization once, before checking/downloading Apple tools.
   if [[ "$(id -u)" != 0 ]]; then
@@ -84,7 +102,30 @@ branch=experiment/open-media-player-demo
 # Do not populate even the repository root until source-only exclusions are installed.
 /usr/bin/git -c protocol.version=2 clone --no-checkout --filter=blob:none --single-branch --no-tags --branch "$branch" "$repo" "$work/source"
 /usr/bin/git -C "$work/source" sparse-checkout set --no-cone '/media-player-demo/**' '!/media-player-demo/previews/**' '!/media-player-demo/previews-local/**' '!/media-player-demo/dist/**' '!*.dmg' '!*.zip' '!*.app/**'
-/usr/bin/git -C "$work/source" checkout --detach HEAD
+anchor=c9d1d9c225570f5b744fbbc8657d92eb60926539
+cd "$work/source"
+/usr/bin/git merge-base --is-ancestor "$anchor" HEAD || { echo "Version anchor missing." >&2; exit 1; }
+paths=(media-player-demo .github/workflows/open-media-player-demo.yml ':(exclude)media-player-demo/previews/**' ':(exclude)media-player-demo/previews-local/**' ':(exclude)media-player-demo/dist/**')
+if [[ "$mode" == list ]]; then
+  count="$(/usr/bin/git rev-list --first-parent --full-history --count "$anchor..HEAD" -- "${paths[@]}")"
+  tip="$(/usr/bin/git rev-parse HEAD)"
+  # Machine-readable records; number exactly matches version.sh.
+  /usr/bin/git log -1 --format="OMP_VERSION%x090.9.$count%x09%H%x09%cs%x09%s" "$tip"
+  i="$count"
+  while IFS= read -r hash; do
+    if [[ "$hash" != "$tip" || "$i" != "$count" ]]; then
+      /usr/bin/git log -1 --format="OMP_VERSION%x090.9.$i%x09%H%x09%cs%x09%s" "$hash"
+    fi
+    i=$((i-1))
+  done < <(/usr/bin/git rev-list --first-parent --full-history --max-count=40 "$anchor..HEAD" -- "${paths[@]}")
+  exit 0
+fi
+if [[ "$revision" != latest ]]; then
+  /usr/bin/git merge-base --is-ancestor "$anchor" "$revision" && /usr/bin/git merge-base --is-ancestor "$revision" HEAD || { echo "Revision is outside the experimental history." >&2; exit 1; }
+  /usr/bin/git checkout --detach "$revision"
+else
+  /usr/bin/git checkout --detach HEAD
+fi
 
 sha="$(/usr/bin/git -C "$work/source" rev-parse HEAD)"
 [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
@@ -108,9 +149,10 @@ if [[ "$mode" == try ]]; then
 else
   # Stage the verified app beside the destination, without administrator rights.
   # Do not touch existing installations until a new build has succeeded.
-  install_dir="$HOME/Applications"
+  dest="$destination"
+  install_dir="$(dirname "$dest")"
   mkdir -p "$install_dir"
-  dest="$install_dir/Open Media Player.app"
+  [[ -w "$install_dir" ]] || { echo "Application directory is not writable; install in ~/Applications." >&2; exit 1; }
   stage="$(mktemp -d "$install_dir/.omp-install.XXXXXXXX")"
   backup="$stage/previous.app"
   staged="$stage/Open Media Player.app"

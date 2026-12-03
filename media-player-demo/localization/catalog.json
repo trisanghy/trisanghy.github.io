@@ -777,7 +777,19 @@
       "Manage folders & M3U sources": "Quản lý thư mục và nguồn M3U",
       "M3U sources": "Nguồn M3U",
       "Enable source": "Bật nguồn",
-      "Disabled sources keep their channels and settings.": "Nguồn đã tắt vẫn giữ nguyên danh sách kênh và cài đặt."
+      "Disabled sources keep their channels and settings.": "Nguồn đã tắt vẫn giữ nguyên danh sách kênh và cài đặt.",
+      "Updates": "Cập nhật",
+      "Current version": "Phiên bản hiện tại",
+      "Check for updates": "Kiểm tra cập nhật",
+      "Experimental versions": "Các phiên bản thử nghiệm",
+      "Latest version": "Phiên bản mới nhất",
+      "Choose version": "Chọn phiên bản",
+      "Install the app in Applications before updating.": "Cài ứng dụng vào Applications trước khi cập nhật.",
+      "Install selected version": "Cài phiên bản đã chọn",
+      "Building update…": "Đang biên dịch bản cập nhật…",
+      "The current app remains open until the new build is verified. It then restarts automatically.": "Ứng dụng hiện tại vẫn mở đến khi bản mới được kiểm tra thành công, sau đó tự khởi động lại.",
+      "Open update log": "Mở nhật ký cập nhật",
+      "This may install an older experimental version. Your library and settings are kept.": "Có thể cài phiên bản thử nghiệm cũ hơn. Thư viện và cài đặt được giữ nguyên."
     },
     "es": {
       "Ready": "Listo",
