@@ -2,9 +2,9 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 APP="$PWD/dist/Open Media Player.app"
-"$APP/Contents/MacOS/OpenMediaPlayer" >dist/launch.log 2>&1 &
-PID=$!
-trap 'kill "$PID" 2>/dev/null || true' EXIT
+MODE="${1:-home}"
+case "$MODE" in home|playback) ;; *) echo "Use home or playback" >&2; exit 2;; esac
+test -x "$APP/Contents/MacOS/OpenMediaPlayer"
 cat >dist/Window.swift <<'SWIFT'
 import AppKit
 import CoreGraphics
@@ -22,32 +22,56 @@ for w in windows {
 exit(1)
 SWIFT
 xcrun swiftc dist/Window.swift -o dist/window
-for i in $(seq 1 25); do
- if ID=$(dist/window "$PID"); then
-   sleep 2
-   screencapture -x -l "$ID" dist/home-real.png
-   test -s dist/home-real.png
-   sips -g pixelWidth -g pixelHeight dist/home-real.png
-   kill "$PID" 2>/dev/null || true
-   wait "$PID" 2>/dev/null || true
-   # Use a generated MPEG-4/Matroska clip (no copyrighted media).
-   ffmpeg -hide_banner -loglevel error -y -f lavfi -i 'testsrc2=size=640x360:rate=25' -t 30 -c:v libx264 -pix_fmt yuv420p -preset ultrafast dist/fixture.mkv
-   CI=true MEDIA_SMOKE_FILE="$PWD/dist/fixture.mkv" MEDIA_SMOKE_REPORT="$PWD/dist/playback.json" "$APP/Contents/MacOS/OpenMediaPlayer" >dist/playback.log 2>&1 &
-   PID=$!
-   for n in $(seq 1 60); do
-     if test -s dist/playback.json; then
-       ID=$(dist/window "$PID")
-       screencapture -x -l "$ID" dist/playback-real.png
-       cat dist/playback.json
-       exit 0
-     fi
-     kill -0 "$PID"
-     sleep 1
-   done
-   cat dist/playback.log >&2 || true
-   exit 1
- fi
- kill -0 "$PID"
- sleep 1
+PID=""
+cleanup(){ if test -n "$PID"; then kill "$PID" 2>/dev/null || true; wait "$PID" 2>/dev/null || true; fi; }
+trap cleanup EXIT
+capture(){
+  local path="$1" id
+  for i in $(seq 1 25); do
+    if id=$(dist/window "$PID"); then
+      sleep 1
+      screencapture -x -l "$id" "$path"
+      test -s "$path"
+      sips -g pixelWidth -g pixelHeight "$path"
+      return 0
+    fi
+    kill -0 "$PID" 2>/dev/null || return 1
+    sleep 1
+  done
+  return 1
+}
+if [[ "$MODE" == home ]]; then
+  rm -f dist/home-real.png
+  CI=true "$APP/Contents/MacOS/OpenMediaPlayer" >dist/launch.log 2>&1 &
+  PID=$!
+  capture dist/home-real.png
+  exit 0
+fi
+# Actual playback must be independently verified, never inferred from a clock.
+rm -f dist/playback.json dist/playback-real.png dist/playback-failed.png dist/playback-failure.txt
+ffmpeg -hide_banner -loglevel error -y -f lavfi -i 'testsrc2=size=640x360:rate=25' -t 30 -c:v libx264 -pix_fmt yuv420p -preset ultrafast dist/fixture.mkv
+CI=true MEDIA_SMOKE_FILE="$PWD/dist/fixture.mkv" MEDIA_SMOKE_REPORT="$PWD/dist/playback.json" "$APP/Contents/MacOS/OpenMediaPlayer" >dist/playback.log 2>&1 &
+PID=$!
+for n in $(seq 1 60); do
+  if test -s dist/playback.json; then
+    python3 -c 'import json,sys;r=json.load(open(sys.argv[1]));assert r["engine"]=="VLCKit" and r["playing"] is True and r["videoOutput"] is True and r["elapsed"]>0.2' dist/playback.json
+    capture dist/playback-real.png
+    cat dist/playback.json
+    exit 0
+  fi
+  if ! kill -0 "$PID" 2>/dev/null; then echo "Application exited without video output evidence." >dist/playback-failure.txt; break; fi
+  # A documented failure after the two renderer attempts is sufficient.
+  if grep -q 'VLC video output unavailable after both native renderers' dist/playback.log; then
+    echo "Both VLC native renderer attempts failed." >dist/playback-failure.txt
+    break
+  fi
+  sleep 1
 done
+test -s dist/playback-failure.txt || echo "Timed out without verified VLC video output." >dist/playback-failure.txt
+if grep -q 'Failure to create CGL context' dist/playback.log; then
+  echo "VLC reported Failure to create CGL context (OpenGL)." >>dist/playback-failure.txt
+fi
+capture dist/playback-failed.png || true
+cat dist/playback-failure.txt >&2
+tail -n 70 dist/playback.log >&2 || true
 exit 1
