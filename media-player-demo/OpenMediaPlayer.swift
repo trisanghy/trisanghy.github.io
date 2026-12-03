@@ -85,6 +85,8 @@ final class PlayerState: ObservableObject {
     private var timer: Timer?
     private var previousState: VLCMediaPlayerState?
     private var smokeRecorded = false
+    private var smokeSeekFrames:UInt?
+    private var smokeSeekBefore:Double?
     private var smokeTicks = 0
     private var playbackGeneration = UUID()
     private var pendingVideo = false
@@ -179,9 +181,18 @@ final class PlayerState: ObservableObject {
         previousState = state
         if !smokeRecorded, ProcessInfo.processInfo.environment["CI"] == "true",
            let output = ProcessInfo.processInfo.environment["MEDIA_SMOKE_REPORT"],
-           playing, elapsed > 0.2, videoOutputReady {
+           playing, actual > 0.2, videoOutputReady {
+            if smokeSeekBefore == nil {
+                if let index=lyrics.firstIndex(where:{abs($0.seconds-12)<0.01}),canSeek {
+                    smokeSeekBefore=actual;smokeSeekFrames=UInt(frameOutput.frameCount)
+                    seekLyric(index)
+                }
+                return
+            }
+            guard let before=smokeSeekBefore,let frames=smokeSeekFrames,
+                  before<8,actual>=11.5,actual<16,UInt(frameOutput.frameCount)>frames else{return}
             smokeRecorded = true
-            let report: [String:Any] = ["engine":"VLCKit","playing":true,"videoOutput":true,"elapsed":elapsed,"duration":duration,"renderer":useFrameOutput ? "cpu-frame-output":"native","presentedFrames":frameOutput.frameCount]
+            let report: [String:Any] = ["engine":"VLCKit","playing":true,"videoOutput":true,"elapsed":elapsed,"duration":duration,"renderer":useFrameOutput ? "cpu-frame-output":"native","presentedFrames":frameOutput.frameCount,"lyricSeekBefore":before,"lyricSeekTarget":12,"lyricSeekActual":actual,"framesBeforeSeek":frames]
             if let data = try? JSONSerialization.data(withJSONObject:report,options:.prettyPrinted) {
                 try? data.write(to:URL(fileURLWithPath:output),options:.atomic)
             }
