@@ -9,6 +9,29 @@ import MediaPlayer
 // the newer @State macro (its plugin is missing in some standalone CLT SDKs).
 private typealias OMPState<Value> = SwiftUI.State<Value>
 
+private struct OMPLayoutBounds: PreferenceKey {
+    static var defaultValue:[String:CGRect]=[:]
+    static func reduce(value:inout [String:CGRect],nextValue:()->[String:CGRect]){value.merge(nextValue(),uniquingKeysWith:{_,new in new})}
+}
+private extension View {
+    func ompLayoutProbe(_ name:String)->some View {
+        background(GeometryReader{geo in Color.clear.preference(key:OMPLayoutBounds.self,value:[name:geo.frame(in:.named("ompViewport"))])})
+    }
+}
+private struct OMPLayoutTestWindow: NSViewRepresentable {
+    final class ResizeView:NSView {
+        private var resized=false
+        override func viewDidMoveToWindow(){
+            super.viewDidMoveToWindow()
+            guard !resized,let window,ProcessInfo.processInfo.environment["OMP_LAYOUT_REPORT"] != nil else{return}
+            resized=true
+            DispatchQueue.main.async{[weak window] in window?.setContentSize(NSSize(width:840,height:560));window?.center()}
+        }
+    }
+    func makeNSView(context:Context)->ResizeView{ResizeView(frame:.zero)}
+    func updateNSView(_ nsView:ResizeView,context:Context){}
+}
+
 final class PlayerState: ObservableObject {
     // VLC's VideoToolbox decoder is a distinct module; avcodec-hw=none
     // on an individual media does not by itself exclude that module.
@@ -1059,7 +1082,7 @@ struct PlayerView: View {
                     Text(time(state.elapsed)).monospacedDigit()
                     Slider(value:Binding(get:{min(state.elapsed,max(1,state.duration))},set:{state.seek($0)}),in:0...max(1,state.duration)).tint(accent).disabled(!state.canSeek)
                     Text("-"+time(max(0,state.duration-state.elapsed))).monospacedDigit()
-                }.font(.caption2).foregroundStyle(.secondary)
+                }.font(.caption2).foregroundStyle(.secondary).ompLayoutProbe("timeline")
             }.frame(maxWidth:.infinity)
             VStack(spacing:4){
                 HStack(spacing:2){
@@ -1075,7 +1098,7 @@ struct PlayerView: View {
                 }
                 HStack(spacing:3){icon(state.volume==0 ? "speaker.slash":"speaker.wave.2","Mute"){state.volume=state.volume==0 ? 0.8:0};Slider(value:$state.volume,in:0...1).tint(accent)}
             }.frame(width:128)
-        }.padding(.horizontal,12).padding(.vertical,8)
+        }.padding(.horizontal,12).padding(.vertical,8).ompLayoutProbe("transportContent")
             .background(LinearGradient(colors:[panel,accent.opacity(0.10)],startPoint:.topLeading,endPoint:.bottomTrailing),in:RoundedRectangle(cornerRadius:16))
             .overlay(RoundedRectangle(cornerRadius:16).strokeBorder(accent.opacity(0.22),lineWidth:1).allowsHitTesting(false)).padding(8)
     }
@@ -1167,7 +1190,7 @@ struct PlayerView: View {
                 icon("gearshape","Metadata settings"){showMetadata=true}
             }
             icon("sidebar.left","Toggle library"){sidebar.toggle()}
-        }.padding(.horizontal,12).frame(maxWidth:.infinity,maxHeight:.infinity).background(panel)
+        }.padding(.horizontal,12).ompLayoutProbe("headerContent").frame(maxWidth:.infinity,maxHeight:.infinity).background(panel)
     }
     private var statusBar:some View {
         HStack(spacing:8){
@@ -1185,7 +1208,7 @@ struct PlayerView: View {
             let statusHeight:CGFloat=24
             let contentHeight=max(0,height-headerHeight-transportHeight-statusHeight)
             VStack(spacing:0) {
-                header(compact:width<1000).frame(width:width,height:headerHeight).clipped()
+                header(compact:width<1000).frame(width:width,height:headerHeight).ompLayoutProbe("header").clipped()
                 HStack(spacing:0){
                     if sidebar {librarySidebar;Divider()}
                     GeometryReader{geometry in
@@ -1200,10 +1223,18 @@ struct PlayerView: View {
                         }.frame(width:geometry.size.width,height:available,alignment:.top).clipped()
                     }
                 }.frame(width:width,height:contentHeight).clipped()
-                playbackControls.frame(width:width,height:transportHeight).clipped()
-                statusBar.frame(width:width,height:statusHeight).clipped()
-            }.frame(width:width,height:height,alignment:.top).clipped()
+                playbackControls.frame(width:width,height:transportHeight).ompLayoutProbe("transport").clipped()
+                statusBar.frame(width:width,height:statusHeight).ompLayoutProbe("status").clipped()
+            }.frame(width:width,height:height,alignment:.top).ompLayoutProbe("viewport").coordinateSpace(name:"ompViewport").clipped()
         }
+        .onPreferenceChange(OMPLayoutBounds.self){frames in
+            guard let path=ProcessInfo.processInfo.environment["OMP_LAYOUT_REPORT"],let viewport=frames["viewport"],viewport.width>0,viewport.height>0 else{return}
+            let required=["header","headerContent","transport","transportContent","timeline","status"]
+            guard required.allSatisfy({frames[$0] != nil}) else{return}
+            let encoded=frames.mapValues{r in [Double(r.minX),Double(r.minY),Double(r.width),Double(r.height)]}
+            if let bytes=try? JSONSerialization.data(withJSONObject:encoded,options:.prettyPrinted){try? bytes.write(to:URL(fileURLWithPath:path),options:.atomic)}
+        }
+        .background(OMPLayoutTestWindow().allowsHitTesting(false))
         .frame(minWidth:820,minHeight:540)
         .background(dark).preferredColorScheme(theme == "Light Minimal" ? .light : .dark)
         .background(PlayerKeyboardBridge(handler:routeKey).allowsHitTesting(false))

@@ -45,6 +45,31 @@ if [[ "$MODE" == home ]]; then
   CI=true "$APP/Contents/MacOS/OpenMediaPlayer" >dist/launch.log 2>&1 &
   PID=$!
   capture dist/home-real.png
+  cleanup; PID=""
+  rm -f dist/layout-small.json dist/home-small-real.png
+  CI=true OMP_LAYOUT_REPORT="$PWD/dist/layout-small.json" "$APP/Contents/MacOS/OpenMediaPlayer" >dist/layout-small.log 2>&1 &
+  PID=$!
+  for n in $(seq 1 15); do
+    if test -s dist/layout-small.json && python3 -c 'import json,sys;r=json.load(open(sys.argv[1]));assert 820<=r["viewport"][2]<=880 and 540<=r["viewport"][3]<=600' dist/layout-small.json 2>/dev/null; then break; fi
+    sleep 1
+  done
+  capture dist/home-small-real.png
+  python3 - <<'PY'
+import json
+r=json.load(open("dist/layout-small.json"))
+x,y,w,h=r["viewport"]
+assert 820<=w<=880 and 540<=h<=600, r
+def contained(inner, outer):
+    a,b,c,d=inner
+    x,y,w,h=outer
+    return c>0 and d>0 and a>=x-1 and b>=y-1 and a+c<=x+w+1 and b+d<=y+h+1
+for name in ("header","headerContent","transport","transportContent","timeline","status"):
+    assert contained(r[name],r["viewport"]), (name,r)
+assert contained(r["headerContent"],r["header"]), r
+assert contained(r["transportContent"],r["transport"]), r
+assert contained(r["timeline"],r["transport"]), r
+print("Compact macOS layout verified", r)
+PY
   exit 0
 fi
 # Actual playback must be independently verified, never inferred from a clock.

@@ -75,7 +75,7 @@ sealed class MainWindow:Window {
   Title=I18n.T("Open Media Player · Windows Preview");Width=1120;Height=760;MinWidth=900;MinHeight=600;Background=surface;Foreground=ink;ApplyTheme();history.AddRange(prefs.History);WindowStartupLocation=WindowStartupLocation.CenterScreen;AllowDrop=true;
   player=new MediaPlayer(engine);video.MediaPlayer=player;player.Volume=80;
   player.EndReached+=(_,_)=>Dispatcher.BeginInvoke(new Action(()=>{if(current!=null){prefs.Resume.Remove(current.Location);prefs.Save();}Next();}));
-  var root=new Grid{ClipToBounds=true};root.RowDefinitions.Add(new RowDefinition{Height=new GridLength(56)});root.RowDefinitions.Add(new RowDefinition{Height=new GridLength(1,GridUnitType.Star)});root.RowDefinitions.Add(new RowDefinition{Height=new GridLength(106)});root.RowDefinitions.Add(new RowDefinition{Height=new GridLength(26)});Content=root;
+  var root=new Grid{ClipToBounds=true};root.RowDefinitions.Add(new RowDefinition{Height=new GridLength(56)});root.RowDefinitions.Add(new RowDefinition{Height=new GridLength(1,GridUnitType.Star)});root.RowDefinitions.Add(new RowDefinition{Height=new GridLength(120)});root.RowDefinitions.Add(new RowDefinition{Height=new GridLength(26)});Content=root;
   var top=new DockPanel{Background=panel,Margin=new Thickness(0,0,0,1)};Grid.SetRow(top,0);root.Children.Add(top);
   var brand=new TextBlock{Text="♫  Open Media Player  ·  "+(System.Reflection.Assembly.GetExecutingAssembly().GetName().Version?.ToString(3)??"?"),FontSize=19,FontWeight=FontWeights.SemiBold,Margin=new Thickness(16),VerticalAlignment=VerticalAlignment.Center,Foreground=ink};DockPanel.SetDock(brand,Dock.Left);top.Children.Add(brand);
   var topActions=new StackPanel{Orientation=Orientation.Horizontal};DockPanel.SetDock(topActions,Dock.Right);top.Children.Add(topActions);
@@ -107,7 +107,20 @@ sealed class MainWindow:Window {
   Drop+=(_,e)=>{if(e.Data.GetData(System.Windows.DataFormats.FileDrop) is string[] paths)_=AddFiles(paths);};DragOver+=(_,e)=>{e.Effects=DragDropEffects.Copy;e.Handled=true;};
   TaskbarItemInfo=new TaskbarItemInfo();ConfigureQuickControls();
   PreviewKeyDown+=RouteKey;
-  Loaded+=(_,_)=>{if(Environment.GetEnvironmentVariable("CI")!="true"){if(prefs.Folders==null){prefs.Folders=DefaultFolders();prefs.Save();}_=Scan();if(args.Length>0)_=AddFiles(args.Where(File.Exists).ToArray());if(!prefs.DefaultPromptShown&&!IsTemporaryPreview()){prefs.DefaultPromptShown=true;prefs.Save();AskDefault();}}else if(Environment.GetEnvironmentVariable("MEDIA_SMOKE_FILE") is string fixture)_=AddFiles(new[]{fixture});};
+  Loaded+=(_,_)=>{if(Environment.GetEnvironmentVariable("CI")!="true"){if(prefs.Folders==null){prefs.Folders=DefaultFolders();prefs.Save();}_=Scan();if(args.Length>0)_=AddFiles(args.Where(File.Exists).ToArray());if(!prefs.DefaultPromptShown&&!IsTemporaryPreview()){prefs.DefaultPromptShown=true;prefs.Save();AskDefault();}}else if(Environment.GetEnvironmentVariable("MEDIA_SMOKE_FILE") is string fixture){
+   if(Environment.GetEnvironmentVariable("OMP_LAYOUT_REPORT") is string layoutPath){
+    Width=MinWidth;Height=MinHeight;
+    Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle,new Action(()=>{try{
+      root.UpdateLayout();
+      var rects=new Dictionary<string,double[]>();
+      void Probe(string name,FrameworkElement el){var p=el.TranslatePoint(new Point(0,0),root);rects[name]=new[]{p.X,p.Y,el.ActualWidth,el.ActualHeight};}
+      Probe("viewport",root);Probe("header",top);Probe("transport",bottom);Probe("timeline",seek);Probe("status",footer);
+      File.WriteAllText(layoutPath,JsonSerializer.Serialize(rects));
+      var bitmap=new RenderTargetBitmap((int)Math.Ceiling(root.ActualWidth),(int)Math.Ceiling(root.ActualHeight),96,96,PixelFormats.Pbgra32);bitmap.Render(root);
+      var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(bitmap));using(var output=File.Create(Path.ChangeExtension(layoutPath,"png")))encoder.Save(output);
+    }catch(Exception ex){Console.Error.WriteLine(ex);} _=AddFiles(new[]{fixture});}));
+   }else _=AddFiles(new[]{fixture});
+  }};
   Closed+=(_,_)=>{SaveProgress();closing=true;ticker.Stop();scanTicker.Stop();enrichment?.Cancel();subtitles?.Cancel();scan?.Cancel();player.Stop();video.MediaPlayer=null;media?.Dispose();player.Dispose();engine.Dispose();foreach(var path in temps)try{File.Delete(path);}catch{}};
  }
  void RouteKey(object sender,System.Windows.Input.KeyEventArgs e){
