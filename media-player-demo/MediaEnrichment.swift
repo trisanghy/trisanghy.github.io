@@ -91,8 +91,8 @@ enum EnrichmentTools {
         let actual=(row["duration"] as? NSNumber)?.doubleValue ?? 0
         let known=duration.isFinite && duration>0 && actual>0
         let diff=known ? abs(actual-duration):0
-        let synced=!(row["syncedLyrics"] as? String ?? "").isEmpty
-        let plain=!(row["plainLyrics"] as? String ?? "").isEmpty
+        let synced = !(row["syncedLyrics"] as? String ?? "").isEmpty
+        let plain = !(row["plainLyrics"] as? String ?? "").isEmpty
         guard row["instrumental"] as? Bool != true, synced || plain else{return nil}
         guard ts >= (a.isEmpty ? 0.99:0.82), a.isEmpty ? (known && diff<=4) : ars>=0.78 else{return nil}
         // Unknown or substantially different recording: don't auto-select synced timestamps.
