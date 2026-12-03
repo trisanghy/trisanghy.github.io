@@ -68,6 +68,9 @@ final class PlayerState: ObservableObject {
     private var smokeTicks = 0
     private var playbackGeneration = UUID()
     private var pendingVideo = false
+    private var softwareDecode = false
+    private var videoOutputDeadline: Date?
+    private var videoOutputRetryPosition: Double?
     init() {
         if ProcessInfo.processInfo.environment["CI"] != "true" {
             // First launch scans only standard user media folders. An explicit
@@ -97,6 +100,29 @@ final class PlayerState: ObservableObject {
         }
         if Date().timeIntervalSince(lastSaved)>=5,playing,pendingResume==nil {lastSaved=Date();saveProgress()}
         if pendingVideo { startVideoIfReady() }
+        if player.hasVideoOut {
+            videoOutputDeadline = nil
+            if let position = videoOutputRetryPosition, playing, player.isSeekable, duration > 0 {
+                videoOutputRetryPosition = nil
+                seek(position)
+            }
+        } else if let deadline = videoOutputDeadline, Date() >= deadline, playing,
+                  let item = current, item.kind == .video, item.url.isFileURL {
+            videoOutputDeadline = nil
+            if !softwareDecode {
+                // Retry once, retaining the selected item and the current playback position.
+                softwareDecode = true
+                videoOutputRetryPosition = elapsed
+                NSLog("VLC video output unavailable; retrying with software decoding")
+                player.stop()
+                let media = makeMedia(item)
+                player.media = media
+                pendingVideo = true
+                startVideoIfReady()
+                return
+            }
+            NSLog("VLC video output unavailable after software decoding; inspect native renderer")
+        }
         let state = player.state
         if ProcessInfo.processInfo.environment["MEDIA_SMOKE_REPORT"] != nil, !smokeRecorded {
             smokeTicks += 1
@@ -227,6 +253,8 @@ final class PlayerState: ObservableObject {
         enrichmentTask?.cancel(); subtitleTask?.cancel()
         cover=nil;lyrics=[];plainLyrics="";lyricOffset=0;subtitleChoices=[];localSubtitles=[];selectedSubtitle="";metadataStatus="";artist="";trackTitle=""
         playbackGeneration = UUID(); pendingVideo = false
+        softwareDecode = ProcessInfo.processInfo.environment["MEDIA_SMOKE_REPORT"] != nil
+        videoOutputDeadline = nil; videoOutputRetryPosition = nil
         player.stop()
         tempSubtitles.forEach{try? FileManager.default.removeItem(at:$0)};tempSubtitles=[]
         photo=nil
@@ -244,9 +272,7 @@ final class PlayerState: ObservableObject {
             player.media=nil
             return
         }
-        let media = VLCMedia(url:item.url)
-        if ProcessInfo.processInfo.environment["MEDIA_SMOKE_REPORT"] != nil { media.addOption(":avcodec-hw=none") }
-        player.media = media
+        player.media = makeMedia(item)
         if item.kind == .music {
             beginPlayback()
         } else {
@@ -259,14 +285,26 @@ final class PlayerState: ObservableObject {
         }
         if item.url.isFileURL && [.music,.video].contains(item.kind) { enrich(item) }
     }
+    private func makeMedia(_ item: MediaEntry) -> VLCMedia {
+        let media = VLCMedia(url:item.url)
+        if item.kind != .music {
+            // libVLC 3 uses the macosx video output for an AppKit NSView drawable.
+            media.addOption(":vout=macosx")
+            if softwareDecode { media.addOption(":avcodec-hw=none") }
+        }
+        return media
+    }
     private func beginPlayback() {
         pendingVideo = false
+        if current?.kind == .video { videoOutputDeadline = Date().addingTimeInterval(5) }
         player.play()
         player.audio?.volume = Int32(volume * 100)
         player.rate = speed
     }
     func startVideoIfReady() {
-        guard pendingVideo, current != nil, let view = player.drawable as? NSView, view.window != nil else {return}
+        guard pendingVideo, current != nil, let view = player.drawable as? NSView,
+              let window = view.window, window.isVisible,
+              view.bounds.width > 1, view.bounds.height > 1 else {return}
         beginPlayback()
     }
     func enrich(_ item:MediaEntry) {
@@ -418,18 +456,20 @@ final class PlayerState: ObservableObject {
         else if repeatAll,let first=items.first{load(first)}
     }
     func previous() { if let current, let i = items.firstIndex(of: current), i>0 { load(items[i-1]) } }
-    func stop() { saveProgress();pendingResume=nil;playbackGeneration = UUID(); pendingVideo = false; enrichmentTask?.cancel();subtitleTask?.cancel();cover=nil;lyrics=[];plainLyrics="";subtitleChoices=[];localSubtitles=[];photo=nil; player.stop(); player.media = nil; current = nil; playing = false; elapsed = 0; duration = 0; status = "Ready to play" }
+    func stop() { saveProgress();pendingResume=nil;playbackGeneration = UUID(); pendingVideo = false; videoOutputDeadline=nil;videoOutputRetryPosition=nil; enrichmentTask?.cancel();subtitleTask?.cancel();cover=nil;lyrics=[];plainLyrics="";subtitleChoices=[];localSubtitles=[];photo=nil; player.stop(); player.media = nil; current = nil; playing = false; elapsed = 0; duration = 0; status = "Ready to play" }
 }
 
 struct NativeVideo: NSViewRepresentable {
     @ObservedObject var state: PlayerState
     var player: VLCMediaPlayer { state.player }
-    func makeNSView(context: Context) -> VLCVideoView {
-        let view = VLCVideoView()
+    // A plain AppKit view lets libVLC own its native child video view.
+    // Do not recreate or replace the drawable during playback refreshes.
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView(frame: NSRect(x: 0, y: 0, width: 640, height: 360))
         player.drawable = view
         return view
     }
-    func updateNSView(_ view: VLCVideoView, context: Context) {
+    func updateNSView(_ view: NSView, context: Context) {
         if (player.drawable as? NSView) !== view { player.drawable = view }
         DispatchQueue.main.async { state.startVideoIfReady() }
     }
