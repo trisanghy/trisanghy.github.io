@@ -6,6 +6,7 @@ import AVFoundation
 import MediaPlayer
 import QuickLookThumbnailing
 import CryptoKit
+import ImageIO
 
 // Explicitly name SwiftUI's existing property-wrapper type instead of invoking
 // the newer @State macro (its plugin is missing in some standalone CLT SDKs).
@@ -160,6 +161,53 @@ private enum OMPSongArt {
         try? data.write(to:url,options:.atomic)
     }
 }
+// Observes native wheel/trackpad input without consuming or changing events.
+private enum OMPScrollActivity {
+    private static let lock=NSLock()
+    private static var last=Double(-100)
+    static func mark(){
+        lock.lock();last=ProcessInfo.processInfo.systemUptime;lock.unlock()
+    }
+    static var busy:Bool {
+        lock.lock();defer{lock.unlock()}
+        return ProcessInfo.processInfo.systemUptime-last<0.18
+    }
+    static func idle() async -> Bool {
+        while busy && !Task.isCancelled {
+            try? await Task.sleep(nanoseconds:60_000_000)
+        }
+        return !Task.isCancelled
+    }
+}
+private enum OMPLocalThumb {
+    // Decode directly at display resolution on a utility thread.
+    static func decode(_ source:CGImageSource)->CGImage?{
+        let options:[CFString:Any]=[
+            kCGImageSourceCreateThumbnailFromImageAlways:true,
+            kCGImageSourceCreateThumbnailWithTransform:true,
+            kCGImageSourceThumbnailMaxPixelSize:320,
+            kCGImageSourceShouldCacheImmediately:true
+        ]
+        return CGImageSourceCreateThumbnailAtIndex(source,0,options as CFDictionary)
+    }
+    static func fromFile(_ url:URL)->CGImage?{
+        guard let source=CGImageSourceCreateWithURL(url as CFURL,nil) else{return nil}
+        return decode(source)
+    }
+    static func fromData(_ data:Data)->CGImage?{
+        guard let source=CGImageSourceCreateWithData(data as CFData,nil) else{return nil}
+        return decode(source)
+    }
+    static func musicFile(_ url:URL,_ cached:URL)->CGImage?{
+        if let image=fromFile(cached){return image}
+        let stem=url.deletingPathExtension()
+        for ext in ["jpg","jpeg","png"]{
+            if let image=fromFile(stem.appendingPathExtension(ext)){return image}
+        }
+        if let side=EnrichmentTools.sidecars(url,extensions:["jpg","jpeg","png"]).first{return fromFile(side)}
+        return nil
+    }
+}
 private struct OMPMediaThumbnail:View {
     let item:MediaEntry
     let accent:Color
@@ -167,14 +215,17 @@ private struct OMPMediaThumbnail:View {
     var revision:Int=0
     @OMPState private var image:NSImage?
     @OMPState private var duration:Double?
-    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
-    @AppStorage("media.effectsEnabled") private var effectsEnabled=true
-    private var reduceMotion:Bool{systemReduceMotion || !effectsEnabled}
-    private static let cache=NSCache<NSString,NSImage>()
+    private static let cache:NSCache<NSString,NSImage>={
+        let c=NSCache<NSString,NSImage>();c.countLimit=600;c.totalCostLimit=64*1024*1024;return c
+    }()
     @MainActor private static var activeLoads=0
     @MainActor private static var completedDurations:[String:Double]=[:]
+    @MainActor private static var localMisses:[String:Double]=[:]
     static func cached(_ id:String)->NSImage?{cache.object(forKey:id as NSString)}
-    static func remember(_ image:NSImage,id:String){cache.countLimit=300;cache.setObject(image,forKey:id as NSString)}
+    static func remember(_ image:NSImage,id:String){
+        let pixels=image.representations.map{max(1,$0.pixelsWide)*max(1,$0.pixelsHigh)}.max() ?? 102400
+        cache.setObject(image,forKey:id as NSString,cost:pixels*4)
+    }
     var body:some View{
         GeometryReader{geo in
             ZStack(alignment:.bottomTrailing){
@@ -184,47 +235,69 @@ private struct OMPMediaThumbnail:View {
                 if let image {
                     Image(nsImage:image).resizable().scaledToFill()
                         .frame(width:geo.size.width,height:geo.size.height).clipped()
-                        .id(ObjectIdentifier(image)).transition(.opacity)
+                        .id(ObjectIdentifier(image))
                 }
                 if item.kind == .video{Image(systemName:"play.fill").font(.title2).foregroundStyle(.white).shadow(radius:5).frame(maxWidth:.infinity,maxHeight:.infinity)}
                 if let duration,duration.isFinite,duration>0,duration<8640000{
                     Text(String(format:"%02d:%02d",Int(duration)/60,Int(duration)%60)).font(.caption2.monospacedDigit()).padding(4).background(.black.opacity(0.7),in:RoundedRectangle(cornerRadius:4)).foregroundStyle(.white).padding(5)
                 }
             }.frame(width:geo.size.width,height:geo.size.height).clipped()
-                .animation(reduceMotion ? nil:.easeOut(duration:0.20),value:image.map{ObjectIdentifier($0)})
+                .transaction{tx in tx.animation=nil;tx.disablesAnimations=true}
         }.task(id:item.id+"|"+String(revision)){
             guard item.url.isFileURL else{return}
-            if let cached=Self.cache.object(forKey:item.id as NSString){image=cached;if let value=Self.completedDurations[item.id]{duration=value;return}}
-            try? await Task.sleep(nanoseconds:120_000_000)
-            while Self.activeLoads>=3 && !Task.isCancelled{try? await Task.sleep(nanoseconds:70_000_000)}
-            guard !Task.isCancelled else{return}
-            if let cached=Self.cache.object(forKey:item.id as NSString),let value=Self.completedDurations[item.id]{image=cached;duration=value;return}
-            Self.activeLoads+=1;defer{Self.activeLoads-=1}
-            if let cached=Self.cache.object(forKey:item.id as NSString){image=cached;if item.kind == .music{return}}
-            if item.kind == .music,let saved=OMPSongArt.load(item.id){image=saved;Self.cache.setObject(saved,forKey:item.id as NSString);return}
-            if item.kind == .music {
-                let asset=AVURLAsset(url:item.url)
-                let tags=(try? await asset.load(.commonMetadata)) ?? []
-                var title=EnrichmentTools.cleanTitle(item.url),artist=""
-                for tag in tags{
-                    if tag.commonKey == .commonKeyTitle,let value=try? await tag.load(.stringValue),!value.isEmpty{title=value}
-                    if tag.commonKey == .commonKeyArtist{artist=(try? await tag.load(.stringValue)) ?? ""}
-                    if image==nil,tag.commonKey == .commonKeyArtwork,let data=try? await tag.load(.dataValue){image=NSImage(data:data)}
-                }
-                if image==nil,let local=EnrichmentTools.sidecars(item.url,extensions:["jpg","jpeg","png"]).first{image=NSImage(contentsOf:local)}
-                if let value=try? await asset.load(.duration),!Task.isCancelled{duration=value.seconds}
-                // Online lookups are performed in the library worker, not during scrolling.
-            }else{
-                if image==nil{
-                    let request=QLThumbnailGenerator.Request(fileAt:item.url,size:CGSize(width:320,height:180),scale:1,representationTypes:[.thumbnail,.lowQualityThumbnail])
-                    if let result=try? await QLThumbnailGenerator.shared.generateBestRepresentation(for:request),!Task.isCancelled{image=result.nsImage}
-                }
-                if item.kind == .video,let value=try? await AVURLAsset(url:item.url).load(.duration),!Task.isCancelled{duration=value.seconds}
+            let id=item.id
+            // Immediate cache-only display during a gesture. No decode, file
+            // enumeration, Quick Look or metadata reads until scrolling settles.
+            if let cached=Self.cached(id){image=cached}
+            if let value=Self.completedDurations[id]{duration=value}
+            if image != nil,Self.completedDurations[id] != nil{return}
+            if image==nil,let miss=Self.localMisses[id],ProcessInfo.processInfo.systemUptime-miss<300{return}
+            guard await OMPScrollActivity.idle() else{return}
+            while Self.activeLoads>=2 && !Task.isCancelled{
+                try? await Task.sleep(nanoseconds:60_000_000)
             }
-            if let image,!Task.isCancelled{Self.cache.countLimit=400;Self.cache.setObject(image,forKey:item.id as NSString);if Self.completedDurations.count>2000{Self.completedDurations.removeAll()};Self.completedDurations[item.id]=duration ?? 0}
+            guard await OMPScrollActivity.idle(),!Task.isCancelled else{return}
+            Self.activeLoads+=1;defer{Self.activeLoads-=1}
+            var found=Self.cached(id)
+            var length=Self.completedDurations[id]
+            if item.kind == .music {
+                let url=item.url,cachedURL=OMPSongArt.file(id)
+                if found==nil {
+                    let cg=await Task.detached(priority:.utility){OMPLocalThumb.musicFile(url,cachedURL)}.value
+                    if let cg{found=NSImage(cgImage:cg,size:.zero)}
+                }
+                guard await OMPScrollActivity.idle() else{return}
+                let asset=AVURLAsset(url:url)
+                if found==nil {
+                    let tags=(try? await asset.load(.commonMetadata)) ?? []
+                    for tag in tags where tag.commonKey == .commonKeyArtwork {
+                        guard !Task.isCancelled else{return}
+                        if let data=try? await tag.load(.dataValue),let cg=await Task.detached(priority:.utility,operation:{OMPLocalThumb.fromData(data)}).value{
+                            found=NSImage(cgImage:cg,size:.zero);break
+                        }
+                    }
+                }
+                if length==nil{length=(try? await asset.load(.duration))?.seconds}
+            }else{
+                if found==nil {
+                    let request=QLThumbnailGenerator.Request(fileAt:item.url,size:CGSize(width:320,height:180),scale:1,representationTypes:[.thumbnail,.lowQualityThumbnail])
+                    if let result=try? await QLThumbnailGenerator.shared.generateBestRepresentation(for:request),!Task.isCancelled{found=result.nsImage}
+                }
+                if item.kind == .video,length==nil{length=(try? await AVURLAsset(url:item.url).load(.duration))?.seconds}
+            }
+            guard await OMPScrollActivity.idle(),!Task.isCancelled else{return}
+            // Prefer a newer exact cover already received from the library worker.
+            if let latest=Self.cached(id){found=latest}
+            if Self.completedDurations.count>4000{Self.completedDurations.removeAll()}
+            if Self.localMisses.count>4000{Self.localMisses.removeAll()}
+            let safeLength=(length?.isFinite == true) ? (length ?? 0):0
+            Self.completedDurations[id]=safeLength;duration=safeLength
+            if let found{Self.remember(found,id:id);image=found;Self.localMisses.removeValue(forKey:id)}
+            else{Self.localMisses[id]=ProcessInfo.processInfo.systemUptime}
         }
     }
 }
+
 private struct OMPFolderRow:View{
     @ObservedObject var state:PlayerState
     let path:String
@@ -643,8 +716,11 @@ final class PlayerState: ObservableObject {
             let found=LibraryTools.scan(roots,excluding:excluded)
             DispatchQueue.main.async {
                 guard let self, self.scanGeneration==generation else{return}
-                if self.library != found{self.library=found};self.scanning=false
-                self.status="Library: \(found.count) items";self.scheduleLibraryMetadata()
+                Task { @MainActor [weak self] in
+                    guard await OMPScrollActivity.idle(),let self,self.scanGeneration==generation else{return}
+                    if self.library != found{self.library=found};self.scanning=false
+                    self.status="Library: \(found.count) items";self.scheduleLibraryMetadata()
+                }
             }
         }
     }
@@ -726,7 +802,7 @@ final class PlayerState: ObservableObject {
             guard let self else{return}
             defer{self.libraryMetadataTask=nil}
             for item in candidates {
-                guard !Task.isCancelled,self.onlineMetadata else{return}
+                guard await OMPScrollActivity.idle(),!Task.isCancelled,self.onlineMetadata else{return}
                 if OMPSongArt.load(item.id) != nil && self.savedSong(item.id) != nil {continue}
                 let asset=AVURLAsset(url:item.url)
                 let tags=(try? await asset.load(.commonMetadata)) ?? []
@@ -745,19 +821,19 @@ final class PlayerState: ObservableObject {
                 if OMPSongArt.load(item.id)==nil {
                     if let embedded{self.rememberArtwork(embedded,item)}
                     else if let side=EnrichmentTools.sidecars(item.url,extensions:["jpg","jpeg","png"]).first,let image=NSImage(contentsOf:side){self.rememberArtwork(image,item)}
-                    else if let art=await OMPCoverLookup.find(title:title,artist:artist,filename:item.name,duration:duration),!Task.isCancelled,self.onlineMetadata{self.rememberArtwork(art,item)}
+                    else if let art=await OMPCoverLookup.find(title:title,artist:artist,filename:item.name,duration:duration),!Task.isCancelled,self.onlineMetadata{if await OMPScrollActivity.idle(),self.onlineMetadata{self.rememberArtwork(art,item)}}
                 }
                 if self.metadataOverrides[item.id]==nil,self.resolvedSongs[item.id]==nil {
                     if let row=await EnrichmentTools.findLyrics(title:title,filename:item.name,artist:artist,album:album,duration:duration),
                        let pair=EnrichmentTools.canonicalSong(title:title,filename:item.name,artist:artist,duration:duration,row:row),!Task.isCancelled,self.onlineMetadata{
-                        title=pair[0];artist=pair[1];self.rememberSong(item,pair)
+                        title=pair[0];artist=pair[1];if await OMPScrollActivity.idle(),self.onlineMetadata{self.rememberSong(item,pair)}
                     }
                 }
                 if OMPSongArt.load(item.id)==nil,!Task.isCancelled,self.onlineMetadata{
                     if let embedded{self.rememberArtwork(embedded,item)}
-                    else if let art=await OMPCoverLookup.find(title:title,artist:artist,filename:item.name,duration:duration),!Task.isCancelled,self.onlineMetadata{self.rememberArtwork(art,item)}
+                    else if let art=await OMPCoverLookup.find(title:title,artist:artist,filename:item.name,duration:duration),!Task.isCancelled,self.onlineMetadata{if await OMPScrollActivity.idle(),self.onlineMetadata{self.rememberArtwork(art,item)}}
                 }
-                if OMPSongArt.load(item.id)==nil,!Task.isCancelled,self.onlineMetadata,let image=await OMPCoverLookup.artistFallback(artist),!Task.isCancelled,self.onlineMetadata{self.rememberArtistArtwork(image,item)}
+                if OMPSongArt.load(item.id)==nil,!Task.isCancelled,self.onlineMetadata,let image=await OMPCoverLookup.artistFallback(artist),!Task.isCancelled,self.onlineMetadata{if await OMPScrollActivity.idle(),self.onlineMetadata{self.rememberArtistArtwork(image,item)}}
                 guard !Task.isCancelled else{return}
                 self.metadataAttempts[item.id]=Date()
                 try? await Task.sleep(nanoseconds:1_500_000_000)
@@ -832,7 +908,7 @@ final class PlayerState: ObservableObject {
         pendingResume = restoreLastPosition && item.kind == .video && item.url.isFileURL ? resumePositions[item.id] : nil
         enrichmentTask?.cancel(); subtitleTask?.cancel()
         loadingSongInfo=item.kind == .music
-        cover=OMPMediaThumbnail.cached(item.id) ?? (item.kind == .music ? OMPSongArt.load(item.id):nil);lyrics=[];plainLyrics="";lyricOffset=0;subtitleChoices=[];localSubtitles=[];selectedSubtitle="";metadataStatus="";artist=savedSong(item.id).flatMap{$0.count>1 ? $0[1]:nil} ?? "";trackTitle=savedSong(item.id)?.first ?? EnrichmentTools.cleanTitle(item.url)
+        cover=(item.kind == .music ? OMPSongArt.load(item.id):nil) ?? OMPMediaThumbnail.cached(item.id);lyrics=[];plainLyrics="";lyricOffset=0;subtitleChoices=[];localSubtitles=[];selectedSubtitle="";metadataStatus="";artist=savedSong(item.id).flatMap{$0.count>1 ? $0[1]:nil} ?? "";trackTitle=savedSong(item.id)?.first ?? EnrichmentTools.cleanTitle(item.url)
         seekTarget=nil;playbackGeneration = UUID(); pendingVideo = false
         softwareDecode = ProcessInfo.processInfo.environment["MEDIA_SMOKE_REPORT"] != nil
         videoOutputDeadline = nil; videoOutputRetryPosition = nil; outputFailureReported=false
@@ -1269,7 +1345,11 @@ struct PlayerKeyboardBridge: NSViewRepresentable {
         weak var view: NSView?
         var handler: ((NSEvent)->Bool)?
         var monitor: Any?
-        deinit { if let monitor { NSEvent.removeMonitor(monitor) } }
+        var scrollMonitor:Any?
+        deinit {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            if let scrollMonitor{NSEvent.removeMonitor(scrollMonitor)}
+        }
     }
     func makeCoordinator() -> Coordinator { Coordinator() }
     func makeNSView(context: Context) -> NSView {
@@ -1277,6 +1357,10 @@ struct PlayerKeyboardBridge: NSViewRepresentable {
         let c = context.coordinator
         c.view = view
         c.handler = handler
+        c.scrollMonitor=NSEvent.addLocalMonitorForEvents(matching:.scrollWheel){[weak c] event in
+            if let window=c?.view?.window,event.window === window{OMPScrollActivity.mark()}
+            return event
+        }
         c.monitor = NSEvent.addLocalMonitorForEvents(matching:.keyDown) { [weak c] event in
             guard let c, let window = c.view?.window, event.window === window, window.isKeyWindow,
                   window.attachedSheet == nil, NSApp.modalWindow == nil else { return event }
@@ -1288,6 +1372,7 @@ struct PlayerKeyboardBridge: NSViewRepresentable {
     func updateNSView(_ view:NSView, context:Context) { context.coordinator.handler = handler }
     static func dismantleNSView(_ view:NSView, coordinator:Coordinator) {
         if let monitor=coordinator.monitor { NSEvent.removeMonitor(monitor); coordinator.monitor=nil }
+        if let monitor=coordinator.scrollMonitor{NSEvent.removeMonitor(monitor);coordinator.scrollMonitor=nil}
     }
 }
 private struct OMPPressFadeStyle: ButtonStyle {
@@ -1734,7 +1819,7 @@ struct PlayerView: View {
                                     }
                                     .background(keyboardItemID==item.id ? accent.opacity(0.28):(state.current?.id==item.id ? accent.opacity(0.18):(hoveredItemID==item.id ? accent.opacity(0.08):Color.clear)),in:RoundedRectangle(cornerRadius:7))
                                     .overlay(RoundedRectangle(cornerRadius:7).strokeBorder(keyboardItemID==item.id ? accent.opacity(0.8):Color.clear,lineWidth:1).allowsHitTesting(false))
-                                    .onHover{hoveredItemID=$0 ? item.id:nil}.id(item.id)
+                                    .onHover{inside in if inside{if !OMPScrollActivity.busy{hoveredItemID=item.id}}else if hoveredItemID==item.id{hoveredItemID=nil}}.id(item.id)
     }
     private var mediaListPanel: some View {
         VStack(alignment:.leading,spacing:8) {
@@ -1748,7 +1833,8 @@ struct PlayerView: View {
                                 ForEach(visible) { item in mediaListRow(item) }
                                 if visible.isEmpty { Text(I18n.text("No media found")).font(.caption).foregroundStyle(.secondary).padding(8) }
                             }}
-                            .onChange(of:keyboardItemID){id in if let id{proxy.scrollTo(id,anchor:.center)}}
+                            .onChange(of:keyboardItemID){id in if let id{var tx=Transaction(animation:nil);tx.disablesAnimations=true;withTransaction(tx){proxy.scrollTo(id,anchor:.center)}}}
+                .transaction{tx in tx.animation=nil;tx.disablesAnimations=true}
                         }
         }.padding(12).frame(maxWidth:.infinity,maxHeight:.infinity).background(dark)
     }
@@ -1784,12 +1870,16 @@ struct PlayerView: View {
                             }.buttonStyle(OMPPressFadeStyle())
                             icon(state.favorites.contains(item.id) ? "heart.fill":"heart","Favorites"){state.toggleFavorite(item)}.opacity(hoveredItemID==item.id || state.favorites.contains(item.id) ? 1:0)
                         }.padding(5).background(state.current?.id==item.id ? accent.opacity(0.24):panel.opacity(0.8),in:RoundedRectangle(cornerRadius:9))
-                        .animation(reduceMotion ? nil:.easeInOut(duration:0.18),value:state.current?.id==item.id)
-                        .onHover{inside in if inside{hoveredItemID=item.id}else if hoveredItemID==item.id{hoveredItemID=nil}}
+                        .onHover{inside in if inside{if !OMPScrollActivity.busy{hoveredItemID=item.id}}else if hoveredItemID==item.id{hoveredItemID=nil}}
                         .contextMenu{songMenu(item)}.id(item.id)
                     }}
                 }.onAppear{if let id=state.current?.id{proxy.scrollTo(id,anchor:.center)}}
-                .onChange(of:state.current?.id){id in if let id{withAnimation(reduceMotion ? nil:.easeInOut(duration:0.35)){proxy.scrollTo(id,anchor:.center)}}}
+                .onChange(of:state.current?.id){id in
+                    guard !OMPScrollActivity.busy,let id else{return}
+                    var tx=Transaction(animation:nil);tx.disablesAnimations=true
+                    withTransaction(tx){proxy.scrollTo(id,anchor:.center)}
+                }
+                .transaction{tx in tx.animation=nil;tx.disablesAnimations=true}
             }.frame(maxHeight:.infinity)
         }.padding(12).frame(maxWidth:.infinity,maxHeight:.infinity).background(panel,in:RoundedRectangle(cornerRadius:16))
     }
@@ -1917,11 +2007,11 @@ struct PlayerView: View {
                     Text(item.url.pathExtension.uppercased()+" • "+ByteCountFormatter.string(fromByteCount:mediaFileSize(item),countStyle:.file)).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                 }.padding(6).frame(width:width,height:166,alignment:.topLeading).contentShape(Rectangle()).clipped()
             }.buttonStyle(OMPPressFadeStyle())
-            Button{state.toggleFavorite(item)}label:{Image(systemName:state.favorites.contains(item.id) ? "heart.fill":"heart").font(.system(size:20)).foregroundStyle(state.favorites.contains(item.id) ? accent:Color.white).frame(width:34,height:34).background(.black.opacity(0.42),in:RoundedRectangle(cornerRadius:8)).contentShape(Rectangle())}.buttonStyle(OMPPressFadeStyle()).padding(10).opacity(hoveredItemID==item.id || state.favorites.contains(item.id) ? 1:0).animation(reduceMotion ? nil:.easeOut(duration:0.14),value:hoveredItemID==item.id || state.favorites.contains(item.id)).allowsHitTesting(hoveredItemID==item.id || state.favorites.contains(item.id)).help(I18n.text("Favorites"))
+            Button{state.toggleFavorite(item)}label:{Image(systemName:state.favorites.contains(item.id) ? "heart.fill":"heart").font(.system(size:20)).foregroundStyle(state.favorites.contains(item.id) ? accent:Color.white).frame(width:34,height:34).background(.black.opacity(0.42),in:RoundedRectangle(cornerRadius:8)).contentShape(Rectangle())}.buttonStyle(OMPPressFadeStyle()).padding(10).opacity(hoveredItemID==item.id || state.favorites.contains(item.id) ? 1:0).allowsHitTesting(hoveredItemID==item.id || state.favorites.contains(item.id)).help(I18n.text("Favorites"))
         }.frame(width:width,height:166)
             .background(LinearGradient(colors:[panel,accent.opacity(selected ? 0.20:0.07)],startPoint:.top,endPoint:.bottomTrailing),in:RoundedRectangle(cornerRadius:12))
             .overlay(RoundedRectangle(cornerRadius:12).strokeBorder(selected || keyboardItemID==item.id ? accent:accent.opacity(0.15),lineWidth:selected ? 2:1).allowsHitTesting(false))
-            .clipped().onHover{inside in if inside{hoveredItemID=item.id}else if hoveredItemID==item.id{hoveredItemID=nil}}.help(item.name).id(item.id)
+            .clipped().onHover{inside in if inside{if !OMPScrollActivity.busy{hoveredItemID=item.id}}else if hoveredItemID==item.id{hoveredItemID=nil}}.help(item.name).id(item.id)
             .contextMenu{if item.kind == .music{songMenu(item)}else{Button(I18n.text("Play")){openMediaSelection(item)};Button(I18n.text("Favorites")){state.toggleFavorite(item)};Button(I18n.text("Open file location")){state.revealSong(item)}.disabled(!item.url.isFileURL)}}
     }
     private func browserRow(_ item:MediaEntry)->some View {
@@ -1934,7 +2024,7 @@ struct PlayerView: View {
                 }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle()).clipped()
             }.buttonStyle(OMPPressFadeStyle())
             icon(state.favorites.contains(item.id) ? "heart.fill":"heart","Favorites"){state.toggleFavorite(item)}.opacity(hoveredItemID==item.id || state.favorites.contains(item.id) ? 1:0).allowsHitTesting(hoveredItemID==item.id || state.favorites.contains(item.id))
-        }.onHover{inside in if inside{hoveredItemID=item.id}else if hoveredItemID==item.id{hoveredItemID=nil}}.padding(5).frame(maxWidth:.infinity).background(selectedMedia.contains(item.id) || keyboardItemID==item.id ? accent.opacity(0.2):panel,in:RoundedRectangle(cornerRadius:8)).clipped().id(item.id).contextMenu{if item.kind == .music{songMenu(item)}else{Button(I18n.text("Open file location")){state.revealSong(item)}.disabled(!item.url.isFileURL)}}
+        }.onHover{inside in if inside{if !OMPScrollActivity.busy{hoveredItemID=item.id}}else if hoveredItemID==item.id{hoveredItemID=nil}}.padding(5).frame(maxWidth:.infinity).background(selectedMedia.contains(item.id) || keyboardItemID==item.id ? accent.opacity(0.2):panel,in:RoundedRectangle(cornerRadius:8)).clipped().id(item.id).contextMenu{if item.kind == .music{songMenu(item)}else{Button(I18n.text("Open file location")){state.revealSong(item)}.disabled(!item.url.isFileURL)}}
     }
     private var homePanel:some View {
         VStack(spacing:10){
@@ -1949,7 +2039,8 @@ struct PlayerView: View {
                         LazyVGrid(columns:Array(repeating:GridItem(.fixed(width),spacing:10),count:columns),spacing:10){ForEach(visible){item in mediaTile(item,width:width)}}
                     }else{LazyVStack(spacing:5){ForEach(visible){item in browserRow(item)}}}
                     if visible.isEmpty{Text(I18n.text("No media found")).foregroundStyle(.secondary).padding(30)}
-                }.onChange(of:keyboardItemID){id in if let id{proxy.scrollTo(id,anchor:.center)}}
+                }.onChange(of:keyboardItemID){id in if let id{var tx=Transaction(animation:nil);tx.disablesAnimations=true;withTransaction(tx){proxy.scrollTo(id,anchor:.center)}}}
+                .transaction{tx in tx.animation=nil;tx.disablesAnimations=true}
             }.frame(width:geo.size.width,height:geo.size.height).clipped()
             }.frame(maxHeight:.infinity)
         }.padding(12).frame(maxWidth:.infinity,maxHeight:.infinity).background(RadialGradient(colors:[accent.opacity(0.17),dark],center:.topLeading,startRadius:0,endRadius:700))
