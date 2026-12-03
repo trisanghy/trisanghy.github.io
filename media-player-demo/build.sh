@@ -62,6 +62,8 @@ echo "LOCAL COMPILE: Swift application executable"
 xcrun swiftc -swift-version 5 -O -parse-as-library -import-objc-header FrameOutput.h dist/FrameOutput.o -framework QuartzCore -F "$APP/Contents/Frameworks" -framework VLCKit -Xlinker -rpath -Xlinker @executable_path/../Frameworks MediaLibrary.swift MediaEnrichment.swift Localization.swift OpenMediaPlayer.swift -o "$APP/Contents/MacOS/OpenMediaPlayer"
 cp THIRD_PARTY.md "$APP/Contents/Resources/"
 cp localization/catalog.json "$APP/Contents/Resources/catalog.json"
+cp assets/OpenMediaPlayer.icns "$APP/Contents/Resources/OpenMediaPlayer.icns"
+test -s "$APP/Contents/Resources/OpenMediaPlayer.icns"
 cp dist/VLCKIT-ARCHIVE-SHA256.txt "$APP/Contents/Resources/"
 otool -L "$APP/Contents/MacOS/OpenMediaPlayer" | grep VLCKit
 codesign --force --deep --sign - "$APP/Contents/Frameworks/VLCKit.framework"
@@ -77,6 +79,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <key>CFBundleShortVersionString</key><string>$APP_VERSION</string>
 <key>OMPSourceSHA</key><string>$SOURCE_SHA</string>
 <key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleIconFile</key><string>OpenMediaPlayer.icns</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>CFBundleDocumentTypes</key><array><dict>

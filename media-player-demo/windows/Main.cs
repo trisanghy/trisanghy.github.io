@@ -76,7 +76,7 @@ sealed class MainWindow:Window {
  readonly DispatcherTimer ticker=new(){Interval=TimeSpan.FromMilliseconds(250)};
  public MainWindow(string[] args){
   I18n.Set(prefs.UiLanguage);status.Text=I18n.T("Ready to play");
-  Title=I18n.T("Open Media Player · Windows Preview");Width=1120;Height=760;MinWidth=900;MinHeight=600;Background=surface;Foreground=ink;ApplyTheme();history.AddRange(prefs.History);WindowStartupLocation=WindowStartupLocation.CenterScreen;AllowDrop=true;
+  Title=I18n.T("Open Media Player · Windows Preview");Icon=BitmapFrame.Create(new Uri("pack://application:,,,/OpenMediaPlayer.ico"));Width=1120;Height=760;MinWidth=900;MinHeight=600;Background=surface;Foreground=ink;ApplyTheme();history.AddRange(prefs.History);WindowStartupLocation=WindowStartupLocation.CenterScreen;AllowDrop=true;
   player=new MediaPlayer(engine);video.MediaPlayer=player;player.Volume=80;
   player.EndReached+=(_,_)=>Dispatcher.BeginInvoke(new Action(()=>{if(current!=null){prefs.Resume.Remove(current.Location);prefs.Save();}Next();}));
   var root=new Grid{ClipToBounds=true};root.RowDefinitions.Add(new RowDefinition{Height=new GridLength(56)});root.RowDefinitions.Add(new RowDefinition{Height=new GridLength(1,GridUnitType.Star)});root.RowDefinitions.Add(new RowDefinition{Height=new GridLength(120)});root.RowDefinitions.Add(new RowDefinition{Height=new GridLength(26)});Content=root;
