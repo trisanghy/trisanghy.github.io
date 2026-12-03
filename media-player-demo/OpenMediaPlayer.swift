@@ -823,7 +823,9 @@ struct PlayerView: View {
             .buttonStyle(.plain).help(I18n.text(label)).accessibilityLabel(I18n.text(label))
     }
     private var librarySidebar: some View {
-                    VStack(alignment:.leading,spacing:10) {
+        VStack(alignment:.leading,spacing:6) {
+            ScrollView {
+                    VStack(alignment:.leading,spacing:6) {
                         Text(I18n.text("LIBRARY")).font(.system(size:10,weight:.semibold)).tracking(1.6).foregroundStyle(.secondary).padding(.top,14)
                         nav("home","Home","house")
                         nav("queue","Now playing","play.rectangle")
@@ -839,9 +841,10 @@ struct PlayerView: View {
                         } label:{Label(I18n.text(state.scanning ? "Scanning…" : "Scan library"),systemImage:"folder.badge.plus")}
                         Button { showURL=true } label: { Label(I18n.text("Open URL / M3U"),systemImage:"globe").padding(.horizontal,6).frame(maxWidth:.infinity,minHeight:36,alignment:.leading).contentShape(Rectangle()) }.buttonStyle(.plain)
                         
-                        Spacer(minLength:0)
-                        Text(I18n.text("{0} items · {1} scanned",String(visible.count),String(state.library.count))).font(.caption2).foregroundStyle(.secondary)
-                    }.padding(12).frame(width:218).background(LinearGradient(colors:[panel,dark],startPoint:.top,endPoint:.bottom))
+                    }.padding(12).frame(maxWidth:.infinity,alignment:.leading)
+            }.frame(maxHeight:.infinity)
+            Text(I18n.text("{0} items · {1} scanned",String(visible.count),String(state.library.count))).font(.caption2).foregroundStyle(.secondary).lineLimit(1).padding(12)
+        }.frame(width:218).frame(maxHeight:.infinity).background(LinearGradient(colors:[panel,dark],startPoint:.top,endPoint:.bottom)).clipped()
     }
 
     private func mediaListRow(_ item: MediaEntry) -> some View {
@@ -1146,43 +1149,63 @@ struct PlayerView: View {
         let sha = Bundle.main.object(forInfoDictionaryKey:"OMPSourceSHA") as? String ?? "unknown"
         return [I18n.text("LIBVLC PREVIEW"),version,String(sha.prefix(8))].joined(separator:"  ·  ")
     }
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                ZStack { RoundedRectangle(cornerRadius: 12).fill(LinearGradient(colors:[.cyan,accent],startPoint:.topLeading,endPoint:.bottomTrailing)); Image(systemName:"play.fill").font(.title3).foregroundStyle(.white) }.frame(width: 38,height: 38)
-                VStack(alignment:.leading,spacing:3) { Text("Open Media Player").font(.system(size:17,weight:.semibold)); Text(buildLabel).font(.system(size:9,weight:.semibold)).tracking(1.8).foregroundStyle(.secondary) }
-                Spacer(minLength:4)
-                HStack{Image(systemName:"magnifyingglass").foregroundStyle(.secondary);TextField(I18n.text("Search library"),text:$query).textFieldStyle(.plain)}.padding(9).background(accent.opacity(0.10),in:RoundedRectangle(cornerRadius:10)).frame(maxWidth:420)
-                Spacer(minLength:4)
-                Picker(I18n.text("Interface language"),selection:$uiLanguage) {
-                    ForEach(I18n.catalog.enabled,id:\.self) { code in Text(I18n.catalog.languages[code] ?? code).tag(code) }
-                }.labelsHidden().frame(width:145)
-                Button { state.openFiles() } label: { Label(I18n.text("Open media"),systemImage:"plus").padding(.horizontal,5) }.controlSize(.large)
-                icon("gearshape","Metadata settings"){showMetadata=true}
-                icon("sidebar.left","Toggle library"){ sidebar.toggle() }
-            }.padding(16).background(panel)
-            Divider()
-            HStack(spacing: 0) {
-                if sidebar {
-                    librarySidebar
-                    Divider()
-                }
-                GeometryReader { geometry in
-                    VStack(spacing:0) {
-                        displayPanel.frame(height:browsing ? max(130,geometry.size.height*0.52) : nil)
-                        if browsing {
-                            Divider()
-                            mediaListPanel.id(section)
-                                .transition(reduceMotion ? .identity : .offset(y:12).combined(with:.opacity))
-                        }
-                    }.frame(maxWidth:.infinity,maxHeight:.infinity).clipped()
-                }
+    private func header(compact:Bool)->some View {
+        HStack(spacing:8) {
+            ZStack { RoundedRectangle(cornerRadius:10).fill(LinearGradient(colors:[.cyan,accent],startPoint:.topLeading,endPoint:.bottomTrailing)); Image(systemName:"play.fill").foregroundStyle(.white) }.frame(width:34,height:34)
+            if !compact {
+                VStack(alignment:.leading,spacing:3){Text("Open Media Player").font(.system(size:15,weight:.semibold)).lineLimit(1);Text(buildLabel).font(.system(size:9,weight:.semibold)).foregroundStyle(.secondary).lineLimit(1)}
             }
-            playbackControls
-            Divider()
-            HStack(spacing:8){Circle().fill(Color.green.opacity(0.8)).frame(width:6,height:6); Text(I18n.message(state.status)).lineLimit(1); Spacer(); Text(state.current?.name ?? I18n.text("VLCKit 3.7.3 · native preview")).lineLimit(1) }.font(.caption).foregroundStyle(.secondary).padding(.horizontal,15).padding(.vertical,9).background(panel)
+            HStack(spacing:6){Image(systemName:"magnifyingglass").foregroundStyle(.secondary);TextField(I18n.text("Search library"),text:$query).textFieldStyle(.plain)}
+                .padding(8).background(accent.opacity(0.10),in:RoundedRectangle(cornerRadius:10)).frame(minWidth:110,maxWidth:420)
+            Spacer(minLength:0)
+            if compact {
+                Menu { Picker(I18n.text("Interface language"),selection:$uiLanguage){ForEach(I18n.catalog.enabled,id:\.self){code in Text(I18n.catalog.languages[code] ?? code).tag(code)}};Button(I18n.text("Metadata settings")){showMetadata=true} }label:{Image(systemName:"ellipsis.circle").frame(width:28,height:28)}
+                icon("plus","Open media",action:state.openFiles)
+            }else{
+                Picker(I18n.text("Interface language"),selection:$uiLanguage){ForEach(I18n.catalog.enabled,id:\.self){code in Text(I18n.catalog.languages[code] ?? code).tag(code)}}.labelsHidden().frame(width:116)
+                Button{state.openFiles()}label:{Label(I18n.text("Open media"),systemImage:"plus")}.controlSize(.large)
+                icon("gearshape","Metadata settings"){showMetadata=true}
+            }
+            icon("sidebar.left","Toggle library"){sidebar.toggle()}
+        }.padding(.horizontal,12).frame(maxWidth:.infinity,maxHeight:.infinity).background(panel)
+    }
+    private var statusBar:some View {
+        HStack(spacing:8){
+            Circle().fill(Color.green.opacity(0.8)).frame(width:6,height:6)
+            Text(I18n.message(state.status)).lineLimit(1);Spacer(minLength:4)
+            Text(state.current?.name ?? I18n.text("VLCKit 3.7.3 · native preview")).lineLimit(1)
+        }.font(.caption2).foregroundStyle(.secondary).padding(.horizontal,12).frame(maxWidth:.infinity,maxHeight:.infinity).background(panel)
+    }
+    var body: some View {
+        GeometryReader { viewport in
+            let width=viewport.size.width
+            let height=viewport.size.height
+            let headerHeight:CGFloat=56
+            let transportHeight:CGFloat=106
+            let statusHeight:CGFloat=24
+            let contentHeight=max(0,height-headerHeight-transportHeight-statusHeight)
+            VStack(spacing:0) {
+                header(compact:width<1000).frame(width:width,height:headerHeight).clipped()
+                HStack(spacing:0){
+                    if sidebar {librarySidebar;Divider()}
+                    GeometryReader{geometry in
+                        let available=geometry.size.height
+                        let split=browsing ? max(0,min(available*0.52,available-90)):available
+                        VStack(spacing:0){
+                            displayPanel.frame(width:geometry.size.width,height:split).clipped()
+                            if browsing {
+                                mediaListPanel.id(section).frame(width:geometry.size.width,height:max(0,available-split)).clipped()
+                                    .transition(reduceMotion ? .identity : .offset(y:12).combined(with:.opacity))
+                            }
+                        }.frame(width:geometry.size.width,height:available,alignment:.top).clipped()
+                    }
+                }.frame(width:width,height:contentHeight).clipped()
+                playbackControls.frame(width:width,height:transportHeight).clipped()
+                statusBar.frame(width:width,height:statusHeight).clipped()
+            }.frame(width:width,height:height,alignment:.top).clipped()
         }
-         .background(dark).preferredColorScheme(theme == "Light Minimal" ? .light : .dark).frame(minWidth:820,minHeight:540)
+        .frame(minWidth:820,minHeight:540)
+        .background(dark).preferredColorScheme(theme == "Light Minimal" ? .light : .dark)
         .background(PlayerKeyboardBridge(handler:routeKey).allowsHitTesting(false))
         .onChange(of:query){_ in keyboardItemID=nil}
         .task {
@@ -1226,6 +1249,7 @@ struct PlayerView: View {
             }
         } }
             .defaultSize(width:1060,height:680)
+            .windowResizability(.contentMinSize)
             .commands { CommandGroup(after:.newItem) { Button(I18n.text("Open Media…")){player.openFiles()}.keyboardShortcut("o"); Button(I18n.text("Play / Pause")){player.toggle()} } }
     }
 }
