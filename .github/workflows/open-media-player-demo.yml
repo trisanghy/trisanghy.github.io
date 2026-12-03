@@ -188,7 +188,13 @@ jobs:
           $p = Start-Process "$env:RUNNER_TEMP/omp-win/OpenMediaPlayer.exe" -PassThru -RedirectStandardOutput "$env:RUNNER_TEMP/windows-stdout.log" -RedirectStandardError "$env:RUNNER_TEMP/windows-stderr.log"
           try {
             for ($i=0; $i -lt 45; $i++) { if (Test-Path $env:MEDIA_SMOKE_REPORT) { break }; if ($p.HasExited) { foreach ($log in @("windows-crash.log","windows-stderr.log","windows-stdout.log")) { $path=Join-Path $env:RUNNER_TEMP $log; if (Test-Path $path) { Get-Content $path } }; throw "Application exited: $($p.ExitCode)" }; Start-Sleep -Seconds 1 }
-            if (!(Test-Path $env:MEDIA_SMOKE_REPORT)) { throw "No real VLC video playback evidence" }
+            if (!(Test-Path $env:MEDIA_SMOKE_REPORT)) {
+              foreach ($log in @("windows-crash.log","windows-stderr.log","windows-stdout.log")) {
+                $path=Join-Path $env:RUNNER_TEMP $log
+                if (Test-Path $path) { Get-Content $path -Tail 60 }
+              }
+              throw "No real VLC video playback evidence"
+            }
             $layout = Get-Content $env:OMP_LAYOUT_REPORT -Raw | ConvertFrom-Json
             $v = $layout.viewport
             foreach ($name in @("header","transport","timeline","status")) { $r = $layout.$name; if ($r.Count -ne 4 -or $r[2] -le 0 -or $r[3] -le 0 -or $r[0] -lt -1 -or $r[1] -lt -1 -or ($r[0]+$r[2]) -gt ($v[2]+1) -or ($r[1]+$r[3]) -gt ($v[3]+1)) { throw "Window layout clipped: $name" } }
