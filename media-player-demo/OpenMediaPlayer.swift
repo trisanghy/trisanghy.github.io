@@ -167,6 +167,7 @@ private struct OMPMediaThumbnail:View {
     var revision:Int=0
     @OMPState private var image:NSImage?
     @OMPState private var duration:Double?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private static let cache=NSCache<NSString,NSImage>()
     @MainActor private static var activeLoads=0
     @MainActor private static var completedDurations:[String:Double]=[:]
@@ -176,13 +177,19 @@ private struct OMPMediaThumbnail:View {
         GeometryReader{geo in
             ZStack(alignment:.bottomTrailing){
                 LinearGradient(colors:[accent.opacity(0.45),accent.opacity(0.08)],startPoint:.topLeading,endPoint:.bottomTrailing)
-                if let image{Image(nsImage:image).resizable().scaledToFill().frame(width:geo.size.width,height:geo.size.height).clipped()}
-                else{Image(systemName:item.kind.icon).font(.system(size:30)).foregroundStyle(accent).frame(maxWidth:.infinity,maxHeight:.infinity)}
+                Image(systemName:item.kind.icon).font(.system(size:30)).foregroundStyle(accent)
+                    .frame(maxWidth:.infinity,maxHeight:.infinity).opacity(image == nil ? 1:0)
+                if let image {
+                    Image(nsImage:image).resizable().scaledToFill()
+                        .frame(width:geo.size.width,height:geo.size.height).clipped()
+                        .id(ObjectIdentifier(image)).transition(.opacity)
+                }
                 if item.kind == .video{Image(systemName:"play.fill").font(.title2).foregroundStyle(.white).shadow(radius:5).frame(maxWidth:.infinity,maxHeight:.infinity)}
                 if let duration,duration.isFinite,duration>0,duration<8640000{
                     Text(String(format:"%02d:%02d",Int(duration)/60,Int(duration)%60)).font(.caption2.monospacedDigit()).padding(4).background(.black.opacity(0.7),in:RoundedRectangle(cornerRadius:4)).foregroundStyle(.white).padding(5)
                 }
             }.frame(width:geo.size.width,height:geo.size.height).clipped()
+                .animation(reduceMotion ? nil:.easeOut(duration:0.20),value:image.map{ObjectIdentifier($0)})
         }.task(id:item.id+"|"+String(revision)){
             guard item.url.isFileURL else{return}
             if let cached=Self.cache.object(forKey:item.id as NSString){image=cached;if let value=Self.completedDurations[item.id]{duration=value;return}}
@@ -1271,8 +1278,8 @@ private struct OMPPressFadeStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     func makeBody(configuration:Configuration)->some View {
         configuration.label
-            .opacity(configuration.isPressed ? 0.55:1)
-            .animation(reduceMotion ? nil : .easeOut(duration:configuration.isPressed ? 0.06:0.18),value:configuration.isPressed)
+            .opacity(configuration.isPressed ? 0.66:1)
+            .animation(reduceMotion ? nil : .easeOut(duration:configuration.isPressed ? 0.07:0.16),value:configuration.isPressed)
     }
 }
 // Equatable boundary prevents playback-clock updates from re-laying out lyrics.
@@ -1306,6 +1313,7 @@ private struct OMPTimedLyricsView: View, Equatable {
                                     .foregroundStyle(selected ? Color.primary:Color.secondary)
                                     .background(selected ? accent.opacity(0.27):(hover==i ? accent.opacity(0.11):Color.clear),in:RoundedRectangle(cornerRadius:10))
                                     .overlay(RoundedRectangle(cornerRadius:10).strokeBorder(selected ? accent.opacity(0.7):Color.clear,lineWidth:1).allowsHitTesting(false))
+                                    .animation(reduceMotion ? nil:.easeInOut(duration:0.22),value:selected)
                                     .contentShape(Rectangle())
                             }.buttonStyle(OMPPressFadeStyle()).disabled(!canSeek)
                              .onHover{hover=$0 ? i:nil}.id(i)
@@ -1314,7 +1322,10 @@ private struct OMPTimedLyricsView: View, Equatable {
                     }.padding(.vertical,max(0,geo.size.height/2-24))
                 }
                 .onAppear{if let active{proxy.scrollTo(active,anchor:.center)}}
-                .onChange(of:songID){_ in if let active{proxy.scrollTo(active,anchor:.center)}}
+                .onChange(of:songID){_ in
+                    var tx=Transaction(animation:nil);tx.disablesAnimations=true
+                    withTransaction(tx){if let active{proxy.scrollTo(active,anchor:.center)}else if !lines.isEmpty{proxy.scrollTo(0,anchor:.top)}}
+                }
                 .onChange(of:active){i in
                     guard let i else{return}
                     withAnimation(reduceMotion ? nil:.timingCurve(0.25,0.1,0.25,1,duration:0.62)){proxy.scrollTo(i,anchor:.center)}
@@ -1650,6 +1661,8 @@ struct PlayerView: View {
             Label(I18n.text(label),systemImage:symbol)
                 .padding(.horizontal,8).frame(maxWidth:.infinity,minHeight:36,alignment:.leading)
                 .background(section==value ? accent.opacity(0.19):(hoveredNav==value ? accent.opacity(0.09):Color.clear),in:RoundedRectangle(cornerRadius:8))
+                .animation(reduceMotion ? nil:.easeOut(duration:0.16),value:section==value)
+                .animation(reduceMotion ? nil:.easeOut(duration:0.12),value:hoveredNav==value)
                 .contentShape(Rectangle())
         }.buttonStyle(OMPPressFadeStyle()).onHover{hoveredNav=$0 ? value:nil}
     }
@@ -1749,6 +1762,7 @@ struct PlayerView: View {
                             }.buttonStyle(OMPPressFadeStyle())
                             icon(state.favorites.contains(item.id) ? "heart.fill":"heart","Favorites"){state.toggleFavorite(item)}.opacity(hoveredItemID==item.id || state.favorites.contains(item.id) ? 1:0)
                         }.padding(5).background(state.current?.id==item.id ? accent.opacity(0.24):panel.opacity(0.8),in:RoundedRectangle(cornerRadius:9))
+                        .animation(reduceMotion ? nil:.easeInOut(duration:0.18),value:state.current?.id==item.id)
                         .onHover{inside in if inside{hoveredItemID=item.id}else if hoveredItemID==item.id{hoveredItemID=nil}}
                         .contextMenu{songMenu(item)}.id(item.id)
                     }}
@@ -1759,14 +1773,19 @@ struct PlayerView: View {
     }
     private func artwork(_ size:CGFloat)->some View {
         ZStack{
+            // Stable background: only artwork content transitions.
             RoundedRectangle(cornerRadius:size*0.09).fill(LinearGradient(colors:[accent.opacity(0.85),panel,accent.opacity(0.42)],startPoint:.topLeading,endPoint:.bottomTrailing))
-            if let cover=state.cover{Image(nsImage:cover).resizable().scaledToFill().transition(.opacity)}
-            else{
+            ZStack{
                 Circle().fill(accent.opacity(0.23)).frame(width:size*0.85).blur(radius:size*0.09).offset(x:size*0.32,y:size*0.29)
                 Image(systemName:"music.note").font(.system(size:size*0.35,weight:.medium)).foregroundStyle(.white.opacity(0.9))
+            }.opacity(state.cover == nil ? 1:0)
+            if let cover=state.cover{
+                Image(nsImage:cover).resizable().scaledToFill().frame(width:size,height:size).clipped()
+                    .id(ObjectIdentifier(cover)).transition(.opacity)
             }
         }.frame(width:size,height:size).clipShape(RoundedRectangle(cornerRadius:size*0.09))
-            .overlay(RoundedRectangle(cornerRadius:size*0.09).strokeBorder(accent.opacity(0.35),lineWidth:1)).animation(reduceMotion ? nil:.easeInOut(duration:0.3),value:state.cover != nil)
+            .overlay(RoundedRectangle(cornerRadius:size*0.09).strokeBorder(accent.opacity(0.35),lineWidth:1))
+            .animation(reduceMotion ? nil:.easeInOut(duration:0.24),value:state.cover.map{ObjectIdentifier($0)})
     }
     private var lyricsCard:some View {
         VStack(alignment:.leading,spacing:10){
@@ -1824,10 +1843,10 @@ struct PlayerView: View {
                     .allowsHitTesting(!showingTrackList || video)
                     .accessibilityHidden(showingTrackList && !video)
                     if !video && showingTrackList{
-                        trackListPanel.transition(.opacity)
+                        trackListPanel.transition(reduceMotion ? .identity:.opacity.combined(with:.offset(x:6,y:0)))
                     }
                 }.frame(maxWidth:.infinity,maxHeight:.infinity).clipped()
-                    .animation(reduceMotion ? nil:.easeOut(duration:0.18),value:showingTrackList)
+                    .animation(reduceMotion ? nil:.easeInOut(duration:0.24),value:showingTrackList)
                 if showCard {
                     lyricsCard.frame(width:max(220,geo.size.width*(expandedLyrics ? 0.60:0.46)))
                 }
@@ -1876,7 +1895,7 @@ struct PlayerView: View {
                     Text(item.url.pathExtension.uppercased()+" • "+ByteCountFormatter.string(fromByteCount:mediaFileSize(item),countStyle:.file)).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                 }.padding(6).frame(width:width,height:166,alignment:.topLeading).contentShape(Rectangle()).clipped()
             }.buttonStyle(OMPPressFadeStyle())
-            Button{state.toggleFavorite(item)}label:{Image(systemName:state.favorites.contains(item.id) ? "heart.fill":"heart").font(.system(size:20)).foregroundStyle(state.favorites.contains(item.id) ? accent:Color.white).frame(width:34,height:34).background(.black.opacity(0.42),in:RoundedRectangle(cornerRadius:8)).contentShape(Rectangle())}.buttonStyle(.plain).padding(10).opacity(hoveredItemID==item.id || state.favorites.contains(item.id) ? 1:0).allowsHitTesting(hoveredItemID==item.id || state.favorites.contains(item.id)).help(I18n.text("Favorites"))
+            Button{state.toggleFavorite(item)}label:{Image(systemName:state.favorites.contains(item.id) ? "heart.fill":"heart").font(.system(size:20)).foregroundStyle(state.favorites.contains(item.id) ? accent:Color.white).frame(width:34,height:34).background(.black.opacity(0.42),in:RoundedRectangle(cornerRadius:8)).contentShape(Rectangle())}.buttonStyle(OMPPressFadeStyle()).padding(10).opacity(hoveredItemID==item.id || state.favorites.contains(item.id) ? 1:0).animation(reduceMotion ? nil:.easeOut(duration:0.14),value:hoveredItemID==item.id || state.favorites.contains(item.id)).allowsHitTesting(hoveredItemID==item.id || state.favorites.contains(item.id)).help(I18n.text("Favorites"))
         }.frame(width:width,height:166)
             .background(LinearGradient(colors:[panel,accent.opacity(selected ? 0.20:0.07)],startPoint:.top,endPoint:.bottomTrailing),in:RoundedRectangle(cornerRadius:12))
             .overlay(RoundedRectangle(cornerRadius:12).strokeBorder(selected || keyboardItemID==item.id ? accent:accent.opacity(0.15),lineWidth:selected ? 2:1).allowsHitTesting(false))
@@ -2101,7 +2120,7 @@ struct PlayerView: View {
                             if state.current != nil{displayPanel.opacity(browsing ? 0:1).allowsHitTesting(!browsing)}
                             if browsing{homePanel.transition(.opacity)}
                         }.frame(width:geometry.size.width,height:available).clipped()
-                            .animation(reduceMotion ? nil:.easeOut(duration:0.18),value:browsing)
+                            .animation(reduceMotion ? nil:.easeInOut(duration:0.22),value:browsing)
                     }
                 }.frame(width:width,height:contentHeight).clipped()
                 playbackControls.opacity(videoFullscreen ? 0:1).allowsHitTesting(!videoFullscreen).frame(width:width,height:transportHeight).ompLayoutProbe("transport").clipped()
