@@ -797,58 +797,97 @@ sealed class MainWindow:Window {
  void StopPhotoMusic(){Interlocked.Increment(ref backgroundGeneration);if(backgroundPlayer!=null)backgroundPlayer.Stop();backgroundMedia?.Dispose();backgroundMedia=null;backgroundIndex=-1;}
  RendererDiscoverer? rendererDiscovery;
  readonly Dictionary<string,RendererItem> castDevices=new();
- string castName="";
+ string castName="",castDeviceKey="",castStatus="";
+ DateTime? castDeadline;
+ double castStartPosition;
  MediaPlayer? castPhotoPlayer;
  Media? castPhotoMedia;
  string? castPhotoPath;
  double? castPosition;
+ bool CanCast(RendererItem device)=>current is Entry item&&item.Kind!="Playlists"&&(item.Kind=="Music"?device.CanRenderAudio:device.CanRenderVideo);
  void StartCastDiscovery(){
   if(rendererDiscovery!=null)return;
   try{var discovery=new RendererDiscoverer(engine);rendererDiscovery=discovery;
    discovery.ItemAdded+=(_,e)=>{var item=e.RendererItem;Dispatcher.BeginInvoke(new Action(()=>{if(closing||rendererDiscovery!=discovery){item.Dispose();return;}var key=item.Type+":"+item.Name;if(castDevices.ContainsKey(key)){item.Dispose();return;}castDevices[key]=item;}));};
    discovery.ItemDeleted+=(_,e)=>{var item=e.RendererItem;Dispatcher.BeginInvoke(new Action(()=>{try{var key=item.Type+":"+item.Name;if(castDevices.Remove(key,out var removed))removed.Dispose();}finally{item.Dispose();}}));};
-   if(!discovery.Start()){discovery.Dispose();rendererDiscovery=null;status.Text=I18n.T("Cast discovery unavailable");}
-  }catch(Exception ex){status.Text=ex.Message;rendererDiscovery?.Dispose();rendererDiscovery=null;}
+   if(!discovery.Start()){discovery.Dispose();rendererDiscovery=null;castStatus=I18n.T("Cast discovery unavailable");status.Text=castStatus;}
+  }catch(Exception ex){castStatus=ex.Message;status.Text=castStatus;rendererDiscovery?.Dispose();rendererDiscovery=null;}
  }
  void ShowCastDevices(){
   StartCastDiscovery();
-  var win=new Window{Title=I18n.T("Cast / AirPlay"),Owner=this,Width=420,Height=360,WindowStartupLocation=WindowStartupLocation.CenterOwner,Background=panel,Foreground=ink};
-  var dock=new DockPanel{Margin=new Thickness(12)};win.Content=dock;var footer=new StackPanel();DockPanel.SetDock(footer,Dock.Bottom);dock.Children.Add(footer);var list=new ListBox();dock.Children.Add(list);var info=new TextBlock{TextWrapping=TextWrapping.Wrap,Margin=new Thickness(4)};footer.Children.Add(info);
-  void Fill(){var selected=list.SelectedItem as string;var keys=castDevices.Keys.OrderBy(x=>x).ToArray();if(!list.Items.Cast<string>().SequenceEqual(keys)){list.ItemsSource=keys;if(selected!=null)list.SelectedItem=selected;}info.Text=castName.Length>0?castName:keys.Length==0?I18n.T("Searching for Cast devices"):I18n.T("Choose a Cast device");}
-  var timer=new DispatcherTimer{Interval=TimeSpan.FromSeconds(1)};timer.Tick+=(_,_)=>Fill();win.Closed+=(_,_)=>timer.Stop();
-  footer.Children.Add(B("Connect",()=>{if(list.SelectedItem is string key&&castDevices.TryGetValue(key,out var device))ConnectCast(device);Fill();}));
-  footer.Children.Add(B("Disconnect Cast",()=>{DisconnectCast(true);Fill();}));
+  var win=new Window{Title=I18n.T("Cast / AirPlay"),Owner=this,Width=420,Height=430,WindowStartupLocation=WindowStartupLocation.CenterOwner,Background=panel,Foreground=ink};
+  var dock=new DockPanel{Margin=new Thickness(12)};win.Content=dock;
+  var header=new StackPanel{Margin=new Thickness(4)};DockPanel.SetDock(header,Dock.Top);dock.Children.Add(header);
+  header.Children.Add(new TextBlock{Text="Google Cast",FontSize=17,FontWeight=FontWeights.SemiBold,Foreground=accent});
+  header.Children.Add(new TextBlock{Text=current==null?"":SongTitle(current),TextTrimming=TextTrimming.CharacterEllipsis,Foreground=ink,Margin=new Thickness(0,4,0,6)});
+  var footer=new StackPanel();DockPanel.SetDock(footer,Dock.Bottom);dock.Children.Add(footer);
+  var info=new TextBlock{TextWrapping=TextWrapping.Wrap,Foreground=ink,Margin=new Thickness(4)};footer.Children.Add(info);
+  var list=new ListBox{Background=surface,Foreground=ink,BorderThickness=new Thickness(0),HorizontalContentAlignment=HorizontalAlignment.Stretch};dock.Children.Add(list);
+  var connect=B("Connect",()=>{if(list.SelectedItem is ListBoxItem{Tag:string key}&&castDevices.TryGetValue(key,out var device))ConnectCast(device);});
+  var disconnect=B("Disconnect Cast",()=>DisconnectCast(true));
+  void Fill(){
+   var selected=(list.SelectedItem as ListBoxItem)?.Tag as string;
+   var keys=castDevices.Keys.OrderBy(x=>x).ToArray();
+   var stamp=string.Join("|",keys.Select(k=>k+":"+(CanCast(castDevices[k])?"1":"0")))+":"+castDeviceKey;
+   if(!Equals(list.Tag,stamp)){
+    list.Tag=stamp;list.Items.Clear();
+    foreach(var key in keys){
+     var device=castDevices[key];var row=new ListBoxItem{Tag=key,Content=(device.CanRenderVideo?"▱  ":"♪  ")+device.Name+(key==castDeviceKey?"  ✓":""),IsEnabled=CanCast(device),Padding=new Thickness(9),Foreground=key==castDeviceKey?accent:ink};
+     list.Items.Add(row);if(key==(selected??castDeviceKey)&&row.IsEnabled)list.SelectedItem=row;
+    }
+   }
+   connect.IsEnabled=list.SelectedItem is ListBoxItem{Tag:string chosen}&&chosen!=castDeviceKey&&castDevices.TryGetValue(chosen,out var d)&&CanCast(d);
+   disconnect.IsEnabled=castName.Length>0;
+   info.Text=castName.Length>0?castName+" · "+castStatus:castStatus.Length>0?castStatus:keys.Length==0?I18n.T("Searching for Cast devices"):I18n.T("Choose a Cast device");
+  }
+  list.SelectionChanged+=(_,_)=>{connect.IsEnabled=list.SelectedItem is ListBoxItem{Tag:string key}&&key!=castDeviceKey&&castDevices.TryGetValue(key,out var device)&&CanCast(device);};
+  var timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(500)};timer.Tick+=(_,_)=>Fill();win.Closed+=(_,_)=>timer.Stop();
+  var buttons=new WrapPanel();buttons.Children.Add(connect);buttons.Children.Add(disconnect);buttons.Children.Add(B("Scan again",()=>{if(castName.Length==0){rendererDiscovery?.Stop();rendererDiscovery?.Dispose();rendererDiscovery=null;foreach(var device in castDevices.Values)device.Dispose();castDevices.Clear();castStatus="";StartCastDiscovery();Fill();}}));footer.Children.Add(buttons);
   footer.Children.Add(new TextBlock{Text=I18n.T("Windows wireless display is Miracast, not AirPlay."),TextWrapping=TextWrapping.Wrap,Margin=new Thickness(4)});
   footer.Children.Add(B("Wireless display settings",()=>{try{Process.Start(new ProcessStartInfo("ms-settings:display"){UseShellExecute=true});}catch{}}));
   Fill();timer.Start();win.ShowDialog();
  }
  void ConnectCast(RendererItem device){
-  if(current is not Entry item)return;
-  if((item.Kind=="Music"&&!device.CanRenderAudio)||(item.Kind!="Music"&&!device.CanRenderVideo)){status.Text=I18n.T("Unsupported media type on device");return;}
+  if(current is not Entry item||!CanCast(device)){castStatus=I18n.T("Unsupported media type on device");return;}
+  string key=device.Type+":"+device.Name;if(key==castDeviceKey)return;
   if(pipWindow!=null)ClosePiP();
-  if(castName.Length>0)DisconnectCast(true);
+  var position=castPosition??(castDeadline!=null?Math.Max(castStartPosition,player.Time/1000.0):player.Time/1000.0);
+  if(castName.Length>0)DisconnectCast(false);
   if(item.Kind=="Photos"){
    castPhotoPlayer??=new MediaPlayer(engine);castPhotoPlayer.Stop();
-   if(!castPhotoPlayer.SetRenderer(device)){status.Text=I18n.T("Cannot start Cast");return;}
-   castName=device.Name;SendCastPhoto();return;
+   if(!castPhotoPlayer.SetRenderer(device)){castPhotoPlayer.Dispose();castPhotoPlayer=null;castStatus=I18n.T("Cannot start Cast");status.Text=castStatus;return;}
+   castName=device.Name;castDeviceKey=key;SendCastPhoto();return;
   }
-  var position=player.Time/1000.0;Interlocked.Increment(ref playbackGeneration);player.Stop();
-  if(!player.SetRenderer(device)){player.Play();status.Text=I18n.T("Cannot start Cast");return;}
-  castName=device.Name;Play(item);castPosition=item.Uri.IsFile&&position>0?position:null;
+  Interlocked.Increment(ref playbackGeneration);player.Stop();
+  if(!player.SetRenderer(device)){player.SetRenderer(null);Play(item);castPosition=item.Uri.IsFile&&position>0?position:null;castStatus=I18n.T("Cannot start Cast");status.Text=castStatus;return;}
+  castName=device.Name;castDeviceKey=key;castStartPosition=Math.Max(0,position);castDeadline=DateTime.UtcNow.AddSeconds(25);
+  castStatus=I18n.T("Connecting to Cast device");Play(item);castPosition=item.Uri.IsFile&&position>0?position:null;
  }
  void SendCastPhoto(){
-  if(castName.Length==0||castPhotoPlayer==null||current?.Kind!="Photos"||image.Source is not BitmapSource bitmap)return;
+  if(castName.Length==0||castPhotoPlayer==null||current?.Kind!="Photos")return;
+  if(image.Source is not BitmapSource bitmap){FailCast(I18n.T("Cannot prepare Cast photo"));return;}
   try{castPhotoPlayer.Stop();castPhotoMedia?.Dispose();if(castPhotoPath!=null)try{File.Delete(castPhotoPath);}catch{}
    castPhotoPath=Path.Combine(Path.GetTempPath(),"omp-cast-"+Guid.NewGuid()+".jpg");var encoder=new JpegBitmapEncoder{QualityLevel=90};encoder.Frames.Add(BitmapFrame.Create(bitmap));using(var output=File.Create(castPhotoPath))encoder.Save(output);
-   castPhotoMedia=new Media(engine,new Uri(castPhotoPath));castPhotoMedia.AddOption(":image-duration=-1");castPhotoMedia.AddOption(":image-fps=25/1");castPhotoPlayer.Play(castPhotoMedia);status.Text=I18n.T("Sending photo (experimental)");
-  }catch(Exception ex){status.Text=ex.Message;}
+   castPhotoMedia=new Media(engine,new Uri(castPhotoPath));castPhotoMedia.AddOption(":image-duration=-1");castPhotoMedia.AddOption(":image-fps=25/1");
+   castDeadline=DateTime.UtcNow.AddSeconds(25);castStatus=I18n.T("Connecting to Cast device");
+   if(!castPhotoPlayer.Play(castPhotoMedia))FailCast(I18n.T("Photo Cast failed"));
+  }catch(Exception ex){FailCast(ex.Message);}
  }
+ bool PollCast(){
+  if(castName.Length==0)return false;
+  var remote=castPhotoPlayer??player;
+  if(remote.State==VLCState.Error||(castDeadline is DateTime deadline&&DateTime.UtcNow>=deadline&&!remote.IsPlaying)){FailCast(I18n.T(castPhotoPlayer!=null?"Photo Cast failed":"Cast playback failed"));return true;}
+  if(castDeadline!=null&&remote.IsPlaying){castDeadline=null;castStatus=I18n.T(castPhotoPlayer!=null?"Sending photo (experimental)":"Sending media to Cast device");}
+  return false;
+ }
+ void FailCast(string message){DisconnectCast(true);castStatus=message;status.Text=message;}
  void DisconnectCast(bool resume){
   if(castName.Length==0)return;
-  castName="";castPosition=null;
+  var pos=castPosition??(castDeadline!=null?Math.Max(castStartPosition,player.Time/1000.0):player.Time/1000.0);
+  castName="";castDeviceKey="";castPosition=null;castDeadline=null;castStartPosition=0;
   if(castPhotoPlayer!=null){castPhotoPlayer.Stop();castPhotoPlayer.SetRenderer(null);castPhotoMedia?.Dispose();castPhotoMedia=null;if(castPhotoPath!=null)try{File.Delete(castPhotoPath);}catch{}castPhotoPath=null;castPhotoPlayer.Dispose();castPhotoPlayer=null;}
-  else{var item=current;var pos=player.Time/1000.0;Interlocked.Increment(ref playbackGeneration);player.Stop();player.SetRenderer(null);if(resume&&item!=null&&item.Kind!="Photos"){Play(item);castPosition=item.Uri.IsFile&&pos>0?pos:null;}}
-  status.Text=I18n.T("Cast disconnected");
+  else{var item=current;Interlocked.Increment(ref playbackGeneration);player.Stop();player.SetRenderer(null);if(resume&&item!=null&&item.Kind!="Photos"){Play(item);castPosition=item.Uri.IsFile&&pos>0?pos:null;}}
+  castStatus=I18n.T("Cast disconnected");status.Text=castStatus;
  }
  readonly DispatcherTimer slideshowTimer=new();
  readonly ScaleTransform photoScale=new(1,1);
@@ -886,13 +925,13 @@ sealed class MainWindow:Window {
  void ExitPhotoFullscreen(){if(!photoFocus||windowRoot==null)return;photoFocus=false;sideCol.Width=photoPriorSide;windowRoot.RowDefinitions[0].Height=new GridLength(56);windowRoot.RowDefinitions[2].Height=new GridLength(120);windowRoot.RowDefinitions[3].Height=new GridLength(26);ResizeMode=photoPriorResize;WindowStyle=photoPriorStyle;WindowState=photoPriorState;}
  void FullScreen(){if(currentMode=="video"){ToggleVideoFullscreen();return;}if(currentMode=="photo"){if(photoFocus)ExitPhotoFullscreen();else EnterPhotoFullscreen();return;}fullscreen=!fullscreen;WindowStyle=fullscreen?WindowStyle.None:WindowStyle.SingleBorderWindow;WindowState=fullscreen?WindowState.Maximized:WindowState.Normal;}
  static string Time(long ms)=>TimeSpan.FromMilliseconds(Math.Max(0,ms)).ToString(@"hh\:mm\:ss");
- void Refresh(){UpdateQuickControls();miniTitle.Text=current==null?I18n.T("Ready to play."):headline.Text;miniArtist.Text=artistLabel.Text;miniCover.Source=cover.Source;coverFallback.Visibility=cover.Source==null?Visibility.Visible:Visibility.Collapsed;transportPlay.Content=player.IsPlaying?"Ⅱ":"▶";if(current==null)return;if(castPosition is double cp&&player.IsPlaying&&player.IsSeekable&&player.Length>0){castPosition=null;if(cp<player.Length/1000.0-.5)player.Time=(long)(cp*1000);}var actualClock=player.Time/1000.0;var vlcState=player.State;var running=player.IsPlaying;
+ void Refresh(){UpdateQuickControls();miniTitle.Text=current==null?I18n.T("Ready to play."):headline.Text;miniArtist.Text=artistLabel.Text;miniCover.Source=cover.Source;coverFallback.Visibility=cover.Source==null?Visibility.Visible:Visibility.Collapsed;transportPlay.Content=player.IsPlaying?"Ⅱ":"▶";if(current==null)return;if(PollCast())return;if(castPosition is double cp&&player.IsPlaying&&player.IsSeekable&&player.Length>0){castPosition=null;if(cp<player.Length/1000.0-.5)player.Time=(long)(cp*1000);}var actualClock=player.Time/1000.0;var vlcState=player.State;var running=player.IsPlaying;
   if(running){observedPlayback=true;if(actualClock>0)lastPlayingPosition=actualClock;if(player.Length>0)lastPlayingLength=player.Length/1000.0;}
   if(actualClock>0&&Math.Abs(actualClock-audioClockPosition)>.035){audioClockPosition=actualClock;audioClockChanged=DateTime.UtcNow;}
   bool terminal=!running&&observedPlayback&&(vlcState==VLCState.Ended||(vlcState==VLCState.Stopped&&Library.NearEnd(lastPlayingPosition,lastPlayingLength)));
   bool audioEOF=current.Kind=="Music"&&current.Uri.IsFile&&Library.AudioEndFallback(observedPlayback,endHandled,userPausedPlayback,pendingSeek!=null||pendingResume!=null||DateTime.UtcNow<audioSeekUntil,vlcState is VLCState.Buffering or VLCState.Opening or VLCState.Error,running,audioClockPosition,lastPlayingLength,(DateTime.UtcNow-audioClockChanged).TotalSeconds);
   if(!endHandled&&!userPausedPlayback&&(terminal||audioEOF)){HandlePlaybackEnd();return;}if(player.IsPlaying&&current.Kind=="Videos"&&current.Uri.IsFile&&!autoSubtitleAttempted){autoSubtitleAttempted=true;var sub=Library.Sidecars(current.Uri,".srt",".ass",".ssa",".vtt",".sub").FirstOrDefault();if(sub!=null)Attach(sub);if(prefs.Online&&subKey.Length>0)_=FindSubtitles(current,"",prefs.Language);}
-  if(pendingResume is double position&&player.IsPlaying&&player.IsSeekable&&player.Length>0){pendingResume=null;if(prefs.RestoreLastPosition&&double.IsFinite(position)&&position>0&&position<player.Length/1000.0-.5)player.Time=(long)(position*1000);}if(player.IsPlaying&&pendingResume==null&&(DateTime.UtcNow-lastSaved).TotalSeconds>=5){lastSaved=DateTime.UtcNow;SaveProgress();}var actual=player.Time/1000.0;if(pendingSeek is double target&&fadePhase!=1&&(Math.Abs(actual-target)<.6||DateTime.UtcNow>=seekUntil))pendingSeek=null;var shown=pendingSeek??actual;if(videoFocus&&fullscreenVisible){fullscreenUpdating=true;fullscreenSeek.IsEnabled=player.IsSeekable&&player.Length>0;if(!fullscreenSeek.IsMouseCaptureWithin)fullscreenSeek.Value=player.Length>0?Math.Clamp(shown/(player.Length/1000.0),0,1):0;fullscreenUpdating=false;fullscreenClock.Text=Time((long)(shown*1000))+" / "+Time(player.Length);fullscreenTitle.Text=current.Name;fullscreenPlay.Content=player.IsPlaying?"Ⅱ":"▶";}updating=true;seek.Value=player.Length>0?Math.Clamp(shown/(player.Length/1000.0),0,1):0;updating=false;time.Text=Time((long)(shown*1000))+"  /  −"+Time(Math.Max(0,player.Length-(long)(shown*1000)));int index=lyrics.FindLastIndex(x=>x.Seconds<=shown+lyricOffset);if(index!=lastLyric){lastLyric=index;lyricList.SelectedIndex=index;if(index>=0)AnimateLyric(index);}if(player.IsPlaying)status.Text=I18n.T("Playing · libVLC · ")+current.Name;else if(player.State==VLCState.Error)status.Text=I18n.T("Playback error");
+  if(pendingResume is double position&&player.IsPlaying&&player.IsSeekable&&player.Length>0){pendingResume=null;if(prefs.RestoreLastPosition&&double.IsFinite(position)&&position>0&&position<player.Length/1000.0-.5)player.Time=(long)(position*1000);}if(player.IsPlaying&&pendingResume==null&&(DateTime.UtcNow-lastSaved).TotalSeconds>=5){lastSaved=DateTime.UtcNow;SaveProgress();}var actual=player.Time/1000.0;if(pendingSeek is double target&&fadePhase!=1&&(Math.Abs(actual-target)<.6||DateTime.UtcNow>=seekUntil))pendingSeek=null;var shown=pendingSeek??actual;if(videoFocus&&fullscreenVisible){fullscreenUpdating=true;fullscreenSeek.IsEnabled=player.IsSeekable&&player.Length>0;if(!fullscreenSeek.IsMouseCaptureWithin)fullscreenSeek.Value=player.Length>0?Math.Clamp(shown/(player.Length/1000.0),0,1):0;fullscreenUpdating=false;fullscreenClock.Text=Time((long)(shown*1000))+" / "+Time(player.Length);fullscreenTitle.Text=current.Name;fullscreenPlay.Content=player.IsPlaying?"Ⅱ":"▶";}updating=true;seek.Value=player.Length>0?Math.Clamp(shown/(player.Length/1000.0),0,1):0;updating=false;time.Text=Time((long)(shown*1000))+"  /  −"+Time(Math.Max(0,player.Length-(long)(shown*1000)));int index=lyrics.FindLastIndex(x=>x.Seconds<=shown+lyricOffset);if(index!=lastLyric){lastLyric=index;lyricList.SelectedIndex=index;if(index>=0)AnimateLyric(index);}if(castName.Length>0)status.Text=castName+" · "+castStatus;else if(player.IsPlaying)status.Text=I18n.T("Playing · libVLC · ")+current.Name;else if(player.State==VLCState.Error)status.Text=I18n.T("Playback error");
   if(Environment.GetEnvironmentVariable("MEDIA_SMOKE_REPORT") is string smokeReport&&!File.Exists(smokeReport)&&(DateTime.UtcNow-smokeLastTrace).TotalSeconds>=1){
    smokeLastTrace=DateTime.UtcNow;Console.WriteLine(JsonSerializer.Serialize(new{kind=current.Kind,state=vlcState.ToString(),running,time=player.Time,length=player.Length,outputs=player.VoutCount,seekable=player.IsSeekable,localSubtitleLoaded,lyrics=lyrics.Count,smokeSeekBefore,completedSeekFades,seekGain,fadePhase,videoVisible=video.IsVisible,videoWidth=video.ActualWidth,videoHeight=video.ActualHeight,volume=volume.Value}));
   }
