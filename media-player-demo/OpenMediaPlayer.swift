@@ -2421,6 +2421,70 @@ private extension View {
         background(OMPThinScrollProbe().frame(width:0,height:0).allowsHitTesting(false))
     }
 }
+// A common optical grid, not an SF Symbol point-size approximation.
+private struct OMPTransportGlyph:Shape{
+    let name:String
+    static let names:Set<String>=["captions.bubble","aspectratio","pip.enter","pip.exit","ellipsis.circle","rectangle.split.1x2","rectangle","arrow.up.left.and.arrow.down.right","arrow.down.right.and.arrow.up.left"]
+    func path(in rect:CGRect)->Path{
+        var p=Path()
+        func line(_ points:[CGPoint]){
+            guard let first=points.first else{return};p.move(to:first)
+            for point in points.dropFirst(){p.addLine(to:point)}
+        }
+        func pt(_ x:CGFloat,_ y:CGFloat)->CGPoint{CGPoint(x:x,y:y)}
+        func box(_ x:CGFloat,_ y:CGFloat,_ w:CGFloat,_ h:CGFloat,_ r:CGFloat=2){
+            p.addRoundedRect(in:CGRect(x:x,y:y,width:w,height:h),cornerSize:CGSize(width:r,height:r))
+        }
+        switch name{
+        case "captions.bubble":
+            box(2,3,20,18)
+            for x:CGFloat in [5,13]{
+                line([pt(x+5,9),pt(x+1,9),pt(x,10),pt(x,14),pt(x+1,15),pt(x+5,15)])
+            }
+        case "aspectratio":
+            box(2,3,20,18)
+            line([pt(5,10),pt(5,6),pt(10,6)])
+            line([pt(14,18),pt(19,18),pt(19,14)])
+        case "pip.enter","pip.exit":
+            box(2,3,20,18)
+            box(11,12,8,6,1)
+            if name=="pip.enter"{line([pt(5,6),pt(9,10),pt(9,6)]);line([pt(5,10),pt(9,10)])}
+            else{line([pt(10,11),pt(5,6),pt(5,10)]);line([pt(5,6),pt(9,6)])}
+        case "ellipsis.circle":
+            p.addEllipse(in:CGRect(x:2,y:2,width:20,height:20))
+            for x:CGFloat in [7,12,17]{p.addEllipse(in:CGRect(x:x-0.5,y:11.5,width:1,height:1))}
+        case "rectangle.split.1x2","rectangle":
+            box(2,3,20,18)
+            if name=="rectangle.split.1x2"{line([pt(2,12),pt(22,12)])}
+        case "arrow.up.left.and.arrow.down.right":
+            line([pt(10,10),pt(3,3),pt(3,9)])
+            line([pt(3,3),pt(9,3)])
+            line([pt(14,14),pt(21,21),pt(21,15)])
+            line([pt(21,21),pt(15,21)])
+        case "arrow.down.right.and.arrow.up.left":
+            line([pt(3,3),pt(10,10),pt(10,4)])
+            line([pt(10,10),pt(4,10)])
+            line([pt(21,21),pt(14,14),pt(14,20)])
+            line([pt(14,14),pt(20,14)])
+        default:break
+        }
+        let scale=min(rect.width,rect.height)/24
+        return p.applying(CGAffineTransform(scaleX:scale,y:scale)).offsetBy(dx:rect.midX-12*scale,dy:rect.midY-12*scale)
+    }
+}
+private struct OMPTransportSymbol:View{
+    let name:String
+    var body:some View{
+        Group{
+            if OMPTransportGlyph.names.contains(name){
+                OMPTransportGlyph(name:name).stroke(style:StrokeStyle(lineWidth:1.8,lineCap:.round,lineJoin:.round))
+                    .frame(width:24,height:24)
+            }else{
+                Image(systemName:name).resizable().scaledToFit().frame(width:20,height:20)
+            }
+        }.frame(width:34,height:34).contentShape(Rectangle())
+    }
+}
 private struct OMPPressFadeStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @AppStorage("media.effectsEnabled") private var effectsEnabled=true
@@ -2536,7 +2600,7 @@ struct PlayerView: View {
     }
     @OMPState private var showVideoSizing=false
     private func transportSymbol(_ name:String)->some View{
-        Image(systemName:name).font(.system(size:17,weight:.medium)).frame(width:34,height:34).contentShape(Rectangle())
+        OMPTransportSymbol(name:name)
     }
     private func transportIcon(_ name:String,_ label:String,action:@escaping()->Void)->some View{
         Button(action:action){transportSymbol(name)}.buttonStyle(OMPPressFadeStyle()).help(I18n.text(label)).accessibilityLabel(I18n.text(label))
@@ -2563,15 +2627,24 @@ struct PlayerView: View {
                 .transaction{tx in tx.animation=nil;tx.disablesAnimations=true}
             }
     }
-    private var subtitleCCMenu:some View{
-        Menu{
-            Button(I18n.text("Find subtitles")){wakeFullscreen();showSubtitles=true}
-            Button(I18n.text("Import subtitles"),action:pickSubtitleFile)
-            Button(I18n.text("Subtitle appearance")){wakeFullscreen();showSubtitles=true}
-            Divider()
-            Button(I18n.text("Off")){state.disableSubtitles()}
-        }label:{transportSymbol("captions.bubble")}
-        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help(I18n.text("Subtitles"))
+    @OMPState private var showTransportCC=false
+    @OMPState private var showTransportOptions=false
+    private func transportPopoverRow(_ label:String,action:@escaping()->Void)->some View{
+        Button(action:action){
+            Text(I18n.text(label)).frame(maxWidth:.infinity,alignment:.leading).padding(.vertical,5).padding(.horizontal,7).contentShape(Rectangle())
+        }.buttonStyle(.plain)
+    }
+    private func subtitleCCMenu(fullscreen:Bool=false)->some View{
+        transportIcon("captions.bubble","Subtitles"){wakeFullscreen();showTransportCC.toggle()}
+            .popover(isPresented:Binding(get:{showTransportCC && videoFullscreen==fullscreen},set:{if !$0 && videoFullscreen==fullscreen{showTransportCC=false}}),arrowEdge:.bottom){
+                VStack(alignment:.leading,spacing:3){
+                    transportPopoverRow("Find subtitles"){showTransportCC=false;showSubtitles=true}
+                    transportPopoverRow("Import subtitles"){showTransportCC=false;DispatchQueue.main.async{pickSubtitleFile()}}
+                    transportPopoverRow("Subtitle appearance"){showTransportCC=false;showSubtitles=true}
+                    Divider()
+                    transportPopoverRow("Off"){state.disableSubtitles();showTransportCC=false}
+                }.padding(8).frame(width:220)
+            }
     }
     private func ccColor(_ hex:String)->Color{
         let v=UInt32(hex,radix:16) ?? 0
@@ -2630,18 +2703,18 @@ struct PlayerView: View {
                 Text("-"+time(max(0,state.duration-state.elapsed))).monospacedDigit()
             }.font(.caption).foregroundStyle(.white)
             HStack(spacing:6){
-                icon("backward.end.fill","Previous",action:state.previous)
-                icon(state.playing ? "pause.fill":"play.fill","Play / Pause",action:state.toggle)
-                icon("stop.fill","Stop",action:state.stop)
-                icon("forward.end.fill","Next",action:state.next)
-                icon(state.repeatMode == .one ? "repeat.1":"repeat",state.repeatMode.label,action:state.cycleRepeat).foregroundStyle(state.repeatMode == .off ? Color.secondary:accent)
+                transportIcon("backward.end.fill","Previous",action:state.previous)
+                transportIcon(state.playing ? "pause.fill":"play.fill","Play / Pause",action:state.toggle)
+                transportIcon("stop.fill","Stop",action:state.stop)
+                transportIcon("forward.end.fill","Next",action:state.next)
+                transportIcon(state.repeatMode == .one ? "repeat.1":"repeat",state.repeatMode.label,action:state.cycleRepeat).foregroundStyle(state.repeatMode == .off ? Color.secondary:accent)
                 Text(trackName).font(.caption.weight(.medium)).lineLimit(1)
                 Spacer(minLength:8)
-                icon(state.volume==0 ? "speaker.slash":"speaker.wave.2","Mute"){state.volume=state.volume==0 ? 0.8:0}
+                transportIcon(state.volume==0 ? "speaker.slash":"speaker.wave.2","Mute"){state.volume=state.volume==0 ? 0.8:0}
                 Slider(value:$state.volume,in:0...1).frame(width:90).tint(accent)
                 videoSizingMenu(fullscreen:true)
-                if state.current?.kind == .video{subtitleCCMenu}
-                icon("arrow.down.right.and.arrow.up.left","Exit video fullscreen",action:leaveVideoFullscreen)
+                if state.current?.kind == .video{subtitleCCMenu(fullscreen:true)}
+                transportIcon("arrow.down.right.and.arrow.up.left","Exit video fullscreen",action:leaveVideoFullscreen)
             }.foregroundStyle(.white)
         }.padding(12)
         .background(Color.black.opacity(0.78),in:RoundedRectangle(cornerRadius:14))
@@ -2674,12 +2747,12 @@ struct PlayerView: View {
     private func maybeAutoPiP(){
         guard autoPiP,isVideo,state.playing,!pipActive,!contentFullscreen,Date().timeIntervalSince(pipClosedAt)>1.5,
               let window=playerHostWindow,window.attachedSheet==nil,NSApp.modalWindow==nil,
-              !showVideoSizing,!showMetadata,!showSubtitles,!showURL,!showFolders,!showStreamSources,!showListEditor else{return}
+              !showTransportCC,!showTransportOptions,!showVideoSizing,!showMetadata,!showSubtitles,!showURL,!showFolders,!showStreamSources,!showListEditor else{return}
         // A menu or sheet can temporarily resign key without switching apps.
         DispatchQueue.main.asyncAfter(deadline:.now()+0.25){
             guard autoPiP,isVideo,state.playing,!pipActive,!contentFullscreen,Date().timeIntervalSince(pipClosedAt)>1.5,
                   window.attachedSheet==nil,NSApp.modalWindow==nil,
-                  !showVideoSizing,!showMetadata,!showSubtitles,!showURL,!showFolders,!showStreamSources,!showListEditor,
+                  !showTransportCC,!showTransportOptions,!showVideoSizing,!showMetadata,!showSubtitles,!showURL,!showFolders,!showStreamSources,!showListEditor,
                   !NSApp.isActive || (!window.isKeyWindow && NSApp.keyWindow != nil && NSApp.keyWindow?.sheetParent==nil) else{return}
             enterPiP(automatic:true)
         }
@@ -2695,7 +2768,7 @@ struct PlayerView: View {
         if pipActive{pipController.close()}
         let candidate=playerHostWindow ?? NSApp.mainWindow ?? NSApp.keyWindow
         guard let window=candidate?.sheetParent ?? candidate,window.attachedSheet==nil else{return}
-        showVideoSizing=false
+        showVideoSizing=false;showTransportCC=false;showTransportOptions=false
         expandedPlayer=true;videoFullscreen=true;fullscreenControls=true;fullscreenHover=false;fullscreenIdle.last=ProcessInfo.processInfo.systemUptime
         videoFullscreenWindow=window;videoFullscreenFallback=false
         ownsVideoFullscreen = !window.styleMask.contains(.fullScreen)
@@ -2716,7 +2789,7 @@ struct PlayerView: View {
         }
     }
     private func leaveVideoFullscreen(){
-        showVideoSizing=false;videoFullscreen=false;fullscreenHover=false;videoFullscreenRequest=UUID()
+        showVideoSizing=false;showTransportCC=false;showTransportOptions=false;videoFullscreen=false;fullscreenHover=false;videoFullscreenRequest=UUID()
         if ownsVideoFullscreen,let window=videoFullscreenWindow{
             if window.styleMask.contains(.fullScreen){window.toggleFullScreen(nil)}
             else if videoFullscreenFallback{videoFullscreenSnapshot?.restore()}
@@ -2748,7 +2821,7 @@ struct PlayerView: View {
             while !Task.isCancelled{
                 let point=NSEvent.mouseLocation
                 if point != fullscreenIdle.mouse{fullscreenIdle.mouse=point;wakeFullscreen()}
-                if fullscreenHover || showSubtitles || showVideoSizing || !state.playing{wakeFullscreen()}
+                if fullscreenHover || showSubtitles || showVideoSizing || showTransportCC || !state.playing{wakeFullscreen()}
                 else if fullscreenControls && ProcessInfo.processInfo.systemUptime-fullscreenIdle.last>=2.5{fullscreenControls=false}
                 try? await Task.sleep(nanoseconds:100_000_000)
             }
@@ -2984,8 +3057,8 @@ struct PlayerView: View {
     private func closePhotoMusicPicker(){showPhotoMusicPicker=false;wakePhotoControls()}
     @ViewBuilder private var photoMusicMenu:some View{
         if state.photoMusic==nil{
-            Button(action:openPhotoMusicPicker){Image(systemName:"music.note.list").foregroundStyle(Color.secondary)}
-                .buttonStyle(.bordered).help(I18n.text("Choose background music…"))
+            Button(action:openPhotoMusicPicker){transportSymbol("music.note.list").foregroundStyle(Color.secondary)}
+                .buttonStyle(OMPPressFadeStyle()).help(I18n.text("Choose background music…"))
         }else{
         Menu{
             Button(I18n.text("Choose background music…"),action:openPhotoMusicPicker)
@@ -2997,27 +3070,27 @@ struct PlayerView: View {
                 Button(I18n.text("Next song")){state.nextPhotoMusic()}
                 Button(I18n.text("Stop music"),action:state.stopPhotoMusic)
             }
-        }label:{Image(systemName:state.photoMusicPlaying ? "music.note" : "music.note.list").foregroundStyle(state.photoMusicPlaying ? accent:Color.secondary)}
-        .help(I18n.text("Background music"))
+        }label:{transportSymbol(state.photoMusicPlaying ? "music.note" : "music.note.list").foregroundStyle(state.photoMusicPlaying ? accent:Color.secondary)}
+        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help(I18n.text("Background music"))
         }
     }
     private var photoFullscreenToolbar:some View{
         HStack(spacing:6){
-            icon("backward.end.fill","Previous"){wakePhotoControls();state.previous()}
-            icon(state.slideshowRunning ? "stop.fill":"play.fill",state.slideshowRunning ? "Stop slideshow":"Slideshow"){wakePhotoControls();slideshowAction()}
-            icon("forward.end.fill","Next"){wakePhotoControls();state.next()}
+            transportIcon("backward.end.fill","Previous"){wakePhotoControls();state.previous()}
+            transportIcon(state.slideshowRunning ? "stop.fill":"play.fill",state.slideshowRunning ? "Stop slideshow":"Slideshow"){wakePhotoControls();slideshowAction()}
+            transportIcon("forward.end.fill","Next"){wakePhotoControls();state.next()}
             if state.slideshowRunning{
                 Text(photoPositionLabel).font(.caption.monospacedDigit()).lineLimit(1)
-                icon("rectangle.split.2x1","Pair portrait photos"){wakePhotoControls();slideshowPairPortraits.toggle()}.foregroundStyle(slideshowPairPortraits ? accent:Color.secondary)
+                transportIcon("rectangle.split.2x1","Pair portrait photos"){wakePhotoControls();slideshowPairPortraits.toggle()}.foregroundStyle(slideshowPairPortraits ? accent:Color.secondary)
             }
             Spacer(minLength:8)
             if let song=state.photoMusic{
                 Text(state.songDisplay(song)).font(.caption).lineLimit(1)
-                icon(state.photoMusicPlaying ? "pause.fill":"play.fill","Background music",action:state.togglePhotoMusic)
+                transportIcon(state.photoMusicPlaying ? "pause.fill":"play.fill","Background music",action:state.togglePhotoMusic)
             }
             photoMusicMenu
             Slider(value:$state.volume,in:0...1).frame(width:85).tint(accent)
-            icon("arrow.down.right.and.arrow.up.left","Exit fullscreen",action:leavePhotoFullscreen)
+            transportIcon("arrow.down.right.and.arrow.up.left","Exit fullscreen",action:leavePhotoFullscreen)
         }.foregroundStyle(.white)
         .padding(12)
         .background(Color.black.opacity(0.78),in:RoundedRectangle(cornerRadius:14))
@@ -3347,8 +3420,8 @@ struct PlayerView: View {
         }else if state.current != nil { state.toggle() }
     }
     private func routeKey(_ event:NSEvent)->Bool {
-        if showVideoSizing{
-            if event.keyCode==53{showVideoSizing=false;return true}
+        if showVideoSizing || showTransportCC || showTransportOptions{
+            if event.keyCode==53{showVideoSizing=false;showTransportCC=false;showTransportOptions=false;return true}
             return false
         }
         if showPhotoMusicPicker{
@@ -4008,21 +4081,21 @@ struct PlayerView: View {
             HStack(spacing:9){
                 artwork(48)
                 VStack(alignment:.leading,spacing:4){Text(trackName).font(.system(size:12,weight:.semibold)).lineLimit(1);Text(state.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)}
-                if let item=state.current{icon(state.favorites.contains(item.id) ? "heart.fill":"heart","Favorites"){state.toggleFavorite(item)}}
+                if let item=state.current{transportIcon(state.favorites.contains(item.id) ? "heart.fill":"heart","Favorites"){state.toggleFavorite(item)}}
             }.frame(minWidth:120,idealWidth:180,maxWidth:210,alignment:.leading)
             VStack(spacing:4){
                 HStack(spacing:5){
-                    icon("shuffle",state.shuffle ? "Shuffle on":"Shuffle off"){state.shuffle.toggle()}.foregroundStyle(state.shuffle ? accent:Color.secondary)
-                    icon("backward.end.fill","Previous",action:state.previous)
+                    transportIcon("shuffle",state.shuffle ? "Shuffle on":"Shuffle off"){state.shuffle.toggle()}.foregroundStyle(state.shuffle ? accent:Color.secondary)
+                    transportIcon("backward.end.fill","Previous",action:state.previous)
                     Button(action:{if state.current?.kind == .photos{slideshowAction()}else{state.toggle()}}){Image(systemName:state.slideshowRunning ? "stop.fill":state.playing ? "pause.fill":"play.fill").font(.system(size:20,weight:.semibold)).foregroundStyle(.white).frame(width:48,height:48).background(LinearGradient(colors:[accent,accent.opacity(0.55)],startPoint:.top,endPoint:.bottom),in:Circle()).contentShape(Rectangle())}.buttonStyle(OMPPressFadeStyle()).help(I18n.text("Play / Pause"))
-                    icon("forward.end.fill","Next",action:state.next)
-                    icon(state.repeatMode == .one ? "repeat.1":"repeat",state.repeatMode.label,action:state.cycleRepeat).foregroundStyle(state.repeatMode == .off ? Color.secondary:accent)
+                    transportIcon("forward.end.fill","Next",action:state.next)
+                    transportIcon(state.repeatMode == .one ? "repeat.1":"repeat",state.repeatMode.label,action:state.cycleRepeat).foregroundStyle(state.repeatMode == .off ? Color.secondary:accent)
                 }
                 Group{
                     if state.current?.kind == .photos{
                         HStack(spacing:5){
                             if let song=state.photoMusic{
-                                icon(state.photoMusicPlaying ? "pause.fill":"play.fill","Background music",action:state.togglePhotoMusic).frame(height:20)
+                                transportIcon(state.photoMusicPlaying ? "pause.fill":"play.fill","Background music",action:state.togglePhotoMusic).frame(height:20)
                                 Text(state.songDisplay(song)).lineLimit(1)
                                 Slider(value:Binding(get:{min(state.photoMusicElapsed,max(1,state.photoMusicDuration))},set:{state.seekPhotoMusic($0)}),in:0...max(1,state.photoMusicDuration)).tint(accent).disabled(state.photoMusicDuration<=0)
                             }else{Spacer(minLength:0)}
@@ -4040,37 +4113,40 @@ struct PlayerView: View {
             VStack(spacing:4){
                 HStack(spacing:2){
                     if state.current?.kind == .photos{
-                        icon(state.slideshowRunning ? "stop.fill":"play.rectangle",state.slideshowRunning ? "Stop slideshow":"Slideshow",action:slideshowAction)
+                        transportIcon(state.slideshowRunning ? "stop.fill":"play.rectangle",state.slideshowRunning ? "Stop slideshow":"Slideshow",action:slideshowAction)
                         photoMusicMenu
                     }
                     if isVideo{
-                        if state.current?.kind == .video{subtitleCCMenu}
+                        if state.current?.kind == .video{subtitleCCMenu()}
                         videoSizingMenu()
                         transportIcon(pipActive ? "pip.exit":"pip.enter","Picture in picture",action:togglePiP).foregroundStyle(pipActive ? accent:Color.primary)
                     }
-                    Menu {
-                        Button(I18n.text("Stop"),action:state.stop)
-                        Toggle(I18n.text("Always on top"),isOn:$alwaysOnTop)
-                        if isVideo{
-                            Button(I18n.text(pipActive ? "Return to player":"Picture in picture"),action:togglePiP)
-                            Toggle(I18n.text("Auto picture in picture"),isOn:$autoPiP)
+                    transportIcon("ellipsis.circle","Options"){showTransportOptions.toggle()}
+                        .popover(isPresented:$showTransportOptions,arrowEdge:.bottom){
+                            VStack(alignment:.leading,spacing:5){
+                                transportPopoverRow("Stop"){showTransportOptions=false;state.stop()}
+                                Toggle(I18n.text("Always on top"),isOn:$alwaysOnTop)
+                                if isVideo{
+                                    transportPopoverRow(pipActive ? "Return to player":"Picture in picture"){showTransportOptions=false;togglePiP()}
+                                    Toggle(I18n.text("Auto picture in picture"),isOn:$autoPiP)
+                                }
+                                if let item=state.current,LibraryTools.canPinStartupVideo(item){
+                                    Toggle(I18n.text("Play this video at startup"),isOn:Binding(get:{state.startupVideo?.id==item.id},set:{enabled in state.setStartupVideo(enabled ? item:nil)}))
+                                }
+                                if state.current?.kind == .photos{
+                                    Toggle(I18n.text("Pair portrait photos"),isOn:$slideshowPairPortraits)
+                                }
+                                Divider()
+                                if state.current?.kind == .music{transportPopoverRow("Lyrics"){showTransportOptions=false;showLyrics.toggle()}}
+                                if state.current?.kind == .video{transportPopoverRow("Subtitles"){showTransportOptions=false;showSubtitles=true}}
+                                Picker(I18n.text("Speed"),selection:$state.speed){ForEach([Float(0.5),0.75,1,1.25,1.5,2],id:\.self){Text(String(format:"%g×",$0)).tag($0)}}
+                                transportPopoverRow("Audio output settings"){showTransportOptions=false;if let url=URL(string:"x-apple.systempreferences:com.apple.Sound-Settings.extension"){NSWorkspace.shared.open(url)}}
+                            }.padding(12).frame(width:260)
                         }
-                        if let item=state.current,LibraryTools.canPinStartupVideo(item){
-                            Toggle(I18n.text("Play this video at startup"),isOn:Binding(get:{state.startupVideo?.id==item.id},set:{enabled in state.setStartupVideo(enabled ? item:nil)}))
-                        }
-                        if state.current?.kind == .photos{
-                            Button(I18n.text("Pair portrait photos")){slideshowPairPortraits.toggle()}
-                        }
-                        Button(I18n.text("Lyrics")){showLyrics.toggle()}.disabled(state.current?.kind != .music)
-                        Button(I18n.text("Subtitles")){showSubtitles=true}.disabled(state.current?.kind != .video)
-                        Picker(I18n.text("Speed"),selection:$state.speed){ForEach([Float(0.5),0.75,1,1.25,1.5,2],id:\.self){Text(String(format:"%g×",$0)).tag($0)}}
-                        Button(I18n.text("Audio output settings")){if let url=URL(string:"x-apple.systempreferences:com.apple.Sound-Settings.extension"){NSWorkspace.shared.open(url)}}
-                    }label:{transportSymbol("ellipsis.circle")}
-                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                     if state.current != nil{transportIcon(expandedPlayer ? "rectangle.split.1x2":"rectangle",expandedPlayer ? "Show media list":"Expand player"){expandedPlayer.toggle()}}
                     transportIcon("arrow.up.left.and.arrow.down.right",isVideo ? "Video fullscreen":"Fullscreen"){if isVideo{toggleVideoFullscreen()}else if state.current?.kind == .photos{togglePhotoFullscreen()}else{NSApp.keyWindow?.toggleFullScreen(nil)}}
                 }
-                HStack(spacing:3){icon(state.volume==0 ? "speaker.slash":"speaker.wave.2","Mute"){state.volume=state.volume==0 ? 0.8:0};Slider(value:$state.volume,in:0...1).tint(accent)}
+                HStack(spacing:3){transportIcon(state.volume==0 ? "speaker.slash":"speaker.wave.2","Mute"){state.volume=state.volume==0 ? 0.8:0};Slider(value:$state.volume,in:0...1).tint(accent)}
             }.frame(width:state.current?.kind == .photos ? 205:(isVideo ? 226:112))
         }.padding(.horizontal,12).padding(.vertical,8).ompLayoutProbe("transportContent")
             .background(panel.opacity(0.87),in:RoundedRectangle(cornerRadius:14))
