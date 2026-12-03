@@ -213,6 +213,7 @@ struct OMPQuarterTurnSnap{
     }
 }
 struct OMPViewportTransform:Equatable{
+    static let maximumZoom=10.0
     var zoom=1.0
     var degrees=0.0
     var x=0.0
@@ -238,7 +239,7 @@ struct OMPViewportTransform:Equatable{
         let before=zoom
         // Slightly amplify small native pinch increments without changing large gestures.
         let gain=1+0.35*max(0,1-abs(delta))
-        zoom=max(1,min(8,zoom*max(0.1,1+delta*gain)))
+        zoom=max(1,min(Self.maximumZoom,zoom*max(0.1,1+delta*gain)))
         let ratio=zoom/before
         x=anchorX+(x-anchorX)*ratio;y=anchorY+(y-anchorY)*ratio
         if zoom==1{x=0;y=0}
