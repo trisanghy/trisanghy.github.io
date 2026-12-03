@@ -36,6 +36,16 @@ import Foundation
     for ext in ["flac","alac","wav","aiff","ape","wv","tta","tak","aifc","caf","w64","dsf","dff","thd","oga"] {
         precondition(MediaKind.classify(root.appendingPathComponent("lossless."+ext)) == .music)
     }
+    let hls=root.appendingPathComponent("live.m3u8")
+    let list=root.appendingPathComponent("channels.m3u8")
+    let manifest="#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6,\nsegment.ts"
+    try Data(manifest.utf8).write(to:hls)
+    try Data("#EXTM3U\n#EXTINF:-1,Channel\nhttps://example.com/live.m3u8".utf8).write(to:list)
+    let classified=LibraryTools.scan([root])
+    precondition(classified.first{$0.url==hls}?.kind == .streams)
+    precondition(classified.first{$0.url==list}?.kind == .playlists)
+    precondition(LibraryTools.parse(manifest,base:hls).isEmpty)
+    print("Library: HLS/playlist classification regression checks passed")
     print("Library: recursive exclusion regression checks passed")
  }
 }

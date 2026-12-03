@@ -48,6 +48,7 @@ static class Program {
    if(filtered.Count!=5||filtered.Any(e=>e.Uri.LocalPath.StartsWith(blocked+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase))||!filtered.Any(e=>e.Uri.LocalPath.StartsWith(sibling+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase)))throw new Exception("Recursive exclusion");
    if(Library.Scan(new[]{root},new[]{root}).Count!=0)throw new Exception("Hidden root");
    foreach(var ext in new[]{"flac","alac","wav","aiff","ape","wv","tta","tak","aifc","caf","w64","dsf","dff","thd","oga"})if(Entry.KindOf(new Uri(Path.Combine(root,"lossless."+ext)))!="Music")throw new Exception("Lossless classification: "+ext);
+   var hlsFile=Path.Combine(root,"live.m3u8");var listFile=Path.Combine(root,"channels.m3u8");var manifest="#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6,\nsegment.ts";File.WriteAllText(hlsFile,manifest);File.WriteAllText(listFile,"#EXTM3U\n#EXTINF:-1,Channel\nhttps://example.com/live.m3u8");var classified=Library.Scan(new[]{root});if(classified.First(x=>x.Uri.LocalPath==hlsFile).Kind!="IPTV / Streams"||classified.First(x=>x.Uri.LocalPath==listFile).Kind!="Playlists"||Library.Parse(manifest,new Uri(hlsFile)).Count!=0)throw new Exception("HLS/playlist classification");
    Console.WriteLine("Windows library regression PASS");
   }finally{Directory.Delete(root,true);}
  }
@@ -373,7 +374,7 @@ sealed class MainWindow:Window {
  }
  void Enqueue(IEnumerable<Entry> items){foreach(var e in items)if(!queue.Any(x=>x.Location==e.Location))queue.Add(e);Render();}
  void OpenFiles(){var p=new OpenFileDialog{Multiselect=true,Filter=I18n.T("All media")+"|*.*"};if(p.ShowDialog()==true)_=AddFiles(p.FileNames);}
- async Task AddFiles(string[] paths){var result=new List<Entry>();try{foreach(var path in paths){var u=new Uri(Path.GetFullPath(path));if(Entry.KindOf(u)=="Playlists"){if(new FileInfo(path).Length>25*1024*1024)throw new InvalidDataException("Playlist too large");var text=await File.ReadAllTextAsync(path);if(Library.Hls(text))result.Add(Entry.From(u));else result.AddRange(Library.Parse(text,u));}else result.Add(Entry.From(u));}Enqueue(result);if(result.Count>0){SetPlaybackList(result,result[0]);Play(result[0]);}}catch(Exception e){status.Text=e.Message;}}
+ async Task AddFiles(string[] paths){var result=new List<Entry>();try{foreach(var path in paths){var u=new Uri(Path.GetFullPath(path));if(Entry.KindOf(u)=="Playlists"){if(new FileInfo(path).Length>25*1024*1024)throw new InvalidDataException("Playlist too large");var text=await File.ReadAllTextAsync(path);if(Library.Hls(text))result.Add(Entry.From(u) with{Kind="IPTV / Streams"});else result.AddRange(Library.Parse(text,u));}else result.Add(Entry.From(u));}Enqueue(result);if(result.Count>0){SetPlaybackList(result,result[0]);Play(result[0]);}}catch(Exception e){status.Text=e.Message;}}
  async Task Select(Entry e){if(e.Kind=="Playlists"&&e.Uri.IsFile){await AddFiles(new[]{e.Uri.LocalPath});return;}SetPlaybackList(entries.Items.OfType<ListBoxItem>().Select(x=>x.Tag).OfType<Entry>(),e);Enqueue(new[]{e});Play(e);}
  async void OpenUrl(){var box=new TextBox{MinWidth=420};if(!Dialog("Open URL / M3U",box))return;if(!Uri.TryCreate(box.Text.Trim(),UriKind.Absolute,out var u)||!Library.Network(u)){status.Text=I18n.T("Invalid stream URL");return;}try{if(new[]{".m3u",".m3u8"}.Contains(Path.GetExtension(u.AbsolutePath),StringComparer.OrdinalIgnoreCase)&&u.Scheme=="https"){var bytes=await Providers.Bytes(u.AbsoluteUri,CancellationToken.None,cap:25*1024*1024);var text=Encoding.UTF8.GetString(bytes);if(!Library.Hls(text)){Enqueue(Library.Parse(text,u));ChangeSection("IPTV / Streams");return;}}await Select(Entry.From(u));}catch(Exception e){status.Text=e.Message;}}
  void Play(Entry e){CancelTrackTransition();PlayNow(e);}
@@ -560,7 +561,7 @@ sealed class MainWindow:Window {
 static class LibraryDiskIndex {
  public record Fact(long Size,DateTime Modified);
  public record Snapshot(string[] Roots,string[] Excluded,List<Entry> Entries,Dictionary<string,Fact> Facts);
- static string FileName=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"OpenMediaPlayer","library-index-v1.json");
+ static string FileName=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"OpenMediaPlayer","library-index-v2.json");
  public static Fact ReadFact(Entry e){try{var info=new FileInfo(e.Uri.LocalPath);return new(info.Length,info.LastWriteTimeUtc);}catch{return new(0,DateTime.MinValue);}}
  public static Snapshot? Load(string[] roots,string[] excluded){try{var p=FileName;if(new FileInfo(p).Length>32*1024*1024)return null;var s=JsonSerializer.Deserialize<Snapshot>(File.ReadAllText(p));return s!=null&&s.Roots.SequenceEqual(roots.OrderBy(x=>x))&&s.Excluded.SequenceEqual(excluded.OrderBy(x=>x))&&s.Entries.Count<=30000?s:null;}catch{return null;}}
  public static void Save(Snapshot s){try{var p=FileName;Directory.CreateDirectory(Path.GetDirectoryName(p)!);var tmp=p+"."+Guid.NewGuid().ToString("N");try{File.WriteAllText(tmp,JsonSerializer.Serialize(s));File.Move(tmp,p,true);}finally{if(File.Exists(tmp))File.Delete(tmp);}}catch{}}

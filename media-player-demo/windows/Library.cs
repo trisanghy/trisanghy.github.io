@@ -7,6 +7,11 @@ record Entry(string Location,string Title,string Kind,string Group="") {
  public Uri Uri => new(Location);
  public string Name => string.IsNullOrWhiteSpace(Title) ? (Uri.IsFile?Path.GetFileName(Uri.LocalPath):Uri.Host) : Title;
  public static Entry From(Uri u,string title="",string group="") => new(u.AbsoluteUri,title,KindOf(u),group);
+ public static Entry Local(Uri u){
+  var e=From(u);
+  if(e.Kind=="Playlists"&&u.IsFile){try{if(new FileInfo(u.LocalPath).Length<=25*1024*1024&&Library.Hls(File.ReadAllText(u.LocalPath)))return e with{Kind="IPTV / Streams"};}catch{}}
+  return e;
+ }
  public static string KindOf(Uri u) {
   if(!u.IsFile)return "IPTV / Streams";
   return Path.GetExtension(u.LocalPath).ToLowerInvariant() switch {
@@ -28,6 +33,7 @@ static class Library {
  public static bool Network(Uri u)=>new[]{"http","https","rtsp","rtmp","rtmps"}.Contains(u.Scheme)&&!string.IsNullOrEmpty(u.Host)&&string.IsNullOrEmpty(u.UserInfo);
  public static bool Hls(string text)=>text.Split('\n').Any(x=>x.Trim().StartsWith("#EXT-X-",StringComparison.OrdinalIgnoreCase));
  public static List<Entry> Parse(string text,Uri origin) {
+  if(Hls(text))return new();
   var result=new List<Entry>();var seen=new HashSet<string>();string title="",group="";
   foreach(var line in text.Split('\n')){
    var s=line.Trim().TrimStart('\uFEFF');if(s.StartsWith("#EXTINF:",StringComparison.OrdinalIgnoreCase)){
@@ -46,7 +52,7 @@ static class Library {
   var hidden=(excluding??Array.Empty<string>()).Select(Path.GetFullPath).ToArray();
   bool Hidden(string path)=>hidden.Any(root=>path.Equals(root,StringComparison.OrdinalIgnoreCase)||path.StartsWith(Path.TrimEndingDirectorySeparator(root)+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase));
   var todo=new Stack<string>(folders);var visited=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-  while(todo.Count>0){try{var root=Path.GetFullPath(todo.Pop());if(Hidden(root)||!visited.Add(root))continue;foreach(var child in Directory.EnumerateDirectories(root,"*",opts))if(!Hidden(child))todo.Push(child);foreach(var f in Directory.EnumerateFiles(root,"*",opts)){if(result.Count>=30000)return result;var e=Entry.From(new Uri(Path.GetFullPath(f)));if(e.Kind!="Other"&&seen.Add(e.Location))result.Add(e);}}catch(IOException){}catch(UnauthorizedAccessException){}}
+  while(todo.Count>0){try{var root=Path.GetFullPath(todo.Pop());if(Hidden(root)||!visited.Add(root))continue;foreach(var child in Directory.EnumerateDirectories(root,"*",opts))if(!Hidden(child))todo.Push(child);foreach(var f in Directory.EnumerateFiles(root,"*",opts)){if(result.Count>=30000)return result;var e=Entry.Local(new Uri(Path.GetFullPath(f)));if(e.Kind!="Other"&&seen.Add(e.Location))result.Add(e);}}catch(IOException){}catch(UnauthorizedAccessException){}}
   return result.OrderBy(x=>x.Name,StringComparer.CurrentCultureIgnoreCase).ToList();
  }
  public static string[] Sidecars(Uri u,params string[] extensions){

@@ -31,3 +31,5 @@ Do not count implementation as verified parity. Each change must update both pla
 | Video fullscreen overlay | full video canvas with floating transport, seek, volume, sizing, subtitles and exit; idle hide 2.5s, fade 180ms | native VideoView.Content overlay, same idle hide and controls | based on Rust Lab renderer/index.html and player-ux.css/js at 87b8399; native validation pending |
 
 | Persistent library index | atomic local JSON index keyed by scan roots and hidden folders, file size/date facts, hashed per-file thumbnail records and idle sequential prewarming | same local indexed snapshot and disk thumbnail cache, bounded incremental RAM eviction | invalidation by file size/modification date; 512 MiB thumbnail disk budget and expiration; no cloud DB; native validation pending |
+
+| Playlist / IPTV-HLS separation | one-line sidebar labels, local HLS detected from manifest at scan/import, no segment expansion | same manifest classification and compact labels | library index v2 invalidates prior classification cache; regression fixtures added; native playback verification pending |

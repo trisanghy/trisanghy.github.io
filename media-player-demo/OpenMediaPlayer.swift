@@ -221,7 +221,7 @@ private struct OMPLibrarySnapshot:Codable,Equatable {
     let excluded:[String]
     let entries:[MediaEntry]
     let facts:[String:OMPCachedFile]
-    static var file:URL{FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("OpenMediaPlayer/LibraryIndex-v1.json")}
+    static var file:URL{FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("OpenMediaPlayer/LibraryIndex-v2.json")}
     static func read(roots:[String],excluded:Set<String>)->Self?{
         guard let data=try? Data(contentsOf:file),data.count<32*1024*1024,
               let value=try? JSONDecoder().decode(Self.self,from:data),
@@ -744,7 +744,7 @@ final class PlayerState: ObservableObject {
             if url.isFileURL && MediaKind.classify(url) == .playlists {
                 do {
                     let text = try LibraryTools.readLocalPlaylist(url)
-                    if LibraryTools.isHLS(text) { added.append(MediaEntry(url:url,title:url.lastPathComponent)) }
+                    if LibraryTools.isHLS(text) { added.append(MediaEntry(url:url,title:url.lastPathComponent,kindOverride:.streams)) }
                     else { added.append(contentsOf:LibraryTools.parse(text,base:url)) }
                 } catch { status = "Cannot read playlist: " + error.localizedDescription }
             } else { added.append(MediaEntry(url:url)) }
@@ -1856,6 +1856,7 @@ struct PlayerView: View {
     func nav(_ value:String,_ label:String,_ symbol:String)->some View {
         Button { changeSection(value) } label: {
             Label(I18n.text(label),systemImage:symbol)
+                .lineLimit(1)
                 .padding(.horizontal,8).frame(maxWidth:.infinity,minHeight:36,alignment:.leading)
                 .background(section==value ? accent.opacity(0.19):(hoveredNav==value ? accent.opacity(0.09):Color.clear),in:RoundedRectangle(cornerRadius:8))
                 .animation(reduceMotion ? nil:.easeOut(duration:0.16),value:section==value)

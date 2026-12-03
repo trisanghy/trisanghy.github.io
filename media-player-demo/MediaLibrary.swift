@@ -24,7 +24,8 @@ struct MediaEntry: Identifiable, Equatable, Codable {
     let url: URL
     var title: String? = nil
     var group: String? = nil
-    var kind: MediaKind { MediaKind.classify(url) ?? .video }
+    var kindOverride: MediaKind? = nil
+    var kind: MediaKind { kindOverride ?? MediaKind.classify(url) ?? .video }
     var name: String { title.flatMap{$0.isEmpty ? nil : $0} ?? (url.lastPathComponent.isEmpty ? (url.host ?? "Media") : url.lastPathComponent) }
 }
 enum LibraryTools {
@@ -40,6 +41,14 @@ enum LibraryTools {
         seconds.isFinite && duration.isFinite && seconds >= 5 && duration > 15 && seconds < duration - 8
     }
 
+    // Inspect manifests during scanning/import, never while drawing a card.
+    static func localEntry(_ url:URL)->MediaEntry {
+        if MediaKind.classify(url) == .playlists,
+           let text=try? readLocalPlaylist(url),isHLS(text){
+            return MediaEntry(url:url,kindOverride:.streams)
+        }
+        return MediaEntry(url:url)
+    }
     static let maximum = 30000
     static func scan(_ folders: [URL], limit: Int = maximum,excluding:Set<String> = []) -> [MediaEntry] {
         var seen = Set<String>(); var result: [MediaEntry] = []
@@ -55,7 +64,7 @@ enum LibraryTools {
                 if values.isSymbolicLink == true { it.skipDescendants(); continue }
                 guard values.isRegularFile == true, MediaKind.classify(url) != nil else { continue }
                 let normalized = url.standardizedFileURL
-                if seen.insert(normalized.path).inserted { result.append(MediaEntry(url:normalized)) }
+                if seen.insert(normalized.path).inserted { result.append(localEntry(normalized)) }
             }
         }
         return result.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
@@ -65,6 +74,7 @@ enum LibraryTools {
     }
     static func isHLS(_ text: String) -> Bool { text.components(separatedBy:.newlines).contains { $0.trimmingCharacters(in:.whitespaces).uppercased().hasPrefix("#EXT-X-") } }
     static func parse(_ text: String, base: URL, limit: Int = maximum) -> [MediaEntry] {
+        guard !isHLS(text) else{return []}
         var result: [MediaEntry] = []; var seen = Set<String>(); var title: String?; var group: String?
         for line in text.components(separatedBy:.newlines) {
             let raw = line.trimmingCharacters(in:.whitespacesAndNewlines).trimmingCharacters(in:CharacterSet(charactersIn:"\u{feff}"))
