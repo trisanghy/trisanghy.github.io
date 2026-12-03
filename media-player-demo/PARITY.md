@@ -27,3 +27,5 @@ Do not count implementation as verified parity. Each change must update both pla
 | Lyric scroll smoothness | stable non-lazy lyric layout, equatable playback-clock boundary, 620 ms easing, reduced-motion support | compositor-frame-driven pixel scroll, manual wheel cancels active animation | no redundant library rebuild on unchanged scans; visual performance validation pending |
 
 | Animation performance pass | cached library filtering, fewer playback publications, three concurrent thumbnail jobs, opacity transition instead of 3D flip, CI-only layout probes | lightweight opacity transitions, delayed thumbnail work, avoid redundant VLC volume changes | native frame-rate and interaction verification pending |
+
+| Video fullscreen overlay | full video canvas with floating transport, seek, volume, sizing, subtitles and exit; idle hide 2.5s, fade 180ms | native VideoView.Content overlay, same idle hide and controls | based on Rust Lab renderer/index.html and player-ux.css/js at 87b8399; native validation pending |

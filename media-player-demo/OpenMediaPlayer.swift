@@ -1161,6 +1161,7 @@ private final class OMPFileFacts {
     var sizes:[String:Int64]=[:]
     var dates:[String:Date]=[:]
 }
+private final class OMPFullscreenIdle{var last=0.0;var mouse=NSPoint(x:-1,y:-1)}
 struct PlayerView: View {
     @OMPState private var fileFacts=OMPFileFacts()
     @ObservedObject var state: PlayerState
@@ -1172,42 +1173,104 @@ struct PlayerView: View {
     @AppStorage("media.videoSizing") private var videoSizing="fit"
     @OMPState private var videoFullscreen=false
     @OMPState private var ownsVideoFullscreen=false
+    @OMPState private var fullscreenControls=true
+    @OMPState private var fullscreenHover=false
+    @OMPState private var fullscreenIdle=OMPFullscreenIdle()
+    private func wakeFullscreen(){
+        guard videoFullscreen else{return}
+        fullscreenIdle.last=ProcessInfo.processInfo.systemUptime
+        if !fullscreenControls{fullscreenControls=true}
+    }
+    private var fullscreenToolbar:some View{
+        VStack(spacing:7){
+            HStack(spacing:8){
+                Text(time(state.elapsed)).monospacedDigit()
+                Slider(value:Binding(get:{min(state.elapsed,max(1,state.duration))},set:{wakeFullscreen();state.seek($0)}),in:0...max(1,state.duration)).tint(accent).disabled(!state.canSeek)
+                Text("-"+time(max(0,state.duration-state.elapsed))).monospacedDigit()
+            }.font(.caption).foregroundStyle(.white)
+            HStack(spacing:6){
+                icon("backward.end.fill","Previous",action:state.previous)
+                icon(state.playing ? "pause.fill":"play.fill","Play / Pause",action:state.toggle)
+                icon("stop.fill","Stop",action:state.stop)
+                icon("forward.end.fill","Next",action:state.next)
+                Text(trackName).font(.caption.weight(.medium)).lineLimit(1)
+                Spacer(minLength:8)
+                icon(state.volume==0 ? "speaker.slash":"speaker.wave.2","Mute"){state.volume=state.volume==0 ? 0.8:0}
+                Slider(value:$state.volume,in:0...1).frame(width:90).tint(accent)
+                Menu{
+                    Button(I18n.text("Fit video")){videoSizing="fit"}
+                    Button(I18n.text("Fill video")){videoSizing="fill"}
+                    Button(I18n.text("Stretch video")){videoSizing="stretch"}
+                }label:{Image(systemName:"aspectratio").frame(width:30,height:30)}.help(I18n.text("Video sizing"))
+                if state.current?.kind == .video{
+                    Menu{
+                        Button(I18n.text("Subtitles")){showSubtitles=true}
+                        Button(I18n.text("Import subtitles"),action:pickSubtitleFile)
+                    }label:{Image(systemName:"captions.bubble").frame(width:30,height:30)}
+                }
+                icon("arrow.down.right.and.arrow.up.left","Exit video fullscreen",action:leaveVideoFullscreen)
+            }.foregroundStyle(.white)
+        }.padding(12)
+        .background(Color.black.opacity(0.78),in:RoundedRectangle(cornerRadius:14))
+        .padding(.horizontal,24).padding(.bottom,20)
+        .opacity(fullscreenControls ? 1:0)
+        .allowsHitTesting(fullscreenControls)
+        .accessibilityHidden(!fullscreenControls)
+        .offset(y:fullscreenControls ? 0:8)
+        .animation(reduceMotion ? nil:.easeOut(duration:0.18),value:fullscreenControls)
+        .onHover{inside in fullscreenHover=inside;if inside{wakeFullscreen()}}
+    }
     private var isVideo:Bool{state.current?.kind == .video || state.current?.kind == .streams}
     private func toggleVideoFullscreen(){
         guard isVideo else{return}
         if videoFullscreen{leaveVideoFullscreen();return}
-        expandedPlayer=true;videoFullscreen=true
+        expandedPlayer=true;videoFullscreen=true;fullscreenControls=true;fullscreenHover=false;fullscreenIdle.last=ProcessInfo.processInfo.systemUptime
         if let window=NSApp.keyWindow,!window.styleMask.contains(.fullScreen){
             ownsVideoFullscreen=true;window.toggleFullScreen(nil)
         }
     }
     private func leaveVideoFullscreen(){
-        videoFullscreen=false
+        videoFullscreen=false;fullscreenHover=false
         if ownsVideoFullscreen,let window=NSApp.keyWindow,window.styleMask.contains(.fullScreen){window.toggleFullScreen(nil)}
         ownsVideoFullscreen=false
     }
     private var videoPanel:some View{
-        VStack(spacing:0){
-            NativeVideo(state:state,sizingMode:videoSizing)
-                .frame(maxWidth:.infinity,maxHeight:.infinity).background(.black).clipped()
-            HStack(spacing:5){
-                if !videoFullscreen{Text(trackName).font(.caption.weight(.medium)).lineLimit(1)}
-                if state.current?.kind == .video{
-                    Button(I18n.text("Subtitles")){showSubtitles=true}
-                    Button(I18n.text("Import subtitles"),action:pickSubtitleFile)
+        ZStack(alignment:.bottom){
+            VStack(spacing:0){
+                NativeVideo(state:state,sizingMode:videoSizing)
+                    .frame(maxWidth:.infinity,maxHeight:.infinity).background(.black).clipped()
+                if !videoFullscreen{
+                    HStack(spacing:5){
+                        Text(trackName).font(.caption.weight(.medium)).lineLimit(1)
+                        if state.current?.kind == .video{
+                            Button(I18n.text("Subtitles")){showSubtitles=true}
+                            Button(I18n.text("Import subtitles"),action:pickSubtitleFile)
+                        }
+                        Spacer(minLength:3)
+                        Picker(I18n.text("Video sizing"),selection:$videoSizing){
+                            Text(I18n.text("Fit video")).tag("fit")
+                            Text(I18n.text("Fill video")).tag("fill")
+                            Text(I18n.text("Stretch video")).tag("stretch")
+                        }.labelsHidden().frame(width:130).help(I18n.text("Video sizing"))
+                        icon("arrow.up.left.and.arrow.down.right","Video fullscreen",action:toggleVideoFullscreen)
+                    }.padding(.horizontal,8).frame(height:40).background(panel)
                 }
-                Spacer(minLength:3)
-                Picker(I18n.text("Video sizing"),selection:$videoSizing){
-                    Text(I18n.text("Fit video")).tag("fit")
-                    Text(I18n.text("Fill video")).tag("fill")
-                    Text(I18n.text("Stretch video")).tag("stretch")
-                }.labelsHidden().frame(width:130).help(I18n.text("Video sizing"))
-                if videoFullscreen{icon(state.playing ? "pause.fill":"play.fill","Play / Pause",action:state.toggle)}
-                icon(videoFullscreen ? "arrow.down.right.and.arrow.up.left":"arrow.up.left.and.arrow.down.right",videoFullscreen ? "Exit video fullscreen":"Video fullscreen",action:toggleVideoFullscreen)
-            }.padding(.horizontal,8).frame(height:40).background(panel)
+            }
+            if videoFullscreen{fullscreenToolbar}
         }.background(.black).padding(videoFullscreen ? 0:6)
+        .task(id:videoFullscreen){
+            guard videoFullscreen else{return}
+            fullscreenIdle.mouse=NSEvent.mouseLocation
+            while !Task.isCancelled{
+                let point=NSEvent.mouseLocation
+                if point != fullscreenIdle.mouse{fullscreenIdle.mouse=point;wakeFullscreen()}
+                if fullscreenHover || showSubtitles || !state.playing{wakeFullscreen()}
+                else if fullscreenControls && ProcessInfo.processInfo.systemUptime-fullscreenIdle.last>=2.5{fullscreenControls=false}
+                try? await Task.sleep(nanoseconds:100_000_000)
+            }
+        }
     }
-    private var browsing: Bool { !expandedPlayer || state.current == nil }
+    private var browsing: Bool { !videoFullscreen && (!expandedPlayer || state.current == nil) }
     private var sectionTitle: String {
         switch section {case "home":return "Home";case "queue":return "Now playing";case "recent":return "Recently played";case "favorites":return "Favorites";default:return MediaKind(rawValue:section)?.label ?? "Library"}
     }
@@ -1389,7 +1452,9 @@ struct PlayerView: View {
         guard !showURL,!showMetadata,!showFolders,!showSubtitles,!showEditMetadata,!defaultPrompt,!showDefaultResult else{return false}
         let modifiers=event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         guard !modifiers.contains(.command),!modifiers.contains(.control),!modifiers.contains(.shift) else{return false}
+        if videoFullscreen{wakeFullscreen()}
         if modifiers.contains(.option) {
+            if videoFullscreen{return false}
             switch event.keyCode {
             case 123,126: moveSection(-1);return true
             case 124,125: moveSection(1);return true
@@ -1400,9 +1465,9 @@ struct PlayerView: View {
         case 53: if videoFullscreen{leaveVideoFullscreen();return true};return false
         case 3: if isVideo && !event.isARepeat{toggleVideoFullscreen();return true};return false
         case 49: if !event.isARepeat{state.toggle()};return true
-        case 36,76: if !event.isARepeat{playSelected()};return true
-        case 125: moveItem(1);return true
-        case 126: moveItem(-1);return true
+        case 36,76: if !event.isARepeat{if videoFullscreen{state.toggle()}else{playSelected()}};return true
+        case 125: if videoFullscreen{state.volume=max(0,state.volume-0.05)}else{moveItem(1)};return true
+        case 126: if videoFullscreen{state.volume=min(1,state.volume+0.05)}else{moveItem(-1)};return true
         case 123:
             if state.current != nil,state.duration>0{state.seek(state.elapsed-5)}else{moveSection(-1)}
             return true
