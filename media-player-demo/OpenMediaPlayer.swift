@@ -616,9 +616,12 @@ final class PlayerSystemControls: NSObject {
     func update(_ state:PlayerState){
         let active=state.current != nil && state.current?.kind != .photos
         if state.quickControls && items.isEmpty {
-            for action in [#selector(prev),#selector(toggle),#selector(next)] {
+            // macOS inserts each new status item to the left of existing items.
+            // Create right-to-left, then store left-to-right so icons, actions
+            // and accessibility labels all match Previous / Play-Pause / Next.
+            for action in [#selector(next),#selector(toggle),#selector(prev)] {
                 let item=NSStatusBar.system.statusItem(withLength:28)
-                item.button?.target=self;item.button?.action=action;items.append(item)
+                item.button?.target=self;item.button?.action=action;items.insert(item,at:0)
             }
         }else if !state.quickControls && !items.isEmpty {
             items.forEach{NSStatusBar.system.removeStatusItem($0)};items=[]
