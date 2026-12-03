@@ -45,18 +45,18 @@
       },
       "commits": [
         {
-          "sha": "e29852c39dea718f58cbc562bd31af3cd349c88c",
-          "subject": "release: prepare v2.0.2 native locale fix with full integration and visual release gates",
+          "sha": "9ae4ac32ea3493be041e1d175af223202062951a",
+          "subject": "ci: independently verify immutable v2.0.1 installer downloads without publishing",
           "date": "2026-12-02"
         },
         {
-          "sha": "626e933ccac8ffe35be41dc935a362f239c6abf9",
-          "subject": "docs: highlight language flags and one-command native installations in all three README languages",
+          "sha": "9ead0c60d14ce155f0f7423e5c6de1391e896d5a",
+          "subject": "docs: align published Stable v2.0.2 links and CI evidence [skip ci]",
           "date": "2026-12-02"
         },
         {
-          "sha": "7015e524608c09e69df69cd4e241b71818a1cfcf",
-          "subject": "feat(install): native Windows Stable installer and macOS desktop shortcut",
+          "sha": "673d5c2b2cf30c822386c9f9d793c7a59c83030b",
+          "subject": "docs: align published Stable v2.0.2 links and CI evidence [skip ci]",
           "date": "2026-12-02"
         }
       ]
@@ -72,6 +72,11 @@
       "preview": null,
       "commits": [
         {
+          "sha": "05363e63130c097e78e3beda8996019355e86e05",
+          "subject": "fix(release): seal Electron helper bundles and verify candidates before publishing Stable",
+          "date": "2026-12-02"
+        },
+        {
           "sha": "2dd9df1fd2a3a8706d6fce1dc7c7f1a37a6ff3ce",
           "subject": "docs(main): register consolidated Samsung TV and IPTV Studio branches",
           "date": "2026-12-02"
@@ -79,11 +84,6 @@
         {
           "sha": "5436e6800d6b59bfb2c41f85c64a5e13a468ab42",
           "subject": "fix(release): sign Electron bundle inside-out using codesign before creating verified DMG",
-          "date": "2026-12-02"
-        },
-        {
-          "sha": "10dfb240db21b878e0e27251659a25b342f2c46a",
-          "subject": "fix(release): seal macOS bundles with ad-hoc signatures and verify mounted DMGs before Stable",
           "date": "2026-12-02"
         }
       ]

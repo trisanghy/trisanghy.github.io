@@ -1,6 +1,252 @@
 [
   {
     "kind": "build",
+    "version": "CI 46919692584",
+    "date": "2026-12-02T16:06:14.034413+00:00",
+    "sha": "b99954cac97b65af15b726c03035867f91289f9d",
+    "title": "Build native và bằng chứng giao diện",
+    "status": "Build success · công bố skipped",
+    "changes": [
+      "Bản ghi bất biến theo workflow run và attempt."
+    ],
+    "tests": [
+      "Native job: success; bước công bố: skipped."
+    ],
+    "gaps": [
+      "Ảnh cửa sổ chính không thay thế QA từng chức năng hoặc kiểm thử trên máy người dùng."
+    ],
+    "images": [
+      {
+        "path": "screenshots/46919692584-1/home-real.png",
+        "sha256": "217d0cb77515252469410fcbcffd89a53b4ba5e95b134289f4c3432240c2bebf",
+        "caption": "Cửa sổ chính · WindowServer · macOS Apple Silicon CI · b99954cac97b · 2026-12-02T16:05:43Z"
+      }
+    ],
+    "imageNote": "Đã chụp giao diện thật đúng revision bằng WindowServer; chưa kiểm chứng từng chức năng.",
+    "ci": "https://github.com/trisanghy/open-iptv-pro/actions/runs/46919692584",
+    "dmg": "https://raw.githubusercontent.com/trisanghy/open-iptv-pro/experiment/swift-native-macos/docs/swift-changelog/artifacts/46919692584-1/OpenIPTVPro-SwiftLab-mac-arm64.dmg",
+    "dmgSha256": "e1270d0d713860ba804fdfb2b64650d461f32d2cb94c980a73b56df35ccad841",
+    "checksum": "https://raw.githubusercontent.com/trisanghy/open-iptv-pro/experiment/swift-native-macos/docs/swift-changelog/artifacts/46919692584-1/SHA256SUMS-SWIFT.txt",
+    "qa": "https://raw.githubusercontent.com/trisanghy/open-iptv-pro/experiment/swift-native-macos/docs/swift-changelog/artifacts/46919692584-1/QA20-ROUNDS.tsv",
+    "complete": true
+  },
+  {
+    "kind": "build",
+    "version": "CI 46921654297",
+    "date": "2026-12-02T16:05:47.370026+00:00",
+    "sha": "997b56580b51b080d4574b996e151bd60f087159",
+    "title": "Build native và bằng chứng giao diện",
+    "status": "Build success · công bố skipped",
+    "changes": [
+      "Bản ghi bất biến theo workflow run và attempt."
+    ],
+    "tests": [
+      "Native job: success; bước công bố: skipped."
+    ],
+    "gaps": [
+      "Ảnh cửa sổ chính không thay thế QA từng chức năng hoặc kiểm thử trên máy người dùng."
+    ],
+    "images": [
+      {
+        "path": "screenshots/46921654297-1/home-real.png",
+        "sha256": "96df237ef3e15bc5aa76137a0b5aa6e96978b7a72b13782d1062e494dbdc8a6c",
+        "caption": "Cửa sổ chính · WindowServer · macOS Apple Silicon CI · 997b56580b51 · 2026-12-02T16:05:10Z"
+      },
+      {
+        "path": "screenshots/46921654297-1/settings-real.png",
+        "sha256": "939ab7f8655267a4df365bf5d63531e109292655550232454a93c470dadfa6f2",
+        "caption": "Cài đặt · WKWebView snapshot · macOS Apple Silicon CI · 997b56580b51"
+      }
+    ],
+    "imageNote": "Đã chụp giao diện thật đúng revision bằng WindowServer; chưa kiểm chứng từng chức năng.",
+    "ci": "https://github.com/trisanghy/open-iptv-pro/actions/runs/46921654297",
+    "dmg": "https://raw.githubusercontent.com/trisanghy/open-iptv-pro/experiment/swift-native-macos/docs/swift-changelog/artifacts/46921654297-1/OpenIPTVPro-SwiftLab-mac-arm64.dmg",
+    "dmgSha256": "05e55a221196d97de65e9e572ce69d2a6fbe4b45f3b031ec2a984b09cfb3f034",
+    "checksum": "https://raw.githubusercontent.com/trisanghy/open-iptv-pro/experiment/swift-native-macos/docs/swift-changelog/artifacts/46921654297-1/SHA256SUMS-SWIFT.txt",
+    "qa": "https://raw.githubusercontent.com/trisanghy/open-iptv-pro/experiment/swift-native-macos/docs/swift-changelog/artifacts/46921654297-1/QA20-ROUNDS.tsv",
+    "complete": true
+  },
+  {
+    "kind": "round",
+    "version": "0.20",
+    "date": "2026-12-02T16:01:20Z",
+    "sha": "997b56580b51b080d4574b996e151bd60f087159",
+    "title": "Port tải M3U/EPG trực tuyến và sửa chụp Settings",
+    "status": "Commit nguồn · native QA chưa đạt",
+    "changes": [
+      "Port source:readUrl và epg:fetch từ Rust safe_network.rs/bridge.rs tại df0ff54191276143bf55eb0244bd670f6a22b3ac: pin DNS công khai, chặn IP nội bộ, redirect tối đa 4, giới hạn M3U 25MiB/EPG HTTPS 12MiB, giải nén tối đa 35MiB.",
+      "Sửa selector chụp Settings từ active sang active-page đúng renderer/app.js setPage.",
+      "Giữ SwiftUI host và nguyên renderer WKWebView; bổ sung 3 XCTest (79 cấu hình)."
+    ],
+    "tests": [
+      "36/36 assertion Swift chính sách URL/IP/redirect/DNS chạy trên Linux; blob Git khớp e5ba464cfe54e792b3f1232d222a522f5812a865. Chưa test mạng thật hoặc native macOS."
+    ],
+    "gaps": [
+      "Chưa có CI/DMG/ảnh Hybrid đã xác minh; không có 20 vòng E2E.",
+      "Resolver chưa có deadline DNS 6 giây như Rust; EPG HTTP loopback bị chặn có chủ đích; full proxy, AI và bridge khác chưa hoàn tất."
+    ],
+    "images": [],
+    "imageNote": "Chưa có ảnh đúng revision Hybrid 0.20.",
+    "ci": "https://github.com/trisanghy/open-iptv-pro/actions?query=branch%3Aexperiment%2Fswift-native-macos"
+  },
+  {
+    "kind": "round",
+    "version": "0.19",
+    "date": "2026-12-02T15:56:42.674Z",
+    "sha": "907dc0745a5eb430e61e5a962c984fbbf64ec170",
+    "title": "Nối API EPG/media vào Hybrid và chụp màn Cài đặt",
+    "status": "Commit nguồn · native QA chưa xác minh",
+    "changes": [
+      "SwiftUI giữ nguyên khung ứng dụng, WKWebView hiển thị renderer Rust gốc.",
+      "Port EPG XMLTV/gzip local, nhận diện HLS/DASH/MP4 LIVE/VOD/event, kiểm tra link thực và trạng thái updater tắt.",
+      "Thêm chụp ảnh TV và Cài đặt thật từ WKWebView trên CI; kiểm tra và lưu ảnh theo SHA."
+    ],
+    "tests": [
+      "8/8 assertions Swift standalone trên Linux, 76 XCTest cấu hình, native chưa xác minh."
+    ],
+    "gaps": [
+      "Chưa xác minh native build/DMG/ảnh thật, remote M3U/EPG, proxy đầy đủ, AI và các bridge khác."
+    ],
+    "images": [],
+    "imageNote": "Chưa có ảnh thật đúng revision.",
+    "ci": "https://github.com/trisanghy/open-iptv-pro/actions/runs/46920742451"
+  },
+  {
+    "kind": "build",
+    "version": "CI 46917798811",
+    "date": "2026-12-02T15:56:11.757626+00:00",
+    "sha": "19da0f5e8f535397e5914c9d84a9593113950c53",
+    "title": "Build native và bằng chứng giao diện",
+    "status": "Build success · công bố skipped",
+    "changes": [
+      "Bản ghi bất biến theo workflow run và attempt."
+    ],
+    "tests": [
+      "Native job: success; bước công bố: skipped."
+    ],
+    "gaps": [
+      "Ảnh cửa sổ chính không thay thế QA từng chức năng hoặc kiểm thử trên máy người dùng."
+    ],
+    "images": [
+      {
+        "path": "screenshots/46917798811-1/home-real.png",
+        "sha256": "b0ca02d85aa9aed10e840a23459b1521d94729d73662b1016221f1fcce05b10d",
+        "caption": "Cửa sổ chính · WindowServer · macOS Apple Silicon CI · 19da0f5e8f53 · 2026-12-02T15:55:46Z"
+      }
+    ],
+    "imageNote": "Đã chụp giao diện thật đúng revision bằng WindowServer; chưa kiểm chứng từng chức năng.",
+    "ci": "https://github.com/trisanghy/open-iptv-pro/actions/runs/46917798811",
+    "dmg": "https://raw.githubusercontent.com/trisanghy/open-iptv-pro/experiment/swift-native-macos/docs/swift-changelog/artifacts/46917798811-1/OpenIPTVPro-SwiftLab-mac-arm64.dmg",
+    "dmgSha256": "8ad447fb270d5bd03084c3a265d26e758b81e0195f6c1548b70ea7fb682692ab",
+    "checksum": "https://raw.githubusercontent.com/trisanghy/open-iptv-pro/experiment/swift-native-macos/docs/swift-changelog/artifacts/46917798811-1/SHA256SUMS-SWIFT.txt",
+    "qa": "https://raw.githubusercontent.com/trisanghy/open-iptv-pro/experiment/swift-native-macos/docs/swift-changelog/artifacts/46917798811-1/QA20-ROUNDS.tsv",
+    "complete": true
+  },
+  {
+    "kind": "round",
+    "version": "0.18",
+    "date": "2026-12-02T15:51:25Z",
+    "sha": "b99954cac97b65af15b726c03035867f91289f9d",
+    "title": "Hybrid WKWebView nguyên renderer Rust, đóng gói player và FFmpeg",
+    "status": "Commit nguồn · CI đang chờ native QA",
+    "changes": [
+      "Dùng nguyên renderer Rust df0ff54191276143bf55eb0244bd670f6a22b3ac qua WKWebView mặc định, giữ SwiftUI cũ qua menu dự phòng.",
+      "Đóng gói HLS.js, DASH.js, FFmpeg và các runtime vendor của Rust qua script chuẩn bị pin SHA; bridge Swift cho dữ liệu, local M3U, FFmpeg Timeshift/codec, chống sleep.",
+      "Giữ thư viện native cũ, chuyển nguồn/kênh/yêu thích sang store hybrid riêng và không phát lại nguồn đã tắt; chặn bridge từ frame không tin cậy.",
+      "Đồng nhất kích thước cửa sổ Rust và đợi tín hiệu renderer-ready trước khi công nhận ảnh thật."
+    ],
+    "tests": [
+      "8/8 assertion Swift standalone cho migration/validation (kiểu dữ liệu stub, không phải native app). 73 ca XCTest cấu hình; chưa có kết quả macOS."
+    ],
+    "gaps": [
+      "CI 46919692584 đang queued; chưa xác minh renderer load, đóng gói thực tế, player, DMG/SHA-256 hoặc ảnh hybrid.",
+      "Proxy HTTP thật, nhập URL an toàn, EPG native, AI, cloud, Cast và các bridge chưa port vẫn chưa đạt; API chưa triển khai trả lỗi rõ ràng.",
+      "Chưa có 20 vòng QA end-to-end. Không phát hành Stable."
+    ],
+    "images": [],
+    "imageNote": "Chưa có ảnh thật của ứng dụng Hybrid đúng revision.",
+    "ci": "https://github.com/trisanghy/open-iptv-pro/actions/runs/46919692584"
+  },
+  {
+    "kind": "build",
+    "version": "CI 46915993327",
+    "date": "2026-12-02T15:46:49.491904+00:00",
+    "sha": "6174f7a721e643a3db35be981a3008f16265eaf3",
+    "title": "Build native và bằng chứng giao diện",
+    "status": "Build success · công bố skipped",
+    "changes": [
+      "Bản ghi bất biến theo workflow run và attempt."
+    ],
+    "tests": [
+      "Native job: success; bước công bố: skipped."
+    ],
+    "gaps": [
+      "Ảnh cửa sổ chính không thay thế QA từng chức năng hoặc kiểm thử trên máy người dùng."
+    ],
+    "images": [
+      {
+        "path": "screenshots/46915993327-1/home-real.png",
+        "sha256": "5e46d59c5219fc54254b3e7606131523e34ad996572a778f9547f522dd458ea9",
+        "caption": "Cửa sổ chính · WindowServer · macOS Apple Silicon CI · 6174f7a721e6 · 2026-12-02T15:46:22Z"
+      }
+    ],
+    "imageNote": "Đã chụp giao diện thật đúng revision bằng WindowServer; chưa kiểm chứng từng chức năng.",
+    "ci": "https://github.com/trisanghy/open-iptv-pro/actions/runs/46915993327",
+    "dmg": "https://raw.githubusercontent.com/trisanghy/open-iptv-pro/experiment/swift-native-macos/docs/swift-changelog/artifacts/46915993327-1/OpenIPTVPro-SwiftLab-mac-arm64.dmg",
+    "dmgSha256": "38085db0c30fde84aeee86c17b359b9a95fa2ebb61911dfd947457e6cadfdeea",
+    "checksum": "https://raw.githubusercontent.com/trisanghy/open-iptv-pro/experiment/swift-native-macos/docs/swift-changelog/artifacts/46915993327-1/SHA256SUMS-SWIFT.txt",
+    "qa": "https://raw.githubusercontent.com/trisanghy/open-iptv-pro/experiment/swift-native-macos/docs/swift-changelog/artifacts/46915993327-1/QA20-ROUNDS.tsv",
+    "complete": true
+  },
+  {
+    "kind": "round",
+    "version": "0.17",
+    "date": "2026-12-02T15:42:23Z",
+    "sha": "19da0f5e8f535397e5914c9d84a9593113950c53",
+    "title": "Port nhắc lịch EPG và sửa phát kênh từ nguồn đã tắt",
+    "status": "Commit nguồn · CI chờ nghiệm thu",
+    "changes": [
+      "Port remind/checkReminders từ Rust df0ff54191276143bf55eb0244bd670f6a22b3ac: lưu lịch, nhắc trước 10 phút, chống lặp, kiểm tra 30 giây, hết hạn và nút thêm/bỏ nhắc trên EPG.",
+      "Sửa danh sách EPG và chặn phát qua model nếu mọi nguồn của kênh đã tắt; giữ kênh dùng chung nếu còn nguồn bật.",
+      "Thêm XCTest 68–70, cập nhật bộ kiểm tra native 70 ca và tài liệu parity."
+    ],
+    "tests": [
+      "11/11 assertion Swift thực chạy trên Linux; Git blob policy thử nghiệm khớp 08f77f4546f3e43eeafee66c251c4957b21f9c4c.",
+      "70 XCTest native được cấu hình, chưa có kết quả."
+    ],
+    "gaps": [
+      "CI đang xếp hàng; chưa có DMG/SHA-256, ảnh thật, kiểm chứng notification macOS, E2E.",
+      "Không tự phát hành Stable; chưa đạt 100% parity."
+    ],
+    "images": [],
+    "imageNote": "Chưa có ảnh đúng revision.",
+    "ci": "https://github.com/trisanghy/open-iptv-pro/actions/runs/46917798811"
+  },
+  {
+    "kind": "round",
+    "version": "0.16",
+    "date": "2026-12-02T15:30:00Z",
+    "sha": "6174f7a721e643a3db35be981a3008f16265eaf3",
+    "title": "Sửa build 0.15 và port giới hạn tua/LIVE",
+    "status": "Commit nguồn · native QA chưa đạt",
+    "changes": [
+      "Sửa lỗi binding qua player let tại OpenIPTVSwiftApp.swift:798 theo log CI 46895297178.",
+      "Port seekRange và bufferLive từ Rust df0ff54191276143bf55eb0244bd670f6a22b3ac renderer/advanced-core.js, advanced.js và tests/advanced.test.cjs; giới hạn tua, quay về nguồn gốc trong lúc chuẩn bị/đang Timeshift, ngăn tự bật lại.",
+      "Thêm XCTest 66–67 và cập nhật cổng CI 67 ca, build 0.16."
+    ],
+    "tests": [
+      "8/8 assertion Swift standalone trên Linux đã chạy đạt; 67 ca XCTest cấu hình, chưa xác minh chạy native."
+    ],
+    "gaps": [
+      "Chưa có bằng chứng CI xanh, DMG SHA-256, ảnh GUI đúng SHA hoặc 20 vòng E2E.",
+      "Chưa đủ parity AI/cloud/Cast và các mục khác; không phát hành Stable."
+    ],
+    "images": [],
+    "imageNote": "Chưa có ảnh thật 0.16.",
+    "ci": "https://github.com/trisanghy/open-iptv-pro/actions?query=branch%3Aexperiment%2Fswift-native-macos"
+  },
+  {
+    "kind": "build",
     "version": "CI 46895297178",
     "date": "2026-12-02T13:57:03.368206+00:00",
     "sha": "7ee5124af9a14ddb696fec944fa7ad4376a94929",
