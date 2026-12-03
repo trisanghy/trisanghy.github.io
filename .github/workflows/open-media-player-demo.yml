@@ -190,7 +190,7 @@ jobs:
             foreach ($name in @("header","transport","timeline","status")) { $r = $layout.$name; if ($r.Count -ne 4 -or $r[2] -le 0 -or $r[3] -le 0 -or $r[0] -lt -1 -or $r[1] -lt -1 -or ($r[0]+$r[2]) -gt ($v[2]+1) -or ($r[1]+$r[3]) -gt ($v[3]+1)) { throw "Window layout clipped: $name" } }
             if (!(Test-Path "$env:RUNNER_TEMP/layout-win.png")) { throw "Missing compact window render" }
             $proof = Get-Content $env:MEDIA_SMOKE_REPORT -Raw | ConvertFrom-Json
-            if ($proof.lyricSeekBefore -ge 8000 -or $proof.lyricSeekActual -lt 11500 -or $proof.lyricSeekActual -ge 16000 -or $proof.videoOutput -lt 1) { throw "Lyric seek regression failed" }
+            if ($proof.lyricSeekBefore -ge 8000 -or $proof.lyricSeekActual -lt 11500 -or $proof.lyricSeekActual -ge 16000 -or $proof.videoOutput -lt 1 -or !$proof.seekFadeCompleted -or $proof.seekFadeOutMs -ne 240 -or $proof.seekFadeInMs -ne 360) { throw "Lyric seek regression failed" }
             Get-Content $env:MEDIA_SMOKE_REPORT
           } finally { if (!$p.HasExited) { Stop-Process -Id $p.Id } }
       - uses: actions/upload-artifact@v4

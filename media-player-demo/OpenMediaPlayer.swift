@@ -105,9 +105,43 @@ final class PlayerState: ObservableObject {
     @Published var lyrics: [TimedLyric] = []
     @Published var plainLyrics = ""
     @Published var lyricOffset: Double = 0
-    @Published var lyricSeekEnabled = UserDefaults.standard.object(forKey:"media.lyricSeek") as? Bool ?? true { didSet { UserDefaults.standard.set(lyricSeekEnabled,forKey:"media.lyricSeek") } }
     @Published private(set) var seekTarget:Double?
     private var seekDeadline=Date.distantPast
+    private var seekFadeTimer:Timer?
+    private var seekGain=1.0
+    private var fadeRequested:Double?
+    private var fadePhase=0
+    private var fadeStart=ProcessInfo.processInfo.systemUptime
+    private var fadeStartGain=1.0
+    private var completedSeekFades=0
+    private let seekFadeOut=0.24
+    private let seekFadeIn=0.36
+    private func applyVolume(){player.audio?.volume=Int32((max(0,min(1,volume))*seekGain*100).rounded())}
+    private func cancelSeekFade(){seekFadeTimer?.invalidate();seekFadeTimer=nil;fadeRequested=nil;fadePhase=0;seekGain=1;applyVolume()}
+    private func commitSeek(_ target:Double){
+        guard canSeek else{return}
+        seekTarget=target;seekDeadline=Date().addingTimeInterval(2)
+        player.position=Float(target/duration)
+    }
+    private func tickSeekFade(){
+        guard let target=fadeRequested,canSeek else{cancelSeekFade();return}
+        let now=ProcessInfo.processInfo.systemUptime
+        let elapsedPhase=now-fadeStart
+        switch fadePhase {
+        case 1:
+            let p=min(1,max(0,elapsedPhase/seekFadeOut))
+            seekGain=fadeStartGain*(1-p*p*(3-2*p));applyVolume()
+            if p>=1{commitSeek(target);fadePhase=2;fadeStart=now}
+        case 2:
+            let actual=Double(player.time.intValue)/1000
+            if abs(actual-target)<0.7 || elapsedPhase>=0.4 || !player.isPlaying{fadePhase=3;fadeStart=now}
+        case 3:
+            let p=min(1,max(0,elapsedPhase/seekFadeIn))
+            seekGain=p*p*(3-2*p);applyVolume()
+            if p>=1{completedSeekFades+=1;cancelSeekFade()}
+        default:cancelSeekFade()
+        }
+    }
     @Published var subtitleChoices: [SubtitleChoice] = []
     @Published var localSubtitles: [URL] = []
     @Published var subtitleLanguage = UserDefaults.standard.string(forKey:"media.subtitleLanguage") ?? "vi" { didSet { UserDefaults.standard.set(subtitleLanguage,forKey:"media.subtitleLanguage") } }
@@ -137,7 +171,7 @@ final class PlayerState: ObservableObject {
     @Published var playing = false
     @Published var elapsed: Double = 0
     @Published var duration: Double = 0
-    @Published var volume: Double = 0.8 { didSet { player.audio?.volume = Int32(volume * 100) } }
+    @Published var volume: Double = 0.8 { didSet { applyVolume() } }
     @Published var speed: Float = 1 { didSet { if playing { player.rate = speed } } }
     @Published var status = "Ready to play"
     private var timer: Timer?
@@ -179,12 +213,12 @@ final class PlayerState: ObservableObject {
         timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in self?.refresh() }
         if ProcessInfo.processInfo.environment["CI"] != "true" {systemControls.bind(self);syncSystemControls()}
     }
-    deinit { timer?.invalidate();scanTimer?.invalidate(); enrichmentTask?.cancel(); subtitleTask?.cancel(); player.stop(); frameOutput.detach(player); tempSubtitles.forEach{try? FileManager.default.removeItem(at:$0)} }
+    deinit { seekFadeTimer?.invalidate();timer?.invalidate();scanTimer?.invalidate(); enrichmentTask?.cancel(); subtitleTask?.cancel(); player.stop(); frameOutput.detach(player); tempSubtitles.forEach{try? FileManager.default.removeItem(at:$0)} }
     private func refresh() {
         defer { syncSystemControls() }
         guard current != nil, photo == nil else { return }
         let actual=max(0,Double(player.time.intValue) / 1000)
-        if let target=seekTarget {if abs(actual-target)<0.6 || Date()>=seekDeadline{seekTarget=nil;elapsed=actual}else{elapsed=target}}else{elapsed=actual}
+        if let target=seekTarget {if fadePhase != 1 && (abs(actual-target)<0.6 || Date()>=seekDeadline){seekTarget=nil;elapsed=actual}else{elapsed=target}}else{elapsed=actual}
         duration = max(0,Double(player.media?.length.intValue ?? 0) / 1000)
         playing = player.isPlaying
         if let resume=pendingResume,playing,duration>0,player.isSeekable {
@@ -204,7 +238,7 @@ final class PlayerState: ObservableObject {
             videoOutputDeadline = nil
             if !useFrameOutput {
                 videoOutputRetryPosition = elapsed
-                player.stop()
+                cancelSeekFade();player.stop()
                 player.drawable = nil
                 useFrameOutput = frameOutput.attach(player)
                 if useFrameOutput {
@@ -248,9 +282,9 @@ final class PlayerState: ObservableObject {
                 return
             }
             guard let before=smokeSeekBefore,let frames=smokeSeekFrames,
-                  before<8,actual>=11.5,actual<16,UInt(frameOutput.frameCount)>frames else{return}
+                  before<8,actual>=11.5,actual<16,UInt(frameOutput.frameCount)>frames,completedSeekFades>0,seekGain==1 else{return}
             smokeRecorded = true
-            let report: [String:Any] = ["engine":"VLCKit","playing":true,"videoOutput":true,"elapsed":elapsed,"duration":duration,"renderer":useFrameOutput ? "cpu-frame-output":"native","presentedFrames":frameOutput.frameCount,"lyricSeekBefore":before,"lyricSeekTarget":12,"lyricSeekActual":actual,"framesBeforeSeek":frames]
+            let report: [String:Any] = ["engine":"VLCKit","playing":true,"videoOutput":true,"elapsed":elapsed,"duration":duration,"renderer":useFrameOutput ? "cpu-frame-output":"native","presentedFrames":frameOutput.frameCount,"lyricSeekBefore":before,"lyricSeekTarget":12,"lyricSeekActual":actual,"framesBeforeSeek":frames,"seekFadeCompleted":true,"seekFadeOutMs":240,"seekFadeInMs":360]
             if let data = try? JSONSerialization.data(withJSONObject:report,options:.prettyPrinted) {
                 try? data.write(to:URL(fileURLWithPath:output),options:.atomic)
             }
@@ -371,7 +405,7 @@ final class PlayerState: ObservableObject {
         }else{add([url])}
     }
     func load(_ item: MediaEntry) {
-        saveProgress()
+        cancelSeekFade();saveProgress()
         pendingResume = item.kind == .video && item.url.isFileURL ? resumePositions[item.id] : nil
         enrichmentTask?.cancel(); subtitleTask?.cancel()
         cover=nil;lyrics=[];plainLyrics="";lyricOffset=0;subtitleChoices=[];localSubtitles=[];selectedSubtitle="";metadataStatus="";artist="";trackTitle=""
@@ -589,10 +623,16 @@ final class PlayerState: ObservableObject {
         guard canSeek,seconds.isFinite else{return}
         let target=max(0,min(duration,seconds))
         seekTarget=target;seekDeadline=Date().addingTimeInterval(2);elapsed=target
-        player.position=Float(target/duration)
+        if !player.isPlaying || volume<=0{cancelSeekFade();commitSeek(target);return}
+        fadeRequested=target
+        if fadePhase != 1 {fadePhase=1;fadeStart=ProcessInfo.processInfo.systemUptime;fadeStartGain=seekGain}
+        if seekFadeTimer==nil{
+            let timer=Timer(timeInterval:0.02,repeats:true){[weak self] _ in self?.tickSeekFade()}
+            seekFadeTimer=timer;RunLoop.main.add(timer,forMode:.common)
+        }
     }
     func seekLyric(_ index:Int){
-        guard lyricSeekEnabled,lyrics.indices.contains(index) else{return}
+        guard lyrics.indices.contains(index) else{return}
         seek(lyrics[index].seconds-lyricOffset)
     }
     private func navigationList(_ item:MediaEntry)->[MediaEntry] {
@@ -619,7 +659,7 @@ final class PlayerState: ObservableObject {
         if let i=list.firstIndex(where:{$0.id==current.id}),i>0{enqueue([list[i-1]]);load(list[i-1])}
         else if repeatAll,let last=list.last{enqueue([last]);load(last)}
     }
-    func stop() { seekTarget=nil;saveProgress();pendingResume=nil;playbackGeneration = UUID(); pendingVideo = false; videoOutputDeadline=nil;videoOutputRetryPosition=nil; enrichmentTask?.cancel();subtitleTask?.cancel();cover=nil;lyrics=[];plainLyrics="";subtitleChoices=[];localSubtitles=[];photo=nil; player.stop(); frameOutput.detach(player); useFrameOutput=false; player.drawable=nativeDrawable; player.media = nil; current = nil; playing = false; elapsed = 0; duration = 0; status = "Ready to play" }
+    func stop() { cancelSeekFade();seekTarget=nil;saveProgress();pendingResume=nil;playbackGeneration = UUID(); pendingVideo = false; videoOutputDeadline=nil;videoOutputRetryPosition=nil; enrichmentTask?.cancel();subtitleTask?.cancel();cover=nil;lyrics=[];plainLyrics="";subtitleChoices=[];localSubtitles=[];photo=nil; player.stop(); frameOutput.detach(player); useFrameOutput=false; player.drawable=nativeDrawable; player.media = nil; current = nil; playing = false; elapsed = 0; duration = 0; status = "Ready to play" }
 }
 
 final class PlayerSystemControls: NSObject {
@@ -1017,24 +1057,20 @@ struct PlayerView: View {
         let line=state.lyrics[i]
         let active=state.activeLyric==i
         return Button{state.seekLyric(i)}label:{
-            HStack(spacing:10){
-                Image(systemName:active ? "waveform":"play.fill").font(.system(size:11)).opacity(active || hoveredLyric==i ? 1:0)
-                Text(line.text).font(.system(size:active ? 17:15,weight:active ? .semibold:.regular)).fixedSize(horizontal:false,vertical:true)
-                Spacer(minLength:8)
-                Text(time(line.seconds)).font(.system(size:11,design:.monospaced)).foregroundStyle(.secondary)
-            }.padding(.horizontal,10).padding(.vertical,11).frame(maxWidth:.infinity,alignment:.leading)
+            Text(line.text).font(.system(size:active ? 17:15,weight:active ? .semibold:.regular)).fixedSize(horizontal:false,vertical:true).padding(.horizontal,10).padding(.vertical,11).frame(maxWidth:.infinity,alignment:.leading)
                 .foregroundStyle(active ? Color.primary:Color.secondary)
                 .background(active ? accent.opacity(0.27):(hoveredLyric==i ? accent.opacity(0.11):Color.clear),in:RoundedRectangle(cornerRadius:10))
                 .overlay(RoundedRectangle(cornerRadius:10).strokeBorder(active ? accent.opacity(0.7):Color.clear,lineWidth:1).allowsHitTesting(false))
                 .contentShape(Rectangle())
-        }.buttonStyle(OMPPressFadeStyle()).disabled(!state.lyricSeekEnabled || !state.canSeek)
-            .onHover{hoveredLyric=$0 ? i:nil}.help(I18n.text("Seek to lyric")+" "+time(line.seconds))
+        }.buttonStyle(OMPPressFadeStyle()).disabled(!state.canSeek)
+            .onHover{hoveredLyric=$0 ? i:nil}.help(I18n.text("Seek to lyric"))
     }
     private var lyricsCard:some View {
         VStack(alignment:.leading,spacing:10){
             HStack{
                 Label(I18n.text("LYRICS"),systemImage:"text.alignleft").font(.system(size:14,weight:.semibold)).tracking(1).foregroundStyle(accent)
                 Spacer()
+                Menu{Button(I18n.text("Find lyrics"),action:openSongEditor);Button("− 0.5s"){state.lyricOffset-=0.5};Button("+ 0.5s"){state.lyricOffset+=0.5}}label:{Image(systemName:"ellipsis").frame(width:24,height:28)}
                 icon(expandedLyrics ? "arrow.down.right.and.arrow.up.left":"arrow.up.left.and.arrow.down.right","Expand lyrics"){withAnimation(reduceMotion ? nil:.easeInOut(duration:0.22)){expandedLyrics.toggle()}}
             }
             Divider()
@@ -1055,11 +1091,7 @@ struct PlayerView: View {
                 }.frame(maxWidth:.infinity)
                 Spacer(minLength:0)
             }
-            if !state.lyrics.isEmpty {
-                Divider()
-                Toggle(I18n.text("Tap lyrics to seek"),isOn:$state.lyricSeekEnabled).toggleStyle(.switch).font(.caption)
-                HStack{Button("− 0.5s"){state.lyricOffset-=0.5};Text(String(format:"%+.1fs",state.lyricOffset)).font(.caption);Button("+ 0.5s"){state.lyricOffset+=0.5};Spacer()}
-            }
+            
         }.padding(16).frame(maxWidth:.infinity,maxHeight:.infinity)
             .background(LinearGradient(colors:[panel,accent.opacity(0.11)],startPoint:.topLeading,endPoint:.bottomTrailing),in:RoundedRectangle(cornerRadius:18))
             .overlay(RoundedRectangle(cornerRadius:18).strokeBorder(accent.opacity(0.22),lineWidth:1).allowsHitTesting(false))

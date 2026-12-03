@@ -93,7 +93,7 @@ CI=true MEDIA_SMOKE_FILE="$PWD/dist/fixture.mkv" MEDIA_SMOKE_REPORT="$PWD/dist/p
 PID=$!
 for n in $(seq 1 60); do
   if test -s dist/playback.json; then
-    python3 -c 'import json,sys;r=json.load(open(sys.argv[1]));assert r["engine"]=="VLCKit" and r["playing"] is True and r["videoOutput"] is True and r["elapsed"]>0.2 and r["renderer"]=="cpu-frame-output" and r["presentedFrames"]>=2 and r["lyricSeekBefore"]<8 and 11.5<=r["lyricSeekActual"]<16 and r["presentedFrames"]>r["framesBeforeSeek"]' dist/playback.json
+    python3 -c 'import json,sys;r=json.load(open(sys.argv[1]));assert r["engine"]=="VLCKit" and r["playing"] is True and r["videoOutput"] is True and r["elapsed"]>0.2 and r["renderer"]=="cpu-frame-output" and r["presentedFrames"]>=2 and r["lyricSeekBefore"]<8 and 11.5<=r["lyricSeekActual"]<16 and r["presentedFrames"]>r["framesBeforeSeek"] and r["seekFadeCompleted"] and r["seekFadeOutMs"]==240 and r["seekFadeInMs"]==360' dist/playback.json
     capture dist/playback-real.png
     cat dist/playback.json
     exit 0
