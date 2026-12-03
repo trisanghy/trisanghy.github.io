@@ -1383,7 +1383,7 @@ struct PlayerView: View {
             HStack{
                 Spacer()
                 Menu{Button(I18n.text("Find lyrics"),action:openSongEditor);Button("− 0.5s"){state.lyricOffset-=0.5};Button("+ 0.5s"){state.lyricOffset+=0.5}}label:{Image(systemName:"ellipsis").frame(width:24,height:28)}
-                icon(expandedLyrics ? "arrow.down.right.and.arrow.up.left":"arrow.up.left.and.arrow.down.right","Expand lyrics"){withAnimation(reduceMotion ? nil:.easeInOut(duration:0.22)){expandedLyrics.toggle()}}
+                icon(expandedLyrics ? "rectangle.compress.vertical":"text.alignleft","Expand lyrics"){withAnimation(reduceMotion ? nil:.easeInOut(duration:0.22)){expandedLyrics.toggle()}}
             }
             if !state.lyrics.isEmpty {
                 OMPTimedLyricsView(songID:state.current?.id ?? "",lines:state.lyrics,active:state.activeLyric,canSeek:state.canSeek,accent:accent,seek:state.seekLyric).equatable()
@@ -1581,7 +1581,7 @@ struct PlayerView: View {
                         Picker(I18n.text("Speed"),selection:$state.speed){ForEach([Float(0.5),0.75,1,1.25,1.5,2],id:\.self){Text(String(format:"%g×",$0)).tag($0)}}
                         Button(I18n.text("Audio output settings")){if let url=URL(string:"x-apple.systempreferences:com.apple.Sound-Settings.extension"){NSWorkspace.shared.open(url)}}
                     }label:{Image(systemName:"ellipsis.circle").frame(width:32,height:32)}
-                    if state.current != nil{icon(expandedPlayer ? "rectangle.split.1x2":"arrow.up.left.and.arrow.down.right",expandedPlayer ? "Show media list":"Expand player"){withAnimation(reduceMotion ? nil:.easeInOut(duration:0.30)){expandedPlayer.toggle()}}}
+                    if state.current != nil{icon(expandedPlayer ? "rectangle.split.1x2":"rectangle",expandedPlayer ? "Show media list":"Expand player"){withAnimation(reduceMotion ? nil:.easeInOut(duration:0.30)){expandedPlayer.toggle()}}}
                     icon("arrow.up.left.and.arrow.down.right","Fullscreen"){NSApp.keyWindow?.toggleFullScreen(nil)}
                 }
                 HStack(spacing:3){icon(state.volume==0 ? "speaker.slash":"speaker.wave.2","Mute"){state.volume=state.volume==0 ? 0.8:0};Slider(value:$state.volume,in:0...1).tint(accent)}
