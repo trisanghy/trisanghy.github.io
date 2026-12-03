@@ -658,7 +658,24 @@ final class PlayerState: ObservableObject {
     @Published private(set) var streamSources:[OMPStreamSource]={
         guard let data=UserDefaults.standard.data(forKey:"media.streamSources.v1"),let sources=try? JSONDecoder().decode([OMPStreamSource].self,from:data) else{return []}
         return sources
-    }()
+    }(){didSet{rebuildSourceVisibility()}}
+    @Published private(set) var disabledSourceIDs=Set(UserDefaults.standard.stringArray(forKey:"media.disabledSourceIDs.v1") ?? [])
+    private var sourceVisibility=OMPSourceVisibility(sources:[],disabled:[])
+    var enabledStreamSources:[OMPStreamSource]{streamSources.filter{sourceEnabled($0.id)}}
+    func sourceEnabled(_ id:String)->Bool{!disabledSourceIDs.contains(id)}
+    private func rebuildSourceVisibility(){sourceVisibility=OMPSourceVisibility(sources:streamSources,disabled:disabledSourceIDs);libraryRevision &+= 1}
+    func setSourceEnabled(_ id:String,_ enabled:Bool){
+        guard streamSources.contains(where:{$0.id==id}),sourceEnabled(id) != enabled else{return}
+        if enabled{disabledSourceIDs.remove(id)}else{disabledSourceIDs.insert(id)}
+        UserDefaults.standard.set(Array(disabledSourceIDs),forKey:"media.disabledSourceIDs.v1")
+        rebuildSourceVisibility()
+        if !enabled,let current,!sourceVisibility.allows(current){stop()}
+        if !enabled{
+            cancelTrackTransition()
+            playedBack.removeAll{!sourceVisibility.allows($0)}
+            playedForward.removeAll{!sourceVisibility.allows($0)}
+        }
+    }
     @Published private(set) var savedPlaylists:[OMPSavedPlaylist]={
         guard let data=UserDefaults.standard.data(forKey:"media.savedPlaylists.v1"),let rows=try? JSONDecoder().decode([OMPSavedPlaylist].self,from:data) else{return []}
         return rows
@@ -742,6 +759,7 @@ final class PlayerState: ObservableObject {
         let alert=NSAlert();alert.messageText=I18n.text("Remove source?");alert.informativeText=I18n.text("Remove the saved source and its exclusive channels. Original files are not deleted.")
         alert.addButton(withTitle:I18n.text("Remove source"));alert.addButton(withTitle:I18n.text("Cancel"))
         guard alert.runModal() == .alertFirstButtonReturn else{return}
+        disabledSourceIDs.remove(source.id);UserDefaults.standard.set(Array(disabledSourceIDs),forKey:"media.disabledSourceIDs.v1")
         streamSources.removeAll{$0.id==source.id};removeOrphanedStreams(Set(source.entries.map(\.id)));persistSources()
     }
     func chooseStreamFiles(){
@@ -845,6 +863,7 @@ final class PlayerState: ObservableObject {
     func setFolderVisible(_ path:String,_ visible:Bool){if visible{hiddenFolders.remove(path)}else{hiddenFolders.insert(path)};UserDefaults.standard.set(Array(hiddenFolders),forKey:"media.hiddenFolders");rescan()}
     func removeFolder(_ path:String){folderPaths.removeAll{$0==path};hiddenFolders.remove(path);UserDefaults.standard.set(folderPaths,forKey:"media.scanFolders");UserDefaults.standard.set(Array(hiddenFolders),forKey:"media.hiddenFolders");rescan()}
     func isVisibleInLibrary(_ item:MediaEntry)->Bool{
+        if item.kind == .streams && !sourceVisibility.allows(item){return false}
         guard item.url.isFileURL else{return true}
         let path=item.url.standardizedFileURL.path
         return !hiddenFolders.contains{root in path.hasPrefix(root.hasSuffix("/") ? root:root+"/")}
@@ -1247,6 +1266,7 @@ final class PlayerState: ObservableObject {
             }
         }
         history=savedHistory
+        rebuildSourceVisibility()
         enqueue(streamSources.flatMap{$0.entries})
         scanTimer = Timer.scheduledTimer(withTimeInterval:60,repeats:true) { [weak self] _ in
             guard let self,self.autoRefresh,!self.scanning,!self.folderPaths.isEmpty,ProcessInfo.processInfo.environment["CI"] != "true" else{return}
@@ -1679,6 +1699,7 @@ final class PlayerState: ObservableObject {
         loadNow(item,restartFromBeginning:true)
     }
     private func loadNow(_ item:MediaEntry,restartFromBeginning:Bool=false){
+        guard item.kind != .streams || sourceVisibility.allows(item) else{return}
         if item.kind == .photos{
             preserveMusicForPhotos()
             if current?.kind == .photos || photoMusic != nil{
@@ -2038,14 +2059,14 @@ final class PlayerState: ObservableObject {
         seek(lyrics[index].seconds-lyricOffset)
     }
     private func navigationList(_ item:MediaEntry)->[MediaEntry] {
-        if explicitPlaybackList{return playbackList.filter{mixedPlaylist || $0.kind==item.kind}}
+        if explicitPlaybackList{return playbackList.filter{(mixedPlaylist || $0.kind==item.kind) && isVisibleInLibrary($0)}}
         var seen=Set<String>()
-        let candidates=(library+items).filter{$0.kind==item.kind && seen.insert($0.id).inserted}
+        let candidates=(library+items).filter{$0.kind==item.kind && isVisibleInLibrary($0) && seen.insert($0.id).inserted}
         return candidates.contains(where:{$0.id==item.id}) ? candidates : [item]+candidates
     }
     func next(){if slideshowRunning{stepSlideshow(1)}else{next(automatic:false)}}
     private func next(automatic:Bool) {
-        guard let current else{if let first=explicitPlaybackList ? playbackList.first:(playbackList.first ?? items.first){transitionTrack(first)};return}
+        guard let current else{if let first=explicitPlaybackList ? playbackList.first(where:isVisibleInLibrary):(playbackList.first(where:isVisibleInLibrary) ?? items.first(where:isVisibleInLibrary)){transitionTrack(first)};return}
         let list=navigationList(current)
         if automatic && repeatMode == .one{restartFromBeginning(current);return}
         if shuffle {
@@ -2922,10 +2943,10 @@ struct PlayerView: View {
     private var isIPTVManager:Bool{section=="streams"}
     private var isListManager:Bool{section=="playlists" || isIPTVManager}
     private var selectedSaved:OMPSavedPlaylist?{state.savedPlaylists.first{$0.id==savedListID}}
-    private var selectedSource:OMPStreamSource?{state.streamSources.first{$0.id==sourceID}}
+    private var selectedSource:OMPStreamSource?{state.enabledStreamSources.first{$0.id==sourceID}}
     private var managementBase:[MediaEntry]{
         if isIPTVManager{
-            let rows=selectedSource?.entries ?? OMPPlaylistTools.unique(state.streamSources.flatMap(\.entries))
+            let rows=selectedSource?.entries ?? OMPPlaylistTools.unique(state.enabledStreamSources.flatMap(\.entries))
             return rows.filter{$0.kind == .streams && state.isVisibleInLibrary($0)}
         }
         guard let selectedSaved else{return []}
@@ -3974,7 +3995,7 @@ struct PlayerView: View {
                         if !isIPTVManager{
                             ForEach(state.savedPlaylists){list in Button(list.name){savedListID=list.id;sourceID="";channelGroup=""}}
                         }
-                        ForEach(state.streamSources){source in Button(source.name){savedListID=nil;sourceID=source.id;channelGroup=""}}
+                        ForEach(state.enabledStreamSources){source in Button(source.name){savedListID=nil;sourceID=source.id;channelGroup=""}}
                     }label:{Label(selectedSaved?.name ?? selectedSource?.name ?? I18n.text(isIPTVManager ? "All channels":"All saved playlists"),systemImage:"list.bullet").lineLimit(1)}.frame(maxWidth:190)
                     Button{beginListEditor("rename")}label:{Image(systemName:"pencil")}.help(I18n.text("Rename playlist")).disabled(selectedSaved==nil && selectedSource==nil)
                     Button{if let source=selectedSource{state.refreshStreamSource(source)}}label:{Image(systemName:"arrow.clockwise")}.help(I18n.text("Refresh source")).disabled(selectedSource==nil || state.importingStream)
@@ -4361,6 +4382,54 @@ struct PlayerView: View {
             }.padding(14).background(panel,in:RoundedRectangle(cornerRadius:12))
         }
     }
+    private func sourceManagerSheet(close:@escaping ()->Void)->some View{
+        VStack(alignment:.leading,spacing:12){
+            HStack{
+                Text(I18n.text("Manage folders & M3U sources")).font(.title2.bold())
+                Spacer()
+                Button(I18n.text("Done"),action:close).buttonStyle(.borderedProminent)
+            }
+            ScrollView{
+                VStack(alignment:.leading,spacing:8){
+                    Text(I18n.text("Folders")).font(.headline)
+                    ForEach(state.folderPaths,id:\.self){path in
+                        OMPFolderRow(state:state,path:path,depth:0,onChange:{if !state.folderVisible(folderFilter)||state.folderHiddenByParent(folderFilter){folderFilter=""};clearMediaSelection()},onRemove:{state.removeFolder(path);if folderFilter==path{folderFilter=""};clearMediaSelection()})
+                    }
+                    HStack{
+                        Button(I18n.text("Add folder"),action:state.chooseFolders)
+                        Button(I18n.text("Rescan saved folders"),action:state.rescan).disabled(state.scanning)
+                        Spacer()
+                    }
+                    Divider().padding(.vertical,4)
+                    Text(I18n.text("M3U sources")).font(.headline)
+                    ForEach(state.streamSources){source in
+                        HStack(spacing:8){
+                            Image(systemName:"list.bullet.rectangle").foregroundStyle(accent).frame(width:22)
+                            VStack(alignment:.leading,spacing:3){
+                                Text(source.name).font(.system(size:13,weight:.medium)).lineLimit(1)
+                                Text(I18n.text("{0} items",String(source.entries.count))).font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer(minLength:5)
+                            Toggle(I18n.text("Enable source"),isOn:Binding(get:{state.sourceEnabled(source.id)},set:{enabled in
+                                state.setSourceEnabled(source.id,enabled)
+                                if !enabled && sourceID==source.id{sourceID="";channelGroup=""}
+                                clearMediaSelection()
+                            })).labelsHidden().toggleStyle(.switch).help(I18n.text("Enable source"))
+                            icon("arrow.clockwise","Refresh source"){state.refreshStreamSource(source)}.disabled(state.importingStream)
+                            icon("minus.circle","Remove source"){state.removeStreamSource(source);if sourceID==source.id{sourceID="";channelGroup=""}}.disabled(state.importingStream)
+                        }.padding(7).background(Color.primary.opacity(0.045),in:RoundedRectangle(cornerRadius:8))
+                    }
+                    HStack{
+                        TextField("https://…",text:$sourceURL).textFieldStyle(.roundedBorder)
+                        Button(I18n.text("Add URL")){state.addURL(sourceURL,playFirst:false)}.disabled(sourceURL.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || state.importingStream)
+                        Button(I18n.text("Import M3U file")){state.chooseStreamFiles()}.disabled(state.importingStream)
+                    }
+                    if state.importingStream{ProgressView().controlSize(.small)}
+                    Text(I18n.text("Disabled sources keep their channels and settings.")).font(.caption).foregroundStyle(.secondary)
+                }.frame(maxWidth:.infinity,alignment:.leading)
+            }
+        }.padding(20).frame(width:620,height:470)
+    }
     private var metadataSheet: some View {
         VStack(spacing:0){
             HStack{
@@ -4664,41 +4733,14 @@ struct PlayerView: View {
             }.padding(22).frame(width:540)
                 .onDisappear{manualLyricTask?.cancel();lyricSearching=false}
         }
-        .sheet(isPresented:$showFolders){
-            VStack(alignment:.leading,spacing:12){
-                Text(I18n.text("Manage folders")).font(.title2.bold())
-                ScrollView{VStack(spacing:6){ForEach(state.folderPaths,id:\.self){path in OMPFolderRow(state:state,path:path,depth:0,onChange:{if !state.folderVisible(folderFilter)||state.folderHiddenByParent(folderFilter){folderFilter=""}},onRemove:{state.removeFolder(path);if folderFilter==path{folderFilter=""}})}}}
-                HStack{Button(I18n.text("Add folder"),action:state.chooseFolders);Button(I18n.text("Rescan saved folders"),action:state.rescan).disabled(state.scanning);Spacer();Button(I18n.text("Done")){showFolders=false}.buttonStyle(.borderedProminent)}
-            }.padding(20).frame(width:540,height:390)
-        }
+        .sheet(isPresented:$showFolders){sourceManagerSheet(close:{showFolders=false})}
         .sheet(isPresented:$showMetadata) {
             metadataSheet.environment(\.locale,Locale(identifier:uiLanguage))
         }
         .sheet(isPresented:$showSubtitles) {
             subtitleSheet
         }
-        .sheet(isPresented:$showStreamSources){
-            VStack(alignment:.leading,spacing:12){
-                Text(I18n.text("Manage IPTV sources")).font(.title2.bold())
-                HStack{TextField("https://…",text:$sourceURL).textFieldStyle(.roundedBorder);Button(I18n.text("Add URL")){state.addURL(sourceURL,playFirst:false)}.disabled(sourceURL.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || state.importingStream)}
-                Button(I18n.text("Import M3U file")){state.chooseStreamFiles()}.disabled(state.importingStream)
-                if state.importingStream{ProgressView().controlSize(.small)}
-                ScrollView{
-                    LazyVStack(alignment:.leading,spacing:8){
-                        ForEach(state.streamSources){source in
-                            HStack{
-                                VStack(alignment:.leading,spacing:4){Text(source.name).font(.headline).lineLimit(1);Text(I18n.text("{0} items",String(source.entries.count))).font(.caption).foregroundStyle(.secondary)}
-                                Spacer()
-                                icon("arrow.clockwise","Refresh source"){state.refreshStreamSource(source)}.disabled(state.importingStream)
-                                icon("trash","Remove source"){state.removeStreamSource(source)}.disabled(state.importingStream)
-                            }.padding(8).background(Color.secondary.opacity(0.1),in:RoundedRectangle(cornerRadius:8))
-                        }
-                    }
-                }.frame(minHeight:200)
-                Text(I18n.message(state.status)).font(.caption).foregroundStyle(.secondary).lineLimit(2)
-                HStack{Spacer();Button(I18n.text("Done")){showStreamSources=false}.buttonStyle(.borderedProminent)}
-            }.padding(20).frame(width:570,height:420)
-        }
+        .sheet(isPresented:$showStreamSources){sourceManagerSheet(close:{showStreamSources=false})}
         .sheet(isPresented:$showURL) { VStack(alignment:.leading,spacing:14) { Text(I18n.text("Open network stream")).font(.headline); TextField("https://…",text:$url).textFieldStyle(.roundedBorder); HStack{Spacer();Button(I18n.text("Cancel")){showURL=false};Button(I18n.text("Play")){state.addURL(url);showURL=false}.buttonStyle(.borderedProminent)} }.padding(24).frame(width:440) }
     }
 }

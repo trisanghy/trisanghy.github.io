@@ -57,6 +57,15 @@ struct OMPStreamSource: Codable, Identifiable {
     var id:String{url.absoluteString}
     var name:String{customName ?? (url.isFileURL ? url.lastPathComponent : (url.host ?? "IPTV / HLS")+(url.lastPathComponent.isEmpty ? "":" / "+url.lastPathComponent))}
 }
+struct OMPSourceVisibility {
+    let known:Set<String>
+    let enabled:Set<String>
+    init(sources:[OMPStreamSource],disabled:Set<String>){
+        known=Set(sources.flatMap{$0.entries.map(\.id)})
+        enabled=Set(sources.filter{!disabled.contains($0.id)}.flatMap{$0.entries.map(\.id)})
+    }
+    func allows(_ item:MediaEntry)->Bool{!known.contains(item.id) || enabled.contains(item.id)}
+}
 struct OMPChannelFolder: Identifiable {
     let id: String
     let entries: [MediaEntry]

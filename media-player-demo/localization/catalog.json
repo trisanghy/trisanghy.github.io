@@ -391,7 +391,11 @@
       "Custom style applies to external SRT subtitles.": "Custom style applies to external SRT subtitles.",
       "Select an SRT subtitle to apply custom style": "Select an SRT subtitle to apply custom style",
       "Bold": "Bold",
-      "Apply": "Apply"
+      "Apply": "Apply",
+      "Manage folders & M3U sources": "Manage folders & M3U sources",
+      "M3U sources": "M3U sources",
+      "Enable source": "Enable source",
+      "Disabled sources keep their channels and settings.": "Disabled sources keep their channels and settings."
     },
     "vi": {
       "Ready to play": "Sẵn sàng phát",
@@ -769,7 +773,11 @@
       "Custom style applies to external SRT subtitles.": "Tùy chỉnh kiểu chữ áp dụng cho phụ đề SRT rời.",
       "Select an SRT subtitle to apply custom style": "Chọn phụ đề SRT để áp dụng kiểu chữ",
       "Bold": "In đậm",
-      "Apply": "Áp dụng"
+      "Apply": "Áp dụng",
+      "Manage folders & M3U sources": "Quản lý thư mục và nguồn M3U",
+      "M3U sources": "Nguồn M3U",
+      "Enable source": "Bật nguồn",
+      "Disabled sources keep their channels and settings.": "Nguồn đã tắt vẫn giữ nguyên danh sách kênh và cài đặt."
     },
     "es": {
       "Ready": "Listo",
