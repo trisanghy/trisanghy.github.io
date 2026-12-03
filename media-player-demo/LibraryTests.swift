@@ -21,6 +21,13 @@ import Foundation
     precondition(LibraryTools.resumable(15,60) && !LibraryTools.resumable(58,60))
     let music=MediaEntry(url:root.appendingPathComponent("b.mp3"))
     let music2=MediaEntry(url:root.appendingPathComponent("another.mp3"))
+    precondition(LibraryTools.nextEntry([music,music2],current:music,repeatMode:.off,automatic:true)==music2)
+    precondition(LibraryTools.nextEntry([music,music2],current:music2,repeatMode:.off,automatic:true)==nil)
+    precondition(LibraryTools.nextEntry([music,music2],current:music2,repeatMode:.all,automatic:true)==music)
+    precondition(LibraryTools.nextEntry([music,music2],current:music,repeatMode:.one,automatic:true)==music)
+    precondition(LibraryTools.nextEntry([music,music2],current:music,repeatMode:.one,automatic:false)==music2)
+    precondition(LibraryTools.nextEntry(scanned,current:music,repeatMode:.off,automatic:true)==nil)
+    precondition(LibraryTools.nearEnd(59.6,60) && !LibraryTools.nearEnd(30,60) && !LibraryTools.nearEnd(0,0))
     let mixed=scanned+[music2,music2]
     precondition(LibraryTools.shuffleCandidates(mixed,current:music).map{$0.id} == [music2.id])
     precondition(LibraryTools.shuffleCandidates(scanned,current:music).isEmpty)

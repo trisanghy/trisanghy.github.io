@@ -481,7 +481,14 @@ final class PlayerState: ObservableObject {
         return !hiddenFolders.contains{root in path.hasPrefix(root.hasSuffix("/") ? root:root+"/")}
     }
     @Published var folderPaths: [String] = UserDefaults.standard.stringArray(forKey:"media.scanFolders") ?? []
-    @Published var repeatAll = false
+    @Published var repeatMode=OMPRepeatMode(rawValue:UserDefaults.standard.integer(forKey:"media.repeatMode")) ?? .off {
+        didSet{UserDefaults.standard.set(repeatMode.rawValue,forKey:"media.repeatMode")}
+    }
+    private var endHandled=false
+    private var observedPlayback=false
+    private var lastPlayingPosition=0.0
+    private var lastPlayingLength=0.0
+    func cycleRepeat(){repeatMode=repeatMode.next}
     @Published var shuffle = false
     @Published var photo: NSImage?
     @Published var cover: NSImage?
@@ -643,7 +650,8 @@ final class PlayerState: ObservableObject {
             guard let self,self.autoRefresh,!self.scanning,!self.folderPaths.isEmpty,ProcessInfo.processInfo.environment["CI"] != "true" else{return}
             self.rescan()
         }
-        timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in self?.refresh() }
+        let playbackTimer=Timer(timeInterval:0.15,repeats:true){[weak self] _ in self?.refresh()}
+        timer=playbackTimer;RunLoop.main.add(playbackTimer,forMode:.common)
         if ProcessInfo.processInfo.environment["CI"] != "true" {systemControls.bind(self);syncSystemControls()}
     }
     deinit { warmupTask?.cancel();libraryMetadataTask?.cancel();trackTimer?.invalidate();seekFadeTimer?.invalidate();timer?.invalidate();scanTimer?.invalidate(); enrichmentTask?.cancel(); subtitleTask?.cancel(); player.stop(); frameOutput.detach(player); tempSubtitles.forEach{try? FileManager.default.removeItem(at:$0)} }
@@ -707,7 +715,15 @@ final class PlayerState: ObservableObject {
         case .stopped: if status != "Stopped"{status="Stopped"}
         default: break
         }
-        let ended = state == .ended && previousState != .ended
+        // VLC may reset its clock or move directly from playing to stopped.
+        // Keep the last real playback position and consume EOF only once.
+        if running {
+            observedPlayback=true
+            lastPlayingPosition=actual
+            if length>0{lastPlayingLength=length}
+        }
+        let ended = !endHandled && !pendingVideo && observedPlayback &&
+            (state == .ended || (state == .stopped && LibraryTools.nearEnd(lastPlayingPosition,lastPlayingLength)))
         previousState = state
         if !smokeRecorded, ProcessInfo.processInfo.environment["CI"] == "true",
            let output = ProcessInfo.processInfo.environment["MEDIA_SMOKE_REPORT"],
@@ -727,10 +743,17 @@ final class PlayerState: ObservableObject {
                 try? data.write(to:URL(fileURLWithPath:output),options:.atomic)
             }
         }
-        if ended {
-            if let item=current {resumePositions.removeValue(forKey:item.id);UserDefaults.standard.set(resumePositions,forKey:"media.resumePositions")}
-            next()
-        }
+        if ended {handlePlaybackEnd()}
+    }
+    private func handlePlaybackEnd(){
+        guard !endHandled,let item=current,item.kind != .photos else{return}
+        endHandled=true
+        cancelTrackTransition();cancelSeekFade()
+        resumePositions.removeValue(forKey:item.id)
+        UserDefaults.standard.set(resumePositions,forKey:"media.resumePositions")
+        pendingResume=nil
+        if repeatMode == .one{load(item);pendingResume=nil;return}
+        next(automatic:true)
     }
     func openFiles() {
         let panel = NSOpenPanel()
@@ -750,7 +773,11 @@ final class PlayerState: ObservableObject {
             } else { added.append(MediaEntry(url:url)) }
         }
         enqueue(added)
-        if let first=added.first { setPlaybackList(added,for:first);load(first) }
+        if let first=added.first {
+            setPlaybackList(added,for:first)
+            if added.count==1 && first.kind != .streams && urls.count==1 && MediaKind.classify(urls[0]) != .playlists{explicitPlaybackList=false}
+            load(first)
+        }
     }
     func enqueue(_ added: [MediaEntry]) {
         var seen=Set(items.map(\.id))
@@ -1014,7 +1041,7 @@ final class PlayerState: ObservableObject {
             savedHistory=Array(savedHistory.prefix(200))
             if let data=try? JSONEncoder().encode(savedHistory){UserDefaults.standard.set(data,forKey:"media.history")}
         }
-        elapsed = 0; duration = 0; previousState = nil; status = "Opening media…"
+        elapsed = 0; duration = 0; previousState = nil;endHandled=false;observedPlayback=false;lastPlayingPosition=0;lastPlayingLength=0; status = "Opening media…"
         if item.kind == .photos {
             photo=NSImage(contentsOf:item.url)
             playing=false; status=photo == nil ? "Cannot open image" : "Photo"
@@ -1266,6 +1293,7 @@ final class PlayerState: ObservableObject {
         guard current != nil else { openFiles(); return }
         guard current?.kind != .photos else { return }
         cancelTrackTransition()
+        if endHandled,let current{load(current);pendingResume=nil;return}
         if player.isPlaying { player.pause() }
         else if pendingVideo { startVideoIfReady() }
         else { player.play(); player.rate = speed }
@@ -1293,23 +1321,28 @@ final class PlayerState: ObservableObject {
         let candidates=(library+items).filter{$0.kind==item.kind && seen.insert($0.id).inserted}
         return candidates.contains(where:{$0.id==item.id}) ? candidates : [item]+candidates
     }
-    func next() {
+    func next(){next(automatic:false)}
+    private func next(automatic:Bool) {
         guard let current else{if let first=explicitPlaybackList ? playbackList.first:(playbackList.first ?? items.first){transitionTrack(first)};return}
         let list=navigationList(current)
+        if automatic && repeatMode == .one{load(current);pendingResume=nil;return}
         if shuffle {
-            if let target=playedForward.popLast() ?? list.filter({$0.id != current.id}).randomElement(){playedBack.append(current);enqueue([target]);transitionTrack(target)}
-            else if repeatAll{transitionTrack(current)}
+            let candidates=LibraryTools.shuffleCandidates(list,current:current)
+            let forward=playedForward.popLast()
+            if let target=(forward?.kind==current.kind ? forward:nil) ?? candidates.randomElement(){playedBack.append(current);enqueue([target]);if automatic{load(target)}else{transitionTrack(target)}}
+            else if repeatMode == .all{load(current)}
             return
         }
-        if let i=list.firstIndex(where:{$0.id==current.id}),i+1<list.count{enqueue([list[i+1]]);transitionTrack(list[i+1])}
-        else if (repeatAll || !list.contains(where:{$0.id==current.id})),let first=list.first{enqueue([first]);transitionTrack(first)}
+        if let target=LibraryTools.nextEntry(list,current:current,repeatMode:repeatMode,automatic:automatic){
+            enqueue([target]);if automatic{load(target)}else{transitionTrack(target)}
+        }
     }
     func previous() {
         guard let current else{return}
         let list=navigationList(current)
         if shuffle,let prior=playedBack.popLast(){playedForward.append(current);transitionTrack(prior);return}
         if let i=list.firstIndex(where:{$0.id==current.id}),i>0{enqueue([list[i-1]]);transitionTrack(list[i-1])}
-        else if repeatAll,let last=list.last{enqueue([last]);transitionTrack(last)}
+        else if repeatMode == .all,let last=list.last{enqueue([last]);transitionTrack(last)}
     }
     func stop() { cancelTrackTransition();cancelSeekFade();seekTarget=nil;saveProgress();pendingResume=nil;playbackGeneration = UUID(); pendingVideo = false; videoOutputDeadline=nil;videoOutputRetryPosition=nil; enrichmentTask?.cancel();subtitleTask?.cancel();cover=nil;lyrics=[];plainLyrics="";subtitleChoices=[];localSubtitles=[];photo=nil; player.stop(); frameOutput.detach(player); useFrameOutput=false; player.drawable=nativeDrawable; player.media = nil; current = nil; playing = false; elapsed = 0; duration = 0; status = "Ready to play" }
 }
@@ -1567,6 +1600,7 @@ struct PlayerView: View {
                 icon(state.playing ? "pause.fill":"play.fill","Play / Pause",action:state.toggle)
                 icon("stop.fill","Stop",action:state.stop)
                 icon("forward.end.fill","Next",action:state.next)
+                icon(state.repeatMode == .one ? "repeat.1":"repeat",state.repeatMode.label,action:state.cycleRepeat).foregroundStyle(state.repeatMode == .off ? Color.secondary:accent)
                 Text(trackName).font(.caption.weight(.medium)).lineLimit(1)
                 Spacer(minLength:8)
                 icon(state.volume==0 ? "speaker.slash":"speaker.wave.2","Mute"){state.volume=state.volume==0 ? 0.8:0}
@@ -2177,7 +2211,7 @@ struct PlayerView: View {
                     icon("backward.end.fill","Previous",action:state.previous)
                     Button(action:state.toggle){Image(systemName:state.playing ? "pause.fill":"play.fill").font(.system(size:20,weight:.semibold)).foregroundStyle(.white).frame(width:48,height:48).background(LinearGradient(colors:[accent,accent.opacity(0.55)],startPoint:.top,endPoint:.bottom),in:Circle()).contentShape(Rectangle())}.buttonStyle(OMPPressFadeStyle()).help(I18n.text("Play / Pause"))
                     icon("forward.end.fill","Next",action:state.next)
-                    icon("repeat",state.repeatAll ? "Repeat on":"Repeat off"){state.repeatAll.toggle()}.foregroundStyle(state.repeatAll ? accent:Color.secondary)
+                    icon(state.repeatMode == .one ? "repeat.1":"repeat",state.repeatMode.label,action:state.cycleRepeat).foregroundStyle(state.repeatMode == .off ? Color.secondary:accent)
                 }
                 HStack(spacing:6){
                     Text(time(state.elapsed)).monospacedDigit()

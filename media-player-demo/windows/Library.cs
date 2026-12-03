@@ -23,7 +23,14 @@ record Entry(string Location,string Title,string Kind,string Group="") {
 }
 record Lyric(double Seconds,string Text);
 record Subtitle(int Id,string Name,string Language,string Release,int Downloads);
+enum RepeatMode{Off,All,One}
 static class Library {
+ public static Entry? NextEntry(IEnumerable<Entry> entries,Entry current,RepeatMode mode,bool automatic){
+  if(automatic&&mode==RepeatMode.One)return current;
+  var list=entries.Where(e=>e.Kind==current.Kind).ToList();var index=list.FindIndex(e=>e.Location==current.Location);
+  if(index<0)return list.FirstOrDefault();if(index+1<list.Count)return list[index+1];return mode==RepeatMode.All?list.FirstOrDefault():null;
+ }
+ public static bool NearEnd(double time,double length)=>double.IsFinite(time)&&double.IsFinite(length)&&length>0&&time>0&&time>=length-Math.Min(.65,length*.15);
  public static List<Entry> ShuffleCandidates(IEnumerable<Entry> entries,Entry current)=>entries.Where(e=>e.Kind==current.Kind&&e.Location!=current.Location).DistinctBy(e=>e.Location).ToList();
 
  public static string Normalized(string text)=>string.Concat(text.ToLowerInvariant().Replace('đ','d').Normalize(System.Text.NormalizationForm.FormD).Where(c=>System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c)!=System.Globalization.UnicodeCategory.NonSpacingMark)).Normalize(System.Text.NormalizationForm.FormC);
@@ -130,7 +137,7 @@ static class LyricsLookup {
  }
 }
 sealed class Preferences {
- public string UiLanguage{get;set;}="en"; public string Theme{get;set;}="Graphite Purple"; public bool AutoRefresh{get;set;}=true; public bool ReopenLastFile{get;set;} public bool RestoreLastPosition{get;set;}=true; public Entry? LastSession{get;set;} public double LastSessionPosition{get;set;} public Dictionary<string,double> Resume{get;set;}=new(); public List<Entry> History{get;set;}=new(); public bool DefaultPromptShown{get;set;} public List<string>? Folders{get;set;} public List<string> HiddenFolders{get;set;}=new(); public HashSet<string> Favorites{get;set;}=new();public bool LyricSeek{get;set;}=true; public bool QuickControls{get;set;} public Dictionary<string,string[]> MetadataOverrides{get;set;}=new(); public Dictionary<string,string[]> ResolvedSongs{get;set;}=new(); public bool Online{get;set;} public string Language{get;set;}="vi";
+ public RepeatMode RepeatMode{get;set;}=RepeatMode.Off; public string UiLanguage{get;set;}="en"; public string Theme{get;set;}="Graphite Purple"; public bool AutoRefresh{get;set;}=true; public bool ReopenLastFile{get;set;} public bool RestoreLastPosition{get;set;}=true; public Entry? LastSession{get;set;} public double LastSessionPosition{get;set;} public Dictionary<string,double> Resume{get;set;}=new(); public List<Entry> History{get;set;}=new(); public bool DefaultPromptShown{get;set;} public List<string>? Folders{get;set;} public List<string> HiddenFolders{get;set;}=new(); public HashSet<string> Favorites{get;set;}=new();public bool LyricSeek{get;set;}=true; public bool QuickControls{get;set;} public Dictionary<string,string[]> MetadataOverrides{get;set;}=new(); public Dictionary<string,string[]> ResolvedSongs{get;set;}=new(); public bool Online{get;set;} public string Language{get;set;}="vi";
  static string FileName=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"OpenMediaPlayer","settings.json");
  public static Preferences Load(){try{return JsonSerializer.Deserialize<Preferences>(File.ReadAllText(FileName))??new();}catch{return new();}}
  public void Save(){try{Directory.CreateDirectory(Path.GetDirectoryName(FileName)!);File.WriteAllText(FileName,JsonSerializer.Serialize(this));}catch{}}

@@ -33,3 +33,5 @@ Do not count implementation as verified parity. Each change must update both pla
 | Persistent library index | atomic local JSON index keyed by scan roots and hidden folders, file size/date facts, hashed per-file thumbnail records and idle sequential prewarming | same local indexed snapshot and disk thumbnail cache, bounded incremental RAM eviction | invalidation by file size/modification date; 512 MiB thumbnail disk budget and expiration; no cloud DB; native validation pending |
 
 | Playlist / IPTV-HLS separation | one-line sidebar labels, local HLS detected from manifest at scan/import, no segment expansion | same manifest classification and compact labels | library index v2 invalidates prior classification cache; regression fixtures added; native playback verification pending |
+
+| End of playback and repeat | common-run-loop EOF polling with observed playback and near-end stopped fallback, once per playback; repeat off/all/one persisted | native EndReached with generation guard and polling fallback; same repeat modes | single local open uses category navigation; manual next ignores repeat-one; policy regression tests added; native EOF verification pending |

@@ -28,7 +28,22 @@ struct MediaEntry: Identifiable, Equatable, Codable {
     var kind: MediaKind { kindOverride ?? MediaKind.classify(url) ?? .video }
     var name: String { title.flatMap{$0.isEmpty ? nil : $0} ?? (url.lastPathComponent.isEmpty ? (url.host ?? "Media") : url.lastPathComponent) }
 }
+enum OMPRepeatMode:Int,CaseIterable {
+    case off=0,all,one
+    var next:Self{Self(rawValue:(rawValue+1)%3) ?? .off}
+    var label:String{switch self{case .off:return "Repeat off";case .all:return "Repeat all";case .one:return "Repeat one"}}
+}
 enum LibraryTools {
+    static func nextEntry(_ entries:[MediaEntry],current:MediaEntry,repeatMode:OMPRepeatMode,automatic:Bool)->MediaEntry?{
+        if automatic && repeatMode == .one{return current}
+        let list=entries.filter{$0.kind==current.kind}
+        guard let index=list.firstIndex(where:{$0.id==current.id}) else{return list.first}
+        if index+1<list.count{return list[index+1]}
+        return repeatMode == .all ? list.first:nil
+    }
+    static func nearEnd(_ time:Double,_ length:Double)->Bool{
+        time.isFinite && length.isFinite && length>0 && time>0 && time>=length-min(0.65,length*0.15)
+    }
     static func shuffleCandidates(_ entries:[MediaEntry],current:MediaEntry)->[MediaEntry] {
         var seen=Set<String>()
         return entries.filter { $0.kind == current.kind && $0.id != current.id && seen.insert($0.id).inserted }

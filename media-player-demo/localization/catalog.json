@@ -231,7 +231,9 @@
       "Video fullscreen": "Video fullscreen",
       "Exit video fullscreen": "Exit video fullscreen",
       "Enable all effects": "Enable all effects",
-      "Disable animations and audio fades for immediate controls.": "Disable animations and audio fades for immediate controls."
+      "Disable animations and audio fades for immediate controls.": "Disable animations and audio fades for immediate controls.",
+      "Repeat all": "Repeat all",
+      "Repeat one": "Repeat one"
     },
     "vi": {
       "Ready to play": "Sẵn sàng phát",
@@ -449,7 +451,9 @@
       "Video fullscreen": "Toàn màn hình video",
       "Exit video fullscreen": "Thoát toàn màn hình video",
       "Enable all effects": "Bật toàn bộ hiệu ứng",
-      "Disable animations and audio fades for immediate controls.": "Tắt hiệu ứng chuyển động và fade âm thanh để thao tác tức thì."
+      "Disable animations and audio fades for immediate controls.": "Tắt hiệu ứng chuyển động và fade âm thanh để thao tác tức thì.",
+      "Repeat all": "Lặp danh sách",
+      "Repeat one": "Lặp một bài"
     },
     "es": {
       "Ready": "Listo",
