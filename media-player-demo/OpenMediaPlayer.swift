@@ -2070,7 +2070,15 @@ struct PlayerView: View {
             if !state.lyrics.isEmpty {
                 OMPTimedLyricsView(songID:state.current?.id ?? "",lines:state.lyrics,active:state.activeLyric,canSeek:state.canSeek,accent:accent,seek:state.seekLyric).equatable()
             }else if !state.plainLyrics.isEmpty {
-                ScrollView{Text(state.plainLyrics).frame(maxWidth:.infinity,alignment:.leading).foregroundStyle(.secondary)}
+                ScrollView{
+                    Text(state.plainLyrics)
+                        .font(.system(size:16,weight:.medium))
+                        .lineSpacing(9)
+                        .fixedSize(horizontal:false,vertical:true)
+                        .frame(maxWidth:.infinity,alignment:.leading)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal,8).padding(.vertical,12)
+                }
             }else if state.loadingSongInfo{
                 Spacer(minLength:0);ProgressView().controlSize(.small).frame(maxWidth:.infinity);Spacer(minLength:0)
             }else{
