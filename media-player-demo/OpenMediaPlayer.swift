@@ -2381,6 +2381,39 @@ final class PlayerSystemControls: NSObject {
 }
 // The monitor observes only events inside the media viewport, without
 // installing a hit-testing overlay over the native VLC view or the controls.
+// The live player and swipe pages use the same artwork geometry and fallback.
+private struct OMPAlbumArtwork:View{
+    let size:CGFloat
+    let cover:NSImage?
+    let accent:Color
+    let panel:Color
+    var record=false
+    private var sleeve:some View{
+        ZStack{
+            RoundedRectangle(cornerRadius:size*0.09).fill(LinearGradient(colors:[accent.opacity(0.85),panel,accent.opacity(0.42)],startPoint:.topLeading,endPoint:.bottomTrailing))
+            if let cover{
+                Image(nsImage:cover).resizable().scaledToFill().frame(width:size,height:size).clipped()
+            }else{
+                Circle().fill(accent.opacity(0.23)).frame(width:size*0.85).blur(radius:size*0.09).offset(x:size*0.32,y:size*0.29)
+                Image(systemName:"music.note").font(.system(size:size*0.35,weight:.medium)).foregroundStyle(.white.opacity(0.9))
+            }
+        }.frame(width:size,height:size).clipShape(RoundedRectangle(cornerRadius:size*0.09))
+            .overlay(RoundedRectangle(cornerRadius:size*0.09).strokeBorder(Color.primary.opacity(0.08),lineWidth:1))
+    }
+    var body:some View{
+        if record{
+            ZStack(alignment:.leading){
+                ZStack{
+                    Circle().fill(LinearGradient(colors:[Color(white:0.19),Color(white:0.055),Color(white:0.15)],startPoint:.topLeading,endPoint:.bottomTrailing))
+                    ForEach(0..<9){i in Circle().strokeBorder(Color.white.opacity(0.045),lineWidth:1).padding(CGFloat(i+2)*size*0.035)}
+                    Circle().fill(panel).frame(width:size*0.24,height:size*0.24)
+                    Circle().fill(Color(white:0.12)).frame(width:size*0.025,height:size*0.025)
+                }.frame(width:size*0.91,height:size*0.91).offset(x:size*0.20)
+                sleeve.shadow(color:.black.opacity(0.23),radius:10,x:0,y:5)
+            }.frame(width:size*1.12,height:size,alignment:.leading).accessibilityHidden(true)
+        }else{sleeve}
+    }
+}
 private struct OMPSwipePreview:View{
     let item:MediaEntry
     let accent:Color
@@ -2393,6 +2426,7 @@ private struct OMPSwipePreview:View{
     var musicSize:CGFloat? = nil
     var musicCompact=false
     var musicPanel:Color = .black
+    var favorite=false
     @OMPState private var image:NSImage?
     var body:some View{
         GeometryReader{geo in
@@ -2401,21 +2435,10 @@ private struct OMPSwipePreview:View{
                 if item.kind == .music{
                     let side=musicSize ?? min(geo.size.width*0.62,geo.size.height*0.57)
                     VStack(spacing:musicCompact ? 6:12){
-                        ZStack(alignment:.leading){
-                            ZStack{
-                                Circle().fill(LinearGradient(colors:[Color(white:0.19),Color(white:0.055),Color(white:0.15)],startPoint:.topLeading,endPoint:.bottomTrailing))
-                                ForEach(0..<9){i in Circle().strokeBorder(Color.white.opacity(0.045),lineWidth:1).padding(CGFloat(i+2)*side*0.035)}
-                                Circle().fill(musicPanel).frame(width:side*0.24,height:side*0.24)
-                                Circle().fill(Color(white:0.12)).frame(width:side*0.025,height:side*0.025)
-                            }.frame(width:side*0.91,height:side*0.91).offset(x:side*0.20)
-                        Group{
-                            if let shown=initialImage ?? image{Image(nsImage:shown).resizable().scaledToFill()}
-                            else{OMPMediaThumbnail(item:item,accent:accent,online:false)}
-                        }.frame(width:side,height:side).clipped().clipShape(RoundedRectangle(cornerRadius:side*0.09))
-                        }.frame(width:side*1.12,height:side,alignment:.leading)
+                        OMPAlbumArtwork(size:side,cover:initialImage ?? image,accent:accent,panel:musicPanel,record:true)
                         Text(title).font(.system(size:musicCompact ? 17:27,weight:.semibold)).lineLimit(2).multilineTextAlignment(.center)
                         Text(artist.isEmpty ? " ":artist).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
-                        HStack(spacing:7){ForEach(["heart","list.bullet","pencil"],id:\.self){glyph in Image(systemName:glyph).frame(width:28,height:28)}}.foregroundStyle(.secondary)
+                        HStack(spacing:7){ForEach([favorite ? "heart.fill":"heart","list.bullet","pencil"],id:\.self){glyph in Image(systemName:glyph).font(.system(size:17,weight:.medium)).frame(width:40,height:40)}}
                     }.frame(maxWidth:.infinity,maxHeight:.infinity)
                 }else if let image=initialImage ?? image{
                     Image(nsImage:image).resizable().scaledToFit()
@@ -2432,6 +2455,10 @@ private struct OMPSwipePreview:View{
         }.task(id:item.id){
             guard initialImage==nil else{return}
             image=OMPMediaThumbnail.cached(item.id)
+            if item.kind == .music,image==nil{
+                let prepared=await OMPMediaThumbnail.prepare(item)
+                if !Task.isCancelled{image=prepared.0}
+            }
             if item.kind == .photos,item.url.isFileURL{
                 let url=item.url
                 let decoded=await Task.detached(priority:.userInitiated){()->CGImage? in
@@ -3445,6 +3472,9 @@ struct PlayerView: View {
         var settling=false
         var token=UUID()
         var suppressMomentum=false
+        var pendingMusic:MediaEntry?
+        var pendingDirection=0
+        var pendingOrigin:String?
     }
     @OMPState private var swipeSession=SwipeSession()
     @OMPState private var swipeFraction:CGFloat=0
@@ -3479,6 +3509,7 @@ struct PlayerView: View {
     private func clearSwipeVisuals(){
         var tx=Transaction();tx.disablesAnimations=true
         swipeSession.token=UUID()
+        swipeSession.pendingMusic=nil;swipeSession.pendingOrigin=nil
         withTransaction(tx){swipeFraction=0;swipePreview=nil;swipePreviewDirection=0;swipeOutgoingPhoto=nil;swipeOutgoingMedia=nil}
     }
     private func cancelMediaSwipe(){
@@ -3493,6 +3524,10 @@ struct PlayerView: View {
         let direction=session.direction
         session.active=false;session.settling=true
         let valid=target != nil && state.current?.id==session.origin
+        if !reduceMotion,valid,state.current?.kind == .music,let target,target.kind == .music{
+            finishMusicSwipe(target,direction:direction)
+            return
+        }
         if !reduceMotion{
             finishSlidingSwipe(target:valid ? target:nil,direction:direction)
             return
@@ -3504,6 +3539,35 @@ struct PlayerView: View {
         }
         session.settling=false;session.target=nil
         clearSwipeVisuals()
+    }
+    // Keep the original live card and incoming preview in the same SwiftUI
+    // hierarchy until the slide completes. Avoid rebuilding lyrics, VLC and
+    // disk metadata in the middle of the animation.
+    private func finishMusicSwipe(_ item:MediaEntry,direction:Int){
+        let session=swipeSession
+        let token=UUID();session.token=token
+        session.pendingMusic=item;session.pendingOrigin=state.current?.id;session.pendingDirection=direction
+        session.active=false;session.settling=false;session.target=nil
+        let destination=CGFloat(-direction)
+        let remaining=abs(Double(destination-swipeFraction))
+        let duration=min(0.20,max(0.11,0.11+remaining*0.09))
+        withAnimation(.timingCurve(0.20,0.72,0.20,1,duration:duration)){swipeFraction=destination}
+        DispatchQueue.main.asyncAfter(deadline:.now()+duration){
+            guard session.token==token else{return}
+            completePendingMusicSwipe()
+        }
+    }
+    private func completePendingMusicSwipe(){
+        let session=swipeSession
+        guard let item=session.pendingMusic else{return}
+        let direction=session.pendingDirection
+        let valid=state.current?.id==session.pendingOrigin
+        session.pendingMusic=nil;session.pendingOrigin=nil
+        var tx=Transaction(animation:nil);tx.disablesAnimations=true
+        withTransaction(tx){
+            if valid{state.commitMediaSwipe(item,direction:direction)}
+            clearSwipeVisuals()
+        }
     }
     private func captureOutgoingMedia(_ item:MediaEntry)->MediaSwipeSnapshot{
         var image:NSImage?
@@ -3586,6 +3650,7 @@ struct PlayerView: View {
         if !event.momentumPhase.isEmpty{return session.suppressMomentum}
         if session.settling{return true}
         if event.phase.contains(.began) || (event.phase.contains(.mayBegin) && !session.active){
+            if session.pendingMusic != nil{completePendingMusicSwipe()}
             session.tracker.reset();session.active=true;session.blockedByPan=pan
             session.direction=0;session.target=nil;session.origin=state.current?.id;session.suppressMomentum=false
             clearSwipeVisuals()
@@ -3642,13 +3707,13 @@ struct PlayerView: View {
                         .offset(x:swipeFraction*geo.size.width)
                         .allowsHitTesting(false).accessibilityHidden(true)
                 }else if let snapshot=swipeOutgoingMedia,!reduceMotion{
-                    OMPSwipePreview(item:snapshot.item,accent:accent,title:snapshot.title,artist:snapshot.artist,initialImage:snapshot.image,musicSize:musicSize,musicCompact:musicCompact,musicPanel:panel)
+                    OMPSwipePreview(item:snapshot.item,accent:accent,title:snapshot.title,artist:snapshot.artist,initialImage:snapshot.image,musicSize:musicSize,musicCompact:musicCompact,musicPanel:panel,favorite:state.favorites.contains(snapshot.item.id))
                         .id(snapshot.item.id)
                         .frame(width:geo.size.width,height:geo.size.height)
                         .offset(x:swipeFraction*geo.size.width)
                         .allowsHitTesting(false).accessibilityHidden(true)
                 }else if let item=swipePreview,!reduceMotion{
-                    OMPSwipePreview(item:item,accent:accent,title:state.mediaDisplay(item),artist:state.songArtist(item),photoBackground:state.slideshowRunning ? slideshowBackground:(photoFullscreen ? .black:dark),photoInset:state.slideshowRunning || !photoFullscreen ? 12:0,photoRadius:state.slideshowRunning ? CGFloat(slideshowCornerRadius):0,musicSize:musicSize,musicCompact:musicCompact,musicPanel:panel)
+                    OMPSwipePreview(item:item,accent:accent,title:state.mediaDisplay(item),artist:state.songArtist(item),photoBackground:state.slideshowRunning ? slideshowBackground:(photoFullscreen ? .black:dark),photoInset:state.slideshowRunning || !photoFullscreen ? 12:0,photoRadius:state.slideshowRunning ? CGFloat(slideshowCornerRadius):0,musicSize:musicSize,musicCompact:musicCompact,musicPanel:panel,favorite:state.favorites.contains(item.id))
                         .id(item.id)
                         .frame(width:geo.size.width,height:geo.size.height)
                         .offset(x:(CGFloat(swipePreviewDirection)+swipeFraction)*geo.size.width)
@@ -4678,18 +4743,8 @@ struct PlayerView: View {
             .animation(reduceMotion ? nil:.easeInOut(duration:0.24),value:state.cover.map{ObjectIdentifier($0)})
     }
     private func musicArtwork(_ size:CGFloat)->some View {
-        ZStack(alignment:.leading){
-            ZStack{
-                Circle().fill(LinearGradient(colors:[Color(white:0.19),Color(white:0.055),Color(white:0.15)],startPoint:.topLeading,endPoint:.bottomTrailing))
-                ForEach(0..<9){i in
-                    Circle().strokeBorder(Color.white.opacity(0.045),lineWidth:1)
-                        .padding(CGFloat(i+2)*size*0.035)
-                }
-                Circle().fill(panel).frame(width:size*0.24,height:size*0.24)
-                Circle().fill(Color(white:0.12)).frame(width:size*0.025,height:size*0.025)
-            }.frame(width:size*0.91,height:size*0.91).offset(x:size*0.20)
-            artwork(size).shadow(color:.black.opacity(0.23),radius:10,x:0,y:5)
-        }.frame(width:size*1.12,height:size,alignment:.leading).accessibilityHidden(true)
+        OMPAlbumArtwork(size:size,cover:state.cover,accent:accent,panel:panel,record:true)
+            .animation(swipeSession.active || swipeHasOutgoing || swipeSession.pendingMusic != nil || reduceMotion ? nil:.easeInOut(duration:0.16),value:state.cover.map{ObjectIdentifier($0)})
     }
     private var lyricsCard:some View {
         VStack(alignment:.leading,spacing:10){
@@ -5700,7 +5755,7 @@ struct PlayerView: View {
         .onChange(of:state.onlineMetadata){enabled in if enabled{state.scheduleLibraryMetadata()}}
         .onChange(of:horizontalMediaSwipe){enabled in if !enabled{cancelMediaSwipe()}}
         .onChange(of:trackpadGestures){enabled in if !enabled{cancelMediaSwipe()}}
-        .onChange(of:state.current?.id){id in if swipeSession.active && !swipeSession.settling{cancelMediaSwipe()};resetMediaViewport();if !isVideo && pipActive{pipController.close()};if !isVideo && videoFullscreen{leaveVideoFullscreen()};if state.current?.kind != .photos && photoFullscreen{leavePhotoFullscreen()};if id != nil && !browsing{expandedPlayer=true}}
+        .onChange(of:state.current?.id){id in if (swipeSession.active && !swipeSession.settling) || (swipeSession.pendingMusic != nil && state.current?.id != swipeSession.pendingOrigin){cancelMediaSwipe()};resetMediaViewport();if !isVideo && pipActive{pipController.close()};if !isVideo && videoFullscreen{leaveVideoFullscreen()};if state.current?.kind != .photos && photoFullscreen{leavePhotoFullscreen()};if id != nil && !browsing{expandedPlayer=true}}
         .onReceive(NotificationCenter.default.publisher(for:NSWindow.didExitFullScreenNotification)){notification in
             if videoFullscreen,let window=notification.object as? NSWindow,window === videoFullscreenWindow{
                 videoFullscreen=false;ownsVideoFullscreen=false;videoFullscreenFallback=false;videoFullscreenWindow=nil;videoFullscreenSnapshot=nil;videoFullscreenRequest=UUID();showVideoSizing=false
