@@ -1130,7 +1130,12 @@ private struct OMPTimedLyricsView: View, Equatable {
         }
     }
 }
+private final class OMPFileFacts {
+    var sizes:[String:Int64]=[:]
+    var dates:[String:Date]=[:]
+}
 struct PlayerView: View {
+    @OMPState private var fileFacts=OMPFileFacts()
     @ObservedObject var state: PlayerState
     @AppStorage("media.uiLanguage") private var uiLanguage = "en"
     @OMPState private var sidebar = true
@@ -1252,11 +1257,15 @@ struct PlayerView: View {
     }
     private func mediaFileSize(_ item:MediaEntry)->Int64 {
         guard item.url.isFileURL else{return 0}
-        return Int64((try? item.url.resourceValues(forKeys:[.fileSizeKey]).fileSize) ?? 0)
+        if let cached=fileFacts.sizes[item.id]{return cached}
+        let size=Int64((try? item.url.resourceValues(forKeys:[.fileSizeKey]).fileSize) ?? 0)
+        fileFacts.sizes[item.id]=size;return size
     }
     private func mediaFileDate(_ item:MediaEntry)->Date {
         guard item.url.isFileURL else{return .distantPast}
-        return (try? item.url.resourceValues(forKeys:[.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+        if let cached=fileFacts.dates[item.id]{return cached}
+        let date=(try? item.url.resourceValues(forKeys:[.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+        fileFacts.dates[item.id]=date;return date
     }
     private func clearMediaSelection(){selectedMedia=[];selectionAnchor=nil;keyboardItemID=nil}
     private func selectMedia(_ item:MediaEntry){
@@ -1805,6 +1814,7 @@ struct PlayerView: View {
         .background(dark).preferredColorScheme(theme == "Light Minimal" ? .light : .dark)
         .background(PlayerKeyboardBridge(handler:routeKey).allowsHitTesting(false))
         .onChange(of:query){_ in clearMediaSelection()}
+        .onChange(of:state.scanning){scanning in if !scanning{fileFacts.sizes.removeAll();fileFacts.dates.removeAll()}}
         .onChange(of:state.onlineMetadata){enabled in if enabled{state.scheduleLibraryMetadata()}}
         .onChange(of:state.current?.id){id in if id != nil && !browsing{expandedPlayer=true}}
         .onChange(of:state.current == nil){empty in if !empty{expandedPlayer=true;section="queue";mediaFilter="all";folderFilter=""}}
