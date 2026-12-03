@@ -2,6 +2,7 @@
 # Build current experimental source, run from a temporary bundle, clean on exit.
 set -euo pipefail
 export LC_ALL=C
+printf '%s\n' 'Open Media Player — latest-source launcher / CLT auto-install v3'
 export GIT_TERMINAL_PROMPT=0
 unset CI MEDIA_SMOKE_FILE MEDIA_SMOKE_REPORT
 [[ "$(uname -s)" == Darwin && "$(uname -m)" == arm64 ]] || { echo "Requires Apple Silicon macOS (native Terminal, not Rosetta)." >&2; exit 1; }
@@ -44,9 +45,15 @@ if ! find_tools; then
   # Accept both the modern Label format and the legacy product-line format.
   label="$(awk '/^[[:space:]]*\\*([[:space:]]+Label:)?[[:space:]]+Command Line Tools/{sub(/^[[:space:]]*\\*([[:space:]]+Label:)?[[:space:]]+/,"");print}' "$work/updates.txt" | tail -n 1)"
   if [[ -n "$label" ]]; then
-    echo "Apple update: $label"
+    echo "Installing Apple package: $label"
     if [[ "$(id -u)" == 0 ]]; then
       /usr/sbin/softwareupdate --install "$label" </dev/null || true
+    elif [[ -t 0 || -t 1 ]]; then
+      # Elevate only Apple's own installer, never the downloaded build script.
+      # macOS sudo may ask for the local administrator password once.
+      if /usr/bin/sudo -v; then
+        /usr/bin/sudo /usr/sbin/softwareupdate --install "$label" </dev/null || true
+      fi
     elif /usr/bin/sudo -n true 2>/dev/null; then
       /usr/bin/sudo -n /usr/sbin/softwareupdate --install "$label" </dev/null || true
     fi
