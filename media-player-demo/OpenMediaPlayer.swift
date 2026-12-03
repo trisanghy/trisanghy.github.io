@@ -11,6 +11,25 @@ final class PlayerState: ObservableObject {
     @Published var library: [MediaEntry] = []
     @Published var favorites: Set<String> = Set(UserDefaults.standard.stringArray(forKey:"media.favorites") ?? [])
     @Published var scanning = false
+    @Published var resumePositions: [String:Double] = UserDefaults.standard.dictionary(forKey:"media.resumePositions") as? [String:Double] ?? [:]
+    @Published var savedHistory: [MediaEntry] = {
+        guard let data=UserDefaults.standard.data(forKey:"media.history"),let list=try? JSONDecoder().decode([MediaEntry].self,from:data) else{return []}
+        return list
+    }()
+    @Published var autoRefresh = UserDefaults.standard.object(forKey:"media.autoRefresh") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(autoRefresh,forKey:"media.autoRefresh") }
+    }
+    private var lastSaved = Date.distantPast
+    private var scanTimer: Timer?
+    private var pendingResume: Double?
+    func saveProgress() {
+        guard ProcessInfo.processInfo.environment["CI"] != "true", let item=current,item.url.isFileURL,item.kind == .video, duration > 15 else{return}
+        if LibraryTools.resumable(elapsed,duration) { resumePositions[item.id]=elapsed }
+        else if elapsed >= duration - 8 {resumePositions.removeValue(forKey:item.id)}
+        if resumePositions.count > 500 {resumePositions=resumePositions.filter{key,_ in savedHistory.contains{$0.id==key}}}
+        UserDefaults.standard.set(resumePositions,forKey:"media.resumePositions")
+    }
+
     @Published var folderPaths: [String] = UserDefaults.standard.stringArray(forKey:"media.scanFolders") ?? []
     @Published var repeatAll = false
     @Published var shuffle = false
@@ -59,14 +78,24 @@ final class PlayerState: ObservableObject {
             }
             if !folderPaths.isEmpty { rescan() }
         }
+        history=savedHistory
+        scanTimer = Timer.scheduledTimer(withTimeInterval:60,repeats:true) { [weak self] _ in
+            guard let self,self.autoRefresh,!self.scanning,!self.folderPaths.isEmpty,ProcessInfo.processInfo.environment["CI"] != "true" else{return}
+            self.rescan()
+        }
         timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in self?.refresh() }
     }
-    deinit { timer?.invalidate(); enrichmentTask?.cancel(); subtitleTask?.cancel(); player.stop(); tempSubtitles.forEach{try? FileManager.default.removeItem(at:$0)} }
+    deinit { timer?.invalidate();scanTimer?.invalidate(); enrichmentTask?.cancel(); subtitleTask?.cancel(); player.stop(); tempSubtitles.forEach{try? FileManager.default.removeItem(at:$0)} }
     private func refresh() {
         guard current != nil, photo == nil else { return }
         elapsed = max(0,Double(player.time.intValue) / 1000)
         duration = max(0,Double(player.media?.length.intValue ?? 0) / 1000)
         playing = player.isPlaying
+        if let resume=pendingResume,playing,duration>0,player.isSeekable {
+            pendingResume=nil
+            if LibraryTools.resumable(resume,duration) { seek(resume) }
+        }
+        if Date().timeIntervalSince(lastSaved)>=5,playing,pendingResume==nil {lastSaved=Date();saveProgress()}
         if pendingVideo { startVideoIfReady() }
         let state = player.state
         if ProcessInfo.processInfo.environment["MEDIA_SMOKE_REPORT"] != nil, !smokeRecorded {
@@ -93,7 +122,10 @@ final class PlayerState: ObservableObject {
                 try? data.write(to:URL(fileURLWithPath:output),options:.atomic)
             }
         }
-        if ended { next() }
+        if ended {
+            if let item=current {resumePositions.removeValue(forKey:item.id);UserDefaults.standard.set(resumePositions,forKey:"media.resumePositions")}
+            next()
+        }
     }
     func openFiles() {
         let panel = NSOpenPanel()
@@ -190,6 +222,8 @@ final class PlayerState: ObservableObject {
         }else{add([url])}
     }
     func load(_ item: MediaEntry) {
+        saveProgress()
+        pendingResume = item.kind == .video && item.url.isFileURL ? resumePositions[item.id] : nil
         enrichmentTask?.cancel(); subtitleTask?.cancel()
         cover=nil;lyrics=[];plainLyrics="";lyricOffset=0;subtitleChoices=[];localSubtitles=[];selectedSubtitle="";metadataStatus="";artist="";trackTitle=""
         playbackGeneration = UUID(); pendingVideo = false
@@ -198,6 +232,11 @@ final class PlayerState: ObservableObject {
         photo=nil
         current = item
         history.removeAll { $0.id == item.id }; history.insert(item, at: 0)
+        if ProcessInfo.processInfo.environment["CI"] != "true",item.url.isFileURL {
+            savedHistory.removeAll{$0.id==item.id};savedHistory.insert(item,at:0)
+            savedHistory=Array(savedHistory.prefix(200))
+            if let data=try? JSONEncoder().encode(savedHistory){UserDefaults.standard.set(data,forKey:"media.history")}
+        }
         elapsed = 0; duration = 0; previousState = nil; status = "Opening media…"
         if item.kind == .photos {
             photo=NSImage(contentsOf:item.url)
@@ -205,7 +244,9 @@ final class PlayerState: ObservableObject {
             player.media=nil
             return
         }
-        player.media = VLCMedia(url:item.url)
+        let media = VLCMedia(url:item.url)
+        if ProcessInfo.processInfo.environment["MEDIA_SMOKE_REPORT"] != nil { media.addOption(":avcodec-hw=none") }
+        player.media = media
         if item.kind == .music {
             beginPlayback()
         } else {
@@ -377,20 +418,18 @@ final class PlayerState: ObservableObject {
         else if repeatAll,let first=items.first{load(first)}
     }
     func previous() { if let current, let i = items.firstIndex(of: current), i>0 { load(items[i-1]) } }
-    func stop() { playbackGeneration = UUID(); pendingVideo = false; enrichmentTask?.cancel();subtitleTask?.cancel();cover=nil;lyrics=[];plainLyrics="";subtitleChoices=[];localSubtitles=[];photo=nil; player.stop(); player.media = nil; current = nil; playing = false; elapsed = 0; duration = 0; status = "Ready to play" }
+    func stop() { saveProgress();pendingResume=nil;playbackGeneration = UUID(); pendingVideo = false; enrichmentTask?.cancel();subtitleTask?.cancel();cover=nil;lyrics=[];plainLyrics="";subtitleChoices=[];localSubtitles=[];photo=nil; player.stop(); player.media = nil; current = nil; playing = false; elapsed = 0; duration = 0; status = "Ready to play" }
 }
 
 struct NativeVideo: NSViewRepresentable {
     @ObservedObject var state: PlayerState
     var player: VLCMediaPlayer { state.player }
-    func makeNSView(context: Context) -> NSView {
-        let view = NSView()
-        view.wantsLayer = true
-        view.layer?.backgroundColor = NSColor.black.cgColor
+    func makeNSView(context: Context) -> VLCVideoView {
+        let view = VLCVideoView()
         player.drawable = view
         return view
     }
-    func updateNSView(_ view: NSView, context: Context) {
+    func updateNSView(_ view: VLCVideoView, context: Context) {
         if (player.drawable as? NSView) !== view { player.drawable = view }
         DispatchQueue.main.async { state.startVideoIfReady() }
     }
@@ -400,7 +439,8 @@ struct PlayerView: View {
     @ObservedObject var state: PlayerState
     @AppStorage("media.uiLanguage") private var uiLanguage = "en"
     @State private var sidebar = true
-    @State private var section = "queue"
+    @State private var section = "home"
+    @AppStorage("media.theme") private var theme = "Graphite Purple"
     @State private var query = ""
     @State private var showURL = false
     @State private var showMetadata = false
@@ -433,12 +473,19 @@ struct PlayerView: View {
     @State private var showSubtitles = false
     @State private var showLyrics = true
     @State private var url = ""
-    private let accent = Color(red: 0.72, green: 0.55, blue: 0.98)
-    private let panel = Color(red: 0.105, green: 0.11, blue: 0.15)
-    private let dark = Color(red: 0.065, green: 0.067, blue: 0.09)
+    private var accent: Color {
+        switch theme {case "Midnight Blue":return Color(red:0.42,green:0.65,blue:0.93);case "Forest Green":return Color(red:0.55,green:0.78,blue:0.67);case "Pure Black":return .white;case "Light Minimal":return Color(red:0.45,green:0.28,blue:0.75);default:return Color(red:0.72,green:0.55,blue:0.98)}
+    }
+    private var panel: Color {
+        switch theme {case "Midnight Blue":return Color(red:0.14,green:0.2,blue:0.3);case "Forest Green":return Color(red:0.14,green:0.24,blue:0.2);case "Pure Black":return Color(white:0.11);case "Light Minimal":return .white;default:return Color(red:0.105,green:0.11,blue:0.15)}
+    }
+    private var dark: Color {
+        switch theme {case "Midnight Blue":return Color(red:0.06,green:0.1,blue:0.18);case "Forest Green":return Color(red:0.07,green:0.14,blue:0.11);case "Pure Black":return .black;case "Light Minimal":return Color(white:0.94);default:return Color(red:0.065,green:0.067,blue:0.09)}
+    }
     private var visible: [MediaEntry] {
         let entries: [MediaEntry]
         switch section {
+        case "home": entries=state.library
         case "queue": entries=state.items
         case "recent": entries=state.history
         case "favorites":
@@ -448,7 +495,7 @@ struct PlayerView: View {
             var seen=Set<String>()
             entries=(state.library+state.items).filter{$0.kind.rawValue==section&&seen.insert($0.id).inserted}
         }
-        return query.isEmpty ? entries : entries.filter{($0.name+" "+($0.group ?? "")).localizedCaseInsensitiveContains(query)}
+        return query.isEmpty ? entries : entries.filter{LibraryTools.matches($0.name+" "+($0.group ?? ""),query)}
     }
     func nav(_ value:String,_ label:String,_ symbol:String)->some View {
         Button { section=value } label: { Label(I18n.text(label),systemImage:symbol).frame(maxWidth:.infinity,alignment:.leading).padding(7).background(section==value ? accent.opacity(0.19):Color.clear,in:RoundedRectangle(cornerRadius:8)) }.buttonStyle(.plain)
@@ -464,6 +511,7 @@ struct PlayerView: View {
     private var librarySidebar: some View {
                     VStack(alignment:.leading,spacing:10) {
                         Text(I18n.text("LIBRARY")).font(.system(size:10,weight:.semibold)).tracking(1.6).foregroundStyle(.secondary).padding(.top,14)
+                        nav("home","Home","house")
                         nav("queue","Now playing","play.rectangle")
                         nav("recent","Recently played","clock")
                         nav("favorites","Favorites","heart")
@@ -518,6 +566,45 @@ struct PlayerView: View {
                             }.padding(22)
     }
 
+    private func mediaTile(_ item:MediaEntry)->some View {
+        Button { state.select(item) } label: {
+            VStack(alignment:.leading,spacing:7) {
+                ZStack {
+                    RoundedRectangle(cornerRadius:10).fill(accent.opacity(0.12))
+                    Image(systemName:item.kind.icon).font(.system(size:30)).foregroundStyle(accent)
+                }.frame(height:95)
+                Text(item.name).font(.caption).lineLimit(2)
+                Text(I18n.text(item.kind.label)).font(.caption2).foregroundStyle(.secondary)
+            }.padding(6).frame(maxWidth:.infinity,alignment:.leading)
+        }.buttonStyle(.plain).help(item.name)
+    }
+    private var homePanel: some View {
+        ScrollView {
+            VStack(alignment:.leading,spacing:20) {
+                HStack {
+                    VStack(alignment:.leading,spacing:8) {
+                        Text(I18n.text("Home")).font(.largeTitle.bold())
+                        Text(I18n.text("Your media, without the clutter.")).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button(I18n.text("Open media"),action:state.openFiles).buttonStyle(.borderedProminent).tint(accent)
+                }
+                if let resume=state.savedHistory.first(where:{state.resumePositions[$0.id] != nil && FileManager.default.fileExists(atPath:$0.url.path)}) {
+                    VStack(alignment:.leading,spacing:8) {
+                        Text(I18n.text("Continue watching")).font(.headline)
+                        Text(resume.name).font(.title2.bold()).lineLimit(1)
+                        Text(time(state.resumePositions[resume.id] ?? 0)).foregroundStyle(.secondary)
+                        Button(I18n.text("Resume")) {state.select(resume)}.buttonStyle(.borderedProminent).tint(accent)
+                    }.padding(20).frame(maxWidth:.infinity,alignment:.leading).background(accent.opacity(0.13),in:RoundedRectangle(cornerRadius:12))
+                }
+                Text(I18n.text("Library")).font(.title2.bold())
+                LazyVGrid(columns:[GridItem(.adaptive(minimum:126),spacing:12)],spacing:12) {
+                    ForEach(Array(visible.prefix(120))) { item in mediaTile(item) }
+                }
+                if visible.isEmpty {Text(I18n.text("No media found")).foregroundStyle(.secondary)}
+            }.padding(24)
+        }
+    }
     private var displayPanel: some View {
                     ZStack {
                         dark
@@ -529,6 +616,7 @@ struct PlayerView: View {
                         else if state.current != nil { NativeVideo(state:state)
                             if let cover=state.cover,!state.playing{VStack{Image(nsImage:cover).resizable().scaledToFit().frame(maxHeight:180);Text(state.trackTitle).font(.headline)}.padding(12).background(.black.opacity(0.7),in:RoundedRectangle(cornerRadius:12)).allowsHitTesting(false)}
                         }
+                        else if section == "home" || !visible.isEmpty { homePanel }
                         else {
                             RadialGradient(colors:[accent.opacity(0.12),dark],center:.center,startRadius:20,endRadius:330)
                             VStack(spacing:16) {
@@ -572,6 +660,8 @@ struct PlayerView: View {
             VStack(alignment:.leading,spacing:14) {
                 Text(I18n.text("Artwork, lyrics & subtitles")).font(.headline)
                 Toggle(I18n.text("Automatically look up media online"),isOn:$state.onlineMetadata)
+                Toggle(I18n.text("Auto-refresh library every minute"),isOn:$state.autoRefresh)
+                Picker(I18n.text("Theme"),selection:$theme) { ForEach(["Graphite Purple","Midnight Blue","Pure Black","Light Minimal","Forest Green"],id:\.self){Text(I18n.text($0)).tag($0)} }
                 Text(I18n.text("Only the media title, artist, release year or duration is sent to the selected provider. Local scanning never uploads media. Online lookup is opt-in.")).font(.caption).foregroundStyle(.secondary)
                 Button(I18n.text("Make default media player…")) { showMetadata = false; DispatchQueue.main.asyncAfter(deadline:.now()+0.4) { defaultPrompt = true } }
                 SecureField(I18n.text("TMDB API read access token"),text:$state.tmdbKey)
@@ -633,7 +723,7 @@ struct PlayerView: View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 ZStack { RoundedRectangle(cornerRadius: 12).fill(LinearGradient(colors:[.cyan,accent],startPoint:.topLeading,endPoint:.bottomTrailing)); Image(systemName:"play.fill").font(.title3).foregroundStyle(.white) }.frame(width: 38,height: 38)
-                VStack(alignment:.leading,spacing:3) { Text("Open Media Player").font(.system(size:17,weight:.semibold)); Text(I18n.text("LIBVLC PREVIEW")+"  ·  0.6").font(.system(size:9,weight:.semibold)).tracking(1.8).foregroundStyle(.secondary) }
+                VStack(alignment:.leading,spacing:3) { Text("Open Media Player").font(.system(size:17,weight:.semibold)); Text(I18n.text("LIBVLC PREVIEW")+"  ·  0.7").font(.system(size:9,weight:.semibold)).tracking(1.8).foregroundStyle(.secondary) }
                 Spacer()
                 Picker(I18n.text("Interface language"),selection:$uiLanguage) {
                     ForEach(I18n.catalog.enabled,id:\.self) { code in Text(I18n.catalog.languages[code] ?? code).tag(code) }
@@ -656,7 +746,7 @@ struct PlayerView: View {
             Divider()
             HStack(spacing:8){Circle().fill(Color.green.opacity(0.8)).frame(width:6,height:6); Text(I18n.message(state.status)).lineLimit(1); Spacer(); Text(state.current?.name ?? I18n.text("VLCKit 3.7.3 · native preview")).lineLimit(1) }.font(.caption).foregroundStyle(.secondary).padding(.horizontal,15).padding(.vertical,9).background(panel)
         }
-        .background(dark).preferredColorScheme(.dark).frame(minWidth:820,minHeight:540)
+        .background(dark).preferredColorScheme(theme == "Light Minimal" ? .light : .dark).frame(minWidth:820,minHeight:540)
         .task {
             if ProcessInfo.processInfo.environment["CI"] != "true", installed, !defaultPromptShown {
                 defaultPromptShown = true

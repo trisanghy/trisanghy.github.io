@@ -19,6 +19,10 @@ record Entry(string Location,string Title,string Kind,string Group="") {
 record Lyric(double Seconds,string Text);
 record Subtitle(int Id,string Name,string Language,string Release,int Downloads);
 static class Library {
+ public static string Normalized(string text)=>string.Concat(text.ToLowerInvariant().Replace('đ','d').Normalize(System.Text.NormalizationForm.FormD).Where(c=>System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c)!=System.Globalization.UnicodeCategory.NonSpacingMark)).Normalize(System.Text.NormalizationForm.FormC);
+ public static bool Matches(string text,string query)=>Normalized(text).Contains(Normalized(query),StringComparison.Ordinal);
+ public static bool Resumable(double seconds,double duration)=>double.IsFinite(seconds)&&double.IsFinite(duration)&&seconds>=5&&duration>15&&seconds<duration-8;
+
  public static bool Network(Uri u)=>new[]{"http","https","rtsp","rtmp","rtmps"}.Contains(u.Scheme)&&!string.IsNullOrEmpty(u.Host)&&string.IsNullOrEmpty(u.UserInfo);
  public static bool Hls(string text)=>text.Split('\n').Any(x=>x.Trim().StartsWith("#EXT-X-",StringComparison.OrdinalIgnoreCase));
  public static List<Entry> Parse(string text,Uri origin) {
@@ -51,7 +55,7 @@ static class Library {
  public static (string Title,string? Year) TitleYear(Uri u){var s=Regex.Replace(Path.GetFileNameWithoutExtension(u.LocalPath).Replace('.',' ').Replace('_',' '),@"(?i)\b(480p|720p|1080p|2160p|4k|bluray|brrip|web[- ]?dl|webrip|x264|x265|hevc|h264|h265)\b.*$","").Trim();var m=Regex.Match(s,@"\b(19|20)\d{2}\b");return m.Success&&m.Index>0?(s[..m.Index].Trim(' ','(',')','[',']','-'),m.Value):(s,null);}
 }
 sealed class Preferences {
- public string UiLanguage{get;set;}="en"; public bool DefaultPromptShown{get;set;} public List<string>? Folders{get;set;} public HashSet<string> Favorites{get;set;}=new();public bool Online{get;set;} public string Language{get;set;}="vi";
+ public string UiLanguage{get;set;}="en"; public string Theme{get;set;}="Graphite Purple"; public bool AutoRefresh{get;set;}=true; public Dictionary<string,double> Resume{get;set;}=new(); public List<Entry> History{get;set;}=new(); public bool DefaultPromptShown{get;set;} public List<string>? Folders{get;set;} public HashSet<string> Favorites{get;set;}=new();public bool Online{get;set;} public string Language{get;set;}="vi";
  static string FileName=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"OpenMediaPlayer","settings.json");
  public static Preferences Load(){try{return JsonSerializer.Deserialize<Preferences>(File.ReadAllText(FileName))??new();}catch{return new();}}
  public void Save(){try{Directory.CreateDirectory(Path.GetDirectoryName(FileName)!);File.WriteAllText(FileName,JsonSerializer.Serialize(this));}catch{}}

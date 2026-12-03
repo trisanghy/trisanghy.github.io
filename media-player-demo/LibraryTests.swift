@@ -17,6 +17,8 @@ import Foundation
     precondition(LibraryTools.isHLS("#EXTM3U\n#EXT-X-TARGETDURATION:6"))
     precondition(!LibraryTools.isHLS(text))
     precondition(LibraryTools.scan([root],limit:1).count==1)
-    print("Library: 8 regression checks passed")
+    precondition(LibraryTools.matches("Điện ảnh Việt Nam","dien anh viet"))
+    precondition(LibraryTools.resumable(15,60) && !LibraryTools.resumable(58,60))
+    print("Library: 10 regression checks passed")
  }
 }

@@ -28,6 +28,14 @@ struct MediaEntry: Identifiable, Equatable, Codable {
     var name: String { title.flatMap{$0.isEmpty ? nil : $0} ?? (url.lastPathComponent.isEmpty ? (url.host ?? "Media") : url.lastPathComponent) }
 }
 enum LibraryTools {
+    static func normalized(_ text:String)->String {
+        text.folding(options:[.caseInsensitive,.diacriticInsensitive,.widthInsensitive],locale:Locale(identifier:"en_US_POSIX")).replacingOccurrences(of:"đ",with:"d")
+    }
+    static func matches(_ text:String,_ query:String)->Bool { query.isEmpty || normalized(text).contains(normalized(query)) }
+    static func resumable(_ seconds:Double,_ duration:Double)->Bool {
+        seconds.isFinite && duration.isFinite && seconds >= 5 && duration > 15 && seconds < duration - 8
+    }
+
     static let maximum = 30000
     static func scan(_ folders: [URL], limit: Int = maximum) -> [MediaEntry] {
         var seen = Set<String>(); var result: [MediaEntry] = []

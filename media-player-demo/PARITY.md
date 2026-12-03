@@ -15,3 +15,5 @@ Do not count implementation as verified parity. Each change must update both pla
 | Default app first-launch consent + supported OS handler registration | implemented, native test pending | implemented, native test pending |
 
 | Shared offline localization catalog, English default, user choice | implemented English/Vietnamese, six draft catalogs disabled | implemented English/Vietnamese, six draft catalogs disabled; restart to apply |
+
+| Home media grid, resume/history, accent-insensitive search, periodic rescan, 5 themes | implemented 0.7; tests pending | implemented 0.7; tests pending |

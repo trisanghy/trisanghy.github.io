@@ -31,7 +31,7 @@ for i in $(seq 1 25); do
    kill "$PID" 2>/dev/null || true
    wait "$PID" 2>/dev/null || true
    # Use a generated MPEG-4/Matroska clip (no copyrighted media).
-   ffmpeg -hide_banner -loglevel error -y -f lavfi -i 'testsrc2=size=640x360:rate=25' -t 30 -c:v mpeg4 -q:v 4 dist/fixture.mkv
+   ffmpeg -hide_banner -loglevel error -y -f lavfi -i 'testsrc2=size=640x360:rate=25' -t 30 -c:v libx264 -pix_fmt yuv420p -preset ultrafast dist/fixture.mkv
    CI=true MEDIA_SMOKE_FILE="$PWD/dist/fixture.mkv" MEDIA_SMOKE_REPORT="$PWD/dist/playback.json" "$APP/Contents/MacOS/OpenMediaPlayer" >dist/playback.log 2>&1 &
    PID=$!
    for n in $(seq 1 60); do

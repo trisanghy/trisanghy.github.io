@@ -164,7 +164,18 @@
       "Response too large": "Response too large",
       "Missing executable": "Missing executable",
       "Open Media Player media": "Open Media Player media",
-      "Video, music, photos and IPTV playlists": "Video, music, photos and IPTV playlists"
+      "Video, music, photos and IPTV playlists": "Video, music, photos and IPTV playlists",
+      "Home": "Home",
+      "Library": "Library",
+      "Continue watching": "Continue watching",
+      "Resume": "Resume",
+      "Theme": "Theme",
+      "Auto-refresh library every minute": "Auto-refresh library every minute",
+      "Graphite Purple": "Graphite Purple",
+      "Midnight Blue": "Midnight Blue",
+      "Pure Black": "Pure Black",
+      "Light Minimal": "Light Minimal",
+      "Forest Green": "Forest Green"
     },
     "vi": {
       "Ready to play": "Sẵn sàng phát",
@@ -315,7 +326,18 @@
       "Response too large": "Phản hồi quá lớn",
       "Missing executable": "Không tìm thấy tệp chạy",
       "Open Media Player media": "Nội dung Open Media Player",
-      "Video, music, photos and IPTV playlists": "Video, nhạc, ảnh và danh sách IPTV"
+      "Video, music, photos and IPTV playlists": "Video, nhạc, ảnh và danh sách IPTV",
+      "Home": "Trang chủ",
+      "Library": "Thư viện",
+      "Continue watching": "Xem tiếp",
+      "Resume": "Tiếp tục",
+      "Theme": "Chủ đề",
+      "Auto-refresh library every minute": "Tự làm mới thư viện mỗi phút",
+      "Graphite Purple": "Tím graphite",
+      "Midnight Blue": "Xanh đêm",
+      "Pure Black": "Đen thuần",
+      "Light Minimal": "Sáng tối giản",
+      "Forest Green": "Xanh rừng"
     },
     "es": {
       "Ready": "Listo",
