@@ -31,6 +31,10 @@ import Foundation
     precondition(fallback?["plainLyrics"] as? String=="synthetic test" && fallback?["syncedLyrics"]==nil)
     precondition(EnrichmentTools.plainFallback(titles:names,artist:"Other Artist",row:song)==nil)
     precondition(EnrichmentTools.plainFallback(titles:["Other Song"],artist:"son tung",row:song)==nil)
+    let coverTitles:Set<String>=[EnrichmentTools.songKey("Chia Cách Bình Yên")]
+    precondition(EnrichmentTools.artworkMatches(titles:coverTitles,artist:"Quoc Thien",title:"Chia Cách Bình Yên",performer:"Quốc Thiên"))
+    precondition(!EnrichmentTools.artworkMatches(titles:coverTitles,artist:"Quốc Thiên",title:"Chia Cách Bình Yên (Live)",performer:"Quốc Thiên"))
+    precondition(!EnrichmentTools.artworkMatches(titles:coverTitles,artist:"Quốc Thiên",title:"Chia Cách Bình Yên",performer:"Other Artist"))
     print("Enrichment: regression checks passed")
  }
 }

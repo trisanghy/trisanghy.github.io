@@ -21,17 +21,30 @@ private typealias OMPState<Value> = SwiftUI.State<Value>
         let titles=Set(EnrichmentTools.songTitles(title,filename,artist).map{EnrichmentTools.songKey($0)})
         guard !titles.isEmpty,!a.isEmpty else{return nil}
         let terms=Array(EnrichmentTools.artistQueries(artist).prefix(3)).map{title+" "+$0}+[EnrichmentTools.songKey(title)+" "+a]
-        for (term,country) in terms.flatMap({term in ["VN","US"].map{(term,$0)}}) {
+        for (term,country) in terms.prefix(2).flatMap({term in ["VN","US"].map{(term,$0)}}) {
             guard !Task.isCancelled,let u=EnrichmentTools.url("https://itunes.apple.com/search",[("term",term),("country",country),("entity","song"),("limit","20")]),
-                  let data=try? await EnrichmentTools.json(u),let rows=data["results"] as? [[String:Any]] else{continue}
+                  let data=try? await EnrichmentTools.json(u,timeout:8),let rows=data["results"] as? [[String:Any]] else{continue}
             for row in rows {
-                guard let name=row["trackName"] as? String,titles.contains(EnrichmentTools.songKey(name)),
-                      let performer=row["artistName"] as? String,EnrichmentTools.similarity(a,EnrichmentTools.artistKey(performer))>=0.92,
+                guard let name=row["trackName"] as? String,
+                      let performer=row["artistName"] as? String,EnrichmentTools.artworkMatches(titles:titles,artist:artist,title:name,performer:performer),
                       let art=row["artworkUrl100"] as? String,let url=URL(string:art),url.scheme=="https",
                       let host=url.host,host.hasSuffix(".mzstatic.com") else{continue}
-                let seconds=((row["trackTimeMillis"] as? NSNumber)?.doubleValue ?? 0)/1000
-                guard !duration.isFinite || duration<=0 || seconds<=0 || abs(duration-seconds)<=max(8,duration*0.04) else{continue}
-                if let bytes=try? await EnrichmentTools.request(url,limit:2*1024*1024),let image=NSImage(data:bytes),!Task.isCancelled{return image}
+                let large=URL(string:art.replacingOccurrences(of:"100x100bb",with:"300x300bb")) ?? url
+                for candidate in [large,url] {
+                    if let bytes=try? await EnrichmentTools.request(candidate,limit:2*1024*1024,timeout:8),let image=NSImage(data:bytes),image.isValid,!Task.isCancelled{return image}
+                }
+            }
+        }
+        // Album search catches single releases not exposed by the song search.
+        for country in ["VN","US"] {
+            guard !Task.isCancelled,let u=EnrichmentTools.url("https://itunes.apple.com/search",[("term",title+" "+artist),("country",country),("entity","album"),("limit","15")]),
+                  let data=try? await EnrichmentTools.json(u,timeout:8),let rows=data["results"] as? [[String:Any]] else{continue}
+            for row in rows {
+                guard let name=row["collectionName"] as? String,let performer=row["artistName"] as? String,
+                      let raw=row["artworkUrl100"] as? String,let url=URL(string:raw),url.scheme=="https",url.host?.hasSuffix(".mzstatic.com")==true else{continue}
+                let albumTitle=name.replacingOccurrences(of:#"(?i)\s*[-–]\s*(single|ep)$"#,with:"",options:.regularExpression)
+                guard EnrichmentTools.artworkMatches(titles:titles,artist:artist,title:albumTitle,performer:performer) else{continue}
+                if let data=try? await EnrichmentTools.request(url,limit:2*1024*1024,timeout:8),let image=NSImage(data:data),image.isValid,!Task.isCancelled{return image}
             }
         }
         return nil
@@ -42,13 +55,11 @@ private typealias OMPState<Value> = SwiftUI.State<Value>
         guard !a.isEmpty,!titles.isEmpty else{return nil}
         for term in Array(EnrichmentTools.artistQueries(artist).prefix(3)).map({title+" "+$0})+[EnrichmentTools.songKey(title)+" "+a] {
             guard !Task.isCancelled,let u=EnrichmentTools.url("https://api.deezer.com/search",[("q",term),("limit","15")]),
-                  let data=try? await EnrichmentTools.json(u),let rows=data["data"] as? [[String:Any]] else{continue}
+                  let data=try? await EnrichmentTools.json(u,timeout:8),let rows=data["data"] as? [[String:Any]] else{continue}
             for row in rows {
                 guard let name=row["title"] as? String,titles.contains(EnrichmentTools.songKey(name)),
                       let ar=row["artist"] as? [String:Any],let performer=ar["name"] as? String,EnrichmentTools.similarity(a,EnrichmentTools.artistKey(performer))>=0.92,
                       let album=row["album"] as? [String:Any] else{continue}
-                let seconds=(row["duration"] as? NSNumber)?.doubleValue ?? 0
-                guard !duration.isFinite || duration<=0 || seconds<=0 || abs(duration-seconds)<=max(8,duration*0.04) else{continue}
                 if let image=await deezerImage(album["cover_medium"] as? String){return image}
             }
         }
@@ -57,7 +68,7 @@ private typealias OMPState<Value> = SwiftUI.State<Value>
     private static func deezerImage(_ raw:String?) async -> NSImage? {
         guard let raw,let u=URL(string:raw),u.scheme=="https",let host=u.host,
               host=="api.deezer.com" || host.hasSuffix(".dzcdn.net") else{return nil}
-        guard let data=try? await EnrichmentTools.request(u,limit:2*1024*1024),!Task.isCancelled else{return nil}
+        guard let data=try? await EnrichmentTools.request(u,limit:2*1024*1024,timeout:8),!Task.isCancelled else{return nil}
         return NSImage(data:data)
     }
     static func artistFallback(_ artist:String) async -> NSImage? {
@@ -65,24 +76,25 @@ private typealias OMPState<Value> = SwiftUI.State<Value>
         guard !a.isEmpty,!Task.isCancelled else{return nil}
         let key="artist|"+a
         if let image=cache.object(forKey:key as NSString){return image}
+        if let image=OMPSongArt.load(key){cache.setObject(image,forKey:key as NSString);OMPSongArt.save(image,key);return image}
         for term in EnrichmentTools.artistQueries(artist).prefix(4) {
             guard let u=EnrichmentTools.url("https://api.deezer.com/search/artist",[("q",term),("limit","15")]),
-                  let data=try? await EnrichmentTools.json(u),let rows=data["data"] as? [[String:Any]],!Task.isCancelled else{continue}
+                  let data=try? await EnrichmentTools.json(u,timeout:8),let rows=data["data"] as? [[String:Any]],!Task.isCancelled else{continue}
             let exact=rows.filter{EnrichmentTools.artistKey($0["name"] as? String ?? "")==a}
             guard exact.count==1,let image=await deezerImage(exact[0]["picture_medium"] as? String) else{continue}
-            cache.setObject(image,forKey:key as NSString);return image
+            cache.setObject(image,forKey:key as NSString);OMPSongArt.save(image,key);return image
         }
         // Wikimedia portrait only for an exact artist title and musician description.
         for lang in ["vi","en"] {
             guard let u=EnrichmentTools.url("https://"+lang+".wikipedia.org/w/api.php",[("action","query"),("format","json"),("prop","pageimages|pageterms"),("piprop","thumbnail"),("pithumbsize","320"),("wbptterms","description"),("titles",EnrichmentTools.preferredArtist(artist))]),
-                  let data=try? await EnrichmentTools.json(u),let query=data["query"] as? [String:Any],let pages=query["pages"] as? [String:Any],!Task.isCancelled else{continue}
+                  let data=try? await EnrichmentTools.json(u,timeout:8),let query=data["query"] as? [String:Any],let pages=query["pages"] as? [String:Any],!Task.isCancelled else{continue}
             for value in pages.values {
                 guard let page=value as? [String:Any],EnrichmentTools.artistKey(page["title"] as? String ?? "")==a,
                       let terms=page["terms"] as? [String:Any],let descriptions=terms["description"] as? [String],
                       descriptions.contains(where:{d in let k=EnrichmentTools.songKey(d);return ["ca si","nhac si","singer","musician","rapper","vocalist","songwriter"].contains(where:{k.contains($0)})}),
                       let thumb=page["thumbnail"] as? [String:Any],let raw=thumb["source"] as? String,let url=URL(string:raw),url.host=="upload.wikimedia.org",
-                      let bytes=try? await EnrichmentTools.request(url,limit:2*1024*1024),let image=NSImage(data:bytes),!Task.isCancelled else{continue}
-                cache.setObject(image,forKey:key as NSString);return image
+                      let bytes=try? await EnrichmentTools.request(url,limit:2*1024*1024,timeout:8),let image=NSImage(data:bytes),!Task.isCancelled else{continue}
+                cache.setObject(image,forKey:key as NSString);OMPSongArt.save(image,key);return image
             }
         }
         return nil
@@ -112,7 +124,7 @@ private typealias OMPState<Value> = SwiftUI.State<Value>
         var q="recording:\""+quoted+"\""
         if !artistKey.isEmpty{q+=" AND artist:\""+EnrichmentTools.preferredArtist(artist).replacingOccurrences(of:"\"",with:"")+"\""}
         guard let url=EnrichmentTools.url("https://musicbrainz.org/ws/2/recording",[("query",q),("fmt","json"),("limit","10")]),
-              let data=try? await EnrichmentTools.json(url),let rows=data["recordings"] as? [[String:Any]],!Task.isCancelled else{return nil}
+              let data=try? await EnrichmentTools.json(url,timeout:8),let rows=data["recordings"] as? [[String:Any]],!Task.isCancelled else{return nil}
         let candidates=Set(EnrichmentTools.songTitles(title,filename,artist).map{EnrichmentTools.songKey($0)})
         func artists(_ row:[String:Any])->[String]{
             (row["artist-credit"] as? [[String:Any]] ?? []).compactMap{($0["artist"] as? [String:Any])?["name"] as? String ?? $0["name"] as? String}.map{EnrichmentTools.artistKey($0)}
@@ -126,7 +138,7 @@ private typealias OMPState<Value> = SwiftUI.State<Value>
         for row in matches{
             for release in (row["releases"] as? [[String:Any]] ?? []){
                 guard !Task.isCancelled,ids.count<3,let id=release["id"] as? String,UUID(uuidString:id) != nil,ids.insert(id).inserted,let url=URL(string:"https://coverartarchive.org/release/"+id+"/front-250") else{continue}
-                if let bytes=try? await EnrichmentTools.request(url,limit:2*1024*1024),let image=NSImage(data:bytes),!Task.isCancelled{
+                if let bytes=try? await EnrichmentTools.request(url,limit:2*1024*1024,timeout:8),let image=NSImage(data:bytes),!Task.isCancelled{
                     cache.countLimit=300;cache.setObject(image,forKey:key as NSString);return image
                 }
             }
@@ -864,9 +876,15 @@ final class PlayerState: ObservableObject {
         beginPlayback()
     }
     private func refreshPlayingArtwork(_ item:MediaEntry,title:String,artist:String,duration:Double) async {
-        guard cover==nil,current?.id==item.id,onlineMetadata,!Task.isCancelled else{return}
+        guard OMPSongArt.load(item.id)==nil,current?.id==item.id,onlineMetadata,!Task.isCancelled else{return}
         if let image=await OMPCoverLookup.find(title:title,artist:artist,filename:item.name,duration:duration),
            current?.id==item.id,onlineMetadata,!Task.isCancelled{rememberArtwork(image,item)}
+    }
+    private func refreshPlayingPortrait(_ item:MediaEntry,artist:String) async {
+        guard cover==nil,current?.id==item.id,onlineMetadata,!Task.isCancelled else{return}
+        if let image=await OMPCoverLookup.artistFallback(artist),current?.id==item.id,onlineMetadata,!Task.isCancelled{
+            rememberArtistArtwork(image,item)
+        }
     }
     func enrich(_ item:MediaEntry,manual:Bool = false) {
         enrichmentTask?.cancel()
@@ -883,7 +901,7 @@ final class PlayerState: ObservableObject {
                 case .commonKeyArtist: performer=(try? await tag.load(.stringValue)) ?? ""
                 case .commonKeyAlbumName: album=(try? await tag.load(.stringValue)) ?? ""
                 case .commonKeyArtwork:
-                    if let data=try? await tag.load(.dataValue),let image=NSImage(data:data),self.current?.id==id{self.cover=image}
+                    if let data=try? await tag.load(.dataValue),let image=NSImage(data:data),self.current?.id==id,!Task.isCancelled{if item.kind == .music{self.rememberArtwork(image,item)}else{self.cover=image}}
                 default: break
                 }
             }
@@ -897,7 +915,7 @@ final class PlayerState: ObservableObject {
                 let side=EnrichmentTools.sidecars(item.url,extensions:["jpg","jpeg","png"]).first
                 let folder=item.url.deletingLastPathComponent()
                 for candidate in [side,folder.appendingPathComponent("cover.jpg"),folder.appendingPathComponent("folder.jpg"),folder.appendingPathComponent("poster.jpg")].compactMap({$0}) {
-                    if let image=NSImage(contentsOf:candidate){self.cover=image;break}
+                    if let image=NSImage(contentsOf:candidate){if item.kind == .music{self.rememberArtwork(image,item)}else{self.cover=image};break}
                 }
             }
             if item.kind == .video {
@@ -926,6 +944,7 @@ final class PlayerState: ObservableObject {
             let duration=(try? await asset.load(.duration))?.seconds ?? 0
             let originalTitle=title,originalArtist=performer
             async let artwork:Void=self.refreshPlayingArtwork(item,title:originalTitle,artist:originalArtist,duration:duration)
+            async let portrait:Void=self.refreshPlayingPortrait(item,artist:originalArtist)
             if self.lyrics.isEmpty,self.plainLyrics.isEmpty {
                 let filename=self.metadataOverrides[id] != nil ? title:item.url.deletingPathExtension().lastPathComponent
                 if let row=await EnrichmentTools.findLyrics(title:title,filename:filename,artist:performer,album:album,duration:duration),
@@ -944,7 +963,8 @@ final class PlayerState: ObservableObject {
                 }
             }
             _ = await artwork
-            if self.cover==nil,!Task.isCancelled,(title != originalTitle || performer != originalArtist){
+            _ = await portrait
+            if OMPSongArt.load(id)==nil,!Task.isCancelled,(title != originalTitle || performer != originalArtist){
                 await self.refreshPlayingArtwork(item,title:title,artist:performer,duration:duration)
             }
             if self.cover==nil,!Task.isCancelled,self.onlineMetadata,let portrait=await OMPCoverLookup.artistFallback(performer),self.current?.id==id,!Task.isCancelled{self.rememberArtistArtwork(portrait,item)}

@@ -66,6 +66,12 @@ enum EnrichmentTools {
         if ["son tung","son tung m tp","son tung mtp","son tung mt p","mtp son tung","m tp son tung"].contains(k){return "son tung"}
         return k
     }
+    // Cover identity is title + performer. Duration may differ due to silence,
+    // a local edit or encoding; unlike synced lyrics, artwork has no time axis.
+    static func artworkMatches(titles:Set<String>,artist:String,title:String,performer:String)->Bool {
+        let a=artistKey(artist)
+        return !a.isEmpty && a==artistKey(performer) && titles.contains(songKey(title))
+    }
     static func artistQueries(_ value:String)->[String] {
         let raw=repairMetadata(value).trimmingCharacters(in:.whitespacesAndNewlines)
         var values=[raw]
@@ -232,9 +238,9 @@ enum EnrichmentTools {
         parts?.queryItems=pairs.map{URLQueryItem(name:$0.0,value:$0.1)}
         return parts?.url
     }
-    static func request(_ url:URL,headers:[String:String]=[:],body:Data?=nil,limit:Int=4*1024*1024) async throws -> Data {
+    static func request(_ url:URL,headers:[String:String]=[:],body:Data?=nil,limit:Int=4*1024*1024,timeout:TimeInterval=20) async throws -> Data {
         guard url.scheme=="https" else{throw URLError(.unsupportedURL)}
-        var req=URLRequest(url:url,timeoutInterval:20)
+        var req=URLRequest(url:url,timeoutInterval:timeout)
         req.setValue("OpenMediaPlayer/0.4 (https://github.com/trisanghy/trisanghy.github.io)",forHTTPHeaderField:"User-Agent")
         headers.forEach{req.setValue($0.value,forHTTPHeaderField:$0.key)}
         if let body{req.httpMethod="POST";req.httpBody=body}
@@ -248,8 +254,8 @@ enum EnrichmentTools {
         }
         return data
     }
-    static func json(_ url:URL,headers:[String:String]=[:],body:Data?=nil) async throws -> [String:Any] {
-        let data=try await request(url,headers:headers,body:body)
+    static func json(_ url:URL,headers:[String:String]=[:],body:Data?=nil,timeout:TimeInterval=20) async throws -> [String:Any] {
+        let data=try await request(url,headers:headers,body:body,timeout:timeout)
         guard let obj=try JSONSerialization.jsonObject(with:data) as? [String:Any] else{throw URLError(.cannotParseResponse)}
         return obj
     }
