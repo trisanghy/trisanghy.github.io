@@ -204,7 +204,10 @@
       "Load more": "Load more",
       "Select": "Select",
       "Import subtitles": "Import subtitles",
-      "Search subtitles by title": "Search subtitles by title"
+      "Search subtitles by title": "Search subtitles by title",
+      "Manage folders": "Manage folders",
+      "Show folder": "Show folder",
+      "Remove folder": "Remove folder"
     },
     "vi": {
       "Ready to play": "Sẵn sàng phát",
@@ -395,7 +398,10 @@
       "Load more": "Tải thêm",
       "Select": "Chọn",
       "Import subtitles": "Nhập phụ đề",
-      "Search subtitles by title": "Tìm phụ đề theo tên phim"
+      "Search subtitles by title": "Tìm phụ đề theo tên phim",
+      "Manage folders": "Quản lý thư mục",
+      "Show folder": "Hiện thư mục",
+      "Remove folder": "Bỏ thư mục"
     },
     "es": {
       "Ready": "Listo",

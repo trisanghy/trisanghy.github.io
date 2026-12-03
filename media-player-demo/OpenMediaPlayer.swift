@@ -98,6 +98,15 @@ final class PlayerState: ObservableObject {
         UserDefaults.standard.set(resumePositions,forKey:"media.resumePositions")
     }
 
+    @Published var hiddenFolders=Set(UserDefaults.standard.stringArray(forKey:"media.hiddenFolders") ?? [])
+    func folderVisible(_ path:String)->Bool{!hiddenFolders.contains(path)}
+    func setFolderVisible(_ path:String,_ visible:Bool){if visible{hiddenFolders.remove(path)}else{hiddenFolders.insert(path)};UserDefaults.standard.set(Array(hiddenFolders),forKey:"media.hiddenFolders")}
+    func removeFolder(_ path:String){folderPaths.removeAll{$0==path};hiddenFolders.remove(path);UserDefaults.standard.set(folderPaths,forKey:"media.scanFolders");UserDefaults.standard.set(Array(hiddenFolders),forKey:"media.hiddenFolders");rescan()}
+    func isVisibleInLibrary(_ item:MediaEntry)->Bool{
+        guard item.url.isFileURL else{return true}
+        let path=item.url.standardizedFileURL.path
+        return !hiddenFolders.contains{root in path.hasPrefix(root.hasSuffix("/") ? root:root+"/")}
+    }
     @Published var folderPaths: [String] = UserDefaults.standard.stringArray(forKey:"media.scanFolders") ?? []
     @Published var repeatAll = false
     @Published var shuffle = false
@@ -117,7 +126,34 @@ final class PlayerState: ObservableObject {
     private var completedSeekFades=0
     private let seekFadeOut=0.24
     private let seekFadeIn=0.36
-    private func applyVolume(){player.audio?.volume=Int32((max(0,min(1,volume))*seekGain*100).rounded())}
+    private var trackTimer:Timer?
+    private var trackGain=1.0
+    private var pendingTrack:MediaEntry?
+    private var trackPhase=0
+    private var trackStarted=0.0
+    private var trackFromGain=1.0
+    private func applyVolume(){player.audio?.volume=Int32((max(0,min(1,volume))*seekGain*trackGain*100).rounded())}
+    private func cancelTrackTransition(){trackTimer?.invalidate();trackTimer=nil;pendingTrack=nil;trackPhase=0;trackGain=1;applyVolume()}
+    private func transitionTrack(_ item:MediaEntry){
+        guard current?.kind == .music,item.kind == .music,volume>0,player.isPlaying || trackPhase != 0 else{load(item);return}
+        cancelSeekFade();pendingTrack=item
+        trackFromGain=trackGain;trackPhase=1;trackStarted=ProcessInfo.processInfo.systemUptime
+        if trackTimer==nil{let timer=Timer(timeInterval:0.02,repeats:true){[weak self] _ in self?.tickTrackTransition()};trackTimer=timer;RunLoop.main.add(timer,forMode:.common)}
+    }
+    private func tickTrackTransition(){
+        let now=ProcessInfo.processInfo.systemUptime
+        let t=now-trackStarted
+        switch trackPhase{
+        case 1:
+            let p=min(1,t/0.22);trackGain=trackFromGain*(1-p*p*(3-2*p));applyVolume()
+            if p>=1,let item=pendingTrack{pendingTrack=nil;trackPhase=2;trackStarted=now;loadNow(item);applyVolume()}
+        case 2:
+            if player.isPlaying {trackPhase=3;trackStarted=now}else if t>4{cancelTrackTransition()}
+        case 3:
+            let p=min(1,t/0.32);trackGain=p*p*(3-2*p);applyVolume();if p>=1{cancelTrackTransition()}
+        default:cancelTrackTransition()
+        }
+    }
     private func cancelSeekFade(){seekFadeTimer?.invalidate();seekFadeTimer=nil;fadeRequested=nil;fadePhase=0;seekGain=1;applyVolume()}
     private func commitSeek(_ target:Double){
         guard canSeek else{return}
@@ -214,7 +250,7 @@ final class PlayerState: ObservableObject {
         timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in self?.refresh() }
         if ProcessInfo.processInfo.environment["CI"] != "true" {systemControls.bind(self);syncSystemControls()}
     }
-    deinit { seekFadeTimer?.invalidate();timer?.invalidate();scanTimer?.invalidate(); enrichmentTask?.cancel(); subtitleTask?.cancel(); player.stop(); frameOutput.detach(player); tempSubtitles.forEach{try? FileManager.default.removeItem(at:$0)} }
+    deinit { trackTimer?.invalidate();seekFadeTimer?.invalidate();timer?.invalidate();scanTimer?.invalidate(); enrichmentTask?.cancel(); subtitleTask?.cancel(); player.stop(); frameOutput.detach(player); tempSubtitles.forEach{try? FileManager.default.removeItem(at:$0)} }
     private func refresh() {
         defer { syncSystemControls() }
         guard current != nil, photo == nil else { return }
@@ -406,7 +442,8 @@ final class PlayerState: ObservableObject {
             }
         }else{add([url])}
     }
-    func load(_ item: MediaEntry) {
+    func load(_ item: MediaEntry) {cancelTrackTransition();loadNow(item)}
+    private func loadNow(_ item:MediaEntry){
         cancelSeekFade();saveProgress();autoSubtitleAttempted=false
         pendingResume = item.kind == .video && item.url.isFileURL ? resumePositions[item.id] : nil
         enrichmentTask?.cancel(); subtitleTask?.cancel()
@@ -465,7 +502,7 @@ final class PlayerState: ObservableObject {
         pendingVideo = false
         if current?.kind == .video { videoOutputDeadline = Date().addingTimeInterval(5) }
         player.play()
-        player.audio?.volume = Int32(volume * 100)
+        applyVolume()
         player.rate = speed
     }
     func startVideoIfReady() {
@@ -618,6 +655,7 @@ final class PlayerState: ObservableObject {
     func toggle() {
         guard current != nil else { openFiles(); return }
         guard current?.kind != .photos else { return }
+        cancelTrackTransition()
         if player.isPlaying { player.pause() }
         else if pendingVideo { startVideoIfReady() }
         else { player.play(); player.rate = speed }
@@ -627,7 +665,7 @@ final class PlayerState: ObservableObject {
         guard canSeek,seconds.isFinite else{return}
         let target=max(0,min(duration,seconds))
         seekTarget=target;seekDeadline=Date().addingTimeInterval(2);elapsed=target
-        if !player.isPlaying || volume<=0{cancelSeekFade();commitSeek(target);return}
+        if current?.kind == .music || !player.isPlaying || volume<=0{cancelTrackTransition();cancelSeekFade();commitSeek(target);return}
         fadeRequested=target
         if fadePhase != 1 {fadePhase=1;fadeStart=ProcessInfo.processInfo.systemUptime;fadeStartGain=seekGain}
         if seekFadeTimer==nil{
@@ -646,24 +684,24 @@ final class PlayerState: ObservableObject {
         return candidates.contains(where:{$0.id==item.id}) ? candidates : [item]+candidates
     }
     func next() {
-        guard let current else{if let first=playbackList.first ?? items.first{load(first)};return}
+        guard let current else{if let first=playbackList.first ?? items.first{transitionTrack(first)};return}
         let list=navigationList(current)
         if shuffle {
-            if let target=playedForward.popLast() ?? list.filter({$0.id != current.id}).randomElement(){playedBack.append(current);enqueue([target]);load(target)}
-            else if repeatAll{load(current)}
+            if let target=playedForward.popLast() ?? list.filter({$0.id != current.id}).randomElement(){playedBack.append(current);enqueue([target]);transitionTrack(target)}
+            else if repeatAll{transitionTrack(current)}
             return
         }
-        if let i=list.firstIndex(where:{$0.id==current.id}),i+1<list.count{enqueue([list[i+1]]);load(list[i+1])}
-        else if repeatAll,let first=list.first{enqueue([first]);load(first)}
+        if let i=list.firstIndex(where:{$0.id==current.id}),i+1<list.count{enqueue([list[i+1]]);transitionTrack(list[i+1])}
+        else if repeatAll,let first=list.first{enqueue([first]);transitionTrack(first)}
     }
     func previous() {
         guard let current else{return}
         let list=navigationList(current)
-        if shuffle,let prior=playedBack.popLast(){playedForward.append(current);load(prior);return}
-        if let i=list.firstIndex(where:{$0.id==current.id}),i>0{enqueue([list[i-1]]);load(list[i-1])}
-        else if repeatAll,let last=list.last{enqueue([last]);load(last)}
+        if shuffle,let prior=playedBack.popLast(){playedForward.append(current);transitionTrack(prior);return}
+        if let i=list.firstIndex(where:{$0.id==current.id}),i>0{enqueue([list[i-1]]);transitionTrack(list[i-1])}
+        else if repeatAll,let last=list.last{enqueue([last]);transitionTrack(last)}
     }
-    func stop() { cancelSeekFade();seekTarget=nil;saveProgress();pendingResume=nil;playbackGeneration = UUID(); pendingVideo = false; videoOutputDeadline=nil;videoOutputRetryPosition=nil; enrichmentTask?.cancel();subtitleTask?.cancel();cover=nil;lyrics=[];plainLyrics="";subtitleChoices=[];localSubtitles=[];photo=nil; player.stop(); frameOutput.detach(player); useFrameOutput=false; player.drawable=nativeDrawable; player.media = nil; current = nil; playing = false; elapsed = 0; duration = 0; status = "Ready to play" }
+    func stop() { cancelTrackTransition();cancelSeekFade();seekTarget=nil;saveProgress();pendingResume=nil;playbackGeneration = UUID(); pendingVideo = false; videoOutputDeadline=nil;videoOutputRetryPosition=nil; enrichmentTask?.cancel();subtitleTask?.cancel();cover=nil;lyrics=[];plainLyrics="";subtitleChoices=[];localSubtitles=[];photo=nil; player.stop(); frameOutput.detach(player); useFrameOutput=false; player.drawable=nativeDrawable; player.media = nil; current = nil; playing = false; elapsed = 0; duration = 0; status = "Ready to play" }
 }
 
 final class PlayerSystemControls: NSObject {
@@ -825,6 +863,7 @@ struct PlayerView: View {
     @OMPState private var query = ""
     @OMPState private var showURL = false
     @OMPState private var showMetadata = false
+    @OMPState private var showFolders=false
     @OMPState private var defaultPrompt = false
     @OMPState private var defaultResult = ""
     @OMPState private var showDefaultResult = false
@@ -879,7 +918,7 @@ struct PlayerView: View {
         }
         var seen=Set<String>()
         let filtered=entries.filter{item in
-            seen.insert(item.id).inserted && (mediaFilter=="all" || item.kind.rawValue==mediaFilter) &&
+            seen.insert(item.id).inserted && state.isVisibleInLibrary(item) && (mediaFilter=="all" || item.kind.rawValue==mediaFilter) &&
             (folderFilter.isEmpty || (item.url.isFileURL && item.url.standardizedFileURL.path.hasPrefix(folderFilter.hasSuffix("/") ? folderFilter:folderFilter+"/"))) &&
             (query.isEmpty || LibraryTools.matches(item.name+" "+(item.group ?? "")+" "+item.url.deletingLastPathComponent().path,query))
         }
@@ -946,7 +985,7 @@ struct PlayerView: View {
         }else if state.current != nil { state.toggle() }
     }
     private func routeKey(_ event:NSEvent)->Bool {
-        guard !showURL,!showMetadata,!showSubtitles,!showEditMetadata,!defaultPrompt,!showDefaultResult else{return false}
+        guard !showURL,!showMetadata,!showFolders,!showSubtitles,!showEditMetadata,!defaultPrompt,!showDefaultResult else{return false}
         let modifiers=event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         guard !modifiers.contains(.command),!modifiers.contains(.control),!modifiers.contains(.shift) else{return false}
         if modifiers.contains(.option) {
@@ -1049,39 +1088,37 @@ struct PlayerView: View {
     private func artwork(_ size:CGFloat)->some View {
         ZStack{
             RoundedRectangle(cornerRadius:size*0.09).fill(LinearGradient(colors:[accent.opacity(0.85),panel,accent.opacity(0.42)],startPoint:.topLeading,endPoint:.bottomTrailing))
-            if let cover=state.cover{Image(nsImage:cover).resizable().scaledToFill()}
+            if let cover=state.cover{Image(nsImage:cover).resizable().scaledToFill().transition(.opacity)}
             else{
                 Circle().fill(accent.opacity(0.23)).frame(width:size*0.85).blur(radius:size*0.09).offset(x:size*0.32,y:size*0.29)
                 Image(systemName:"music.note").font(.system(size:size*0.35,weight:.medium)).foregroundStyle(.white.opacity(0.9))
             }
         }.frame(width:size,height:size).clipShape(RoundedRectangle(cornerRadius:size*0.09))
-            .overlay(RoundedRectangle(cornerRadius:size*0.09).strokeBorder(accent.opacity(0.35),lineWidth:1))
+            .overlay(RoundedRectangle(cornerRadius:size*0.09).strokeBorder(accent.opacity(0.35),lineWidth:1)).animation(reduceMotion ? nil:.easeInOut(duration:0.3),value:state.cover != nil)
     }
     private func lyricRow(_ i:Int)->some View {
         let line=state.lyrics[i]
         let active=state.activeLyric==i
         return Button{state.seekLyric(i)}label:{
-            Text(line.text).font(.system(size:active ? 17:15,weight:active ? .semibold:.regular)).fixedSize(horizontal:false,vertical:true).padding(.horizontal,10).padding(.vertical,11).frame(maxWidth:.infinity,alignment:.leading)
+            Text(line.text).font(.system(size:16,weight:.medium)).fixedSize(horizontal:false,vertical:true).padding(.horizontal,10).padding(.vertical,11).frame(maxWidth:.infinity,alignment:.leading)
                 .foregroundStyle(active ? Color.primary:Color.secondary)
                 .background(active ? accent.opacity(0.27):(hoveredLyric==i ? accent.opacity(0.11):Color.clear),in:RoundedRectangle(cornerRadius:10))
                 .overlay(RoundedRectangle(cornerRadius:10).strokeBorder(active ? accent.opacity(0.7):Color.clear,lineWidth:1).allowsHitTesting(false))
                 .contentShape(Rectangle())
         }.buttonStyle(OMPPressFadeStyle()).disabled(!state.canSeek)
-            .onHover{hoveredLyric=$0 ? i:nil}.help(I18n.text("Seek to lyric"))
+            .animation(reduceMotion ? nil:.easeInOut(duration:0.36),value:active).onHover{hoveredLyric=$0 ? i:nil}.help(I18n.text("Seek to lyric"))
     }
     private var lyricsCard:some View {
         VStack(alignment:.leading,spacing:10){
             HStack{
-                Label(I18n.text("LYRICS"),systemImage:"text.alignleft").font(.system(size:14,weight:.semibold)).tracking(1).foregroundStyle(accent)
                 Spacer()
                 Menu{Button(I18n.text("Find lyrics"),action:openSongEditor);Button("− 0.5s"){state.lyricOffset-=0.5};Button("+ 0.5s"){state.lyricOffset+=0.5}}label:{Image(systemName:"ellipsis").frame(width:24,height:28)}
                 icon(expandedLyrics ? "arrow.down.right.and.arrow.up.left":"arrow.up.left.and.arrow.down.right","Expand lyrics"){withAnimation(reduceMotion ? nil:.easeInOut(duration:0.22)){expandedLyrics.toggle()}}
             }
-            Divider()
             if !state.lyrics.isEmpty {
                 ScrollViewReader{proxy in
                     ScrollView{LazyVStack(alignment:.leading,spacing:3){ForEach(state.lyrics.indices,id:\.self){i in lyricRow(i).id(i)}}}
-                        .onChange(of:state.activeLyric){i in if let i{withAnimation(reduceMotion ? nil:.easeInOut(duration:0.24)){proxy.scrollTo(i,anchor:.center)}}}
+                        .onChange(of:state.activeLyric){i in if let i{withAnimation(reduceMotion ? nil:.easeInOut(duration:0.42)){proxy.scrollTo(i,anchor:.center)}}}
                 }
             }else if !state.plainLyrics.isEmpty {
                 ScrollView{Text(state.plainLyrics).frame(maxWidth:.infinity,alignment:.leading).foregroundStyle(.secondary)}
@@ -1118,7 +1155,7 @@ struct PlayerView: View {
                     }else{
                         artwork(max(70,min(260,min(geo.size.height*(compact ? 0.4:0.53),geo.size.width*(showCard ? 0.35:0.55)))))
                     }
-                    Text(trackName).font(.system(size:compact ? 17:25,weight:.semibold)).lineLimit(2).multilineTextAlignment(.center)
+                    Text(trackName).font(.system(size:compact ? 17:25,weight:.semibold)).lineLimit(2).multilineTextAlignment(.center).id(trackName).transition(.opacity).animation(reduceMotion ? nil:.easeInOut(duration:0.25),value:trackName)
                     if !state.artist.isEmpty{Text(state.artist).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)}
                     if video {HStack{Button(I18n.text("Subtitles")){showSubtitles=true};Button(I18n.text("Import subtitles"),action:pickSubtitleFile)}}else if !compact{trackActions}
                     if state.seekTarget != nil{Label(I18n.text("Seeking…"),systemImage:"arrow.triangle.2.circlepath").font(.caption).foregroundStyle(accent)}
@@ -1147,9 +1184,9 @@ struct PlayerView: View {
                     Divider().frame(height:22)
                     Menu{
                         Button(I18n.text("All folders")){folderFilter="";clearMediaSelection()}
-                        ForEach(state.folderPaths,id:\.self){path in Button(URL(fileURLWithPath:path).lastPathComponent){folderFilter=path;clearMediaSelection()}}
+                        ForEach(state.folderPaths.filter{state.folderVisible($0)},id:\.self){path in Button(URL(fileURLWithPath:path).lastPathComponent){folderFilter=path;clearMediaSelection()}}
                     }label:{Label(I18n.text("Folders"),systemImage:"folder").padding(.horizontal,6)}
-                    Button{state.chooseFolders()}label:{Label(I18n.text("Add folder"),systemImage:"folder.badge.plus").padding(.horizontal,5)}.controlSize(.large)
+                    Button{showFolders=true}label:{Label(I18n.text("Manage folders"),systemImage:"folder").padding(.horizontal,5)}.controlSize(.large)
                     Divider().frame(height:22)
                     icon("square.grid.2x2","Grid view"){gridView=true}.foregroundStyle(gridView ? accent:Color.secondary)
                     icon("list.bullet","List view"){gridView=false}.foregroundStyle(!gridView ? accent:Color.secondary)
@@ -1171,16 +1208,15 @@ struct PlayerView: View {
                     Text(item.url.pathExtension.uppercased()+" • "+ByteCountFormatter.string(fromByteCount:mediaFileSize(item),countStyle:.file)).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                 }.padding(6).frame(width:width,height:166,alignment:.topLeading).contentShape(Rectangle()).clipped()
             }.buttonStyle(OMPPressFadeStyle())
-            Button{selectMedia(item)}label:{Image(systemName:selected ? "checkmark.square.fill":"square").font(.system(size:20)).foregroundStyle(selected ? accent:Color.white).frame(width:34,height:34).background(.black.opacity(0.25),in:RoundedRectangle(cornerRadius:6)).contentShape(Rectangle())}.buttonStyle(.plain).padding(10).help(I18n.text("Select"))
+            Button{state.toggleFavorite(item)}label:{Image(systemName:state.favorites.contains(item.id) ? "heart.fill":"heart").font(.system(size:20)).foregroundStyle(state.favorites.contains(item.id) ? accent:Color.white).frame(width:34,height:34).background(.black.opacity(0.42),in:RoundedRectangle(cornerRadius:8)).contentShape(Rectangle())}.buttonStyle(.plain).padding(10).opacity(hoveredItemID==item.id || state.favorites.contains(item.id) ? 1:0).allowsHitTesting(hoveredItemID==item.id || state.favorites.contains(item.id)).help(I18n.text("Favorites"))
         }.frame(width:width,height:166)
             .background(LinearGradient(colors:[panel,accent.opacity(selected ? 0.20:0.07)],startPoint:.top,endPoint:.bottomTrailing),in:RoundedRectangle(cornerRadius:12))
             .overlay(RoundedRectangle(cornerRadius:12).strokeBorder(selected || keyboardItemID==item.id ? accent:accent.opacity(0.15),lineWidth:selected ? 2:1).allowsHitTesting(false))
-            .clipped().help(item.name).id(item.id)
+            .clipped().onHover{inside in if inside{hoveredItemID=item.id}else if hoveredItemID==item.id{hoveredItemID=nil}}.animation(reduceMotion ? nil:.easeInOut(duration:0.18),value:hoveredItemID==item.id).help(item.name).id(item.id)
             .contextMenu{Button(I18n.text("Play")){openMediaSelection(item)};Button(I18n.text("Favorites")){state.toggleFavorite(item)}}
     }
     private func browserRow(_ item:MediaEntry)->some View {
         HStack(spacing:6){
-            Button{selectMedia(item)}label:{Image(systemName:selectedMedia.contains(item.id) ? "checkmark.square.fill":"square").foregroundStyle(accent).frame(width:34,height:40).contentShape(Rectangle())}.buttonStyle(.plain)
             Button{openMediaSelection(item)}label:{
                 HStack(spacing:10){
                     OMPMediaThumbnail(item:item,accent:accent).frame(width:84,height:48).clipShape(RoundedRectangle(cornerRadius:6))
@@ -1188,8 +1224,8 @@ struct PlayerView: View {
                     Spacer(minLength:0)
                 }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle()).clipped()
             }.buttonStyle(OMPPressFadeStyle())
-            icon(state.favorites.contains(item.id) ? "heart.fill":"heart","Favorites"){state.toggleFavorite(item)}
-        }.padding(5).frame(maxWidth:.infinity).background(selectedMedia.contains(item.id) || keyboardItemID==item.id ? accent.opacity(0.2):panel,in:RoundedRectangle(cornerRadius:8)).clipped().id(item.id)
+            icon(state.favorites.contains(item.id) ? "heart.fill":"heart","Favorites"){state.toggleFavorite(item)}.opacity(hoveredItemID==item.id || state.favorites.contains(item.id) ? 1:0).allowsHitTesting(hoveredItemID==item.id || state.favorites.contains(item.id))
+        }.onHover{inside in if inside{hoveredItemID=item.id}else if hoveredItemID==item.id{hoveredItemID=nil}}.padding(5).frame(maxWidth:.infinity).background(selectedMedia.contains(item.id) || keyboardItemID==item.id ? accent.opacity(0.2):panel,in:RoundedRectangle(cornerRadius:8)).clipped().id(item.id)
     }
     private var homePanel:some View {
         VStack(spacing:10){
@@ -1207,13 +1243,6 @@ struct PlayerView: View {
                 }.onChange(of:keyboardItemID){id in if let id{proxy.scrollTo(id,anchor:.center)}}
             }.frame(width:geo.size.width,height:geo.size.height).clipped()
             }.frame(maxHeight:.infinity)
-            HStack{
-                let chosen=visible.filter{selectedMedia.contains($0.id)}
-                Label(I18n.text("{0} selected",String(chosen.count))+" ("+ByteCountFormatter.string(fromByteCount:chosen.reduce(Int64(0)){$0+mediaFileSize($1)},countStyle:.file)+")",systemImage:"square.stack").font(.caption).lineLimit(1)
-                Spacer()
-                Button(I18n.text("Cancel")){clearMediaSelection()}.disabled(chosen.isEmpty)
-                Button{if chosen.isEmpty{openNativeFiles()}else{openMediaSelection()}}label:{Label(I18n.text("Open file"),systemImage:"folder")}.buttonStyle(.borderedProminent).tint(accent)
-            }.padding(10).background(panel,in:RoundedRectangle(cornerRadius:12))
         }.padding(12).frame(maxWidth:.infinity,maxHeight:.infinity).background(RadialGradient(colors:[accent.opacity(0.17),dark],center:.topLeading,startRadius:0,endRadius:700))
     }
     private var displayPanel: some View {
@@ -1442,6 +1471,18 @@ struct PlayerView: View {
                 Text(I18n.text("Search online using the entered information")).font(.caption).foregroundStyle(.secondary)
                 HStack{Button(I18n.text("Cancel")){showEditMetadata=false};Spacer();Button(I18n.text("Find lyrics")){state.editMetadata(title:manualTitle,artist:manualArtist);showEditMetadata=false}.buttonStyle(.borderedProminent).disabled(manualTitle.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)}
             }.padding(22).frame(width:440)
+        }
+        .sheet(isPresented:$showFolders){
+            VStack(alignment:.leading,spacing:12){
+                Text(I18n.text("Manage folders")).font(.title2.bold())
+                ScrollView{VStack(spacing:8){ForEach(state.folderPaths,id:\.self){path in
+                    HStack{Image(systemName:"folder").foregroundStyle(accent);VStack(alignment:.leading){Text(URL(fileURLWithPath:path).lastPathComponent).font(.headline);Text(path).font(.caption).foregroundStyle(.secondary).lineLimit(2)}
+                        Spacer();Toggle(I18n.text("Show folder"),isOn:Binding(get:{state.folderVisible(path)},set:{visible in state.setFolderVisible(path,visible);if !visible && folderFilter==path{folderFilter=""}})).toggleStyle(.switch).labelsHidden().help(I18n.text("Show folder"))
+                        Button{if folderFilter==path{folderFilter=""};state.removeFolder(path)}label:{Image(systemName:"minus.circle")}.buttonStyle(.plain).help(I18n.text("Remove folder"))
+                    }.padding(8).background(panel,in:RoundedRectangle(cornerRadius:8))
+                }}}
+                HStack{Button(I18n.text("Add folder"),action:state.chooseFolders);Spacer();Button(I18n.text("Done")){showFolders=false}.buttonStyle(.borderedProminent)}
+            }.padding(20).frame(width:540,height:390)
         }
         .sheet(isPresented:$showMetadata) {
             metadataSheet
