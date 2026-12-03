@@ -492,11 +492,42 @@ struct NativeVideo: NSViewRepresentable {
     }
 }
 
+// Window-scoped keyboard routing, without intercepting typing or modal dialogs.
+struct PlayerKeyboardBridge: NSViewRepresentable {
+    var handler: (NSEvent) -> Bool
+    final class Coordinator {
+        weak var view: NSView?
+        var handler: ((NSEvent)->Bool)?
+        var monitor: Any?
+        deinit { if let monitor { NSEvent.removeMonitor(monitor) } }
+    }
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView(frame:.zero)
+        let c = context.coordinator
+        c.view = view
+        c.handler = handler
+        c.monitor = NSEvent.addLocalMonitorForEvents(matching:.keyDown) { [weak c] event in
+            guard let c, let window = c.view?.window, event.window === window, window.isKeyWindow,
+                  window.attachedSheet == nil, NSApp.modalWindow == nil else { return event }
+            if window.firstResponder is NSTextView || window.firstResponder is NSTextField { return event }
+            return c.handler?(event) == true ? nil : event
+        }
+        return view
+    }
+    func updateNSView(_ view:NSView, context:Context) { context.coordinator.handler = handler }
+    static func dismantleNSView(_ view:NSView, coordinator:Coordinator) {
+        if let monitor=coordinator.monitor { NSEvent.removeMonitor(monitor); coordinator.monitor=nil }
+    }
+}
 struct PlayerView: View {
     @ObservedObject var state: PlayerState
     @AppStorage("media.uiLanguage") private var uiLanguage = "en"
     @State private var sidebar = true
     @State private var section = "home"
+    @State private var keyboardItemID: String?
+    @State private var hoveredItemID: String?
+    @State private var hoveredNav: String?
     @AppStorage("media.theme") private var theme = "Graphite Purple"
     @State private var query = ""
     @State private var showURL = false
@@ -554,15 +585,70 @@ struct PlayerView: View {
         }
         return query.isEmpty ? entries : entries.filter{LibraryTools.matches($0.name+" "+($0.group ?? ""),query)}
     }
+    private var sections:[String] { ["home","queue","recent","favorites"]+MediaKind.allCases.map(\.rawValue) }
+    private func changeSection(_ value:String) {
+        section=value
+        keyboardItemID=nil
+    }
+    private func moveSection(_ direction:Int) {
+        let list=sections
+        guard !list.isEmpty else{return}
+        let index=list.firstIndex(of:section) ?? 0
+        changeSection(list[max(0,min(list.count-1,index+direction))])
+    }
+    private func moveItem(_ direction:Int) {
+        let list=visible
+        guard !list.isEmpty else{return}
+        sidebar=true
+        let index=list.firstIndex(where:{$0.id==keyboardItemID}) ?? list.firstIndex(where:{$0.id==state.current?.id})
+        let target=index.map{max(0,min(list.count-1,$0+direction))} ?? (direction>0 ? 0:list.count-1)
+        keyboardItemID=list[target].id
+    }
+    private func playSelected() {
+        if let item=visible.first(where:{$0.id==keyboardItemID}) ?? visible.first {
+            keyboardItemID=item.id
+            state.select(item)
+        }else if state.current != nil { state.toggle() }
+    }
+    private func routeKey(_ event:NSEvent)->Bool {
+        guard !showURL,!showMetadata,!showSubtitles,!defaultPrompt,!showDefaultResult else{return false}
+        let modifiers=event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        guard !modifiers.contains(.command),!modifiers.contains(.control),!modifiers.contains(.shift) else{return false}
+        if modifiers.contains(.option) {
+            switch event.keyCode {
+            case 123,126: moveSection(-1);return true
+            case 124,125: moveSection(1);return true
+            default:return false
+            }
+        }
+        switch event.keyCode {
+        case 49: if !event.isARepeat{state.toggle()};return true
+        case 36,76: if !event.isARepeat{playSelected()};return true
+        case 125: moveItem(1);return true
+        case 126: moveItem(-1);return true
+        case 123:
+            if state.current != nil,state.duration>0{state.seek(state.elapsed-5)}else{moveSection(-1)}
+            return true
+        case 124:
+            if state.current != nil,state.duration>0{state.seek(state.elapsed+5)}else{moveSection(1)}
+            return true
+        default:return false
+        }
+    }
     func nav(_ value:String,_ label:String,_ symbol:String)->some View {
-        Button { section=value } label: { Label(I18n.text(label),systemImage:symbol).frame(maxWidth:.infinity,alignment:.leading).padding(7).background(section==value ? accent.opacity(0.19):Color.clear,in:RoundedRectangle(cornerRadius:8)) }.buttonStyle(.plain)
+        Button { changeSection(value) } label: {
+            Label(I18n.text(label),systemImage:symbol)
+                .padding(.horizontal,8).frame(maxWidth:.infinity,minHeight:36,alignment:.leading)
+                .background(section==value ? accent.opacity(0.19):(hoveredNav==value ? accent.opacity(0.09):Color.clear),in:RoundedRectangle(cornerRadius:8))
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain).onHover{hoveredNav=$0 ? value:nil}
     }
     func time(_ value: Double) -> String {
         let seconds = Int(max(0,min(value.isFinite ? value : 0, 999999)))
         return String(format:"%02d:%02d",seconds/60,seconds%60)
     }
     func icon(_ name: String, _ label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: name).font(.system(size: 17, weight: .medium)).frame(width: 32,height: 32) }
+        Button(action: action) { Image(systemName: name).font(.system(size: 17, weight: .medium)).frame(width: 40,height: 40).contentShape(Rectangle()) }
             .buttonStyle(.plain).help(I18n.text(label)).accessibilityLabel(I18n.text(label))
     }
     private var librarySidebar: some View {
@@ -580,17 +666,27 @@ struct PlayerView: View {
                             Button(I18n.text("Rescan saved folders")){state.rescan()}.disabled(state.folderPaths.isEmpty||state.scanning)
                             Button(I18n.text("Disable auto-scan / forget folders")){state.clearFolders()}
                         } label:{Label(I18n.text(state.scanning ? "Scanning…" : "Scan library"),systemImage:"folder.badge.plus")}
-                        Button { showURL=true } label: { Label(I18n.text("Open URL / M3U"),systemImage:"globe").padding(5) }.buttonStyle(.plain)
+                        Button { showURL=true } label: { Label(I18n.text("Open URL / M3U"),systemImage:"globe").padding(.horizontal,6).frame(maxWidth:.infinity,minHeight:36,alignment:.leading).contentShape(Rectangle()) }.buttonStyle(.plain)
                         TextField(I18n.text("Search library"),text:$query).textFieldStyle(.roundedBorder)
-                        ScrollView { LazyVStack(alignment:.leading,spacing:5) {
-                            ForEach(visible) { item in
-                                HStack(spacing:5) {
-                                    Button { state.select(item) } label: { HStack { Image(systemName:item.kind.icon); VStack(alignment:.leading){Text(item.name).lineLimit(1);if let group=item.group{Text(group).font(.caption2).foregroundStyle(.secondary).lineLimit(1)}}; Spacer(minLength:0) }.font(.system(size:12)).padding(6) }.buttonStyle(.plain).help(item.name)
-                                    Button{state.toggleFavorite(item)}label:{Image(systemName:state.favorites.contains(item.id) ? "heart.fill":"heart").foregroundStyle(accent)}.buttonStyle(.plain)
-                                }.background(state.current?.id==item.id ? accent.opacity(0.18):Color.clear,in:RoundedRectangle(cornerRadius:7))
-                            }
-                            if visible.isEmpty { Text(I18n.text("No media found")).font(.caption).foregroundStyle(.secondary).padding(8) }
-                        }}
+                        ScrollViewReader { proxy in
+                            ScrollView { LazyVStack(alignment:.leading,spacing:5) {
+                                ForEach(visible) { item in
+                                    HStack(spacing:0) {
+                                        Button { keyboardItemID=item.id;state.select(item) } label: {
+                                            HStack { Image(systemName:item.kind.icon); VStack(alignment:.leading){Text(item.name).lineLimit(1);if let group=item.group{Text(group).font(.caption2).foregroundStyle(.secondary).lineLimit(1)}}; Spacer(minLength:0) }
+                                                .font(.system(size:12)).padding(.horizontal,7)
+                                                .frame(maxWidth:.infinity,minHeight:36,alignment:.leading).contentShape(Rectangle())
+                                        }.buttonStyle(.plain).help(item.name)
+                                        Button{state.toggleFavorite(item)}label:{Image(systemName:state.favorites.contains(item.id) ? "heart.fill":"heart").foregroundStyle(accent).frame(width:36,height:36).contentShape(Rectangle())}.buttonStyle(.plain)
+                                    }
+                                    .background(keyboardItemID==item.id ? accent.opacity(0.28):(state.current?.id==item.id ? accent.opacity(0.18):(hoveredItemID==item.id ? accent.opacity(0.08):Color.clear)),in:RoundedRectangle(cornerRadius:7))
+                                    .overlay(RoundedRectangle(cornerRadius:7).strokeBorder(keyboardItemID==item.id ? accent.opacity(0.8):Color.clear,lineWidth:1).allowsHitTesting(false))
+                                    .onHover{hoveredItemID=$0 ? item.id:nil}.id(item.id)
+                                }
+                                if visible.isEmpty { Text(I18n.text("No media found")).font(.caption).foregroundStyle(.secondary).padding(8) }
+                            }}
+                            .onChange(of:keyboardItemID){id in if let id{proxy.scrollTo(id,anchor:.center)}}
+                        }
                         Text(I18n.text("{0} items · {1} scanned",String(visible.count),String(state.library.count))).font(.caption2).foregroundStyle(.secondary)
                     }.padding(15).frame(width:260).background(panel)
     }
@@ -634,7 +730,7 @@ struct PlayerView: View {
     }
 
     private func mediaTile(_ item:MediaEntry)->some View {
-        Button { state.select(item) } label: {
+        Button { keyboardItemID=item.id;state.select(item) } label: {
             VStack(alignment:.leading,spacing:7) {
                 ZStack {
                     RoundedRectangle(cornerRadius:10).fill(accent.opacity(0.12))
@@ -642,7 +738,7 @@ struct PlayerView: View {
                 }.frame(height:95)
                 Text(item.name).font(.caption).lineLimit(2)
                 Text(I18n.text(item.kind.label)).font(.caption2).foregroundStyle(.secondary)
-            }.padding(6).frame(maxWidth:.infinity,alignment:.leading)
+            }.padding(6).frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
         }.buttonStyle(.plain).help(item.name)
     }
     private var homePanel: some View {
@@ -707,7 +803,7 @@ struct PlayerView: View {
                         HStack { Text(time(state.elapsed)).monospacedDigit(); Slider(value:Binding(get:{min(state.elapsed,max(1,state.duration))},set:{state.seek($0)}),in:0...max(1,state.duration)).tint(accent).disabled(state.duration<=0); Text(time(state.duration)).monospacedDigit() }.font(.caption).foregroundStyle(.secondary)
                         HStack(spacing:12) {
                             icon("backward.end.fill","Previous",action:state.previous)
-                            Button(action:state.toggle){ Image(systemName:state.playing ? "pause.fill":"play.fill").font(.system(size:21,weight:.semibold)).foregroundStyle(.black).frame(width:48,height:48).background(accent,in:Circle()) }.buttonStyle(.plain).help(I18n.text("Play / Pause"))
+                            Button(action:state.toggle){ Image(systemName:state.playing ? "pause.fill":"play.fill").font(.system(size:21,weight:.semibold)).foregroundStyle(.black).frame(width:48,height:48) .background(accent,in:Circle()).contentShape(Rectangle()) }.buttonStyle(.plain).help(I18n.text("Play / Pause"))
                             icon("forward.end.fill","Next",action:state.next)
                             icon("stop.fill","Stop",action:state.stop)
                             icon("shuffle",state.shuffle ? "Shuffle on":"Shuffle off"){state.shuffle.toggle()}.foregroundStyle(state.shuffle ? accent:Color.secondary)
@@ -813,7 +909,9 @@ struct PlayerView: View {
             Divider()
             HStack(spacing:8){Circle().fill(Color.green.opacity(0.8)).frame(width:6,height:6); Text(I18n.message(state.status)).lineLimit(1); Spacer(); Text(state.current?.name ?? I18n.text("VLCKit 3.7.3 · native preview")).lineLimit(1) }.font(.caption).foregroundStyle(.secondary).padding(.horizontal,15).padding(.vertical,9).background(panel)
         }
-        .background(dark).preferredColorScheme(theme == "Light Minimal" ? .light : .dark).frame(minWidth:820,minHeight:540)
+         .background(dark).preferredColorScheme(theme == "Light Minimal" ? .light : .dark).frame(minWidth:820,minHeight:540)
+        .background(PlayerKeyboardBridge(handler:routeKey).allowsHitTesting(false))
+        .onChange(of:query){_ in keyboardItemID=nil}
         .task {
             if ProcessInfo.processInfo.environment["CI"] != "true", installed, !defaultPromptShown {
                 defaultPromptShown = true
@@ -846,6 +944,6 @@ struct PlayerView: View {
             }
         } }
             .defaultSize(width:1060,height:680)
-            .commands { CommandGroup(after:.newItem) { Button(I18n.text("Open Media…")){player.openFiles()}.keyboardShortcut("o"); Button(I18n.text("Play / Pause")){player.toggle()}.keyboardShortcut(.space,modifiers:[]) } }
+            .commands { CommandGroup(after:.newItem) { Button(I18n.text("Open Media…")){player.openFiles()}.keyboardShortcut("o"); Button(I18n.text("Play / Pause")){player.toggle()} } }
     }
 }
