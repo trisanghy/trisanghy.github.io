@@ -207,7 +207,18 @@
       "Search subtitles by title": "Search subtitles by title",
       "Manage folders": "Manage folders",
       "Show folder": "Show folder",
-      "Remove folder": "Remove folder"
+      "Remove folder": "Remove folder",
+      "Playlist": "Playlist",
+      "Back to artwork": "Back to artwork",
+      "Add to playlist": "Add to playlist",
+      "Remove from playlist": "Remove from playlist",
+      "Delete file from device": "Delete file from device",
+      "Open file location": "Open file location",
+      "Move this file to the Trash?": "Move this file to the Trash?",
+      "Move to Trash": "Move to Trash",
+      "Added to playlist": "Added to playlist",
+      "Removed from playlist": "Removed from playlist",
+      "Changes are saved in the app, not in the original file": "Changes are saved in the app, not in the original file"
     },
     "vi": {
       "Ready to play": "Sẵn sàng phát",
@@ -401,7 +412,18 @@
       "Search subtitles by title": "Tìm phụ đề theo tên phim",
       "Manage folders": "Quản lý thư mục",
       "Show folder": "Hiện thư mục",
-      "Remove folder": "Bỏ thư mục"
+      "Remove folder": "Bỏ thư mục",
+      "Playlist": "Danh sách phát",
+      "Back to artwork": "Quay lại ảnh bìa",
+      "Add to playlist": "Thêm vào danh sách",
+      "Remove from playlist": "Xóa trong danh sách",
+      "Delete file from device": "Xóa file trên máy",
+      "Open file location": "Mở vị trí tệp",
+      "Move this file to the Trash?": "Chuyển tệp này vào thùng rác?",
+      "Move to Trash": "Chuyển vào thùng rác",
+      "Added to playlist": "Đã thêm vào danh sách",
+      "Removed from playlist": "Đã xóa khỏi danh sách",
+      "Changes are saved in the app, not in the original file": "Thông tin được lưu trong ứng dụng, không sửa tệp gốc"
     },
     "es": {
       "Ready": "Listo",

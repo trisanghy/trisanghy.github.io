@@ -102,6 +102,17 @@ private struct OMPMediaThumbnail:View {
         }
     }
 }
+private struct OMPMusicFlip:AnimatableModifier{
+    var angle:Double
+    var enabled:Bool
+    var front:Bool
+    var animatableData:Double{get{angle}set{angle=newValue}}
+    func body(content:Content)->some View{
+        let visible=front ? angle<90:angle>=90
+        return content.rotation3DEffect(.degrees(enabled ? (front ? angle:angle-180):0),axis:(x:0,y:1,z:0),perspective:0.55)
+            .opacity(visible ? 1:0).accessibilityHidden(!visible)
+    }
+}
 private struct OMPLayoutBounds: PreferenceKey {
     static var defaultValue:[String:CGRect]=[:]
     static func reduce(value:inout [String:CGRect],nextValue:()->[String:CGRect]){value.merge(nextValue(),uniquingKeysWith:{_,new in new})}
@@ -250,8 +261,9 @@ final class PlayerState: ObservableObject {
     @Published var quickControls = UserDefaults.standard.bool(forKey:"media.quickControls") {
         didSet { UserDefaults.standard.set(quickControls,forKey:"media.quickControls");syncSystemControls() }
     }
-    private var metadataOverrides = UserDefaults.standard.dictionary(forKey:"media.metadataOverrides") as? [String:[String]] ?? [:]
-    private var playbackList:[MediaEntry]=[]
+    @Published private var metadataOverrides = UserDefaults.standard.dictionary(forKey:"media.metadataOverrides") as? [String:[String]] ?? [:]
+    @Published private var playbackList:[MediaEntry]=[]
+    private var explicitPlaybackList=false
     private var playedBack:[MediaEntry]=[]
     private var playedForward:[MediaEntry]=[]
     private let systemControls=PlayerSystemControls()
@@ -454,15 +466,69 @@ final class PlayerState: ObservableObject {
     }
     private func setPlaybackList(_ source:[MediaEntry],for item:MediaEntry) {
         var seen=Set<String>()
+        explicitPlaybackList=true
         playbackList=source.filter{$0.kind==item.kind && seen.insert($0.id).inserted}
         if !playbackList.contains(where:{$0.id==item.id}){playbackList.insert(item,at:0)}
         playedBack=[];playedForward=[]
     }
-    func editMetadata(title:String,artist:String) {
-        guard let item=current,item.kind == .music,!title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else{return}
+    var musicPlaybackList:[MediaEntry] {
+        if let current,current.kind == .music{return navigationList(current)}
+        return playbackList.filter{$0.kind == .music}
+    }
+    func inPlaybackList(_ item:MediaEntry)->Bool{musicPlaybackList.contains{$0.id==item.id} || items.contains{$0.id==item.id}}
+    func addToPlaybackList(_ item:MediaEntry){
+        guard item.kind == .music else{return}
+        if !explicitPlaybackList,let current,current.kind == .music{playbackList=navigationList(current)}
+        explicitPlaybackList=true
+        if !playbackList.contains(where:{$0.id==item.id}){playbackList.append(item)}
+        enqueue([item]);status="Added to playlist"
+    }
+    func playFromList(_ item:MediaEntry){addToPlaybackList(item);transitionTrack(item)}
+    func removeFromPlaybackList(_ item:MediaEntry){
+        cancelTrackTransition()
+        if !explicitPlaybackList,let current,current.kind == .music{playbackList=navigationList(current)}
+        explicitPlaybackList=true
+        playbackList.removeAll{$0.id==item.id};items.removeAll{$0.id==item.id}
+        playedBack.removeAll{$0.id==item.id};playedForward.removeAll{$0.id==item.id}
+        if current?.id==item.id{stop()}
+        status="Removed from playlist"
+    }
+    func revealSong(_ item:MediaEntry){
+        guard item.url.isFileURL,FileManager.default.fileExists(atPath:item.url.path) else{return}
+        NSWorkspace.shared.activateFileViewerSelecting([item.url])
+    }
+    func trashSong(_ item:MediaEntry){
+        guard item.kind == .music,item.url.isFileURL else{return}
+        let alert=NSAlert();alert.messageText=I18n.text("Delete file from device");alert.informativeText=item.url.path+"\n\n"+I18n.text("Move this file to the Trash?");alert.alertStyle = .warning
+        alert.addButton(withTitle:I18n.text("Move to Trash"));alert.addButton(withTitle:I18n.text("Cancel"))
+        guard alert.runModal()==.alertFirstButtonReturn else{return}
+        cancelTrackTransition()
+        if current?.id==item.id{stop()}
+        do{
+            try FileManager.default.trashItem(at:item.url,resultingItemURL:nil)
+            removeFromPlaybackList(item);library.removeAll{$0.id==item.id};history.removeAll{$0.id==item.id};savedHistory.removeAll{$0.id==item.id}
+            favorites.remove(item.id);metadataOverrides.removeValue(forKey:item.id);resumePositions.removeValue(forKey:item.id)
+            UserDefaults.standard.set(Array(favorites),forKey:"media.favorites");UserDefaults.standard.set(metadataOverrides,forKey:"media.metadataOverrides");UserDefaults.standard.set(resumePositions,forKey:"media.resumePositions")
+            if let data=try? JSONEncoder().encode(savedHistory){UserDefaults.standard.set(data,forKey:"media.history")}
+            rescan()
+        }catch{status=error.localizedDescription}
+    }
+    func songDisplay(_ item:MediaEntry)->String{
+        if current?.id==item.id,!trackTitle.isEmpty{return trackTitle}
+        return metadataOverrides[item.id]?.first ?? EnrichmentTools.songTitle(item.name)
+    }
+    func songArtist(_ item:MediaEntry)->String{
+        if current?.id==item.id,!artist.isEmpty{return artist}
+        return metadataOverrides[item.id].flatMap{$0.count>1 ? $0[1]:nil} ?? ""
+    }
+    func editMetadata(_ item:MediaEntry,title:String,artist:String,findLyrics:Bool=false) {
+        guard item.kind == .music,!title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else{return}
         metadataOverrides[item.id]=[title.trimmingCharacters(in:.whitespacesAndNewlines),artist.trimmingCharacters(in:.whitespacesAndNewlines)]
         UserDefaults.standard.set(metadataOverrides,forKey:"media.metadataOverrides")
-        onlineMetadata=true;lyrics=[];plainLyrics="";enrich(item,manual:true)
+        if current?.id==item.id{
+            if findLyrics{onlineMetadata=true}
+            lyrics=[];plainLyrics="";enrich(item,manual:true)
+        }
     }
     func syncSystemControls(){
         if ProcessInfo.processInfo.environment["CI"] != "true" {systemControls.update(self)}
@@ -729,13 +795,13 @@ final class PlayerState: ObservableObject {
         seek(lyrics[index].seconds-lyricOffset)
     }
     private func navigationList(_ item:MediaEntry)->[MediaEntry] {
-        if playbackList.contains(where:{$0.id==item.id}),playbackList.count>1{return playbackList}
+        if explicitPlaybackList{return playbackList.filter{$0.kind==item.kind}}
         var seen=Set<String>()
         let candidates=(library+items).filter{$0.kind==item.kind && seen.insert($0.id).inserted}
         return candidates.contains(where:{$0.id==item.id}) ? candidates : [item]+candidates
     }
     func next() {
-        guard let current else{if let first=playbackList.first ?? items.first{transitionTrack(first)};return}
+        guard let current else{if let first=explicitPlaybackList ? playbackList.first:(playbackList.first ?? items.first){transitionTrack(first)};return}
         let list=navigationList(current)
         if shuffle {
             if let target=playedForward.popLast() ?? list.filter({$0.id != current.id}).randomElement(){playedBack.append(current);enqueue([target]);transitionTrack(target)}
@@ -946,6 +1012,8 @@ struct PlayerView: View {
     @OMPState private var expandedLyrics = false
     @OMPState private var hoveredLyric:Int?
     @OMPState private var showEditMetadata = false
+    @OMPState private var editingSong:MediaEntry?
+    @OMPState private var showingTrackList=false
     @OMPState private var manualTitle = ""
     @OMPState private var manualArtist = ""
     @OMPState private var url = ""
@@ -1133,8 +1201,44 @@ struct PlayerView: View {
         }.padding(12).frame(maxWidth:.infinity,maxHeight:.infinity).background(dark)
     }
     private var trackName:String {state.trackTitle.isEmpty ? state.current?.name ?? I18n.text("Ready to play.") : state.trackTitle}
-    private func openSongEditor(){
-        manualTitle=trackName;manualArtist=state.artist;showEditMetadata=true
+    private func openSongEditor(){if let item=state.current{openSongEditor(item)}}
+    private func openSongEditor(_ item:MediaEntry){
+        guard item.kind == .music else{return}
+        editingSong=item;manualTitle=state.songDisplay(item);manualArtist=state.songArtist(item);showEditMetadata=true
+    }
+    @ViewBuilder private func songMenu(_ item:MediaEntry)->some View{
+        Button(I18n.text("Add to playlist")){state.addToPlaybackList(item)}
+        Button(I18n.text("Edit song information")){openSongEditor(item)}
+        Button(I18n.text("Remove from playlist")){state.removeFromPlaybackList(item)}.disabled(!state.inPlaybackList(item))
+        Button(I18n.text("Open file location")){state.revealSong(item)}.disabled(!item.url.isFileURL)
+        Divider()
+        Button(I18n.text("Delete file from device"),role:.destructive){state.trashSong(item)}.disabled(!item.url.isFileURL)
+    }
+    private func toggleTrackList(){withAnimation(reduceMotion ? nil:.easeInOut(duration:0.48)){showingTrackList.toggle()}}
+    private var trackListPanel:some View{
+        VStack(alignment:.leading,spacing:8){
+            HStack{Text(I18n.text("Playlist")).font(.headline);Text(String(state.musicPlaybackList.count)).font(.caption).foregroundStyle(.secondary);Spacer();icon("music.note","Back to artwork",action:toggleTrackList)}
+            ScrollViewReader{proxy in
+                ScrollView{
+                    LazyVStack(spacing:5){ForEach(state.musicPlaybackList){item in
+                        HStack(spacing:5){
+                            Button{state.playFromList(item)}label:{
+                                HStack(spacing:9){
+                                    OMPMediaThumbnail(item:item,accent:accent,online:state.onlineMetadata).frame(width:58,height:42).clipShape(RoundedRectangle(cornerRadius:6))
+                                    VStack(alignment:.leading,spacing:3){Text(state.songDisplay(item)).lineLimit(1).font(.system(size:13,weight:.medium));if !state.songArtist(item).isEmpty{Text(state.songArtist(item)).font(.caption2).foregroundStyle(.secondary).lineLimit(1)}}
+                                    Spacer(minLength:0)
+                                    if state.current?.id==item.id{Image(systemName:"speaker.wave.2.fill").foregroundStyle(accent).font(.caption)}
+                                }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
+                            }.buttonStyle(OMPPressFadeStyle())
+                            icon(state.favorites.contains(item.id) ? "heart.fill":"heart","Favorites"){state.toggleFavorite(item)}.opacity(hoveredItemID==item.id || state.favorites.contains(item.id) ? 1:0)
+                        }.padding(5).background(state.current?.id==item.id ? accent.opacity(0.24):panel.opacity(0.8),in:RoundedRectangle(cornerRadius:9))
+                        .onHover{inside in if inside{hoveredItemID=item.id}else if hoveredItemID==item.id{hoveredItemID=nil}}
+                        .contextMenu{songMenu(item)}.id(item.id)
+                    }}
+                }.onAppear{if let id=state.current?.id{proxy.scrollTo(id,anchor:.center)}}
+                .onChange(of:state.current?.id){id in if let id{withAnimation(reduceMotion ? nil:.easeInOut(duration:0.35)){proxy.scrollTo(id,anchor:.center)}}}
+            }.frame(maxHeight:.infinity)
+        }.padding(12).frame(maxWidth:.infinity,maxHeight:.infinity).background(panel,in:RoundedRectangle(cornerRadius:16))
     }
     private func artwork(_ size:CGFloat)->some View {
         ZStack{
@@ -1191,7 +1295,7 @@ struct PlayerView: View {
     private var trackActions:some View {
         HStack(spacing:7){
             icon(state.current.map{state.favorites.contains($0.id)} == true ? "heart.fill":"heart","Favorites"){if let item=state.current{state.toggleFavorite(item)}}
-            icon("list.bullet","Show media list"){changeSection("queue")}
+            icon("list.bullet","Show media list",action:toggleTrackList)
             icon("pencil","Edit song information",action:openSongEditor)
         }
     }
@@ -1200,6 +1304,7 @@ struct PlayerView: View {
             let compact=geo.size.height<310
             let showCard=showLyrics && !video
             HStack(spacing:16){
+                ZStack{
                 VStack(spacing:compact ? 6:12){
                     if video {
                         NativeVideo(state:state).background(.black).clipShape(RoundedRectangle(cornerRadius:14)).frame(maxWidth:.infinity,maxHeight:.infinity)
@@ -1208,9 +1313,16 @@ struct PlayerView: View {
                     }
                     Text(trackName).font(.system(size:compact ? 17:25,weight:.semibold)).lineLimit(2).multilineTextAlignment(.center).id(trackName).transition(.opacity).animation(reduceMotion ? nil:.easeInOut(duration:0.25),value:trackName)
                     if !state.artist.isEmpty{Text(state.artist).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)}
-                    if video {HStack{Button(I18n.text("Subtitles")){showSubtitles=true};Button(I18n.text("Import subtitles"),action:pickSubtitleFile)}}else if !compact{trackActions}
+                    if video {HStack{Button(I18n.text("Subtitles")){showSubtitles=true};Button(I18n.text("Import subtitles"),action:pickSubtitleFile)}}else{trackActions}
                     if state.seekTarget != nil{Label(I18n.text("Seeking…"),systemImage:"arrow.triangle.2.circlepath").font(.caption).foregroundStyle(accent)}
                 }.frame(maxWidth:.infinity,maxHeight:.infinity)
+                    .modifier(OMPMusicFlip(angle:showingTrackList && !video ? 180:0,enabled:!reduceMotion && !video,front:true))
+                    .allowsHitTesting(!showingTrackList || video)
+                    if !video{
+                        trackListPanel.modifier(OMPMusicFlip(angle:showingTrackList ? 180:0,enabled:!reduceMotion,front:false))
+                            .allowsHitTesting(showingTrackList)
+                    }
+                }.frame(maxWidth:.infinity,maxHeight:.infinity).clipped()
                 if showCard {
                     lyricsCard.frame(width:max(220,geo.size.width*(expandedLyrics ? 0.60:0.46)))
                 }
@@ -1264,7 +1376,7 @@ struct PlayerView: View {
             .background(LinearGradient(colors:[panel,accent.opacity(selected ? 0.20:0.07)],startPoint:.top,endPoint:.bottomTrailing),in:RoundedRectangle(cornerRadius:12))
             .overlay(RoundedRectangle(cornerRadius:12).strokeBorder(selected || keyboardItemID==item.id ? accent:accent.opacity(0.15),lineWidth:selected ? 2:1).allowsHitTesting(false))
             .clipped().onHover{inside in if inside{hoveredItemID=item.id}else if hoveredItemID==item.id{hoveredItemID=nil}}.animation(reduceMotion ? nil:.easeInOut(duration:0.18),value:hoveredItemID==item.id).help(item.name).id(item.id)
-            .contextMenu{Button(I18n.text("Play")){openMediaSelection(item)};Button(I18n.text("Favorites")){state.toggleFavorite(item)}}
+            .contextMenu{if item.kind == .music{songMenu(item)}else{Button(I18n.text("Play")){openMediaSelection(item)};Button(I18n.text("Favorites")){state.toggleFavorite(item)};Button(I18n.text("Open file location")){state.revealSong(item)}.disabled(!item.url.isFileURL)}}
     }
     private func browserRow(_ item:MediaEntry)->some View {
         HStack(spacing:6){
@@ -1276,7 +1388,7 @@ struct PlayerView: View {
                 }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle()).clipped()
             }.buttonStyle(OMPPressFadeStyle())
             icon(state.favorites.contains(item.id) ? "heart.fill":"heart","Favorites"){state.toggleFavorite(item)}.opacity(hoveredItemID==item.id || state.favorites.contains(item.id) ? 1:0).allowsHitTesting(hoveredItemID==item.id || state.favorites.contains(item.id))
-        }.onHover{inside in if inside{hoveredItemID=item.id}else if hoveredItemID==item.id{hoveredItemID=nil}}.padding(5).frame(maxWidth:.infinity).background(selectedMedia.contains(item.id) || keyboardItemID==item.id ? accent.opacity(0.2):panel,in:RoundedRectangle(cornerRadius:8)).clipped().id(item.id)
+        }.onHover{inside in if inside{hoveredItemID=item.id}else if hoveredItemID==item.id{hoveredItemID=nil}}.padding(5).frame(maxWidth:.infinity).background(selectedMedia.contains(item.id) || keyboardItemID==item.id ? accent.opacity(0.2):panel,in:RoundedRectangle(cornerRadius:8)).clipped().id(item.id).contextMenu{if item.kind == .music{songMenu(item)}else{Button(I18n.text("Open file location")){state.revealSong(item)}.disabled(!item.url.isFileURL)}}
     }
     private var homePanel:some View {
         VStack(spacing:10){
@@ -1519,8 +1631,8 @@ struct PlayerView: View {
                 Text(I18n.text("Edit song information")).font(.headline)
                 TextField(I18n.text("Song title"),text:$manualTitle).textFieldStyle(.roundedBorder)
                 TextField(I18n.text("Artist"),text:$manualArtist).textFieldStyle(.roundedBorder)
-                Text(I18n.text("Search online using the entered information")).font(.caption).foregroundStyle(.secondary)
-                HStack{Button(I18n.text("Cancel")){showEditMetadata=false};Spacer();Button(I18n.text("Find lyrics")){state.editMetadata(title:manualTitle,artist:manualArtist);showEditMetadata=false}.buttonStyle(.borderedProminent).disabled(manualTitle.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)}
+                Text(I18n.text("Changes are saved in the app, not in the original file")).font(.caption).foregroundStyle(.secondary)
+                HStack{Button(I18n.text("Cancel")){showEditMetadata=false};Spacer();Button(I18n.text("Save")){if let item=editingSong{state.editMetadata(item,title:manualTitle,artist:manualArtist)};showEditMetadata=false};Button(I18n.text("Find lyrics")){if let item=editingSong{state.editMetadata(item,title:manualTitle,artist:manualArtist,findLyrics:true)};showEditMetadata=false}.buttonStyle(.borderedProminent).disabled(manualTitle.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)}
             }.padding(22).frame(width:440)
         }
         .sheet(isPresented:$showFolders){
