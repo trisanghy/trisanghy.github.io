@@ -610,16 +610,27 @@ final class PlayerSystemControls: NSObject {
         add(center.nextTrackCommand){$0.next()}
         add(center.previousTrackCommand){$0.previous()}
     }
-    @objc private func prev(){state?.previous()}
-    @objc private func toggle(){state?.toggle()}
-    @objc private func next(){state?.next()}
+    private func pulse(_ sender:NSStatusBarButton) {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else{return}
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration=0
+            sender.animator().alphaValue=0.42
+        }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration=0.20
+            sender.animator().alphaValue=1
+        }
+    }
+    @objc private func prev(_ sender:NSStatusBarButton){pulse(sender);state?.previous()}
+    @objc private func toggle(_ sender:NSStatusBarButton){pulse(sender);state?.toggle()}
+    @objc private func next(_ sender:NSStatusBarButton){pulse(sender);state?.next()}
     func update(_ state:PlayerState){
         let active=state.current != nil && state.current?.kind != .photos
         if state.quickControls && items.isEmpty {
             // macOS inserts each new status item to the left of existing items.
             // Create right-to-left, then store left-to-right so icons, actions
             // and accessibility labels all match Previous / Play-Pause / Next.
-            for action in [#selector(next),#selector(toggle),#selector(prev)] {
+            for action in [#selector(next(_:)),#selector(toggle(_:)),#selector(prev(_:))] {
                 let item=NSStatusBar.system.statusItem(withLength:28)
                 item.button?.target=self;item.button?.action=action;items.insert(item,at:0)
             }
@@ -701,6 +712,14 @@ struct PlayerKeyboardBridge: NSViewRepresentable {
     func updateNSView(_ view:NSView, context:Context) { context.coordinator.handler = handler }
     static func dismantleNSView(_ view:NSView, coordinator:Coordinator) {
         if let monitor=coordinator.monitor { NSEvent.removeMonitor(monitor); coordinator.monitor=nil }
+    }
+}
+private struct OMPPressFadeStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    func makeBody(configuration:Configuration)->some View {
+        configuration.label
+            .opacity(configuration.isPressed ? 0.55:1)
+            .animation(reduceMotion ? nil : .easeOut(duration:configuration.isPressed ? 0.06:0.18),value:configuration.isPressed)
     }
 }
 struct PlayerView: View {
@@ -838,7 +857,7 @@ struct PlayerView: View {
                 .padding(.horizontal,8).frame(maxWidth:.infinity,minHeight:36,alignment:.leading)
                 .background(section==value ? accent.opacity(0.19):(hoveredNav==value ? accent.opacity(0.09):Color.clear),in:RoundedRectangle(cornerRadius:8))
                 .contentShape(Rectangle())
-        }.buttonStyle(.plain).onHover{hoveredNav=$0 ? value:nil}
+        }.buttonStyle(OMPPressFadeStyle()).onHover{hoveredNav=$0 ? value:nil}
     }
     func time(_ value: Double) -> String {
         let seconds = Int(max(0,min(value.isFinite ? value : 0, 999999)))
@@ -846,7 +865,7 @@ struct PlayerView: View {
     }
     func icon(_ name: String, _ label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) { Image(systemName: name).font(.system(size: 17, weight: .medium)).frame(width: 40,height: 40).contentShape(Rectangle()) }
-            .buttonStyle(.plain).help(I18n.text(label)).accessibilityLabel(I18n.text(label))
+            .buttonStyle(OMPPressFadeStyle()).help(I18n.text(label)).accessibilityLabel(I18n.text(label))
     }
     private var librarySidebar: some View {
         VStack(alignment:.leading,spacing:6) {
@@ -865,7 +884,7 @@ struct PlayerView: View {
                             Button(I18n.text("Rescan saved folders")){state.rescan()}.disabled(state.folderPaths.isEmpty||state.scanning)
                             Button(I18n.text("Disable auto-scan / forget folders")){state.clearFolders()}
                         } label:{Label(I18n.text(state.scanning ? "Scanning…" : "Scan library"),systemImage:"folder.badge.plus")}
-                        Button { showURL=true } label: { Label(I18n.text("Open URL / M3U"),systemImage:"globe").padding(.horizontal,6).frame(maxWidth:.infinity,minHeight:36,alignment:.leading).contentShape(Rectangle()) }.buttonStyle(.plain)
+                        Button { showURL=true } label: { Label(I18n.text("Open URL / M3U"),systemImage:"globe").padding(.horizontal,6).frame(maxWidth:.infinity,minHeight:36,alignment:.leading).contentShape(Rectangle()) }.buttonStyle(OMPPressFadeStyle())
                         
                     }.padding(12).frame(maxWidth:.infinity,alignment:.leading)
             }.frame(maxHeight:.infinity)
@@ -879,8 +898,8 @@ struct PlayerView: View {
                                             HStack { Image(systemName:item.kind.icon); VStack(alignment:.leading){Text(item.name).lineLimit(1);if let group=item.group{Text(group).font(.caption2).foregroundStyle(.secondary).lineLimit(1)}}; Spacer(minLength:0) }
                                                 .font(.system(size:12)).padding(.horizontal,7)
                                                 .frame(maxWidth:.infinity,minHeight:36,alignment:.leading).contentShape(Rectangle())
-                                        }.buttonStyle(.plain).help(item.name)
-                                        Button{state.toggleFavorite(item)}label:{Image(systemName:state.favorites.contains(item.id) ? "heart.fill":"heart").foregroundStyle(accent).frame(width:36,height:36).contentShape(Rectangle())}.buttonStyle(.plain)
+                                        }.buttonStyle(OMPPressFadeStyle()).help(item.name)
+                                        Button{state.toggleFavorite(item)}label:{Image(systemName:state.favorites.contains(item.id) ? "heart.fill":"heart").foregroundStyle(accent).frame(width:36,height:36).contentShape(Rectangle())}.buttonStyle(OMPPressFadeStyle())
                                     }
                                     .background(keyboardItemID==item.id ? accent.opacity(0.28):(state.current?.id==item.id ? accent.opacity(0.18):(hoveredItemID==item.id ? accent.opacity(0.08):Color.clear)),in:RoundedRectangle(cornerRadius:7))
                                     .overlay(RoundedRectangle(cornerRadius:7).strokeBorder(keyboardItemID==item.id ? accent.opacity(0.8):Color.clear,lineWidth:1).allowsHitTesting(false))
@@ -931,7 +950,7 @@ struct PlayerView: View {
                 .background(active ? accent.opacity(0.27):(hoveredLyric==i ? accent.opacity(0.11):Color.clear),in:RoundedRectangle(cornerRadius:10))
                 .overlay(RoundedRectangle(cornerRadius:10).strokeBorder(active ? accent.opacity(0.7):Color.clear,lineWidth:1).allowsHitTesting(false))
                 .contentShape(Rectangle())
-        }.buttonStyle(.plain).disabled(!state.lyricSeekEnabled || !state.canSeek)
+        }.buttonStyle(OMPPressFadeStyle()).disabled(!state.lyricSeekEnabled || !state.canSeek)
             .onHover{hoveredLyric=$0 ? i:nil}.help(I18n.text("Seek to lyric")+" "+time(line.seconds))
     }
     private var lyricsCard:some View {
@@ -955,7 +974,7 @@ struct PlayerView: View {
                     Image(systemName:"music.note.list").font(.system(size:31)).foregroundStyle(accent.opacity(0.75))
                     Text(I18n.text("No lyrics available")).foregroundStyle(.secondary)
                     Button(action:openSongEditor){Label(I18n.text("Find lyrics"),systemImage:"magnifyingglass").padding(.horizontal,12).padding(.vertical,6)}.buttonStyle(.borderedProminent).tint(accent)
-                    if state.onlineMetadata{Button(I18n.text("Refresh current media")){if let item=state.current{state.enrich(item)}}.buttonStyle(.plain)}
+                    if state.onlineMetadata{Button(I18n.text("Refresh current media")){if let item=state.current{state.enrich(item)}}.buttonStyle(OMPPressFadeStyle())}
                 }.frame(maxWidth:.infinity)
                 Spacer(minLength:0)
             }
@@ -1008,7 +1027,7 @@ struct PlayerView: View {
                 Text(item.name).font(.caption).lineLimit(2)
                 Text(I18n.text(item.kind.label)).font(.caption2).foregroundStyle(.secondary)
             }.padding(6).frame(maxWidth:.infinity,alignment:.leading).background(keyboardItemID==item.id ? accent.opacity(0.22):Color.clear,in:RoundedRectangle(cornerRadius:9)).contentShape(Rectangle())
-        }.buttonStyle(.plain).help(item.name)
+        }.buttonStyle(OMPPressFadeStyle()).help(item.name)
     }
     private var homePanel: some View {
         ScrollView {
@@ -1077,7 +1096,7 @@ struct PlayerView: View {
                 HStack(spacing:5){
                     icon("shuffle",state.shuffle ? "Shuffle on":"Shuffle off"){state.shuffle.toggle()}.foregroundStyle(state.shuffle ? accent:Color.secondary)
                     icon("backward.end.fill","Previous",action:state.previous)
-                    Button(action:state.toggle){Image(systemName:state.playing ? "pause.fill":"play.fill").font(.system(size:20,weight:.semibold)).foregroundStyle(.white).frame(width:48,height:48).background(LinearGradient(colors:[accent,accent.opacity(0.55)],startPoint:.top,endPoint:.bottom),in:Circle()).contentShape(Rectangle())}.buttonStyle(.plain).help(I18n.text("Play / Pause"))
+                    Button(action:state.toggle){Image(systemName:state.playing ? "pause.fill":"play.fill").font(.system(size:20,weight:.semibold)).foregroundStyle(.white).frame(width:48,height:48).background(LinearGradient(colors:[accent,accent.opacity(0.55)],startPoint:.top,endPoint:.bottom),in:Circle()).contentShape(Rectangle())}.buttonStyle(OMPPressFadeStyle()).help(I18n.text("Play / Pause"))
                     icon("forward.end.fill","Next",action:state.next)
                     icon("repeat",state.repeatAll ? "Repeat on":"Repeat off"){state.repeatAll.toggle()}.foregroundStyle(state.repeatAll ? accent:Color.secondary)
                 }

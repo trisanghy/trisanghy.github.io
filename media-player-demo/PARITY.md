@@ -19,3 +19,5 @@ Do not count implementation as verified parity. Each change must update both pla
 | Home media grid, resume/history, accent-insensitive search, periodic rescan, 5 themes | implemented 0.7; tests pending | implemented 0.7; tests pending |
 
 | 0.9 sliding compact player + media-list fade; category-isolated shuffle (including previous/next and repeat) | implemented, CI pending | implemented, CI pending |
+
+| Button press feedback | menu bar fade recovery 200 ms; plain app buttons fade on press/release; respects Reduce Motion | animated WPF app buttons; Windows taskbar thumbnail uses native OS feedback | visual validation pending |
