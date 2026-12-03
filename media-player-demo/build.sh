@@ -9,6 +9,11 @@ SOURCE_SHA="${GITHUB_SHA:-$(git rev-parse HEAD)}"
 APP_VERSION="$(/bin/bash ./version.sh "$SOURCE_SHA")"
 echo "Building Open Media Player $APP_VERSION ($SOURCE_SHA)"
 # Parse first-party Swift sources before extracting dependencies.
+# Catch compact enum comparisons that the Swift parser can accept but type checking rejects.
+if grep -nE '(==|!=)\.[A-Za-z_]' MediaLibrary.swift MediaEnrichment.swift Localization.swift OpenMediaPlayer.swift; then
+  echo "ERROR: Swift enum comparisons require spaces around == or !=." >&2
+  exit 1
+fi
 echo "Checking Swift source syntax..."
 xcrun swiftc -frontend -parse -swift-version 5 MediaLibrary.swift MediaEnrichment.swift Localization.swift OpenMediaPlayer.swift
 

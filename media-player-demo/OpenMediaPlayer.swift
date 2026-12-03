@@ -697,7 +697,7 @@ final class PlayerState: ObservableObject {
         guard current?.kind == .photos else{return}
         let picker=NSOpenPanel();picker.allowsMultipleSelection=true;picker.canChooseDirectories=false
         picker.allowedContentTypes=[.audio]
-        guard picker.runModal()==.OK else{return}
+        guard picker.runModal() == .OK else { return }
         let rows=OMPPlaylistTools.unique(picker.urls.map{MediaEntry(url:$0)}.filter{$0.kind == .music})
         guard let first=rows.first else{return}
         photoMusicQueue=rows;playPhotoMusic(first)
