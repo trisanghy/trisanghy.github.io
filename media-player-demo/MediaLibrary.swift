@@ -164,6 +164,54 @@ struct OMPHorizontalSwipe{
         return x<0 ? 1:-1
     }
 }
+// Magnetic quarter-turns. Keep raw gesture motion separate from the displayed
+// angle so many small trackpad events can release a snap without oscillation.
+struct OMPQuarterTurnSnap{
+    static let capture=5.0
+    static let release=9.0
+    private var raw:Double?
+    private var shown:Double?
+    private var held:Double?
+    private var escaped:Double?
+    mutating func reset(){raw=nil;shown=nil;held=nil;escaped=nil}
+    private static func wrapped(_ angle:Double)->Double{
+        var value=angle.truncatingRemainder(dividingBy:360)
+        if value>180{value-=360};if value < -180{value+=360}
+        return value
+    }
+    mutating func step(current:Double,delta:Double)->(delta:Double,snapped:Bool){
+        guard current.isFinite,delta.isFinite else{return (0,false)}
+        if let shown,abs(Self.wrapped(current-shown))>0.0001{reset()}
+        if raw==nil{
+            raw=current;shown=current
+            let nearest=(current/90).rounded()*90
+            if abs(current-nearest)<0.0001{held=nearest}
+        }
+        let previous=raw ?? current
+        var candidate=previous+delta
+        var output=candidate
+        var snapped=false
+        if let lock=held{
+            let distance=candidate-lock
+            if abs(distance)<=Self.release{output=lock}
+            else{
+                // Spend the held motion on overcoming the magnet, not on
+                // jumping the image by the entire release angle at once.
+                candidate=lock+distance-(distance>0 ? Self.release:-Self.release)
+                output=candidate;held=nil;escaped=lock
+            }
+        }else{
+            if let lock=escaped,abs(candidate-lock)>Self.capture{escaped=nil}
+            let nearest=(candidate/90).rounded()*90
+            let movingToward=abs(candidate-nearest)<abs(previous-nearest)
+            if abs(candidate-nearest)<=Self.capture && (escaped != nearest || movingToward){
+                held=nearest;escaped=nil;output=nearest;snapped=true
+            }
+        }
+        raw=candidate;shown=output
+        return (Self.wrapped(output-current),snapped)
+    }
+}
 struct OMPViewportTransform:Equatable{
     var zoom=1.0
     var degrees=0.0
