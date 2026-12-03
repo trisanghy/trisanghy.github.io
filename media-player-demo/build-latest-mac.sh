@@ -2,7 +2,7 @@
 # Build current experimental source, run from a temporary bundle, clean on exit.
 set -euo pipefail
 export LC_ALL=C
-printf '%s\n' 'Open Media Player — LOCAL SOURCE BUILD ONLY / launcher v7 — automatic patch version'
+printf '%s\n' 'Open Media Player — LOCAL SOURCE BUILD ONLY / launcher v8 — self-repair version history'
 export GIT_TERMINAL_PROMPT=0
 unset CI MEDIA_SMOKE_FILE MEDIA_SMOKE_REPORT
 [[ "$(uname -s)" == Darwin && "$(uname -m)" == arm64 ]] || { echo "Requires Apple Silicon macOS (native Terminal, not Rosetta)." >&2; exit 1; }

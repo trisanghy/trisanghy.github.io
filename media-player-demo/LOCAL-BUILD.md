@@ -13,3 +13,5 @@ SwiftUI compatibility: the player explicitly uses the existing `SwiftUI.State<Va
 
 ## Preview version rule
 Version 0.9.0 is anchored at c9d1d9c. Each subsequent first-parent commit touching project source, docs, build or workflow increments the patch automatically; preview archives and dist-only changes are excluded. Local source builds and Mac/Windows CI use the same Git history. Rebuilding the same commit keeps its version. No automatic Stable publishing.
+
+Older launchers using shallow clones are supported: version.sh automatically fetches missing commit/tree history before calculating the patch. The checkout stays pinned to the originally selected source SHA; no preview app archives are downloaded for version calculation.
