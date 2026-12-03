@@ -3211,47 +3211,92 @@ struct PlayerView: View {
         let pane=audio ? "com.apple.Sound-Settings.extension":"com.apple.Displays-Settings.extension"
         if let url=URL(string:"x-apple.systempreferences:"+pane){NSWorkspace.shared.open(url)}
     }
+    private func castRouteRow(_ title:String,icon:String,selected:Bool=false,enabled:Bool=true,action:@escaping()->Void)->some View{
+        Button(action:action){
+            HStack(spacing:10){
+                Image(systemName:icon).font(.system(size:16,weight:.medium))
+                    .foregroundStyle(selected ? accent:Color.secondary)
+                    .frame(width:28)
+                Text(title).font(.system(size:13,weight:.medium)).lineLimit(2)
+                Spacer(minLength:4)
+                if selected{
+                    if state.castConnecting{ProgressView().controlSize(.small)}
+                    else{Image(systemName:"checkmark.circle.fill").foregroundStyle(accent)}
+                }else{Image(systemName:"chevron.right").font(.system(size:9,weight:.semibold)).foregroundStyle(.secondary)}
+            }.padding(9).frame(maxWidth:.infinity,alignment:.leading)
+                .background(selected ? accent.opacity(0.15):panel,in:RoundedRectangle(cornerRadius:8))
+                .contentShape(Rectangle()).opacity(enabled ? 1:0.45)
+        }.buttonStyle(.plain).disabled(!enabled)
+    }
     private func castButton(fullscreen:Bool=false,photos:Bool=false)->some View{
         transportIcon("airplay.video","Cast / AirPlay"){
             wakeFullscreen();wakePhotoControls();showCastPicker.toggle()
             if showCastPicker{state.scanCastDevices()}
         }.foregroundStyle(state.casting ? accent:Color.primary)
         .popover(isPresented:Binding(get:{showCastPicker && videoFullscreen==fullscreen && photoFullscreen==photos},set:{if !$0 && videoFullscreen==fullscreen && photoFullscreen==photos{showCastPicker=false}}),arrowEdge:.bottom){
-            VStack(alignment:.leading,spacing:10){
-                Label(I18n.text("Cast / AirPlay"),systemImage:"airplay.video").font(.headline)
-                HStack{
-                    Text("Google Cast").font(.subheadline.bold())
-                    Spacer()
-                    if state.castScanning{ProgressView().controlSize(.small)}
-                    Button(I18n.text("Scan again")){state.scanCastDevices()}
+            VStack(alignment:.leading,spacing:12){
+                HStack(spacing:10){
+                    Image(systemName:"airplay.video").font(.system(size:20,weight:.medium))
+                        .foregroundStyle(accent).frame(width:36,height:36)
+                        .background(accent.opacity(0.14),in:RoundedRectangle(cornerRadius:9))
+                    VStack(alignment:.leading,spacing:3){
+                        Text(I18n.text("Cast / AirPlay")).font(.system(size:15,weight:.semibold))
+                        if let item=state.current{Text(state.mediaDisplay(item)).font(.caption).foregroundStyle(.secondary).lineLimit(1)}
+                    }
+                    Spacer(minLength:0)
                 }
                 if state.casting{
-                    Text(state.castName).font(.caption).foregroundStyle(accent)
-                    Button(I18n.text("Disconnect Cast")){state.disconnectCast()}
-                }
-                ScrollView{
-                    VStack(alignment:.leading,spacing:8){
-                        ForEach(state.castDevices){device in
-                            Button{
-                                if pipActive{pipController.close()}
-                                state.connectCast(device)
-                            }label:{
-                                HStack{
-                                    Image(systemName:device.flags & 2 != 0 ? "tv":"speaker.wave.2")
-                                    Text(device.name).lineLimit(1);Spacer()
-                                }
-                            }.buttonStyle(.plain)
+                    HStack(spacing:8){
+                        Image(systemName:"tv").foregroundStyle(accent)
+                        VStack(alignment:.leading,spacing:3){
+                            Text(state.castName).font(.system(size:13,weight:.semibold)).lineLimit(1)
+                            Text(I18n.text(state.castStatus)).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                         }
-                    }
-                }.frame(maxHeight:130)
-                if !state.castStatus.isEmpty{Text(I18n.text(state.castStatus)).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)}
-                Text(I18n.text("Photo Cast is experimental; background music stays on Mac.")).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-                Divider()
-                Text("AirPlay").font(.subheadline.bold())
-                Button{openAirPlaySettings(audio:true)}label:{Label(I18n.text("AirPlay audio output"),systemImage:"airplay.audio")}
-                Button{openAirPlaySettings(audio:false)}label:{Label(I18n.text("AirPlay screen mirroring"),systemImage:"airplay.video")}
+                        Spacer(minLength:0)
+                        if state.castConnecting{ProgressView().controlSize(.small)}
+                        Button{state.disconnectCast()}label:{Image(systemName:"xmark.circle.fill").font(.system(size:18)).foregroundStyle(accent)}
+                            .buttonStyle(.plain).help(I18n.text("Disconnect Cast")).accessibilityLabel(I18n.text("Disconnect Cast"))
+                    }.padding(10).background(accent.opacity(0.12),in:RoundedRectangle(cornerRadius:9))
+                }
+                HStack{
+                    Text("Google Cast").font(.system(size:12,weight:.semibold)).foregroundStyle(.secondary)
+                    Spacer()
+                    if state.castScanning{ProgressView().controlSize(.small)}
+                    Button{state.scanCastDevices()}label:{Image(systemName:"arrow.clockwise").foregroundStyle(accent)}
+                        .buttonStyle(.plain).disabled(state.castScanning).help(I18n.text("Scan again")).accessibilityLabel(I18n.text("Scan again"))
+                }
+                if state.castDevices.isEmpty{
+                    Text(I18n.text(state.castScanning ? "Searching for Cast devices":"No Cast devices found"))
+                        .font(.caption).foregroundStyle(.secondary).frame(maxWidth:.infinity,alignment:.leading).padding(10)
+                        .background(panel,in:RoundedRectangle(cornerRadius:8))
+                }else{
+                    ScrollView{
+                        VStack(spacing:5){
+                            ForEach(state.castDevices){device in
+                                castRouteRow(device.name,icon:device.flags & 2 != 0 ? "tv":"speaker.wave.2",selected:state.castDeviceID==device.id,enabled:state.canCast(to:device)){
+                                    if pipActive{pipController.close()}
+                                    state.connectCast(device)
+                                }
+                                if !state.canCast(to:device){
+                                    Text(I18n.text("Unsupported media type on device")).font(.caption2).foregroundStyle(.secondary).frame(maxWidth:.infinity,alignment:.leading)
+                                }
+                            }
+                        }.ompThinScrollIndicator()
+                    }.frame(maxHeight:150)
+                }
+                if !state.casting,!state.castStatus.isEmpty{Text(I18n.text(state.castStatus)).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)}
+                if state.current?.kind == .photos{
+                    Text(I18n.text("Photo Cast is experimental; background music stays on Mac.")).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                }
+                Divider().opacity(0.55)
+                Text("AirPlay").font(.system(size:12,weight:.semibold)).foregroundStyle(.secondary)
+                VStack(spacing:5){
+                    castRouteRow(I18n.text("AirPlay audio output"),icon:"airplay.audio"){openAirPlaySettings(audio:true)}
+                    castRouteRow(I18n.text("AirPlay screen mirroring"),icon:"airplay.video"){openAirPlaySettings(audio:false)}
+                }
                 Text(I18n.text("Choose AirPlay in macOS Sound or Displays. System routing, not direct media Cast.")).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-            }.padding(14).frame(width:310)
+            }.padding(14).frame(width:320).background(dark).tint(accent)
+                .preferredColorScheme(theme == "Light Minimal" ? .light:.dark)
         }
     }
     private var fullscreenToolbar:some View{
@@ -3608,7 +3653,15 @@ struct PlayerView: View {
                         handleViewportGesture(event,size:size,anchor:anchor,photo:false)
                     }).allowsHitTesting(false))
                     .overlay{
-                        if pipActive{
+                        if state.casting{
+                            VStack(spacing:10){
+                                Image(systemName:"airplay.video").font(.system(size:42,weight:.light)).foregroundStyle(accent)
+                                Text(state.castName).font(.title3.weight(.medium))
+                                if state.castConnecting{ProgressView().controlSize(.small)}
+                                Text(I18n.text(state.castStatus)).font(.caption).foregroundStyle(.secondary)
+                                Button(I18n.text("Disconnect Cast")){state.disconnectCast()}.buttonStyle(.bordered).tint(accent)
+                            }.foregroundStyle(.white).frame(maxWidth:.infinity,maxHeight:.infinity).background(Color.black)
+                        }else if pipActive{
                             VStack(spacing:12){
                                 Image(systemName:"pip").font(.largeTitle)
                                 Text(I18n.text("Playing in picture in picture"))
