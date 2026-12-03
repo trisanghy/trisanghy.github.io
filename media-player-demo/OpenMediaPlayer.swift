@@ -10,9 +10,57 @@ import QuickLookThumbnailing
 // the newer @State macro (its plugin is missing in some standalone CLT SDKs).
 private typealias OMPState<Value> = SwiftUI.State<Value>
 
+@MainActor private enum OMPCoverLookup {
+    static let cache=NSCache<NSString,NSImage>()
+    static var misses:[String:Date]=[:]
+    static var nextRequest=Date.distantPast
+    static var pending=0
+    static func find(title:String,artist:String,filename:String) async -> NSImage?{
+        let clean=EnrichmentTools.songTitle(title.isEmpty ? filename:title)
+        let artistKey=EnrichmentTools.artistKey(artist)
+        let titleKey=EnrichmentTools.songKey(clean)
+        guard !titleKey.isEmpty,ProcessInfo.processInfo.environment["CI"] != "true" else{return nil}
+        let key=titleKey+"|"+artistKey
+        if let image=cache.object(forKey:key as NSString){return image}
+        if let miss=misses[key],Date().timeIntervalSince(miss)<1800{return nil}
+        guard pending<10 else{return nil}
+        pending+=1;defer{pending-=1}
+        let start=max(Date(),nextRequest);nextRequest=start.addingTimeInterval(1.1)
+        let wait=max(0,start.timeIntervalSinceNow)
+        if wait>0{try? await Task.sleep(nanoseconds:UInt64(wait*1_000_000_000))}
+        guard !Task.isCancelled else{return nil}
+        if let image=cache.object(forKey:key as NSString){return image}
+        let quoted=clean.replacingOccurrences(of:"\"",with:"")
+        var q="recording:\""+quoted+"\""
+        if !artistKey.isEmpty{q+=" AND artist:\""+artist.replacingOccurrences(of:"\"",with:"")+"\""}
+        guard let url=EnrichmentTools.url("https://musicbrainz.org/ws/2/recording",[("query",q),("fmt","json"),("limit","10")]),
+              let data=try? await EnrichmentTools.json(url),let rows=data["recordings"] as? [[String:Any]],!Task.isCancelled else{return nil}
+        let candidates=Set(EnrichmentTools.songTitles(title,filename,artist).map{EnrichmentTools.songKey($0)})
+        func artists(_ row:[String:Any])->[String]{
+            (row["artist-credit"] as? [[String:Any]] ?? []).compactMap{($0["artist"] as? [String:Any])?["name"] as? String ?? $0["name"] as? String}.map{EnrichmentTools.artistKey($0)}
+        }
+        let matches=rows.filter{row in
+            guard (row["score"] as? Int ?? 0)>=90,let name=row["title"] as? String,candidates.contains(EnrichmentTools.songKey(name)) else{return false}
+            return artistKey.isEmpty || artists(row).contains{EnrichmentTools.similarity($0,artistKey)>=0.92}
+        }
+        if artistKey.isEmpty,Set(matches.flatMap{artists($0)}).count != 1{return nil}
+        var ids=Set<String>()
+        for row in matches{
+            for release in (row["releases"] as? [[String:Any]] ?? []){
+                guard !Task.isCancelled,ids.count<3,let id=release["id"] as? String,UUID(uuidString:id) != nil,ids.insert(id).inserted,let url=URL(string:"https://coverartarchive.org/release/"+id+"/front-250") else{continue}
+                if let bytes=try? await EnrichmentTools.request(url,limit:2*1024*1024),let image=NSImage(data:bytes),!Task.isCancelled{
+                    cache.countLimit=300;cache.setObject(image,forKey:key as NSString);return image
+                }
+            }
+        }
+        if !Task.isCancelled{if misses.count>1000{misses.removeAll()};misses[key]=Date()}
+        return nil
+    }
+}
 private struct OMPMediaThumbnail:View {
     let item:MediaEntry
     let accent:Color
+    let online:Bool
     @OMPState private var image:NSImage?
     @OMPState private var duration:Double?
     private static let cache=NSCache<NSString,NSImage>()
@@ -27,20 +75,30 @@ private struct OMPMediaThumbnail:View {
                     Text(String(format:"%02d:%02d",Int(duration)/60,Int(duration)%60)).font(.caption2.monospacedDigit()).padding(4).background(.black.opacity(0.7),in:RoundedRectangle(cornerRadius:4)).foregroundStyle(.white).padding(5)
                 }
             }.frame(width:geo.size.width,height:geo.size.height).clipped()
-        }.task(id:item.id){
+        }.task(id:item.id+"|"+String(online)){
             image=nil;duration=nil
             guard item.url.isFileURL else{return}
             if let cached=Self.cache.object(forKey:item.id as NSString){image=cached}
-            else{
-                let request=QLThumbnailGenerator.Request(fileAt:item.url,size:CGSize(width:320,height:180),scale:1,representationTypes:[.thumbnail,.lowQualityThumbnail])
-                if let result=try? await QLThumbnailGenerator.shared.generateBestRepresentation(for:request),!Task.isCancelled{
-                    let thumbnail=result.nsImage;Self.cache.countLimit=300;Self.cache.setObject(thumbnail,forKey:item.id as NSString);image=thumbnail
-                }
-            }
-            if item.kind == .video || item.kind == .music {
+            if item.kind == .music {
                 let asset=AVURLAsset(url:item.url)
+                let tags=(try? await asset.load(.commonMetadata)) ?? []
+                var title=EnrichmentTools.cleanTitle(item.url),artist=""
+                for tag in tags{
+                    if tag.commonKey == .commonKeyTitle,let value=try? await tag.load(.stringValue),!value.isEmpty{title=value}
+                    if tag.commonKey == .commonKeyArtist{artist=(try? await tag.load(.stringValue)) ?? ""}
+                    if image==nil,tag.commonKey == .commonKeyArtwork,let data=try? await tag.load(.dataValue){image=NSImage(data:data)}
+                }
+                if image==nil,let local=EnrichmentTools.sidecars(item.url,extensions:["jpg","jpeg","png"]).first{image=NSImage(contentsOf:local)}
                 if let value=try? await asset.load(.duration),!Task.isCancelled{duration=value.seconds}
+                if image==nil,online,!Task.isCancelled{image=await OMPCoverLookup.find(title:EnrichmentTools.repairMetadata(title),artist:EnrichmentTools.repairMetadata(artist),filename:item.name)}
+            }else{
+                if image==nil{
+                    let request=QLThumbnailGenerator.Request(fileAt:item.url,size:CGSize(width:320,height:180),scale:1,representationTypes:[.thumbnail,.lowQualityThumbnail])
+                    if let result=try? await QLThumbnailGenerator.shared.generateBestRepresentation(for:request),!Task.isCancelled{image=result.nsImage}
+                }
+                if item.kind == .video,let value=try? await AVURLAsset(url:item.url).load(.duration),!Task.isCancelled{duration=value.seconds}
             }
+            if let image,!Task.isCancelled{Self.cache.countLimit=300;Self.cache.setObject(image,forKey:item.id as NSString)}
         }
     }
 }
@@ -580,16 +638,9 @@ final class PlayerState: ObservableObject {
                     }
                 }
             }
-            if self.cover==nil,!performer.isEmpty,!Task.isCancelled {
-                let q="recording:\""+title.replacingOccurrences(of:"\"",with:"")+"\" AND artist:\""+performer.replacingOccurrences(of:"\"",with:"")+"\""
-                if let url=EnrichmentTools.url("https://musicbrainz.org/ws/2/recording",[("query",q),("fmt","json"),("limit","5")]),
-                   let data=try? await EnrichmentTools.json(url),let rows=data["recordings"] as? [[String:Any]],
-                   let match=rows.first(where:{($0["score"] as? Int ?? 0)>=95}),
-                   let releases=match["releases"] as? [[String:Any]],let release=releases.first?["id"] as? String,
-                   UUID(uuidString:release) != nil,let url=URL(string:"https://coverartarchive.org/release/"+release+"/front-250"),
-                   let art=try? await EnrichmentTools.request(url,limit:8*1024*1024),self.current?.id==id,!Task.isCancelled {
-                    self.cover=NSImage(data:art)
-                }
+            if self.cover==nil,!Task.isCancelled {
+                let art=await OMPCoverLookup.find(title:title,artist:performer,filename:item.name)
+                if self.current?.id==id,!Task.isCancelled,let art{self.cover=art}
             }
             if self.current?.id==id,!Task.isCancelled{self.metadataStatus=self.lyrics.isEmpty ? (self.plainLyrics.isEmpty ? "No timed lyrics found":""):"Timed lyrics ready"}
         }
@@ -1203,7 +1254,7 @@ struct PlayerView: View {
         return ZStack(alignment:.topTrailing){
             Button{openMediaSelection(item)}label:{
                 VStack(alignment:.leading,spacing:6){
-                    OMPMediaThumbnail(item:item,accent:accent).frame(width:max(1,width-12),height:112).clipShape(RoundedRectangle(cornerRadius:9))
+                    OMPMediaThumbnail(item:item,accent:accent,online:state.onlineMetadata).frame(width:max(1,width-12),height:112).clipShape(RoundedRectangle(cornerRadius:9))
                     Text(item.name).font(.system(size:12,weight:.medium)).lineLimit(1).truncationMode(.tail)
                     Text(item.url.pathExtension.uppercased()+" • "+ByteCountFormatter.string(fromByteCount:mediaFileSize(item),countStyle:.file)).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                 }.padding(6).frame(width:width,height:166,alignment:.topLeading).contentShape(Rectangle()).clipped()
@@ -1219,7 +1270,7 @@ struct PlayerView: View {
         HStack(spacing:6){
             Button{openMediaSelection(item)}label:{
                 HStack(spacing:10){
-                    OMPMediaThumbnail(item:item,accent:accent).frame(width:84,height:48).clipShape(RoundedRectangle(cornerRadius:6))
+                    OMPMediaThumbnail(item:item,accent:accent,online:state.onlineMetadata).frame(width:84,height:48).clipShape(RoundedRectangle(cornerRadius:6))
                     VStack(alignment:.leading){Text(item.name).lineLimit(1);Text(item.url.pathExtension.uppercased()+" • "+ByteCountFormatter.string(fromByteCount:mediaFileSize(item),countStyle:.file)).font(.caption).foregroundStyle(.secondary)}
                     Spacer(minLength:0)
                 }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle()).clipped()
