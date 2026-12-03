@@ -18,7 +18,7 @@ FRAMEWORK="$(find "$WORK" -type d -name VLCKit.framework -print -quit)"
 test -n "$FRAMEWORK"
 mkdir -p "$APP/Contents/Frameworks"
 ditto "$FRAMEWORK" "$APP/Contents/Frameworks/VLCKit.framework"
-lipo -verify_arch arm64 "$APP/Contents/Frameworks/VLCKit.framework/VLCKit"
+lipo "$APP/Contents/Frameworks/VLCKit.framework/VLCKit" -verify_arch arm64
 xcrun swiftc -swift-version 5 -O -parse-as-library -F "$APP/Contents/Frameworks" -framework VLCKit -Xlinker -rpath -Xlinker @executable_path/../Frameworks OpenMediaPlayer.swift -o "$APP/Contents/MacOS/OpenMediaPlayer"
 cp THIRD_PARTY.md "$APP/Contents/Resources/"
 cp dist/VLCKIT-ARCHIVE-SHA256.txt "$APP/Contents/Resources/"
