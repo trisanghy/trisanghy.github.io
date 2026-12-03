@@ -59,8 +59,5 @@ codesign --verify --strict "$APP"
 file "$APP/Contents/MacOS/OpenMediaPlayer" | grep arm64
 # Preserve the signed native app independently of disk image staging.
 if [[ "${OMP_SKIP_DMG:-0}" == 1 ]]; then exit 0; fi
-# Explicit disk image size avoids hdiutil's undersized staging volume.
-SIZE_KB=$(du -sk "$APP" | awk '{print $1}')
-SIZE_MB=$((SIZE_KB / 1024 * 2 + 128))
-hdiutil create -ov -size "${SIZE_MB}m" -fs HFS+ -format UDZO -volname "Open Media Player Preview" -srcfolder "$APP" dist/OpenMediaPlayer-mac-arm64.dmg
-(cd dist && shasum -a 256 OpenMediaPlayer-mac-arm64.dmg > SHA256SUMS.txt && shasum -a 256 -c SHA256SUMS.txt)
+# Use the same mount, signature and checksum validation as the local-test assembler.
+bash package-dmg.sh "$APP" "$PWD/dist/OpenMediaPlayer-mac-arm64.dmg"
