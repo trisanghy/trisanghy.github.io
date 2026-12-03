@@ -5,6 +5,10 @@ import UniformTypeIdentifiers
 import AVFoundation
 import MediaPlayer
 
+// Explicitly name SwiftUI's existing property-wrapper type instead of invoking
+// the newer @State macro (its plugin is missing in some standalone CLT SDKs).
+private typealias OMPState<Value> = SwiftUI.State<Value>
+
 final class PlayerState: ObservableObject {
     // VLC's VideoToolbox decoder is a distinct module; avcodec-hw=none
     // on an individual media does not by itself exclude that module.
@@ -653,24 +657,24 @@ struct PlayerKeyboardBridge: NSViewRepresentable {
 struct PlayerView: View {
     @ObservedObject var state: PlayerState
     @AppStorage("media.uiLanguage") private var uiLanguage = "en"
-    @State private var sidebar = true
-    @State private var section = "home"
+    @OMPState private var sidebar = true
+    @OMPState private var section = "home"
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var expandedPlayer = false
+    @OMPState private var expandedPlayer = false
     private var browsing: Bool { section != "home" && !expandedPlayer }
     private var sectionTitle: String {
         switch section {case "home":return "Home";case "queue":return "Now playing";case "recent":return "Recently played";case "favorites":return "Favorites";default:return MediaKind(rawValue:section)?.label ?? "Library"}
     }
-    @State private var keyboardItemID: String?
-    @State private var hoveredItemID: String?
-    @State private var hoveredNav: String?
+    @OMPState private var keyboardItemID: String?
+    @OMPState private var hoveredItemID: String?
+    @OMPState private var hoveredNav: String?
     @AppStorage("media.theme") private var theme = "Graphite Purple"
-    @State private var query = ""
-    @State private var showURL = false
-    @State private var showMetadata = false
-    @State private var defaultPrompt = false
-    @State private var defaultResult = ""
-    @State private var showDefaultResult = false
+    @OMPState private var query = ""
+    @OMPState private var showURL = false
+    @OMPState private var showMetadata = false
+    @OMPState private var defaultPrompt = false
+    @OMPState private var defaultResult = ""
+    @OMPState private var showDefaultResult = false
     @AppStorage("media.defaultPromptShown") private var defaultPromptShown = false
     private var installed: Bool {
         let path = Bundle.main.bundleURL.standardizedFileURL.path
@@ -694,12 +698,12 @@ struct PlayerView: View {
             showDefaultResult = true
         }
     }
-    @State private var showSubtitles = false
-    @State private var showLyrics = true
-    @State private var showEditMetadata = false
-    @State private var manualTitle = ""
-    @State private var manualArtist = ""
-    @State private var url = ""
+    @OMPState private var showSubtitles = false
+    @OMPState private var showLyrics = true
+    @OMPState private var showEditMetadata = false
+    @OMPState private var manualTitle = ""
+    @OMPState private var manualArtist = ""
+    @OMPState private var url = ""
     private var accent: Color {
         switch theme {case "Midnight Blue":return Color(red:0.42,green:0.65,blue:0.93);case "Forest Green":return Color(red:0.55,green:0.78,blue:0.67);case "Pure Black":return .white;case "Light Minimal":return Color(red:0.45,green:0.28,blue:0.75);default:return Color(red:0.72,green:0.55,blue:0.98)}
     }
@@ -814,17 +818,8 @@ struct PlayerView: View {
                     }.padding(15).frame(width:260).background(panel)
     }
 
-    private var mediaListPanel: some View {
-        VStack(alignment:.leading,spacing:8) {
-            HStack {
-                Text(I18n.text(sectionTitle)).font(.title3.bold())
-                Spacer()
-                Text(I18n.text("{0} items · {1} scanned",String(visible.count),String(state.library.count))).font(.caption).foregroundStyle(.secondary)
-            }.padding(.horizontal,8)
-            ScrollViewReader { proxy in
-                            ScrollView { LazyVStack(alignment:.leading,spacing:5) {
-                                ForEach(visible) { item in
-                                    HStack(spacing:0) {
+    private func mediaListRow(_ item: MediaEntry) -> some View {
+        HStack(spacing:0) {
                                         Button { keyboardItemID=item.id;state.select(item,context:visible) } label: {
                                             HStack { Image(systemName:item.kind.icon); VStack(alignment:.leading){Text(item.name).lineLimit(1);if let group=item.group{Text(group).font(.caption2).foregroundStyle(.secondary).lineLimit(1)}}; Spacer(minLength:0) }
                                                 .font(.system(size:12)).padding(.horizontal,7)
@@ -835,7 +830,17 @@ struct PlayerView: View {
                                     .background(keyboardItemID==item.id ? accent.opacity(0.28):(state.current?.id==item.id ? accent.opacity(0.18):(hoveredItemID==item.id ? accent.opacity(0.08):Color.clear)),in:RoundedRectangle(cornerRadius:7))
                                     .overlay(RoundedRectangle(cornerRadius:7).strokeBorder(keyboardItemID==item.id ? accent.opacity(0.8):Color.clear,lineWidth:1).allowsHitTesting(false))
                                     .onHover{hoveredItemID=$0 ? item.id:nil}.id(item.id)
-                                }
+    }
+    private var mediaListPanel: some View {
+        VStack(alignment:.leading,spacing:8) {
+            HStack {
+                Text(I18n.text(sectionTitle)).font(.title3.bold())
+                Spacer()
+                Text(I18n.text("{0} items · {1} scanned",String(visible.count),String(state.library.count))).font(.caption).foregroundStyle(.secondary)
+            }.padding(.horizontal,8)
+            ScrollViewReader { proxy in
+                            ScrollView { LazyVStack(alignment:.leading,spacing:5) {
+                                ForEach(visible) { item in mediaListRow(item) }
                                 if visible.isEmpty { Text(I18n.text("No media found")).font(.caption).foregroundStyle(.secondary).padding(8) }
                             }}
                             .onChange(of:keyboardItemID){id in if let id{proxy.scrollTo(id,anchor:.center)}}
@@ -1036,11 +1041,16 @@ struct PlayerView: View {
         }.padding(22).frame(minWidth:620,minHeight:400)
     }
 
+    private var buildLabel: String {
+        let version = Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "?"
+        let sha = Bundle.main.object(forInfoDictionaryKey:"OMPSourceSHA") as? String ?? "unknown"
+        return [I18n.text("LIBVLC PREVIEW"),version,String(sha.prefix(8))].joined(separator:"  ·  ")
+    }
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 ZStack { RoundedRectangle(cornerRadius: 12).fill(LinearGradient(colors:[.cyan,accent],startPoint:.topLeading,endPoint:.bottomTrailing)); Image(systemName:"play.fill").font(.title3).foregroundStyle(.white) }.frame(width: 38,height: 38)
-                VStack(alignment:.leading,spacing:3) { Text("Open Media Player").font(.system(size:17,weight:.semibold)); Text(I18n.text("LIBVLC PREVIEW")+"  ·  "+(Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "?")+"  ·  "+String((Bundle.main.object(forInfoDictionaryKey:"OMPSourceSHA") as? String ?? "unknown").prefix(8))).font(.system(size:9,weight:.semibold)).tracking(1.8).foregroundStyle(.secondary) }
+                VStack(alignment:.leading,spacing:3) { Text("Open Media Player").font(.system(size:17,weight:.semibold)); Text(buildLabel).font(.system(size:9,weight:.semibold)).tracking(1.8).foregroundStyle(.secondary) }
                 Spacer()
                 Picker(I18n.text("Interface language"),selection:$uiLanguage) {
                     ForEach(I18n.catalog.enabled,id:\.self) { code in Text(I18n.catalog.languages[code] ?? code).tag(code) }

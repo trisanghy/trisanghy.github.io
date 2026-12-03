@@ -4,6 +4,27 @@ cd "$(dirname "$0")"
 test "$(uname -s)" = Darwin
 test "$(uname -m)" = arm64
 mkdir -p dist
+# Fail early with the compiler/SDK information, before downloading VLCKit.
+xcrun swiftc --version
+xcrun --sdk macosx --show-sdk-path
+PROBE="$(mktemp -d)"
+cat > "$PROBE/StateProbe.swift" <<'SWIFT'
+import SwiftUI
+private typealias OMPState<Value> = SwiftUI.State<Value>
+struct StateProbe: View {
+    @OMPState private var value = false
+    @OMPState private var optional: String?
+    var body: some View {
+        Toggle("State", isOn: $value).onAppear { optional = "ready" }
+    }
+}
+SWIFT
+if ! xcrun swiftc -swift-version 5 -typecheck "$PROBE/StateProbe.swift"; then
+  rm -rf "$PROBE"
+  echo "SwiftUI property wrapper compatibility check failed; see compiler and SDK above." >&2
+  exit 1
+fi
+rm -rf "$PROBE"
 APP="$PWD/dist/Open Media Player.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 # Official fixed-version VideoLAN binary; checksum recorded for audit, not a publisher signature.
