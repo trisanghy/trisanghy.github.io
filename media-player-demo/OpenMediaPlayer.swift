@@ -17,16 +17,16 @@ private struct OMPMediaThumbnail:View {
     @OMPState private var duration:Double?
     private static let cache=NSCache<NSString,NSImage>()
     var body:some View{
-        ZStack(alignment:.bottomTrailing){
-            ZStack{
+        GeometryReader{geo in
+            ZStack(alignment:.bottomTrailing){
                 LinearGradient(colors:[accent.opacity(0.45),accent.opacity(0.08)],startPoint:.topLeading,endPoint:.bottomTrailing)
-                if let image{Image(nsImage:image).resizable().scaledToFill()}
-                else{Image(systemName:item.kind.icon).font(.system(size:30)).foregroundStyle(accent)}
-                if item.kind == .video{Image(systemName:"play.fill").font(.title2).foregroundStyle(.white).shadow(radius:5)}
-            }.frame(maxWidth:.infinity,maxHeight:.infinity).clipped()
-            if let duration,duration.isFinite,duration>0{
-                Text(String(format:"%02d:%02d",Int(duration)/60,Int(duration)%60)).font(.caption2.monospacedDigit()).padding(4).background(.black.opacity(0.7),in:RoundedRectangle(cornerRadius:4)).foregroundStyle(.white).padding(5)
-            }
+                if let image{Image(nsImage:image).resizable().scaledToFill().frame(width:geo.size.width,height:geo.size.height).clipped()}
+                else{Image(systemName:item.kind.icon).font(.system(size:30)).foregroundStyle(accent).frame(maxWidth:.infinity,maxHeight:.infinity)}
+                if item.kind == .video{Image(systemName:"play.fill").font(.title2).foregroundStyle(.white).shadow(radius:5).frame(maxWidth:.infinity,maxHeight:.infinity)}
+                if let duration,duration.isFinite,duration>0,duration<8640000{
+                    Text(String(format:"%02d:%02d",Int(duration)/60,Int(duration)%60)).font(.caption2.monospacedDigit()).padding(4).background(.black.opacity(0.7),in:RoundedRectangle(cornerRadius:4)).foregroundStyle(.white).padding(5)
+                }
+            }.frame(width:geo.size.width,height:geo.size.height).clipped()
         }.task(id:item.id){
             image=nil;duration=nil
             guard item.url.isFileURL else{return}
@@ -89,6 +89,7 @@ final class PlayerState: ObservableObject {
     private var lastSaved = Date.distantPast
     private var scanTimer: Timer?
     private var pendingResume: Double?
+    private var autoSubtitleAttempted=false
     func saveProgress() {
         guard ProcessInfo.processInfo.environment["CI"] != "true", let item=current,item.url.isFileURL,item.kind == .video, duration > 15 else{return}
         if LibraryTools.resumable(elapsed,duration) { resumePositions[item.id]=elapsed }
@@ -255,6 +256,7 @@ final class PlayerState: ObservableObject {
                 NSLog("OMP video output failed: no presented frames after renderer attempts")
             }
         }
+        if playing,current?.kind == .video,selectedSubtitle.isEmpty,let local=localSubtitles.first,!autoSubtitleAttempted{autoSubtitleAttempted=true;attachSubtitle(local)}
         let state = player.state
         if ProcessInfo.processInfo.environment["MEDIA_SMOKE_REPORT"] != nil, !smokeRecorded {
             smokeTicks += 1
@@ -275,16 +277,16 @@ final class PlayerState: ObservableObject {
            let output = ProcessInfo.processInfo.environment["MEDIA_SMOKE_REPORT"],
            playing, actual > 0.2, videoOutputReady {
             if smokeSeekBefore == nil {
-                if let index=lyrics.firstIndex(where:{abs($0.seconds-12)<0.01}),canSeek {
+                if canSeek,!selectedSubtitle.isEmpty,lyrics.isEmpty {
                     smokeSeekBefore=actual;smokeSeekFrames=UInt(frameOutput.frameCount)
-                    seekLyric(index)
+                    seek(12)
                 }
                 return
             }
             guard let before=smokeSeekBefore,let frames=smokeSeekFrames,
                   before<8,actual>=11.5,actual<16,UInt(frameOutput.frameCount)>frames,completedSeekFades>0,seekGain==1 else{return}
             smokeRecorded = true
-            let report: [String:Any] = ["engine":"VLCKit","playing":true,"videoOutput":true,"elapsed":elapsed,"duration":duration,"renderer":useFrameOutput ? "cpu-frame-output":"native","presentedFrames":frameOutput.frameCount,"lyricSeekBefore":before,"lyricSeekTarget":12,"lyricSeekActual":actual,"framesBeforeSeek":frames,"seekFadeCompleted":true,"seekFadeOutMs":240,"seekFadeInMs":360]
+            let report: [String:Any] = ["engine":"VLCKit","playing":true,"videoOutput":true,"elapsed":elapsed,"duration":duration,"renderer":useFrameOutput ? "cpu-frame-output":"native","presentedFrames":frameOutput.frameCount,"videoSeekBefore":before,"videoSeekTarget":12,"videoSeekActual":actual,"localSubtitleLoaded":true,"videoLyricsEmpty":lyrics.isEmpty,"framesBeforeSeek":frames,"seekFadeCompleted":true,"seekFadeOutMs":240,"seekFadeInMs":360]
             if let data = try? JSONSerialization.data(withJSONObject:report,options:.prettyPrinted) {
                 try? data.write(to:URL(fileURLWithPath:output),options:.atomic)
             }
@@ -363,7 +365,7 @@ final class PlayerState: ObservableObject {
         playedBack=[];playedForward=[]
     }
     func editMetadata(title:String,artist:String) {
-        guard let item=current,[.music,.video].contains(item.kind),!title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else{return}
+        guard let item=current,item.kind == .music,!title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else{return}
         metadataOverrides[item.id]=[title.trimmingCharacters(in:.whitespacesAndNewlines),artist.trimmingCharacters(in:.whitespacesAndNewlines)]
         UserDefaults.standard.set(metadataOverrides,forKey:"media.metadataOverrides")
         onlineMetadata=true;lyrics=[];plainLyrics="";enrich(item,manual:true)
@@ -405,7 +407,7 @@ final class PlayerState: ObservableObject {
         }else{add([url])}
     }
     func load(_ item: MediaEntry) {
-        cancelSeekFade();saveProgress()
+        cancelSeekFade();saveProgress();autoSubtitleAttempted=false
         pendingResume = item.kind == .video && item.url.isFileURL ? resumePositions[item.id] : nil
         enrichmentTask?.cancel(); subtitleTask?.cancel()
         cover=nil;lyrics=[];plainLyrics="";lyricOffset=0;subtitleChoices=[];localSubtitles=[];selectedSubtitle="";metadataStatus="";artist="";trackTitle=""
@@ -504,7 +506,6 @@ final class PlayerState: ObservableObject {
                 }
             }
             if item.kind == .video {
-                if !manual,let local=EnrichmentTools.sidecars(item.url,extensions:["lrc"]).first,let text=try? String(contentsOf:local,encoding:.utf8){self.lyrics=EnrichmentTools.lrc(text)}
                 self.localSubtitles=EnrichmentTools.sidecars(item.url,extensions:["srt","ass","ssa","vtt","sub"])
                 if !self.localSubtitles.isEmpty { self.metadataStatus="Local subtitles found" }
                 if self.onlineMetadata, !self.tmdbKey.isEmpty,self.cover==nil {
@@ -521,7 +522,7 @@ final class PlayerState: ObservableObject {
                     }
                 }
                 if self.onlineMetadata,!self.subtitleKey.isEmpty,!Task.isCancelled,self.current?.id==id { self.searchSubtitles() }
-                if !manual && self.metadataOverrides[id]==nil{return}
+                return
             }
             if !manual,let local=EnrichmentTools.sidecars(item.url,extensions:["lrc"]).first,let text=try? String(contentsOf:local,encoding:.utf8) {
                 self.lyrics=EnrichmentTools.lrc(text)
@@ -556,10 +557,13 @@ final class PlayerState: ObservableObject {
             if self.current?.id==id,!Task.isCancelled{self.metadataStatus=self.lyrics.isEmpty ? (self.plainLyrics.isEmpty ? "No timed lyrics found":""):"Timed lyrics ready"}
         }
     }
-    func searchSubtitles() {
+    func searchSubtitles(query:String = "") {
         guard let item=current,item.kind == .video,item.url.isFileURL,onlineMetadata,!subtitleKey.isEmpty else{metadataStatus="Enable online lookup and enter OpenSubtitles API key";return}
         subtitleTask?.cancel();subtitleChoices=[];metadataStatus="Searching subtitles…"
-        let (title,year)=EnrichmentTools.titleYear(item.url)
+        let (defaultTitle,defaultYear)=EnrichmentTools.titleYear(item.url)
+        let entered=query.trimmingCharacters(in:.whitespacesAndNewlines)
+        let title=entered.isEmpty ? defaultTitle:entered
+        let year=entered.isEmpty ? defaultYear:nil
         let lang=subtitleLanguage,key=subtitleKey,token=subtitleToken
         subtitleTask=Task { @MainActor [weak self] in
             guard let self else{return}
@@ -1106,7 +1110,7 @@ struct PlayerView: View {
     private func playingPanel(video:Bool)->some View {
         GeometryReader{geo in
             let compact=geo.size.height<310
-            let showCard=showLyrics && (!video || state.current?.url.isFileURL == true)
+            let showCard=showLyrics && !video
             HStack(spacing:16){
                 VStack(spacing:compact ? 6:12){
                     if video {
@@ -1116,7 +1120,7 @@ struct PlayerView: View {
                     }
                     Text(trackName).font(.system(size:compact ? 17:25,weight:.semibold)).lineLimit(2).multilineTextAlignment(.center)
                     if !state.artist.isEmpty{Text(state.artist).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)}
-                    if !compact{trackActions}
+                    if video {HStack{Button(I18n.text("Subtitles")){showSubtitles=true};Button(I18n.text("Import subtitles"),action:pickSubtitleFile)}}else if !compact{trackActions}
                     if state.seekTarget != nil{Label(I18n.text("Seeking…"),systemImage:"arrow.triangle.2.circlepath").font(.caption).foregroundStyle(accent)}
                 }.frame(maxWidth:.infinity,maxHeight:.infinity)
                 if showCard {
@@ -1157,42 +1161,51 @@ struct PlayerView: View {
             }
         }
     }
-    private func mediaTile(_ item:MediaEntry)->some View {
+    private func mediaTile(_ item:MediaEntry,width:CGFloat)->some View {
         let selected=selectedMedia.contains(item.id)
-        return VStack(alignment:.leading,spacing:6){
-            ZStack(alignment:.topTrailing){
-                OMPMediaThumbnail(item:item,accent:accent).frame(height:112).clipShape(RoundedRectangle(cornerRadius:9))
-                Image(systemName:selected ? "checkmark.square.fill":"square").font(.system(size:20)).foregroundStyle(selected ? accent:Color.white).padding(8)
-            }
-            Text(item.name).font(.system(size:12,weight:.medium)).lineLimit(1)
-            Text(item.url.pathExtension.uppercased()+" • "+ByteCountFormatter.string(fromByteCount:mediaFileSize(item),countStyle:.file)).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-        }.padding(6).frame(maxWidth:.infinity,alignment:.leading)
-            .background(LinearGradient(colors:[panel,accent.opacity(selected ? 0.20:0.07)],startPoint:.top,endPoint:.bottom),in:RoundedRectangle(cornerRadius:12))
+        return ZStack(alignment:.topTrailing){
+            Button{openMediaSelection(item)}label:{
+                VStack(alignment:.leading,spacing:6){
+                    OMPMediaThumbnail(item:item,accent:accent).frame(width:max(1,width-12),height:112).clipShape(RoundedRectangle(cornerRadius:9))
+                    Text(item.name).font(.system(size:12,weight:.medium)).lineLimit(1).truncationMode(.tail)
+                    Text(item.url.pathExtension.uppercased()+" • "+ByteCountFormatter.string(fromByteCount:mediaFileSize(item),countStyle:.file)).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                }.padding(6).frame(width:width,height:166,alignment:.topLeading).contentShape(Rectangle()).clipped()
+            }.buttonStyle(OMPPressFadeStyle())
+            Button{selectMedia(item)}label:{Image(systemName:selected ? "checkmark.square.fill":"square").font(.system(size:20)).foregroundStyle(selected ? accent:Color.white).frame(width:34,height:34).background(.black.opacity(0.25),in:RoundedRectangle(cornerRadius:6)).contentShape(Rectangle())}.buttonStyle(.plain).padding(10).help(I18n.text("Select"))
+        }.frame(width:width,height:166)
+            .background(LinearGradient(colors:[panel,accent.opacity(selected ? 0.20:0.07)],startPoint:.top,endPoint:.bottomTrailing),in:RoundedRectangle(cornerRadius:12))
             .overlay(RoundedRectangle(cornerRadius:12).strokeBorder(selected || keyboardItemID==item.id ? accent:accent.opacity(0.15),lineWidth:selected ? 2:1).allowsHitTesting(false))
-            .contentShape(Rectangle()).onTapGesture(count:2){openMediaSelection(item)}
-            .onTapGesture{selectMedia(item)}.help(item.name).id(item.id)
-            .accessibilityElement(children:.combine).accessibilityAddTraits(.isButton).accessibilityAction{selectMedia(item)}
+            .clipped().help(item.name).id(item.id)
             .contextMenu{Button(I18n.text("Play")){openMediaSelection(item)};Button(I18n.text("Favorites")){state.toggleFavorite(item)}}
     }
     private func browserRow(_ item:MediaEntry)->some View {
-        HStack(spacing:10){
-            Image(systemName:selectedMedia.contains(item.id) ? "checkmark.square.fill":"square").foregroundStyle(accent)
-            OMPMediaThumbnail(item:item,accent:accent).frame(width:84,height:48).clipShape(RoundedRectangle(cornerRadius:6))
-            VStack(alignment:.leading){Text(item.name).lineLimit(1);Text(item.url.pathExtension.uppercased()+" • "+ByteCountFormatter.string(fromByteCount:mediaFileSize(item),countStyle:.file)).font(.caption).foregroundStyle(.secondary)}
-            Spacer()
+        HStack(spacing:6){
+            Button{selectMedia(item)}label:{Image(systemName:selectedMedia.contains(item.id) ? "checkmark.square.fill":"square").foregroundStyle(accent).frame(width:34,height:40).contentShape(Rectangle())}.buttonStyle(.plain)
+            Button{openMediaSelection(item)}label:{
+                HStack(spacing:10){
+                    OMPMediaThumbnail(item:item,accent:accent).frame(width:84,height:48).clipShape(RoundedRectangle(cornerRadius:6))
+                    VStack(alignment:.leading){Text(item.name).lineLimit(1);Text(item.url.pathExtension.uppercased()+" • "+ByteCountFormatter.string(fromByteCount:mediaFileSize(item),countStyle:.file)).font(.caption).foregroundStyle(.secondary)}
+                    Spacer(minLength:0)
+                }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle()).clipped()
+            }.buttonStyle(OMPPressFadeStyle())
             icon(state.favorites.contains(item.id) ? "heart.fill":"heart","Favorites"){state.toggleFavorite(item)}
-        }.padding(5).background(selectedMedia.contains(item.id) || keyboardItemID==item.id ? accent.opacity(0.2):panel,in:RoundedRectangle(cornerRadius:8)).contentShape(Rectangle()).onTapGesture(count:2){openMediaSelection(item)}.onTapGesture{selectMedia(item)}.id(item.id)
+        }.padding(5).frame(maxWidth:.infinity).background(selectedMedia.contains(item.id) || keyboardItemID==item.id ? accent.opacity(0.2):panel,in:RoundedRectangle(cornerRadius:8)).clipped().id(item.id)
     }
     private var homePanel:some View {
         VStack(spacing:10){
             mediaToolbar
+            GeometryReader{geo in
+            let available=max(1,geo.size.width-12)
+            let columns=max(1,Int((available+10)/158))
+            let width=max(1,floor((available-CGFloat(columns-1)*10)/CGFloat(columns)))
             ScrollViewReader{proxy in
                 ScrollView{
                     if gridView{
-                        LazyVGrid(columns:[GridItem(.adaptive(minimum:148),spacing:10)],spacing:10){ForEach(visible){item in mediaTile(item)}}
+                        LazyVGrid(columns:Array(repeating:GridItem(.fixed(width),spacing:10),count:columns),spacing:10){ForEach(visible){item in mediaTile(item,width:width)}}
                     }else{LazyVStack(spacing:5){ForEach(visible){item in browserRow(item)}}}
                     if visible.isEmpty{Text(I18n.text("No media found")).foregroundStyle(.secondary).padding(30)}
                 }.onChange(of:keyboardItemID){id in if let id{proxy.scrollTo(id,anchor:.center)}}
+            }.frame(width:geo.size.width,height:geo.size.height).clipped()
             }.frame(maxHeight:.infinity)
             HStack{
                 let chosen=visible.filter{selectedMedia.contains($0.id)}
@@ -1257,7 +1270,7 @@ struct PlayerView: View {
                 HStack(spacing:2){
                     Menu {
                         Button(I18n.text("Stop"),action:state.stop)
-                        Button(I18n.text("Lyrics")){showLyrics.toggle()}
+                        Button(I18n.text("Lyrics")){showLyrics.toggle()}.disabled(state.current?.kind != .music)
                         Button(I18n.text("Subtitles")){showSubtitles=true}.disabled(state.current?.kind != .video)
                         Picker(I18n.text("Speed"),selection:$state.speed){ForEach([Float(0.5),0.75,1,1.25,1.5,2],id:\.self){Text(String(format:"%g×",$0)).tag($0)}}
                         Button(I18n.text("Audio output settings")){if let url=URL(string:"x-apple.systempreferences:com.apple.Sound-Settings.extension"){NSWorkspace.shared.open(url)}}
@@ -1295,6 +1308,7 @@ struct PlayerView: View {
         panel.allowedContentTypes = ["srt","ass","vtt","ssa","sub"].compactMap { UTType(filenameExtension:$0) }
         if panel.runModal() == .OK, let url = panel.url { state.attachSubtitle(url) }
     }
+    @OMPState private var subtitleQuery=""
     private var subtitleToolbar: some View {
         HStack {
             Picker(I18n.text("Language"),selection:$state.subtitleLanguage) {
@@ -1302,8 +1316,8 @@ struct PlayerView: View {
                     Text(Locale(identifier:uiLanguage).localizedString(forIdentifier:code) ?? code).tag(code)
                 }
             }
-            Button(I18n.text("Find versions"),action:state.searchSubtitles)
-            Button(I18n.text("Open file…"),action:pickSubtitleFile)
+            Button(I18n.text("Find versions")){state.searchSubtitles(query:subtitleQuery)}
+            Button(I18n.text("Import subtitles"),action:pickSubtitleFile)
             Button(I18n.text("Off")) { state.player.currentVideoSubTitleIndex = -1; state.selectedSubtitle = "" }
         }
     }
@@ -1321,6 +1335,7 @@ struct PlayerView: View {
     private var subtitleSheet: some View {
         VStack(alignment:.leading,spacing:12) {
             Text(I18n.text("Subtitles")).font(.title2.bold())
+            TextField(I18n.text("Search subtitles by title"),text:$subtitleQuery).textFieldStyle(.roundedBorder).onSubmit{state.searchSubtitles(query:subtitleQuery)}
             subtitleToolbar
             Text(I18n.message(state.metadataStatus)).font(.caption).foregroundStyle(.secondary)
             if !state.localSubtitles.isEmpty { Text(I18n.text("Local versions")).font(.headline) }

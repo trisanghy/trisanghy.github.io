@@ -201,7 +201,10 @@
       "{0} selected": "{0} selected",
       "Computer": "Computer",
       "Downloads": "Downloads",
-      "Load more": "Load more"
+      "Load more": "Load more",
+      "Select": "Select",
+      "Import subtitles": "Import subtitles",
+      "Search subtitles by title": "Search subtitles by title"
     },
     "vi": {
       "Ready to play": "Sẵn sàng phát",
@@ -389,7 +392,10 @@
       "{0} selected": "Đã chọn: {0} tệp",
       "Computer": "Máy tính",
       "Downloads": "Tải về",
-      "Load more": "Tải thêm"
+      "Load more": "Tải thêm",
+      "Select": "Chọn",
+      "Import subtitles": "Nhập phụ đề",
+      "Search subtitles by title": "Tìm phụ đề theo tên phim"
     },
     "es": {
       "Ready": "Listo",

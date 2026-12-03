@@ -173,6 +173,7 @@ jobs:
           $env:OMP_LAYOUT_REPORT = "$env:RUNNER_TEMP/layout-win.json"
           ffmpeg -hide_banner -loglevel error -y -f lavfi -i "testsrc2=size=640x360:rate=25" -f lavfi -i "sine=frequency=440:sample_rate=48000" -t 30 -c:v mpeg4 -g 25 -q:v 4 -c:a aac $env:MEDIA_SMOKE_FILE
           @("[00:00.00] Synthetic test opening","[00:05.00] First checkpoint","[00:12.00] Selected lyric checkpoint","[00:18.00] Final checkpoint") | Set-Content -Encoding utf8 "$env:RUNNER_TEMP/fixture.lrc"
+          @("1","00:00:00,000 --> 00:00:08,000","Synthetic subtitle","","2","00:00:12,000 --> 00:00:16,000","Seek checkpoint") | Set-Content -Encoding utf8 "$env:RUNNER_TEMP/fixture.srt"
           if ($LASTEXITCODE -ne 0) { throw "Fixture generation failed" }
           $env:OMP_LIBRARY_FIXTURE = "$env:RUNNER_TEMP/library-fixture"
           New-Item -ItemType Directory -Force $env:OMP_LIBRARY_FIXTURE | Out-Null
@@ -190,7 +191,7 @@ jobs:
             foreach ($name in @("header","transport","timeline","status")) { $r = $layout.$name; if ($r.Count -ne 4 -or $r[2] -le 0 -or $r[3] -le 0 -or $r[0] -lt -1 -or $r[1] -lt -1 -or ($r[0]+$r[2]) -gt ($v[2]+1) -or ($r[1]+$r[3]) -gt ($v[3]+1)) { throw "Window layout clipped: $name" } }
             if (!(Test-Path "$env:RUNNER_TEMP/layout-win.png")) { throw "Missing compact window render" }
             $proof = Get-Content $env:MEDIA_SMOKE_REPORT -Raw | ConvertFrom-Json
-            if ($proof.lyricSeekBefore -ge 8000 -or $proof.lyricSeekActual -lt 11500 -or $proof.lyricSeekActual -ge 16000 -or $proof.videoOutput -lt 1 -or !$proof.seekFadeCompleted -or $proof.seekFadeOutMs -ne 240 -or $proof.seekFadeInMs -ne 360) { throw "Lyric seek regression failed" }
+            if ($proof.videoSeekBefore -ge 8000 -or $proof.videoSeekActual -lt 11500 -or $proof.videoSeekActual -ge 16000 -or $proof.videoOutput -lt 1 -or !$proof.localSubtitleLoaded -or !$proof.videoLyricsEmpty -or !$proof.seekFadeCompleted -or $proof.seekFadeOutMs -ne 240 -or $proof.seekFadeInMs -ne 360) { throw "Video subtitle / seek regression failed" }
             Get-Content $env:MEDIA_SMOKE_REPORT
           } finally { if (!$p.HasExited) { Stop-Process -Id $p.Id } }
       - uses: actions/upload-artifact@v4
