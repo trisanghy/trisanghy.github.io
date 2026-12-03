@@ -417,7 +417,7 @@ final class PlayerState: ObservableObject {
         ? VLCMediaPlayer(options: ["--codec=avcodec", "--avcodec-hw=none"])
         : VLCMediaPlayer()
     private(set) var libraryRevision:UInt64=0
-    private(set) var indexedFacts:[String:OMPCachedFile]=[:]
+    fileprivate private(set) var indexedFacts:[String:OMPCachedFile]=[:]
     private var warmupTask:Task<Void,Never>?
     @Published var items: [MediaEntry] = [] {didSet{libraryRevision &+= 1}}
     @Published var history: [MediaEntry] = [] {didSet{libraryRevision &+= 1}}
@@ -788,11 +788,11 @@ final class PlayerState: ObservableObject {
                     guard await OMPScrollActivity.idle(),let self,self.scanGeneration==generation else{return}
                     let changed=self.library != found || self.indexedFacts != facts
                     if changed{
-                        for (id,old) in self.indexedFacts where facts[id] != old{OMPMediaThumbnail.invalidate(id)}
+                        for (id,old) in self.indexedFacts where facts[id] != old{OMPMediaThumbnail.invalidate(id);self.artRevisions[id,default:0]+=1}
                         self.indexedFacts=facts;self.library=found
                     }
                     self.scanning=false
-                    self.warmThumbnails()
+                    if changed || self.warmupTask==nil{self.warmThumbnails()}
                     self.status="Library: \(found.count) items";self.scheduleLibraryMetadata()
                     if changed{_ = await Task.detached(priority:.utility){snapshot.save();OMPThumbnailDisk.prune()}.value}
                 }
@@ -802,16 +802,17 @@ final class PlayerState: ObservableObject {
     @MainActor private func warmThumbnails(){
         warmupTask?.cancel()
         let entries=library,facts=indexedFacts
-        warmupTask=Task { @MainActor in
+        warmupTask=Task { @MainActor [weak self] in
             for item in entries where item.kind == .music || item.kind == .video || item.kind == .photos {
                 guard !Task.isCancelled else{return}
                 _=await OMPMediaThumbnail.prepare(item,knownFacts:facts[item.id])
                 try? await Task.sleep(nanoseconds:15_000_000)
             }
+            if !Task.isCancelled{self?.warmupTask=nil}
         }
     }
     func clearFolders() {
-        warmupTask?.cancel();indexedFacts=[:]
+        warmupTask?.cancel();warmupTask=nil;indexedFacts=[:]
         libraryMetadataTask?.cancel()
         scanGeneration=UUID(); scanning=false; folderPaths=[]; library=[]
         UserDefaults.standard.set([String](),forKey:"media.scanFolders")
