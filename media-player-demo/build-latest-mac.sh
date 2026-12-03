@@ -15,38 +15,61 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+# Probe all installed developer directories without altering global xcode-select.
 tools_ready() {
-  local developer
-  developer="$(/usr/bin/xcode-select -p 2>/dev/null)" || return 1
+  local developer="$1"
   [[ -d "$developer" ]] || return 1
-  /usr/bin/xcrun --find swiftc >/dev/null 2>&1 &&
-    /usr/bin/xcrun --find clang >/dev/null 2>&1 &&
-    /usr/bin/xcrun --sdk macosx --show-sdk-path >/dev/null 2>&1 &&
-    /usr/bin/xcrun --find git >/dev/null 2>&1
+  DEVELOPER_DIR="$developer" /usr/bin/xcrun --find swiftc >/dev/null 2>&1 &&
+    DEVELOPER_DIR="$developer" /usr/bin/xcrun --find clang >/dev/null 2>&1 &&
+    DEVELOPER_DIR="$developer" /usr/bin/xcrun --sdk macosx --show-sdk-path >/dev/null 2>&1 &&
+    DEVELOPER_DIR="$developer" /usr/bin/xcrun --find git >/dev/null 2>&1
 }
-if ! tools_ready; then
+find_tools() {
+  local candidate
+  for candidate in "${DEVELOPER_DIR:-}" "$(/usr/bin/xcode-select -p 2>/dev/null || true)" /Library/Developer/CommandLineTools /Applications/Xcode.app/Contents/Developer /Applications/Xcode-beta.app/Contents/Developer /Applications/Xcode*.app/Contents/Developer "$HOME"/Applications/Xcode*.app/Contents/Developer; do
+    [[ -n "$candidate" ]] || continue
+    if tools_ready "$candidate"; then
+      export DEVELOPER_DIR="$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+if ! find_tools; then
   echo "Checking Apple Command Line Tools; installing only if needed."
   if [[ ! -e "$marker" ]]; then
     if (set -o noclobber; : > "$marker") 2>/dev/null; then own_marker=1; fi
   fi
   /usr/sbin/softwareupdate --list > "$work/updates.txt" 2>&1 || true
-  label="$(awk '/^[[:space:]]*\* Label: Command Line Tools for Xcode/{sub(/^[[:space:]]*\* Label: /,""); print}' "$work/updates.txt" | tail -n 1)"
-  if [[ -z "$label" ]]; then
-    echo "Apple did not offer a Command Line Tools package. Install once with xcode-select --install, then rerun." >&2
-    exit 1
-  fi
-  if [[ "$(id -u)" == 0 ]]; then
-    /usr/sbin/softwareupdate --install "$label" </dev/null
-  else
-    if ! /usr/bin/sudo -n true 2>/dev/null; then
-      echo "Apple requires administrator authorization for the developer tools. Run xcode-select --install once, then rerun. No password is requested by this script." >&2
-      exit 1
+  # Accept both the modern Label format and the legacy product-line format.
+  label="$(awk '/^[[:space:]]*\\*([[:space:]]+Label:)?[[:space:]]+Command Line Tools/{sub(/^[[:space:]]*\\*([[:space:]]+Label:)?[[:space:]]+/,"");print}' "$work/updates.txt" | tail -n 1)"
+  if [[ -n "$label" ]]; then
+    echo "Apple update: $label"
+    if [[ "$(id -u)" == 0 ]]; then
+      /usr/sbin/softwareupdate --install "$label" </dev/null || true
+    elif /usr/bin/sudo -n true 2>/dev/null; then
+      /usr/bin/sudo -n /usr/sbin/softwareupdate --install "$label" </dev/null || true
     fi
-    /usr/bin/sudo -n /usr/sbin/softwareupdate --install "$label" </dev/null
+  fi
+  if ! find_tools; then
+    # The supported Apple installer can require the user's system confirmation.
+    # Request it once, then resume the same command automatically after installation.
+    echo "Requesting Apple's Command Line Tools installer..."
+    /usr/bin/xcode-select --install 2>&1 || true
+    echo "If macOS displays its installer, approve it once. The script resumes automatically when the tools are ready."
+    for ((i=0;i<180;i++)); do
+      if find_tools; then break; fi
+      sleep 10
+    done
   fi
   if [[ "$own_marker" == 1 ]]; then rm -f "$marker";own_marker=0;fi
 fi
-tools_ready || { echo "Usable Swift/Clang/macOS SDK not found after installation." >&2;exit 1; }
+if ! find_tools; then
+  echo "Apple developer tools unavailable; cannot compile branch HEAD." >&2
+  if [[ -s "$work/updates.txt" ]]; then cat "$work/updates.txt" >&2; fi
+  exit 1
+fi
+echo "Using developer tools: $DEVELOPER_DIR"
 echo "Fetching latest experimental source (not a release)..."
 repo=https://github.com/trisanghy/trisanghy.github.io.git
 branch=experiment/open-media-player-demo
