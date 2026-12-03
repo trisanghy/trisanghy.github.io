@@ -22,6 +22,7 @@ jobs:
           xcrun swiftc -swift-version 5 MediaEnrichment.swift EnrichmentTests.swift -o /tmp/media-enrichment-tests
           /tmp/media-enrichment-tests
       - name: Build native ARM64 preview (no release)
+        id: native_build
         run: OMP_SKIP_DMG=1 bash media-player-demo/build.sh
       - name: Prepare synthetic test clip tool
         run: command -v ffmpeg || brew install ffmpeg
@@ -29,10 +30,12 @@ jobs:
         id: capture
         run: bash media-player-demo/capture.sh
       - name: Package first-party app for local assembly
+        if: ${{ always() && !cancelled() && steps.native_build.outcome == 'success' }}
         run: |
           set -euo pipefail
           cd media-player-demo/dist
           mkdir -p thin
+          printf '%s\n' '${{ steps.capture.outcome }}' > MAC-PLAYBACK-TEST-STATUS.txt
           ditto "Open Media Player.app" "thin/Open Media Player.app"
           rm -rf "thin/Open Media Player.app/Contents/Frameworks" "thin/Open Media Player.app/Contents/_CodeSignature"
           ditto -c -k --keepParent "thin/Open Media Player.app" OpenMediaPlayer-mac-app.zip
@@ -41,9 +44,10 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: open-media-player-preview-${{ github.run_id }}
+          name: open-media-player-preview-${{ github.run_id }}-${{ steps.capture.outcome }}
           path: |
             media-player-demo/dist/APP-SHA256.txt
+            media-player-demo/dist/MAC-PLAYBACK-TEST-STATUS.txt
             media-player-demo/dist/OpenMediaPlayer-mac-app.zip
             media-player-demo/dist/playback.log
             media-player-demo/dist/home-real.png
