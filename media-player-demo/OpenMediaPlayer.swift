@@ -3183,28 +3183,48 @@ private struct OMPUpdateSettings:View{
             if updater.checking{ProgressView().controlSize(.small)}
         }
     }
-    @ViewBuilder private var versionPicker:some View{
-        Text(I18n.text("Experimental versions")).font(.headline)
+    private var versionPicker:some View{
+        VStack(alignment:.leading,spacing:8){
+            Text(I18n.text("Experimental versions")).font(.headline)
+            latestVersionRow
+            availableVersionRows
+        }
+    }
+    @ViewBuilder private var latestVersionRow:some View{
         if let latest=updater.latest{
             HStack{
-                Text(I18n.text("Latest version")+": "+latest.version+" · "+String(latest.sha.prefix(8))).font(.caption).foregroundStyle(.secondary)
+                Text(latestVersionText(latest)).font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 if latest.sha==updater.currentSHA{
                     Text(I18n.text("You are up to date")).font(.caption)
                 }else{
-                    Button(I18n.text("Update to latest")){updater.selection=latest.sha;confirm=true}.disabled(!installed || busy)
+                    Button(I18n.text("Update to latest")){
+                        updater.selection=latest.sha
+                        confirm=true
+                    }.disabled(!installed || busy)
                 }
             }
         }
+    }
+    private func latestVersionText(_ latest:OMPSourceVersion)->String{
+        I18n.text("Latest version")+": "+latest.version+" · "+String(latest.sha.prefix(8))
+    }
+    @ViewBuilder private var availableVersionRows:some View{
         if !updater.versions.isEmpty{
-            Picker(I18n.text("Choose version"),selection:$updater.selection){
-                ForEach(updater.versions){v in
-                    Text(versionLabel(v)).tag(v.sha)
-                }
-            }.disabled(updater.updating)
-            if let v=updater.chosen{
-                Text(v.date+" · "+v.summary).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+            versionSelection
+            selectedVersionDetail
+        }
+    }
+    private var versionSelection:some View{
+        Picker(I18n.text("Choose version"),selection:$updater.selection){
+            ForEach(updater.versions){v in
+                Text(versionLabel(v)).tag(v.sha)
             }
+        }.disabled(updater.updating)
+    }
+    @ViewBuilder private var selectedVersionDetail:some View{
+        if let v=updater.chosen{
+            Text(v.date+" · "+v.summary).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
         }
     }
     private func versionLabel(_ v:OMPSourceVersion)->String{
