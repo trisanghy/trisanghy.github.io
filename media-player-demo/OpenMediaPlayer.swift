@@ -1065,6 +1065,16 @@ final class PlayerState: ObservableObject {
         return true
     }
     private var startupRestored=false
+    @Published private(set) var externalOpenRevision=0
+    func openExternalFiles(_ urls:[URL]){
+        let files=OMPExternalOpen.files(urls)
+        guard !files.isEmpty else{return}
+        // Explicit Finder requests take precedence over pinned media, slideshow and last session.
+        startupRestored=true
+        stopSlideshow()
+        add(files,playFirst:true)
+        externalOpenRevision &+= 1
+    }
     func restoreStartupSlideshow(source:String,interval:Double,random:Bool,loop:Bool,pairPortraits:Bool,effect:String)->Bool{
         guard !startupRestored,ProcessInfo.processInfo.environment["CI"] != "true",current==nil else{return false}
         let candidates:[MediaEntry]
@@ -4912,6 +4922,12 @@ struct PlayerView: View {
             selectionAnchor=item.id
         }
     }
+    private func revealExternalMedia(){
+        guard state.current != nil else{return}
+        cancelMediaSwipe();resetMediaViewport();defaultPrompt=false
+        expandedPlayer=true;section="queue";mediaFilter="all";folderFilter="";savedListID=nil;sourceID="";channelGroup="";clearMediaSelection()
+        if let window=playerHostWindow ?? NSApp.mainWindow{window.makeKeyAndOrderFront(nil)}
+    }
     private func openNativeFiles(){let before=state.current?.id;state.openFiles();if state.current?.id != before && state.current != nil{expandedPlayer=true;section="queue";mediaFilter="all";folderFilter="";clearMediaSelection()}}
     private func openMediaSelection(_ single:MediaEntry? = nil){
         let list=visible
@@ -6209,8 +6225,10 @@ struct PlayerView: View {
             if let window=notification.object as? NSWindow,window === playerHostWindow{nativeWindowFullscreen=false;applyAlwaysOnTop(window)}
         }
         .onChange(of:state.current == nil){empty in if !empty{expandedPlayer=true;section="queue";mediaFilter="all";folderFilter=""}}
+        .onChange(of:state.externalOpenRevision){_ in revealExternalMedia()}
         .task {
             guard ProcessInfo.processInfo.environment["CI"] != "true" else{return}
+            if state.externalOpenRevision != 0{revealExternalMedia();return}
             if state.restorePinnedStartupVideo(){expandedPlayer=true;section="queue";return}
             if slideshowAutoStart,state.restoreStartupSlideshow(source:slideshowStartupSource,interval:slideshowSeconds,random:slideshowRandom,loop:slideshowRepeat,pairPortraits:slideshowPairPortraits,effect:preferredSlideshowEffect){
                 expandedPlayer=true;section="queue"
@@ -6324,10 +6342,32 @@ struct PlayerView: View {
         .sheet(isPresented:$showURL) { VStack(alignment:.leading,spacing:14) { Text(I18n.text("Open network stream")).font(.headline); TextField("https://…",text:$url).textFieldStyle(.roundedBorder); HStack{Spacer();Button(I18n.text("Cancel")){showURL=false};Button(I18n.text("Play")){state.addURL(url);showURL=false}.buttonStyle(.borderedProminent)} }.padding(24).frame(width:440) }
     }
 }
+// Finder sends open-document Apple Events, not necessarily SwiftUI URL events.
+// Buffer them until the shared player exists, including cold starts.
+final class OMPFileOpenDelegate:NSObject,NSApplicationDelegate{
+    private weak var player:PlayerState?
+    private var pending:[URL]=[]
+    func attach(_ state:PlayerState){
+        player=state
+        if !pending.isEmpty{let urls=pending;pending=[];state.openExternalFiles(urls)}
+    }
+    private func receive(_ urls:[URL]){
+        if let player{player.openExternalFiles(urls)}else{pending.append(contentsOf:urls)}
+    }
+    func application(_ application:NSApplication,open urls:[URL]){receive(urls)}
+    func application(_ sender:NSApplication,openFiles filenames:[String]){
+        receive(filenames.map{URL(fileURLWithPath:$0)})
+        sender.reply(toOpenOrPrint:.success)
+    }
+    func application(_ sender:NSApplication,openFile filename:String)->Bool{
+        receive([URL(fileURLWithPath:filename)]);return true
+    }
+}
 @main struct OpenMediaPlayerApp: App {
+    @NSApplicationDelegateAdaptor(OMPFileOpenDelegate.self) private var fileOpenDelegate
     @StateObject private var player = PlayerState()
     var body: some Scene {
-        WindowGroup(I18n.text("Open Media Player · Preview")) { PlayerView(state:player).onReceive(NotificationCenter.default.publisher(for:NSApplication.willTerminateNotification)){_ in player.prepareForTermination()}.onOpenURL { url in if url.isFileURL { player.add([url]) } }.task {
+        WindowGroup(I18n.text("Open Media Player · Preview")) { PlayerView(state:player).onReceive(NotificationCenter.default.publisher(for:NSApplication.willTerminateNotification)){_ in player.prepareForTermination()}.onAppear{fileOpenDelegate.attach(player)}.task {
             if ProcessInfo.processInfo.environment["CI"] == "true",let folder=ProcessInfo.processInfo.environment["OMP_LIBRARY_FIXTURE"]{
                 player.library=LibraryTools.scan([URL(fileURLWithPath:folder,isDirectory:true)])
             }
