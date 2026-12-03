@@ -46,6 +46,9 @@ final class PlayerState: ObservableObject {
     private var timer: Timer?
     private var previousState: VLCMediaPlayerState?
     private var smokeRecorded = false
+    private var smokeTicks = 0
+    private var playbackGeneration = UUID()
+    private var pendingVideo = false
     init() {
         if ProcessInfo.processInfo.environment["CI"] != "true" {
             // First launch scans only standard user media folders. An explicit
@@ -64,7 +67,12 @@ final class PlayerState: ObservableObject {
         elapsed = max(0,Double(player.time.intValue) / 1000)
         duration = max(0,Double(player.media?.length.intValue ?? 0) / 1000)
         playing = player.isPlaying
+        if pendingVideo { startVideoIfReady() }
         let state = player.state
+        if ProcessInfo.processInfo.environment["MEDIA_SMOKE_REPORT"] != nil, !smokeRecorded {
+            smokeTicks += 1
+            if smokeTicks % 4 == 1 { NSLog("VLC smoke state=%@ time=%f duration=%f playing=%@ video=%@ drawable=%@", String(describing:state),elapsed,duration,String(playing),String(player.hasVideoOut),String(describing:player.drawable)) }
+        }
         switch state {
         case .playing: status = "Playing · libVLC"
         case .paused: status = "Paused"
@@ -184,6 +192,7 @@ final class PlayerState: ObservableObject {
     func load(_ item: MediaEntry) {
         enrichmentTask?.cancel(); subtitleTask?.cancel()
         cover=nil;lyrics=[];plainLyrics="";lyricOffset=0;subtitleChoices=[];localSubtitles=[];selectedSubtitle="";metadataStatus="";artist="";trackTitle=""
+        playbackGeneration = UUID(); pendingVideo = false
         player.stop()
         tempSubtitles.forEach{try? FileManager.default.removeItem(at:$0)};tempSubtitles=[]
         photo=nil
@@ -197,10 +206,27 @@ final class PlayerState: ObservableObject {
             return
         }
         player.media = VLCMedia(url:item.url)
+        if item.kind == .music {
+            beginPlayback()
+        } else {
+            pendingVideo = true
+            let generation = playbackGeneration
+            DispatchQueue.main.asyncAfter(deadline:.now()+0.3) { [weak self] in
+                guard let self,self.playbackGeneration == generation,self.pendingVideo else{return}
+                self.startVideoIfReady()
+            }
+        }
+        if item.url.isFileURL && [.music,.video].contains(item.kind) { enrich(item) }
+    }
+    private func beginPlayback() {
+        pendingVideo = false
         player.play()
         player.audio?.volume = Int32(volume * 100)
         player.rate = speed
-        if item.url.isFileURL && [.music,.video].contains(item.kind) { enrich(item) }
+    }
+    func startVideoIfReady() {
+        guard pendingVideo, current != nil, let view = player.drawable as? NSView, view.window != nil else {return}
+        beginPlayback()
     }
     func enrich(_ item:MediaEntry) {
         enrichmentTask?.cancel()
@@ -337,6 +363,7 @@ final class PlayerState: ObservableObject {
         guard current != nil else { openFiles(); return }
         guard current?.kind != .photos else { return }
         if player.isPlaying { player.pause() }
+        else if pendingVideo { startVideoIfReady() }
         else { player.play(); player.rate = speed }
     }
     func seek(_ seconds: Double) {
@@ -350,11 +377,12 @@ final class PlayerState: ObservableObject {
         else if repeatAll,let first=items.first{load(first)}
     }
     func previous() { if let current, let i = items.firstIndex(of: current), i>0 { load(items[i-1]) } }
-    func stop() { enrichmentTask?.cancel();subtitleTask?.cancel();cover=nil;lyrics=[];plainLyrics="";subtitleChoices=[];localSubtitles=[];photo=nil; player.stop(); player.media = nil; current = nil; playing = false; elapsed = 0; duration = 0; status = "Ready to play" }
+    func stop() { playbackGeneration = UUID(); pendingVideo = false; enrichmentTask?.cancel();subtitleTask?.cancel();cover=nil;lyrics=[];plainLyrics="";subtitleChoices=[];localSubtitles=[];photo=nil; player.stop(); player.media = nil; current = nil; playing = false; elapsed = 0; duration = 0; status = "Ready to play" }
 }
 
 struct NativeVideo: NSViewRepresentable {
-    let player: VLCMediaPlayer
+    @ObservedObject var state: PlayerState
+    var player: VLCMediaPlayer { state.player }
     func makeNSView(context: Context) -> NSView {
         let view = NSView()
         view.wantsLayer = true
@@ -364,6 +392,7 @@ struct NativeVideo: NSViewRepresentable {
     }
     func updateNSView(_ view: NSView, context: Context) {
         if (player.drawable as? NSView) !== view { player.drawable = view }
+        DispatchQueue.main.async { state.startVideoIfReady() }
     }
 }
 
@@ -497,7 +526,7 @@ struct PlayerView: View {
                             musicPanel
                         }
                         else if state.current?.kind == .photos { Text(I18n.text("Unable to open this photo")).foregroundStyle(.secondary) }
-                        else if state.current != nil { NativeVideo(player:state.player)
+                        else if state.current != nil { NativeVideo(state:state)
                             if let cover=state.cover,!state.playing{VStack{Image(nsImage:cover).resizable().scaledToFit().frame(maxHeight:180);Text(state.trackTitle).font(.headline)}.padding(12).background(.black.opacity(0.7),in:RoundedRectangle(cornerRadius:12)).allowsHitTesting(false)}
                         }
                         else {
