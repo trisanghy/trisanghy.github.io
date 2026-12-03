@@ -3352,6 +3352,15 @@ struct PlayerView: View {
     @OMPState private var swipeSession=SwipeSession()
     @OMPState private var swipeFraction:CGFloat=0
     @OMPState private var swipeFade:Double=1
+    private struct PhotoSwipeSnapshot{
+        let photo:NSImage
+        let companion:NSImage?
+        let viewport:OMPViewportTransform
+        let inset:CGFloat
+        let radius:CGFloat
+        let background:Color
+    }
+    @OMPState private var swipeOutgoingPhoto:PhotoSwipeSnapshot?
     @OMPState private var swipePreview:MediaEntry?
     @OMPState private var swipePreviewDirection=0
     @OMPState private var mediaViewport=OMPViewportTransform()
@@ -3360,7 +3369,7 @@ struct PlayerView: View {
     private func clearSwipeVisuals(){
         var tx=Transaction();tx.disablesAnimations=true
         swipeSession.token=UUID()
-        withTransaction(tx){swipeFraction=0;swipePreview=nil;swipePreviewDirection=0;swipeFade=1}
+        withTransaction(tx){swipeFraction=0;swipePreview=nil;swipePreviewDirection=0;swipeFade=1;swipeOutgoingPhoto=nil}
     }
     private func cancelMediaSwipe(){
         let session=swipeSession
@@ -3376,6 +3385,10 @@ struct PlayerView: View {
         // The page follows the fingers during the gesture. Release commits
         // immediately. Only a subtle visual fade remains; never lock input.
         let valid=target != nil && state.current?.id==session.origin
+        if state.current?.kind == .photos,!reduceMotion,(!valid || target?.kind == .photos){
+            finishPhotoSwipe(target:valid ? target:nil,direction:direction)
+            return
+        }
         let fade=valid && !reduceMotion
         let token=UUID();session.token=token
         var tx=Transaction();tx.animation=nil;tx.disablesAnimations=true
@@ -3392,6 +3405,63 @@ struct PlayerView: View {
                 guard session.token==token else{return}
                 withAnimation(.easeOut(duration:0.12)){swipeFade=1}
             }
+        }
+    }
+    // Space-like slide: commit the photo immediately, then animate only the
+    // two page positions. A fresh gesture cancels the visual remainder.
+    private func finishPhotoSwipe(target:MediaEntry?,direction:Int){
+        let session=swipeSession
+        let token=UUID();session.token=token
+        var tx=Transaction(animation:nil);tx.disablesAnimations=true
+        let snapshot:PhotoSwipeSnapshot?=state.photo.map{photo in
+            PhotoSwipeSnapshot(photo:photo,companion:state.slideshowRunning ? state.slideshowCompanion:nil,viewport:mediaViewport,inset:state.slideshowRunning || !photoFullscreen ? 12:0,radius:state.slideshowRunning ? CGFloat(slideshowCornerRadius):0,background:state.slideshowRunning ? slideshowBackground:(photoFullscreen ? .black:dark))
+        }
+        let commit=target != nil && snapshot != nil
+        withTransaction(tx){
+            if let target,commit{
+                swipeOutgoingPhoto=snapshot
+                swipePreview=nil
+                swipePreviewDirection=direction
+                state.commitMediaSwipe(target,direction:direction)
+                mediaViewport=OMPViewportTransform()
+            }else{state.resumeSlideshowAfterSwipe()}
+            swipeFade=1
+        }
+        session.settling=false;session.target=nil
+        let destination:CGFloat=commit ? CGFloat(-direction):0
+        let remaining=abs(Double(destination-swipeFraction))
+        let duration=min(0.22,max(0.12,0.12+remaining*0.10))
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.016){
+            guard session.token==token else{return}
+            withAnimation(.timingCurve(0.18,0.78,0.22,1,duration:duration)){swipeFraction=destination}
+            DispatchQueue.main.asyncAfter(deadline:.now()+duration){
+                guard session.token==token else{return}
+                clearSwipeVisuals()
+            }
+        }
+    }
+    private func photoSwipeSnapshotPage(_ snapshot:PhotoSwipeSnapshot)->some View{
+        GeometryReader{geo in
+            let size=geo.size
+            let dimensions=snapshot.companion == nil ? snapshot.photo.size:size
+            let fitted=OMPViewportTransform.fittedSize(width:Double(dimensions.width),height:Double(dimensions.height),viewportWidth:Double(size.width),viewportHeight:Double(size.height))
+            let scale=CGFloat(snapshot.viewport.zoom*snapshot.viewport.rotationFit(width:fitted.0,height:fitted.1,viewportWidth:Double(size.width),viewportHeight:Double(size.height)))
+            ZStack{
+                snapshot.background
+                Group{
+                    if let companion=snapshot.companion{
+                        let w=max(1,(size.width-2*snapshot.inset-8)/2)
+                        HStack(spacing:8){
+                            Image(nsImage:snapshot.photo).resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius:snapshot.radius)).frame(width:w,height:max(1,size.height-2*snapshot.inset),alignment:.trailing)
+                            Image(nsImage:companion).resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius:snapshot.radius)).frame(width:w,height:max(1,size.height-2*snapshot.inset),alignment:.leading)
+                        }
+                    }else{
+                        Image(nsImage:snapshot.photo).resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius:snapshot.radius)).frame(maxWidth:.infinity,maxHeight:.infinity)
+                    }
+                }.padding(snapshot.inset).frame(width:size.width,height:size.height)
+                    .scaleEffect(scale).rotationEffect(.degrees(snapshot.viewport.degrees))
+                    .offset(x:CGFloat(snapshot.viewport.x),y:CGFloat(snapshot.viewport.y))
+            }.frame(width:size.width,height:size.height).clipped()
         }
     }
     private func handleHorizontalMediaSwipe(_ event:NSEvent,width:CGFloat,pan:Bool=false)->Bool{
@@ -3443,8 +3513,13 @@ struct PlayerView: View {
         return GeometryReader{geo in
             ZStack{
                 page.frame(width:geo.size.width,height:geo.size.height)
-                    .offset(x:swipeFraction*geo.size.width)
-                if let item=swipePreview,!reduceMotion{
+                    .offset(x:(swipeFraction+(swipeOutgoingPhoto != nil ? CGFloat(swipePreviewDirection):0))*geo.size.width)
+                if let snapshot=swipeOutgoingPhoto,!reduceMotion{
+                    photoSwipeSnapshotPage(snapshot)
+                        .frame(width:geo.size.width,height:geo.size.height)
+                        .offset(x:swipeFraction*geo.size.width)
+                        .allowsHitTesting(false).accessibilityHidden(true)
+                }else if let item=swipePreview,!reduceMotion{
                     OMPSwipePreview(item:item,accent:accent,title:state.mediaDisplay(item),artist:state.songArtist(item))
                         .id(item.id)
                         .frame(width:geo.size.width,height:geo.size.height)
@@ -3764,7 +3839,7 @@ struct PlayerView: View {
         "flip-horizontal":"Horizontal flip","flip-vertical":"Vertical flip","blur":"Blur transition","random":"Random transitions"
     ]}
     private var photoTransition:AnyTransition{
-        guard state.slideshowRunning,!reduceMotion,!swipeSession.settling else{return .identity}
+        guard state.slideshowRunning,!reduceMotion,!swipeSession.settling,swipeOutgoingPhoto==nil else{return .identity}
         switch state.slideshowCurrentEffect{
         case "none":return .identity
         case "slide-left":return .asymmetric(insertion:.move(edge:.trailing).combined(with:.opacity),removal:.move(edge:.leading).combined(with:.opacity))
@@ -3780,7 +3855,7 @@ struct PlayerView: View {
         }
     }
     private var photoAnimation:Animation?{
-        guard state.slideshowRunning,!reduceMotion,!swipeSession.settling,state.slideshowCurrentEffect != "none" else{return nil}
+        guard state.slideshowRunning,!reduceMotion,!swipeSession.settling,swipeOutgoingPhoto==nil,state.slideshowCurrentEffect != "none" else{return nil}
         return .easeInOut(duration:LibraryTools.slideshowTransitionDuration(slideshowEffectDuration,interval:slideshowSeconds))
     }
     private var slideshowStartupOptions:some View{
