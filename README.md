@@ -83,11 +83,30 @@ powershell.exe -NoProfile -Command "& ([scriptblock]::Create((Invoke-WebRequest 
 
 ## Website được cập nhật như thế nào?
 
-Nội dung trang chủ, ảnh Web, robots và sitemap do repository
+Nội dung giới thiệu IPTV, ảnh Web và robots lấy từ repository
 `trisanghy/open-iptv-pro`, nhánh `web/online` quản lý.
 Workflow `.github/workflows/publish-home.yml` lấy bộ tệp từ
 **cùng một SHA commit**, kiểm tra canonical, các mục chính và sơ đồ URL,
-sau đó triển khai bằng GitHub Pages.
+sau đó thêm danh mục và các trang dự án do repository này quản lý trước
+khi triển khai bằng GitHub Pages.
+
+Trang chủ giới thiệu toàn bộ dự án tại / (tiếng Anh) và /vi/
+(tiếng Việt). Mỗi dự án có trang riêng:
+
+- [Open Clipboard Pro](https://trisanghy.github.io/projects/open-clipboard-pro/)
+- [Open Awake / Keep Screen On](https://trisanghy.github.io/projects/open-awake/)
+- [Open IPTV Pro](https://trisanghy.github.io/projects/open-iptv-pro/)
+
+Thêm /vi trước đường dẫn để mở bản tiếng Việt. Nội dung chính, liên kết
+và thông tin tìm kiếm có sẵn trong HTML, không cần chờ JavaScript dịch.
+Các lựa chọn ngôn ngữ khác trên trang chủ vẫn được giữ lại.
+Nội dung đã biên tập nằm ở content/project-pages.json.
+Công cụ tools/site_seo.py tạo trang, canonical, hreflang, thông tin chia sẻ
+và sitemap. Mỗi lần đồng bộ đều chạy bước này nên nội dung SEO không
+bị trang IPTV gốc ghi đè.
+
+Kiểm tra bản dựng bằng python3 tools/check_seo.py --site _site.
+Xem [quy trình SEO](docs/SEO.md) trước khi thêm trang hoặc đổi đường dẫn.
 
 Workflow chạy khi đẩy lên `main` của repository này, chạy thủ công,
 và theo lịch phút 07/37 mỗi giờ. GitHub có thể trì hoãn lịch; không đồng

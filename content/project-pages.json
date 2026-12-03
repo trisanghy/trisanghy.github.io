@@ -1,0 +1,206 @@
+{
+  "updated": "2026-12-03",
+  "projects": [
+    {
+      "repo": "open-clipboard-pro",
+      "slug": "open-clipboard-pro",
+      "name": "Open Clipboard Pro",
+      "guide_en": "README.en.md",
+      "platform": "macOS · Windows",
+      "image": "/assets/projects/clipboard-macos.png",
+      "image_source": "https://github.com/trisanghy/open-clipboard-pro/releases/download/v0.2.7/macos-screenshot.png",
+      "en": {
+        "title": "Open Clipboard Pro — Free Clipboard Manager for Mac & Windows",
+        "description": "Save clipboard history, find copied text and images, and sync between Mac and Windows over Wi-Fi or LAN with Open Clipboard Pro. Free and open source.",
+        "tagline": "Copy on your Mac. Paste on your PC.",
+        "intro": "Keep the text, images and file references you copy within reach. Open Clipboard Pro is a free, open-source clipboard manager for macOS and Windows, with searchable history and direct sharing between a paired Mac and PC on your local network.",
+        "image_alt": "Open Clipboard Pro clipboard history on macOS, captured from Stable v0.2.7 in GitHub Actions",
+        "image_caption": "macOS interface · Stable v0.2.7 · GitHub Actions capture",
+        "features": [
+          ["Find something you copied earlier", "Search your clipboard history instead of returning to the original app. Search supports Vietnamese text without accents and approximate matches."],
+          ["Share a clipboard across Mac and Windows", "Pair two devices with a six-digit code on the same Wi-Fi or LAN. Share new text, images and small files directly, without a cloud account."],
+          ["Keep useful items close", "Pin reusable content, mark favorites and keep floating notes. Use keyboard shortcuts to bring up your history while you work."],
+          ["Paste several items together", "Select text and images with Cmd/Ctrl or Shift, then paste a combined selection into an editor that supports the content. Results depend on the receiving app."],
+          ["Build a reusable paste queue", "Arrange items in a queue for repeated tasks. Queue features and shortcut behavior can differ between platforms; the project documentation tracks current support."],
+          ["Use a native desktop app", "The Mac app uses Swift, AppKit and SwiftUI. The Windows app uses C++ and Win32. Neither requires Electron or .NET."]
+        ],
+        "steps": [
+          "Download the published Stable build for your operating system from GitHub Releases.",
+          "On macOS 13 or later, open the Universal DMG and move the app to Applications. On Windows, choose the matching executable.",
+          "Open the app, copy a few items and search the history. Allow Accessibility on macOS if you want direct pasting.",
+          "For sync, open the app on both devices on the same trusted local network, enable pairing and enter the six-digit code."
+        ],
+        "scope": "LAN sync currently supports one pair of devices. Internet sync, several simultaneous peers and downloading large files only when pasting are not available. File transfer limits depend on memory and architecture. Word/Craft pasting and real-device sync still need broader testing.",
+        "faq": [
+          ["Is Open Clipboard Pro free?", "Yes. The source code is public under the MIT license, and published builds are available from the project's GitHub Releases."],
+          ["Can I sync a Mac and a Windows PC?", "Yes, for a paired set of two devices on the same Wi-Fi or LAN. New copied items are shared directly; the app does not migrate your whole history automatically."],
+          ["Does sync work over the Internet?", "No. The current supported connection is a local IPv4 network. Keep both devices on the same trusted Wi-Fi or LAN."],
+          ["What if macOS asks for permission again after an update?", "Quit the app, remove its old entry in System Settings → Privacy & Security → Accessibility, add the updated app from Applications, enable it and reopen the app."]
+        ]
+      },
+      "vi": {
+        "title": "Open Clipboard Pro — Quản lý clipboard cho Mac và Windows",
+        "description": "Lưu lịch sử sao chép, tìm lại văn bản và ảnh, đồng bộ clipboard giữa Mac và Windows qua Wi-Fi/LAN. Open Clipboard Pro miễn phí và mã nguồn mở.",
+        "tagline": "Sao chép trên Mac. Dán trên Windows.",
+        "intro": "Giữ lại những đoạn văn bản, hình ảnh và đường dẫn tệp bạn đã sao chép để tìm dùng khi cần. Open Clipboard Pro là ứng dụng quản lý clipboard miễn phí, mã nguồn mở cho macOS và Windows, có tìm kiếm lịch sử và chia sẻ trực tiếp giữa hai máy đã ghép đôi trong mạng nội bộ.",
+        "image_alt": "Lịch sử clipboard của Open Clipboard Pro trên macOS, chụp từ Stable v0.2.7 trong GitHub Actions",
+        "image_caption": "Giao diện macOS · Stable v0.2.7 · Ảnh chụp trong GitHub Actions",
+        "features": [
+          ["Tìm lại nội dung đã sao chép", "Tìm trong lịch sử clipboard thay vì quay về ứng dụng gốc. Hỗ trợ tìm tiếng Việt không dấu và tìm gần đúng."],
+          ["Dùng chung clipboard giữa Mac và Windows", "Ghép đôi hai máy bằng mã 6 số khi cùng Wi-Fi hoặc LAN. Chia sẻ văn bản, ảnh và tệp nhỏ trực tiếp, không cần tài khoản đám mây."],
+          ["Giữ nội dung hay dùng", "Ghim nội dung, đánh dấu yêu thích và lưu ghi chú nổi. Dùng phím tắt để mở lịch sử ngay khi đang làm việc."],
+          ["Dán nhiều mục cùng lúc", "Chọn văn bản và ảnh bằng Cmd/Ctrl hoặc Shift rồi dán gộp vào trình soạn thảo hỗ trợ. Kết quả phụ thuộc ứng dụng nhận nội dung."],
+          ["Tạo hàng đợi để dán lại", "Sắp xếp nội dung thành hàng đợi cho những công việc lặp lại. Khả năng dùng hàng đợi và phím tắt có thể khác giữa hai nền tảng; xem tài liệu để biết tình trạng hiện tại."],
+          ["Ứng dụng viết riêng cho từng hệ điều hành", "Bản Mac dùng Swift, AppKit và SwiftUI. Bản Windows dùng C++ và Win32. Không cần Electron hoặc .NET."]
+        ],
+        "steps": [
+          "Mở GitHub Releases và tải bản Stable đúng hệ điều hành.",
+          "Với macOS 13 trở lên, mở Universal DMG rồi kéo ứng dụng vào Applications. Với Windows, chọn tệp thực thi đúng kiến trúc máy.",
+          "Mở ứng dụng, sao chép thử vài mục rồi tìm trong lịch sử. Cấp quyền Trợ năng trên Mac nếu muốn dán trực tiếp.",
+          "Để đồng bộ, mở ứng dụng trên hai máy cùng mạng nội bộ tin cậy, bật ghép đôi và nhập mã 6 số."
+        ],
+        "scope": "Đồng bộ LAN hiện hỗ trợ một cặp thiết bị. Chưa hỗ trợ đồng bộ qua Internet, nhiều máy cùng lúc hoặc chỉ tải tệp lớn khi dán. Giới hạn truyền tệp phụ thuộc bộ nhớ và kiến trúc máy. Việc dán vào Word/Craft và đồng bộ trên thiết bị thật vẫn cần kiểm thử thêm.",
+        "faq": [
+          ["Open Clipboard Pro có miễn phí không?", "Có. Mã nguồn công khai theo giấy phép MIT; các bản đã phát hành được tải tại GitHub Releases của dự án."],
+          ["Có đồng bộ giữa Mac và Windows không?", "Có, với một cặp thiết bị cùng Wi-Fi hoặc LAN. Nội dung mới sao chép được chia sẻ trực tiếp; ứng dụng không tự chuyển toàn bộ lịch sử cũ."],
+          ["Có đồng bộ qua Internet không?", "Chưa. Kết nối được hỗ trợ hiện tại là mạng nội bộ IPv4. Hai máy cần cùng Wi-Fi hoặc LAN tin cậy."],
+          ["Cập nhật xong Mac vẫn yêu cầu cấp quyền thì làm gì?", "Thoát ứng dụng, vào Cài đặt hệ thống → Quyền riêng tư & Bảo mật → Trợ năng, xóa mục cũ rồi thêm đúng ứng dụng vừa cập nhật trong Applications. Bật quyền và mở lại ứng dụng."]
+        ]
+      }
+    },
+    {
+      "repo": "keep-screen-on-apps-schedule",
+      "slug": "open-awake",
+      "name": "Open Awake",
+      "alternate_name": "Keep Screen On – Apps Schedule",
+      "guide_en": "docs/i18n/README.en.md",
+      "platform": "macOS · Windows",
+      "image": "/assets/projects/awake-macos.png",
+      "image_source": "https://github.com/trisanghy/keep-screen-on-apps-schedule/releases/download/v2.0.2/00-wide-screen.png",
+      "en": {
+        "title": "Open Awake — Keep Your Screen On & Schedule Apps",
+        "description": "Keep your screen awake and schedule apps, sleep, shutdown or restart on Mac and Windows. Open Awake / Keep Screen On is free, native and open source.",
+        "tagline": "Keep your screen awake. Let your schedule take over.",
+        "intro": "Stop the screen going dark while you work, present or wait for a task to finish. Open Awake is the planned product name for Keep Screen On – Apps Schedule, a free, open-source utility for macOS and Windows. Published installers still use the Keep Screen On name.",
+        "image_alt": "Keep Screen On Stable 2.0.2 screen timer dashboard on macOS, captured in GitHub Actions",
+        "image_caption": "Keep Screen On for macOS · Stable 2.0.2 · GitHub Actions capture",
+        "features": [
+          ["Keep the screen on for as long as you need", "Choose a preset duration, enter a custom timer or keep the screen awake indefinitely. Check the countdown and progress in the app."],
+          ["Schedule app launches and closures", "Choose an installed or running application, or browse for it manually. Create a one-time, daily or weekly schedule."],
+          ["Schedule sleep, shutdown or restart", "Set a power action for a chosen time. Review the task and its countdown in the app; timing and confirmation behavior depend on the build."],
+          ["Manage the schedules you already set", "Search, sort, edit, delete or run a task immediately. Review the event log and copy diagnostic information when something needs checking."],
+          ["Use the menu bar or system tray", "Keep the utility nearby on macOS or Windows, with options for notifications and launching at login."],
+          ["Keep settings on your own computer", "The app stores schedules locally and supports JSON export and import. Swift on Mac and Go/Win32 on Windows keep the app independent of Electron."]
+        ],
+        "steps": [
+          "Download a published Stable installer from the Keep Screen On GitHub Releases page.",
+          "Use the Universal DMG on macOS 13 or later, or select x64/ARM64 for Windows 10 or 11.",
+          "Start a screen timer, or select an app and create your first schedule.",
+          "Check the task list and event log. Export a backup before moving your settings to another computer."
+        ],
+        "scope": "The current Stable targets macOS 13+ and Windows 10/11. Older Windows versions use a separate Legacy preview, which has not been verified on physical Windows 7/8/8.1 devices. Published UI screenshots come from CI, rather than a physical-device test.",
+        "faq": [
+          ["Is Open Awake the same app as Keep Screen On?", "Open Awake is the planned name used for this project. Current releases and installer filenames remain under Keep Screen On – Apps Schedule."],
+          ["Can I use it without an account?", "Yes. Screen timers, schedules and settings work locally without signing in."],
+          ["Does it support both Intel and Apple Silicon Macs?", "The published Universal Mac build supports both, with macOS 13 or later."],
+          ["Can I schedule apps and shutdown on Windows?", "Yes. The current native app includes app launch/close schedules and sleep, shutdown and restart actions. Choose the build that matches your Windows architecture."]
+        ]
+      },
+      "vi": {
+        "title": "Open Awake — Giữ màn hình sáng và hẹn giờ ứng dụng",
+        "description": "Giữ màn hình sáng, hẹn giờ mở/đóng ứng dụng, ngủ hoặc tắt máy trên Mac và Windows. Open Awake / Keep Screen On miễn phí, mã nguồn mở.",
+        "tagline": "Màn hình luôn sáng. Công việc chạy đúng giờ.",
+        "intro": "Giữ màn hình sáng khi làm việc, thuyết trình hoặc chờ một tác vụ hoàn thành. Open Awake là tên dự kiến của Keep Screen On – Apps Schedule, ứng dụng tiện ích miễn phí, mã nguồn mở cho macOS và Windows. Bộ cài đã phát hành vẫn mang tên Keep Screen On.",
+        "image_alt": "Bảng hẹn giờ giữ màn hình sáng Keep Screen On Stable 2.0.2 trên macOS, chụp trong GitHub Actions",
+        "image_caption": "Keep Screen On trên macOS · Stable 2.0.2 · Ảnh chụp trong GitHub Actions",
+        "features": [
+          ["Giữ màn hình sáng theo nhu cầu", "Chọn thời lượng có sẵn, nhập thời gian riêng hoặc để màn hình sáng vô hạn. Theo dõi thời gian còn lại và thanh tiến trình ngay trong ứng dụng."],
+          ["Hẹn giờ mở và đóng ứng dụng", "Chọn từ danh sách ứng dụng đã cài, đang chạy hoặc tìm tệp thủ công. Đặt lịch một lần, hằng ngày hay hằng tuần."],
+          ["Hẹn giờ ngủ, tắt máy hoặc khởi động lại", "Đặt tác vụ nguồn vào giờ bạn chọn. Xem lại lịch và bộ đếm trong ứng dụng; cách đếm ngược và xác nhận phụ thuộc phiên bản."],
+          ["Quản lý những lịch đã tạo", "Tìm kiếm, sắp xếp, sửa, xóa hoặc chạy tác vụ ngay. Xem nhật ký và sao chép thông tin chẩn đoán khi cần kiểm tra lỗi."],
+          ["Mở nhanh từ menu bar hoặc khay hệ thống", "Đặt tiện ích trong tầm tay trên macOS và Windows, với tùy chọn thông báo và khởi động khi đăng nhập."],
+          ["Lưu thiết lập trên máy của bạn", "Lịch hẹn lưu cục bộ, hỗ trợ xuất và nhập JSON. Bản Mac viết bằng Swift, bản Windows dùng Go/Win32, không cần Electron."]
+        ],
+        "steps": [
+          "Tải bộ cài Stable đã công bố từ GitHub Releases của Keep Screen On.",
+          "Dùng Universal DMG trên macOS 13 trở lên hoặc chọn bản x64/ARM64 cho Windows 10/11.",
+          "Bật bộ đếm giữ màn hình sáng, hoặc chọn ứng dụng và tạo lịch đầu tiên.",
+          "Kiểm tra danh sách tác vụ và nhật ký. Xuất bản sao lưu trước khi chuyển thiết lập sang máy khác."
+        ],
+        "scope": "Stable hiện dành cho macOS 13+ và Windows 10/11. Windows cũ dùng bản Legacy thử nghiệm riêng, chưa được xác minh trực tiếp trên máy Windows 7/8/8.1. Ảnh giao diện công bố được chụp trong CI, chưa phải kết quả kiểm thử thiết bị vật lý.",
+        "faq": [
+          ["Open Awake có phải Keep Screen On không?", "Open Awake là tên dự kiến được dùng cho dự án này. Bản phát hành và tên tệp cài đặt hiện vẫn thuộc Keep Screen On – Apps Schedule."],
+          ["Có cần tài khoản không?", "Không. Bộ đếm, lịch hẹn và thiết lập hoạt động ngay trên máy, không cần đăng nhập."],
+          ["Có hỗ trợ cả Mac Intel và Apple Silicon không?", "Có. Bản Mac Universal đã phát hành hỗ trợ cả hai dòng máy, yêu cầu macOS 13 trở lên."],
+          ["Có hẹn giờ ứng dụng và tắt máy Windows được không?", "Có. Bản native hiện có lịch mở/đóng ứng dụng cùng các tác vụ ngủ, tắt máy và khởi động lại. Chọn bản đúng kiến trúc Windows đang dùng."]
+        ]
+      }
+    },
+    {
+      "repo": "open-iptv-pro",
+      "slug": "open-iptv-pro",
+      "name": "Open IPTV Pro",
+      "guide_en": "docs/USER_GUIDE_EN.md",
+      "platform": "Web · macOS · Windows",
+      "image": "/assets/gallery/desktop-tv.png",
+      "en": {
+        "title": "Open IPTV Pro — Free IPTV & M3U Player for Web, Mac & PC",
+        "description": "Play your M3U playlists, browse XMLTV EPG and organize favorite channels with Open IPTV Pro. Free, open-source IPTV player for Web, macOS and Windows.",
+        "tagline": "Your channels. A player that feels like yours.",
+        "intro": "Bring your own M3U playlist and keep your channels, favorites and program guide together. Open IPTV Pro is a free, open-source IPTV player for the browser, macOS and Windows. It is a media player; it does not sell subscriptions or include TV channels.",
+        "image_alt": "Open IPTV Pro Web player with the channel library and video controls on desktop",
+        "image_caption": "Open IPTV Pro Web · Desktop interface",
+        "features": [
+          ["Organize your M3U playlists", "Import a playlist file or URL, search for channels, arrange groups and keep favorites easy to find."],
+          ["See what is on with XMLTV EPG", "Connect a matching EPG source to see the current program, what is next and the schedule for your channels."],
+          ["Keep real backup streams", "Merge matching channels by ID or normalized name, retain distinct alternate URLs and switch sources when a stream fails."],
+          ["Watch in a browser", "Open the Web player on a desktop or phone. HLS/DASH playback, PiP, AirPlay and autoplay depend on the browser, codecs and source."],
+          ["Choose your desktop edition", "Rust/Tauri uses the system WebView; Electron includes Chromium. Compare the desktop documentation before choosing the right edition and installer."],
+          ["Use desktop media tools where supported", "Desktop editions provide additional media integrations. Timeshift, recording, FFmpeg and other advanced tools vary by edition and release."]
+        ],
+        "steps": [
+          "Open the Web player, or choose an official desktop installer from GitHub Releases.",
+          "Add an M3U file or playlist URL you are authorized to use.",
+          "Find a channel, start playback and save your favorites.",
+          "Add a matching XMLTV source for the guide and review playback settings for your device."
+        ],
+        "scope": "Playback depends on stream availability, codecs, server restrictions and browser behavior. Web players remain subject to CORS and DRM restrictions. Mobile browser support does not mean a native APK or IPA is available. Swift Lab and other research builds have separate changelogs.",
+        "faq": [
+          ["Does Open IPTV Pro include channels?", "No. You provide your own playlists and must have permission to access the streams, EPG and other data you add."],
+          ["Can I use it without installing an app?", "Yes. The Web player runs in a supported browser. Which streams work depends on the browser, source and available codecs."],
+          ["Does it support M3U and XMLTV?", "Yes. Import M3U playlists for channels and add matching XMLTV data for the program guide."],
+          ["Which desktop edition should I choose?", "Read the Rust/Tauri and Electron edition comparison. Both are primary desktop implementations, while the available Stable installers and feature coverage depend on the release."]
+        ]
+      },
+      "vi": {
+        "title": "Open IPTV Pro — Trình phát IPTV M3U cho Web, Mac và Windows",
+        "description": "Xem playlist M3U, lịch phát sóng XMLTV EPG và sắp xếp kênh yêu thích với Open IPTV Pro. Trình phát IPTV miễn phí, mã nguồn mở cho Web, Mac và Windows.",
+        "tagline": "Kênh bạn yêu thích. Xem theo cách của bạn.",
+        "intro": "Thêm playlist M3U của bạn để quản lý kênh, mục yêu thích và lịch phát sóng trong cùng một nơi. Open IPTV Pro là trình phát IPTV miễn phí, mã nguồn mở cho trình duyệt, macOS và Windows. Ứng dụng không bán thuê bao và không cung cấp sẵn kênh truyền hình.",
+        "image_alt": "Trình phát Open IPTV Pro Web với thư viện kênh và các nút điều khiển video trên desktop",
+        "image_caption": "Open IPTV Pro Web · Giao diện desktop",
+        "features": [
+          ["Sắp xếp playlist M3U", "Nhập tệp playlist hoặc URL, tìm kênh, sắp xếp nhóm và giữ những kênh hay xem trong mục yêu thích."],
+          ["Theo dõi lịch phát sóng XMLTV EPG", "Kết nối nguồn EPG phù hợp để xem chương trình đang phát, chương trình tiếp theo và lịch của từng kênh."],
+          ["Giữ nguồn phát dự phòng thực", "Gộp kênh khớp ID hoặc tên chuẩn hóa, giữ những URL khác nhau và chuyển nguồn khi luồng đang phát gặp lỗi."],
+          ["Xem ngay trên trình duyệt", "Mở Web trên máy tính hoặc điện thoại. HLS/DASH, PiP, AirPlay và tự phát phụ thuộc trình duyệt, codec và nguồn."],
+          ["Chọn bản Desktop phù hợp", "Rust/Tauri dùng WebView hệ thống; Electron tích hợp Chromium. Đọc bảng so sánh trước khi chọn phiên bản và bộ cài."],
+          ["Dùng các công cụ đa phương tiện trên Desktop", "Bản Desktop có thêm các tích hợp xử lý media. Timeshift, ghi hình, FFmpeg và công cụ nâng cao khác nhau theo phiên bản và bản phát hành."]
+        ],
+        "steps": [
+          "Mở trình phát Web hoặc tải bộ cài Desktop chính thức từ GitHub Releases.",
+          "Thêm tệp M3U hoặc URL playlist mà bạn có quyền sử dụng.",
+          "Tìm kênh, bắt đầu xem và lưu những kênh yêu thích.",
+          "Thêm nguồn XMLTV khớp kênh để có lịch phát sóng và điều chỉnh chế độ phát theo thiết bị."
+        ],
+        "scope": "Khả năng phát phụ thuộc trạng thái nguồn, codec, giới hạn máy chủ và trình duyệt. Bản Web chịu giới hạn CORS và DRM. Việc xem trên trình duyệt điện thoại không đồng nghĩa đã có APK/IPA native. Swift Lab và các nhánh nghiên cứu có nhật ký riêng.",
+        "faq": [
+          ["Open IPTV Pro có sẵn kênh không?", "Không. Bạn tự thêm playlist và cần có quyền truy cập các luồng phát, EPG cùng dữ liệu liên quan."],
+          ["Có xem được mà không cài ứng dụng không?", "Có. Bản Web chạy trên trình duyệt được hỗ trợ. Luồng nào phát được còn phụ thuộc trình duyệt, nguồn và codec."],
+          ["Có hỗ trợ M3U và XMLTV không?", "Có. Nhập playlist M3U để có danh sách kênh và thêm dữ liệu XMLTV phù hợp cho lịch phát sóng."],
+          ["Nên chọn bản Desktop nào?", "Đọc bảng so sánh Rust/Tauri và Electron. Cả hai đều là bản Desktop chính; bộ cài Stable và mức hỗ trợ tính năng phụ thuộc từng đợt phát hành."]
+        ]
+      }
+    }
+  ]
+}

@@ -174,6 +174,10 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: python3 tools/project_catalog.py --self-test --site _site
+      - name: Build crawlable project pages and validate search metadata
+        run: |
+          python3 tools/site_seo.py --site _site
+          python3 tools/check_seo.py --site _site
       - name: Persist gallery files on the user-site main branch
         shell: bash
         env:
@@ -185,6 +189,10 @@ jobs:
           mkdir -p "$RUNNER_TEMP/site-root-repo/assets/gallery" "$RUNNER_TEMP/site-root-repo/positron"
           cp -f _site/assets/gallery/*.png "$RUNNER_TEMP/site-root-repo/assets/gallery/"
           cp -f _site/index.html _site/robots.txt _site/sitemap.xml _site/projects.json "$RUNNER_TEMP/site-root-repo/"
+          cp -f _site/404.html "$RUNNER_TEMP/site-root-repo/"
+          cp -f _site/assets/trisang.svg _site/assets/project-pages.css "$RUNNER_TEMP/site-root-repo/assets/"
+          cp -R _site/assets/projects "$RUNNER_TEMP/site-root-repo/assets/"
+          cp -R _site/projects _site/vi "$RUNNER_TEMP/site-root-repo/"
           # Giữ /positron/ trong nhánh main, kể cả khi Pages dùng chế độ deploy từ nhánh.
           # Đồng bộ từ đúng SHA đã được workflow kiểm tra phía trên.
           cp -f _site/positron/index.html _site/positron/catalog.json _site/positron/source-revision.json "$RUNNER_TEMP/site-root-repo/positron/"
@@ -193,7 +201,7 @@ jobs:
           cd "$RUNNER_TEMP/site-root-repo"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add index.html robots.txt sitemap.xml projects.json assets/gallery positron swift
+          git add index.html 404.html robots.txt sitemap.xml projects.json assets projects vi positron swift
           if ! git diff --cached --quiet; then
             git commit -qm "site: refresh public project directory and IPTV screenshots"
             git push origin HEAD:main
