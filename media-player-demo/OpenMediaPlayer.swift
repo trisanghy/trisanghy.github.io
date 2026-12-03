@@ -79,6 +79,8 @@ private struct OMPMediaThumbnail:View {
     @OMPState private var image:NSImage?
     @OMPState private var duration:Double?
     private static let cache=NSCache<NSString,NSImage>()
+    @MainActor private static var activeLoads=0
+    @MainActor private static var completedDurations:[String:Double]=[:]
     static func cached(_ id:String)->NSImage?{cache.object(forKey:id as NSString)}
     static func remember(_ image:NSImage,id:String){cache.countLimit=300;cache.setObject(image,forKey:id as NSString)}
     var body:some View{
@@ -93,8 +95,13 @@ private struct OMPMediaThumbnail:View {
                 }
             }.frame(width:geo.size.width,height:geo.size.height).clipped()
         }.task(id:item.id+"|"+String(revision)){
-            image=nil;duration=nil
             guard item.url.isFileURL else{return}
+            if let cached=Self.cache.object(forKey:item.id as NSString){image=cached;if let value=Self.completedDurations[item.id]{duration=value;return}}
+            try? await Task.sleep(nanoseconds:120_000_000)
+            while Self.activeLoads>=3 && !Task.isCancelled{try? await Task.sleep(nanoseconds:70_000_000)}
+            guard !Task.isCancelled else{return}
+            if let cached=Self.cache.object(forKey:item.id as NSString),let value=Self.completedDurations[item.id]{image=cached;duration=value;return}
+            Self.activeLoads+=1;defer{Self.activeLoads-=1}
             if let cached=Self.cache.object(forKey:item.id as NSString){image=cached;if item.kind == .music{return}}
             if item.kind == .music,let saved=OMPSongArt.load(item.id){image=saved;Self.cache.setObject(saved,forKey:item.id as NSString);return}
             if item.kind == .music {
@@ -116,7 +123,7 @@ private struct OMPMediaThumbnail:View {
                 }
                 if item.kind == .video,let value=try? await AVURLAsset(url:item.url).load(.duration),!Task.isCancelled{duration=value.seconds}
             }
-            if let image,!Task.isCancelled{Self.cache.countLimit=300;Self.cache.setObject(image,forKey:item.id as NSString)}
+            if let image,!Task.isCancelled{Self.cache.countLimit=400;Self.cache.setObject(image,forKey:item.id as NSString);if Self.completedDurations.count>2000{Self.completedDurations.removeAll()};Self.completedDurations[item.id]=duration ?? 0}
         }
     }
 }
@@ -158,8 +165,8 @@ private struct OMPLayoutBounds: PreferenceKey {
     static func reduce(value:inout [String:CGRect],nextValue:()->[String:CGRect]){value.merge(nextValue(),uniquingKeysWith:{_,new in new})}
 }
 private extension View {
-    func ompLayoutProbe(_ name:String)->some View {
-        background(GeometryReader{geo in Color.clear.preference(key:OMPLayoutBounds.self,value:[name:geo.frame(in:.named("ompViewport"))])})
+    @ViewBuilder func ompLayoutProbe(_ name:String)->some View {
+        if ProcessInfo.processInfo.environment["OMP_LAYOUT_REPORT"] != nil{background(GeometryReader{geo in Color.clear.preference(key:OMPLayoutBounds.self,value:[name:geo.frame(in:.named("ompViewport"))])})}else{self}
     }
 }
 private struct OMPLayoutTestWindow: NSViewRepresentable {
@@ -182,10 +189,11 @@ final class PlayerState: ObservableObject {
     let player: VLCMediaPlayer = ProcessInfo.processInfo.environment["MEDIA_SMOKE_FILE"] != nil
         ? VLCMediaPlayer(options: ["--codec=avcodec", "--avcodec-hw=none"])
         : VLCMediaPlayer()
-    @Published var items: [MediaEntry] = []
-    @Published var history: [MediaEntry] = []
-    @Published var library: [MediaEntry] = []
-    @Published var favorites: Set<String> = Set(UserDefaults.standard.stringArray(forKey:"media.favorites") ?? [])
+    private(set) var libraryRevision:UInt64=0
+    @Published var items: [MediaEntry] = [] {didSet{libraryRevision &+= 1}}
+    @Published var history: [MediaEntry] = [] {didSet{libraryRevision &+= 1}}
+    @Published var library: [MediaEntry] = [] {didSet{libraryRevision &+= 1}}
+    @Published var favorites: Set<String> = Set(UserDefaults.standard.stringArray(forKey:"media.favorites") ?? []) {didSet{libraryRevision &+= 1}}
     @Published var scanning = false
     @Published var resumePositions: [String:Double] = UserDefaults.standard.dictionary(forKey:"media.resumePositions") as? [String:Double] ?? [:]
     @Published var savedHistory: [MediaEntry] = {
@@ -226,7 +234,7 @@ final class PlayerState: ObservableObject {
         UserDefaults.standard.set(resumePositions,forKey:"media.resumePositions")
     }
 
-    @Published var hiddenFolders=Set(UserDefaults.standard.stringArray(forKey:"media.hiddenFolders") ?? [])
+    @Published var hiddenFolders=Set(UserDefaults.standard.stringArray(forKey:"media.hiddenFolders") ?? []) {didSet{libraryRevision &+= 1}}
     func folderVisible(_ path:String)->Bool{!hiddenFolders.contains(path)}
     func folderHiddenByParent(_ path:String)->Bool{hiddenFolders.contains{root in path != root && path.hasPrefix(root.hasSuffix("/") ? root:root+"/")}}
     func childFolders(_ path:String)->[String]{let keys:Set<URLResourceKey>=[.isDirectoryKey,.isSymbolicLinkKey,.isPackageKey];return ((try? FileManager.default.contentsOfDirectory(at:URL(fileURLWithPath:path),includingPropertiesForKeys:Array(keys),options:[.skipsHiddenFiles])) ?? []).filter{let values=try? $0.resourceValues(forKeys:keys);return values?.isDirectory==true && values?.isSymbolicLink != true && values?.isPackage != true}.map{$0.standardizedFileURL.path}.sorted{ $0.localizedStandardCompare($1) == .orderedAscending }}
@@ -326,8 +334,8 @@ final class PlayerState: ObservableObject {
     @Published private var artRevisions:[String:Int]=[:]
     private var libraryMetadataTask:Task<Void,Never>?
     private var metadataAttempts:[String:Date]=[:]
-    @Published private var resolvedSongs = UserDefaults.standard.dictionary(forKey:"media.resolvedSongs") as? [String:[String]] ?? [:]
-    @Published private var metadataOverrides = UserDefaults.standard.dictionary(forKey:"media.metadataOverrides") as? [String:[String]] ?? [:]
+    @Published private var resolvedSongs = UserDefaults.standard.dictionary(forKey:"media.resolvedSongs") as? [String:[String]] ?? [:] {didSet{libraryRevision &+= 1}}
+    @Published private var metadataOverrides = UserDefaults.standard.dictionary(forKey:"media.metadataOverrides") as? [String:[String]] ?? [:] {didSet{libraryRevision &+= 1}}
     @Published private var playbackList:[MediaEntry]=[]
     private var explicitPlaybackList=false
     private var playedBack:[MediaEntry]=[]
@@ -391,9 +399,13 @@ final class PlayerState: ObservableObject {
         defer { syncSystemControls() }
         guard current != nil, photo == nil else { return }
         let actual=max(0,Double(player.time.intValue) / 1000)
-        if let target=seekTarget {if fadePhase != 1 && (abs(actual-target)<0.6 || Date()>=seekDeadline){seekTarget=nil;elapsed=actual}else{elapsed=target}}else{elapsed=actual}
-        duration = max(0,Double(player.media?.length.intValue ?? 0) / 1000)
-        playing = player.isPlaying
+        var shown=actual
+        if let target=seekTarget {if fadePhase != 1 && (abs(actual-target)<0.6 || Date()>=seekDeadline){seekTarget=nil}else{shown=target}}
+        if abs(elapsed-shown)>0.015{elapsed=shown}
+        let length=max(0,Double(player.media?.length.intValue ?? 0)/1000)
+        if duration != length{duration=length}
+        let running=player.isPlaying
+        if playing != running{playing=running}
         if let resume=pendingResume,playing,duration>0,player.isSeekable {
             pendingResume=nil
             if restoreLastPosition,resume.isFinite,resume>0,resume<duration-0.5 {commitSeek(resume)}
@@ -435,12 +447,12 @@ final class PlayerState: ObservableObject {
             if smokeTicks % 4 == 1 { NSLog("VLC smoke state=%@ time=%f duration=%f playing=%@ video=%@ drawable=%@ track=%d tracks=%@ size=%@", String(describing:state),elapsed,duration,String(playing),String(player.hasVideoOut),String(describing:player.drawable),player.currentVideoTrackIndex,String(describing:player.videoTrackIndexes),NSStringFromSize(player.videoSize)) }
         }
         switch state {
-        case .playing: status = "Playing · libVLC"
-        case .paused: status = "Paused"
-        case .opening, .buffering: status = "Buffering…"
-        case .error: status = "libVLC could not play this media"
-        case .ended: status = "Finished"
-        case .stopped: status = "Stopped"
+        case .playing: if status != "Playing · libVLC"{status="Playing · libVLC"}
+        case .paused: if status != "Paused"{status="Paused"}
+        case .opening, .buffering: if status != "Buffering…"{status="Buffering…"}
+        case .error: if status != "libVLC could not play this media"{status="libVLC could not play this media"}
+        case .ended: if status != "Finished"{status="Finished"}
+        case .stopped: if status != "Stopped"{status="Stopped"}
         default: break
         }
         let ended = state == .ended && previousState != .ended
@@ -1144,6 +1156,8 @@ private struct OMPTimedLyricsView: View, Equatable {
     }
 }
 private final class OMPFileFacts {
+    var visibleKey=""
+    var visible:[MediaEntry]=[]
     var sizes:[String:Int64]=[:]
     var dates:[String:Date]=[:]
 }
@@ -1288,6 +1302,8 @@ struct PlayerView: View {
         switch theme {case "Midnight Blue":return Color(red:0.06,green:0.1,blue:0.18);case "Forest Green":return Color(red:0.07,green:0.14,blue:0.11);case "Pure Black":return .black;case "Light Minimal":return Color(white:0.94);default:return Color(red:0.075,green:0.065,blue:0.13)}
     }
     private var visible: [MediaEntry] {
+        let key=[String(state.libraryRevision),section,mediaFilter,folderFilter,query,mediaSort].map{String($0.count)+":"+$0}.joined(separator:"|")
+        if key==fileFacts.visibleKey{return fileFacts.visible}
         let entries:[MediaEntry]
         switch section {
         case "queue":entries=state.items
@@ -1302,9 +1318,12 @@ struct PlayerView: View {
             (folderFilter.isEmpty || (item.url.isFileURL && item.url.standardizedFileURL.path.hasPrefix(folderFilter.hasSuffix("/") ? folderFilter:folderFilter+"/"))) &&
             (query.isEmpty || LibraryTools.matches(item.name+" "+(item.kind == .music ? state.songDisplay(item)+" "+state.songArtist(item):"")+" "+(item.group ?? "")+" "+item.url.deletingLastPathComponent().path,query))
         }
-        if mediaSort=="Date modified" {return filtered.sorted{mediaFileDate($0)>mediaFileDate($1)}}
-        if mediaSort=="Size" {return filtered.sorted{mediaFileSize($0)>mediaFileSize($1)}}
-        return filtered.sorted{$0.name.localizedStandardCompare($1.name) == .orderedAscending}
+        let sorted:[MediaEntry]
+        if mediaSort=="Date modified" {sorted=filtered.sorted{mediaFileDate($0)>mediaFileDate($1)}}
+        else if mediaSort=="Size" {sorted=filtered.sorted{mediaFileSize($0)>mediaFileSize($1)}}
+        else{sorted=filtered.sorted{$0.name.localizedStandardCompare($1.name) == .orderedAscending}}
+        fileFacts.visibleKey=key;fileFacts.visible=sorted
+        return sorted
     }
     private func mediaFileSize(_ item:MediaEntry)->Int64 {
         guard item.url.isFileURL else{return 0}
@@ -1341,12 +1360,10 @@ struct PlayerView: View {
     }
     private var sections:[String] { ["home","queue","recent","favorites"]+MediaKind.allCases.map(\.rawValue) }
     private func changeSection(_ value:String) {
-        withAnimation(reduceMotion ? nil : .easeInOut(duration:0.30)) {
-            section=value
-            expandedPlayer=value=="queue" && state.current != nil
-            mediaFilter=["video","music","photos"].contains(value) ? value:"all"
-            folderFilter="";clearMediaSelection()
-        }
+        section=value
+        expandedPlayer=value=="queue" && state.current != nil
+        mediaFilter=["video","music","photos"].contains(value) ? value:"all"
+        folderFilter="";clearMediaSelection()
     }
     private func moveSection(_ direction:Int) {
         let list=sections
@@ -1481,7 +1498,7 @@ struct PlayerView: View {
         Divider()
         Button(I18n.text("Delete file from device"),role:.destructive){state.trashSong(item)}.disabled(!item.url.isFileURL)
     }
-    private func toggleTrackList(){withAnimation(reduceMotion ? nil:.easeInOut(duration:0.48)){showingTrackList.toggle()}}
+    private func toggleTrackList(){showingTrackList.toggle()}
     private var trackListPanel:some View{
         VStack(alignment:.leading,spacing:8){
             HStack{Text(I18n.text("Playlist")).font(.headline);Text(String(state.musicPlaybackList.count)).font(.caption).foregroundStyle(.secondary);Spacer();icon("music.note","Back to artwork",action:toggleTrackList)}
@@ -1523,7 +1540,7 @@ struct PlayerView: View {
             HStack{
                 Spacer()
                 Menu{Button(I18n.text("Find lyrics"),action:openSongEditor);Button("− 0.5s"){state.lyricOffset-=0.5};Button("+ 0.5s"){state.lyricOffset+=0.5}}label:{Image(systemName:"ellipsis").frame(width:24,height:28)}
-                icon(expandedLyrics ? "rectangle.compress.vertical":"text.alignleft","Expand lyrics"){withAnimation(reduceMotion ? nil:.easeInOut(duration:0.22)){expandedLyrics.toggle()}}
+                icon(expandedLyrics ? "rectangle.compress.vertical":"text.alignleft","Expand lyrics"){expandedLyrics.toggle()}
             }
             if !state.lyrics.isEmpty {
                 OMPTimedLyricsView(songID:state.current?.id ?? "",lines:state.lyrics,active:state.activeLyric,canSeek:state.canSeek,accent:accent,seek:state.seekLyric).equatable()
@@ -1570,13 +1587,14 @@ struct PlayerView: View {
                     if video {HStack{Button(I18n.text("Subtitles")){showSubtitles=true};Button(I18n.text("Import subtitles"),action:pickSubtitleFile)}}else{trackActions}
                     if state.seekTarget != nil{Label(I18n.text("Seeking…"),systemImage:"arrow.triangle.2.circlepath").font(.caption).foregroundStyle(accent)}
                 }.frame(maxWidth:.infinity,maxHeight:.infinity)
-                    .modifier(OMPMusicFlip(angle:showingTrackList && !video ? 180:0,enabled:!reduceMotion && !video,front:true))
+                    .opacity(showingTrackList && !video ? 0:1)
                     .allowsHitTesting(!showingTrackList || video)
-                    if !video{
-                        trackListPanel.modifier(OMPMusicFlip(angle:showingTrackList ? 180:0,enabled:!reduceMotion,front:false))
-                            .allowsHitTesting(showingTrackList)
+                    .accessibilityHidden(showingTrackList && !video)
+                    if !video && showingTrackList{
+                        trackListPanel.transition(.opacity)
                     }
                 }.frame(maxWidth:.infinity,maxHeight:.infinity).clipped()
+                    .animation(reduceMotion ? nil:.easeOut(duration:0.18),value:showingTrackList)
                 if showCard {
                     lyricsCard.frame(width:max(220,geo.size.width*(expandedLyrics ? 0.60:0.46)))
                 }
@@ -1629,7 +1647,7 @@ struct PlayerView: View {
         }.frame(width:width,height:166)
             .background(LinearGradient(colors:[panel,accent.opacity(selected ? 0.20:0.07)],startPoint:.top,endPoint:.bottomTrailing),in:RoundedRectangle(cornerRadius:12))
             .overlay(RoundedRectangle(cornerRadius:12).strokeBorder(selected || keyboardItemID==item.id ? accent:accent.opacity(0.15),lineWidth:selected ? 2:1).allowsHitTesting(false))
-            .clipped().onHover{inside in if inside{hoveredItemID=item.id}else if hoveredItemID==item.id{hoveredItemID=nil}}.animation(reduceMotion ? nil:.easeInOut(duration:0.18),value:hoveredItemID==item.id).help(item.name).id(item.id)
+            .clipped().onHover{inside in if inside{hoveredItemID=item.id}else if hoveredItemID==item.id{hoveredItemID=nil}}.help(item.name).id(item.id)
             .contextMenu{if item.kind == .music{songMenu(item)}else{Button(I18n.text("Play")){openMediaSelection(item)};Button(I18n.text("Favorites")){state.toggleFavorite(item)};Button(I18n.text("Open file location")){state.revealSong(item)}.disabled(!item.url.isFileURL)}}
     }
     private func browserRow(_ item:MediaEntry)->some View {
@@ -1721,7 +1739,7 @@ struct PlayerView: View {
                         Picker(I18n.text("Speed"),selection:$state.speed){ForEach([Float(0.5),0.75,1,1.25,1.5,2],id:\.self){Text(String(format:"%g×",$0)).tag($0)}}
                         Button(I18n.text("Audio output settings")){if let url=URL(string:"x-apple.systempreferences:com.apple.Sound-Settings.extension"){NSWorkspace.shared.open(url)}}
                     }label:{Image(systemName:"ellipsis.circle").frame(width:32,height:32)}
-                    if state.current != nil{icon(expandedPlayer ? "rectangle.split.1x2":"rectangle",expandedPlayer ? "Show media list":"Expand player"){withAnimation(reduceMotion ? nil:.easeInOut(duration:0.30)){expandedPlayer.toggle()}}}
+                    if state.current != nil{icon(expandedPlayer ? "rectangle.split.1x2":"rectangle",expandedPlayer ? "Show media list":"Expand player"){expandedPlayer.toggle()}}
                     icon("arrow.up.left.and.arrow.down.right",isVideo ? "Video fullscreen":"Fullscreen"){if isVideo{toggleVideoFullscreen()}else{NSApp.keyWindow?.toggleFullScreen(nil)}}
                 }
                 HStack(spacing:3){icon(state.volume==0 ? "speaker.slash":"speaker.wave.2","Mute"){state.volume=state.volume==0 ? 0.8:0};Slider(value:$state.volume,in:0...1).tint(accent)}
@@ -1847,8 +1865,9 @@ struct PlayerView: View {
                         let available=geometry.size.height
                         ZStack{
                             if state.current != nil{displayPanel.opacity(browsing ? 0:1).allowsHitTesting(!browsing)}
-                            if browsing{homePanel}
+                            if browsing{homePanel.transition(.opacity)}
                         }.frame(width:geometry.size.width,height:available).clipped()
+                            .animation(reduceMotion ? nil:.easeOut(duration:0.18),value:browsing)
                     }
                 }.frame(width:width,height:contentHeight).clipped()
                 playbackControls.opacity(videoFullscreen ? 0:1).allowsHitTesting(!videoFullscreen).frame(width:width,height:transportHeight).ompLayoutProbe("transport").clipped()
@@ -1867,7 +1886,7 @@ struct PlayerView: View {
         .background(dark).preferredColorScheme(theme == "Light Minimal" ? .light : .dark)
         .background(PlayerKeyboardBridge(handler:routeKey).allowsHitTesting(false))
         .onChange(of:query){_ in clearMediaSelection()}
-        .onChange(of:state.scanning){scanning in if !scanning{fileFacts.sizes.removeAll();fileFacts.dates.removeAll()}}
+        .onChange(of:state.scanning){scanning in if !scanning{fileFacts.sizes.removeAll();fileFacts.dates.removeAll();fileFacts.visibleKey=""}}
         .onChange(of:state.onlineMetadata){enabled in if enabled{state.scheduleLibraryMetadata()}}
         .onChange(of:state.current?.id){id in if !isVideo && videoFullscreen{leaveVideoFullscreen()};if id != nil && !browsing{expandedPlayer=true}}
         .onReceive(NotificationCenter.default.publisher(for:NSWindow.didExitFullScreenNotification)){_ in if videoFullscreen{videoFullscreen=false;ownsVideoFullscreen=false}}

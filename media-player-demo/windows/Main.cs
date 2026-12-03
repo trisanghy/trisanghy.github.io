@@ -168,7 +168,8 @@ sealed class MainWindow:Window {
  void ResizeBrowser(bool animate){
   browserOpen=!expandedPlayer||current==null;
   mediaBrowser.Visibility=browserOpen?Visibility.Visible:Visibility.Collapsed;
-  mediaBrowser.Height=double.NaN;mediaBrowser.Opacity=1;
+  mediaBrowser.Height=double.NaN;mediaBrowser.BeginAnimation(UIElement.OpacityProperty,null);mediaBrowser.Opacity=1;
+  if(animate&&browserOpen&&SystemParameters.ClientAreaAnimation)mediaBrowser.BeginAnimation(UIElement.OpacityProperty,new DoubleAnimation(.65,1,TimeSpan.FromMilliseconds(180)){EasingFunction=new QuadraticEase{EasingMode=EasingMode.EaseOut}});
   playbackLayout.Visibility=!browserOpen&&(currentMode is "video" or "music")?Visibility.Visible:Visibility.Collapsed;
   image.Visibility=!browserOpen&&currentMode=="photo"?Visibility.Visible:Visibility.Collapsed;
   empty.Visibility=Visibility.Collapsed;
@@ -201,14 +202,12 @@ sealed class MainWindow:Window {
   trackListFace.Children.Add(trackList);
  }
  void ToggleTrackList(){
-  if(flippingTrackList)return;bool next=!showingTrackList;
-  if(next)RenderTrackList();
-  void Swap(){showingTrackList=next;music.Visibility=next?Visibility.Collapsed:Visibility.Visible;trackListFace.Visibility=next?Visibility.Visible:Visibility.Collapsed;}
-  if(!SystemParameters.ClientAreaAnimation){Swap();return;}
-  flippingTrackList=true;var scale=new ScaleTransform(1,1);musicFaces.RenderTransformOrigin=new Point(.5,.5);musicFaces.RenderTransform=scale;
-  var first=new DoubleAnimation(1,.015,TimeSpan.FromMilliseconds(240)){EasingFunction=new QuadraticEase{EasingMode=EasingMode.EaseIn}};
-  first.Completed+=(_,_)=>{Swap();var second=new DoubleAnimation(.015,1,TimeSpan.FromMilliseconds(240)){EasingFunction=new QuadraticEase{EasingMode=EasingMode.EaseOut}};second.Completed+=(_,_)=>{flippingTrackList=false;musicFaces.RenderTransform=Transform.Identity;};scale.BeginAnimation(ScaleTransform.ScaleXProperty,second);};
-  scale.BeginAnimation(ScaleTransform.ScaleXProperty,first);
+  showingTrackList=!showingTrackList;
+  if(showingTrackList)RenderTrackList();
+  musicFaces.BeginAnimation(UIElement.OpacityProperty,null);
+  music.Visibility=showingTrackList?Visibility.Collapsed:Visibility.Visible;
+  trackListFace.Visibility=showingTrackList?Visibility.Visible:Visibility.Collapsed;
+  if(SystemParameters.ClientAreaAnimation)musicFaces.BeginAnimation(UIElement.OpacityProperty,new DoubleAnimation(.55,1,TimeSpan.FromMilliseconds(180)){EasingFunction=new QuadraticEase{EasingMode=EasingMode.EaseOut}});
  }
  void RenderTrackList(){
   trackList.Items.Clear();var list=NavigationList().Where(e=>e.Kind=="Music");
@@ -363,7 +362,7 @@ sealed class MainWindow:Window {
   var labels=new StackPanel{Margin=new Thickness(4,5,4,2),MaxWidth=gridMedia?146:double.PositiveInfinity,ClipToBounds=true};var nameLabel=new TextBlock{Text=item.Kind=="Music"?SongTitle(item):item.Name,FontSize=12,FontWeight=FontWeights.SemiBold,Foreground=ink,TextTrimming=TextTrimming.CharacterEllipsis};labels.Children.Add(nameLabel);if(item.Kind=="Music")visibleSongCards[item.Location]=(nameLabel,thumb);labels.Children.Add(new TextBlock{Text=(item.Uri.IsFile?Path.GetExtension(item.Uri.LocalPath).TrimStart('.').ToUpperInvariant():item.Kind)+" • "+SizeLabel(Facts(item).size),FontSize=11,Foreground=ink,Opacity=.7,TextTrimming=TextTrimming.CharacterEllipsis});box.Children.Add(labels);
   CancellationTokenSource? thumbnailTask=null;
   tile.Unloaded+=(_,_)=>thumbnailTask?.Cancel();
-  tile.Loaded+=async (_,_)=>{thumbnailTask?.Cancel();thumbnailTask=new CancellationTokenSource();var token=thumbnailTask.Token;try{var result=await MediaThumbnail.Get(item);if(token.IsCancellationRequested)return;if(result.image!=null)thumb.Source=result.image;if(result.duration>0){stamp.Text=Time((long)(result.duration*1000));stamp.Visibility=Visibility.Visible;}if(result.image==null&&item.Kind=="Music"){var art=await Task.Run(()=>SongArtwork.Load(item.Location),token);if(!token.IsCancellationRequested&&art!=null)thumb.Source=art;}}catch(OperationCanceledException){}};
+  tile.Loaded+=async (_,_)=>{thumbnailTask?.Cancel();thumbnailTask=new CancellationTokenSource();var token=thumbnailTask.Token;try{await Task.Delay(120,token);var result=await MediaThumbnail.Get(item);if(token.IsCancellationRequested)return;if(result.image!=null)thumb.Source=result.image;if(result.duration>0){stamp.Text=Time((long)(result.duration*1000));stamp.Visibility=Visibility.Visible;}if(result.image==null&&item.Kind=="Music"){var art=await Task.Run(()=>SongArtwork.Load(item.Location),token);if(!token.IsCancellationRequested&&art!=null)thumb.Source=art;}}catch(OperationCanceledException){}};
   tile.ContextMenu=SongMenu(item);
   return tile;
  }
@@ -426,7 +425,7 @@ sealed class MainWindow:Window {
  void UpdateLyricsEmpty(){bool emptyState=lyrics.Count==0&&plainLyrics.Length==0;lyricEmpty.Visibility=emptyState?Visibility.Visible:Visibility.Collapsed;lyricList.Visibility=emptyState?Visibility.Collapsed:Visibility.Visible;}
  void SeekLyric(int index){if(index<0||index>=lyrics.Count||!player.IsSeekable||player.Length<=0)return;SeekTo(lyrics[index].Seconds-lyricOffset);}
  DispatcherTimer? trackTimer;double trackGain=1,trackFrom=1;int trackPhase;long trackStarted;Entry? pendingTrack;
- void ApplyVolume(){player.Volume=(int)Math.Round(Math.Clamp(volume.Value,0,100)*seekGain*trackGain);}
+ void ApplyVolume(){int target=(int)Math.Round(Math.Clamp(volume.Value,0,100)*seekGain*trackGain);if(player.Volume!=target)player.Volume=target;}
  void CancelTrackTransition(){trackTimer?.Stop();trackTimer=null;trackPhase=0;pendingTrack=null;trackGain=1;ApplyVolume();}
  void TransitionTrack(Entry item){if(current?.Kind!="Music"||item.Kind!="Music"||volume.Value<=0||(!player.IsPlaying&&trackPhase==0)){Play(item);return;}CancelSeekFade();pendingTrack=item;trackFrom=trackGain;trackPhase=1;trackStarted=Stopwatch.GetTimestamp();if(trackTimer==null){trackTimer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(20)};trackTimer.Tick+=(_,_)=>TickTrack();trackTimer.Start();}}
  void TickTrack(){double ms=Stopwatch.GetElapsedTime(trackStarted).TotalMilliseconds;switch(trackPhase){case 1:{double p=Math.Clamp(ms/220,0,1);trackGain=trackFrom*(1-p*p*(3-2*p));ApplyVolume();if(p>=1&&pendingTrack is Entry item){pendingTrack=null;trackPhase=2;trackStarted=Stopwatch.GetTimestamp();PlayNow(item);ApplyVolume();}break;}case 2:if(player.IsPlaying){trackPhase=3;trackStarted=Stopwatch.GetTimestamp();}else if(ms>4000)CancelTrackTransition();break;case 3:{double p=Math.Clamp(ms/320,0,1);trackGain=p*p*(3-2*p);ApplyVolume();if(p>=1)CancelTrackTransition();break;}default:CancelTrackTransition();break;}}

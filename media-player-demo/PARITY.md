@@ -25,3 +25,5 @@ Do not count implementation as verified parity. Each change must update both pla
 | Grouped defaults and lossless discovery | up to four macOS UTType requests, no ISO association; file-specific overrides may remain | registers supported extensions, no ISO advertisement, Windows Settings handles consent | expanded classification regression tests; actual decoding and OS defaults require native testing |
 
 | Lyric scroll smoothness | stable non-lazy lyric layout, equatable playback-clock boundary, 620 ms easing, reduced-motion support | compositor-frame-driven pixel scroll, manual wheel cancels active animation | no redundant library rebuild on unchanged scans; visual performance validation pending |
+
+| Animation performance pass | cached library filtering, fewer playback publications, three concurrent thumbnail jobs, opacity transition instead of 3D flip, CI-only layout probes | lightweight opacity transitions, delayed thumbnail work, avoid redundant VLC volume changes | native frame-rate and interaction verification pending |
