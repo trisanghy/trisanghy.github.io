@@ -3510,7 +3510,7 @@ struct PlayerView: View {
         if item.kind == .music{image=state.cover}
         else if item.kind == .video || item.kind == .streams{
             if state.useFrameOutput,let contents=state.frameOutput.layer?.contents,
-               CFGetTypeID(contents as CFTypeRef)==CGImageGetTypeID(){
+               CFGetTypeID(contents as CFTypeRef)==CGImage.typeID{
                 let frame=contents as! CGImage // CoreFoundation type checked above.
                 image=NSImage(cgImage:frame,size:.zero)
             }else if let host=state.videoHost,host.window != nil,host.bounds.width>0,host.bounds.height>0,
