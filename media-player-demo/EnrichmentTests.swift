@@ -8,6 +8,15 @@ import Foundation
     precondition(EnrichmentTools.activeLine(lines,8)==2)
     let title=EnrichmentTools.titleYear(URL(fileURLWithPath:"/tmp/Example.Movie.2022.1080p.mkv"))
     precondition(title.0=="Example Movie" && title.1=="2022")
-    print("Enrichment: 5 regression checks passed")
+    precondition(EnrichmentTools.songKey("Chưa Bao Giờ")=="chua bao gio")
+    precondition(EnrichmentTools.artistKey("Trung Quan Idol")=="trung quan")
+    precondition(EnrichmentTools.songTitle("01 - Chưa Bao Giờ (Official Audio).mp3")=="Chưa Bao Giờ")
+    precondition(EnrichmentTools.similarity("chua bao gio","chua bao go")>=0.85)
+    let row:[String:Any]=["trackName":"Chưa Bao Giờ","artistName":"Trung Quân","duration":245,"plainLyrics":"test"]
+    let titles=EnrichmentTools.songTitles("Chua Bao Gio","Chua Bao Gio_Official Audio","Trung Quan Idol")
+    precondition(EnrichmentTools.lyricScore(titles:titles,artist:"Trung Quan Idol",duration:245,row:row) != nil)
+    precondition(EnrichmentTools.lyricScore(titles:titles,artist:"Other Artist",duration:245,row:row) == nil)
+    precondition(EnrichmentTools.lyricScore(titles:titles,artist:"Trung Quan Idol",duration:390,row:row) == nil)
+    print("Enrichment: 12 regression checks passed")
  }
 }
