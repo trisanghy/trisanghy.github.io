@@ -622,7 +622,14 @@
       "Horizontal flip": "Lật ngang 3D",
       "Vertical flip": "Lật dọc 3D",
       "Blur transition": "Làm mờ chuyển cảnh",
-      "Random transitions": "Hiệu ứng ngẫu nhiên"
+      "Random transitions": "Hiệu ứng ngẫu nhiên",
+      "Background music": "Nhạc nền",
+      "Choose background music…": "Chọn nhạc nền…",
+      "Pause music": "Tạm dừng nhạc",
+      "Play music": "Phát nhạc",
+      "Previous song": "Bài trước",
+      "Next song": "Bài tiếp theo",
+      "Stop music": "Dừng nhạc"
     },
     "es": {
       "Ready": "Listo",

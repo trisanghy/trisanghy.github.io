@@ -49,6 +49,10 @@ import Foundation
     precondition(LibraryTools.portraitPhoto(width:1600,height:900,orientation:6))
     precondition(!LibraryTools.portraitPhoto(width:900,height:1600,orientation:6))
     precondition(!LibraryTools.portraitPhoto(width:900,height:900))
+    precondition(LibraryTools.photoControlsVisible(now:2,lastActivity:0,hovering:false,dialogOpen:false))
+    precondition(!LibraryTools.photoControlsVisible(now:3,lastActivity:0,hovering:false,dialogOpen:false))
+    precondition(LibraryTools.photoControlsVisible(now:20,lastActivity:0,hovering:true,dialogOpen:false))
+    precondition(LibraryTools.backgroundMusicQueue([photoA,music,music2,music],current:music)==[music,music2])
     let portraitFlags=[true,false,false,true,true]
     precondition(LibraryTools.nextPortraitIndex(after:0,count:portraitFlags.count,isPortrait:{portraitFlags[$0]})==3)
     precondition(LibraryTools.nextPortraitIndex(after:0,count:portraitFlags.count,maximumLookahead:2,isPortrait:{portraitFlags[$0]})==nil)

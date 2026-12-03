@@ -127,6 +127,14 @@ enum LibraryTools {
         guard width.isFinite,height.isFinite,width>0,height>0 else{return false}
         return (5...8).contains(orientation) ? width>height:height>width
     }
+    static func photoControlsVisible(now:Double,lastActivity:Double,hovering:Bool,dialogOpen:Bool,timeout:Double=2.5)->Bool{
+        hovering || dialogOpen || (now.isFinite && lastActivity.isFinite && now-lastActivity<timeout)
+    }
+    static func backgroundMusicQueue(_ entries:[MediaEntry],current:MediaEntry)->[MediaEntry]{
+        guard current.kind == .music else{return []}
+        let music=OMPPlaylistTools.unique(entries.filter{$0.kind == .music})
+        return music.contains(where:{$0.id==current.id}) ? music:[current]+music
+    }
     static func nextPortraitIndex(after index:Int,count:Int,maximumLookahead:Int=64,isPortrait:(Int)->Bool)->Int?{
         guard index>=0,index<count-1,maximumLookahead>0 else{return nil}
         let end=min(count,index+1+maximumLookahead)

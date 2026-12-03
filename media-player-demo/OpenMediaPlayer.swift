@@ -634,7 +634,7 @@ final class PlayerState: ObservableObject {
     func saveSession(){
         guard ProcessInfo.processInfo.environment["CI"] != "true",let item=current,item.url.isFileURL,let data=try? JSONEncoder().encode(item) else{return}
         let time=max(0,Double(player.time.intValue)/1000)
-        let pos=pendingResume ?? (duration>0 && time>=duration-0.5 ? 0:time)
+        let pos=item.kind == .photos ? 0:(pendingResume ?? (duration>0 && time>=duration-0.5 ? 0:time))
         UserDefaults.standard.set(data,forKey:"media.lastSession")
         UserDefaults.standard.set(pos.isFinite ? pos:0,forKey:"media.lastSessionPosition")
     }
@@ -670,6 +670,84 @@ final class PlayerState: ObservableObject {
     func cycleRepeat(){repeatMode=repeatMode.next}
     @Published var shuffle = false
     @Published var photo: NSImage?
+    @Published private(set) var photoMusic:MediaEntry?
+    @Published private(set) var photoMusicPlaying=false
+    @Published private(set) var photoMusicElapsed=0.0
+    @Published private(set) var photoMusicDuration=0.0
+    private var photoMusicQueue:[MediaEntry]=[]
+    private var photoMusicObserved=false
+    private var photoMusicEndHandled=false
+    private var photoMusicStart=Date.distantPast
+    private func preserveMusicForPhotos(){
+        guard photoMusic==nil,let current,current.kind == .music else{return}
+        cancelTrackTransition();cancelSeekFade()
+        photoMusic=current;photoMusicQueue=LibraryTools.backgroundMusicQueue(navigationList(current),current:current)
+        photoMusicPlaying=player.isPlaying;photoMusicElapsed=elapsed;photoMusicDuration=duration
+        photoMusicObserved=observedPlayback || player.isPlaying;photoMusicEndHandled=endHandled;photoMusicStart=Date()
+    }
+    private func clearPhotoMusic(){
+        photoMusic=nil;photoMusicQueue=[];photoMusicPlaying=false;photoMusicElapsed=0;photoMusicDuration=0
+        photoMusicObserved=false;photoMusicEndHandled=false
+    }
+    func stopPhotoMusic(){
+        guard photoMusic != nil else{return}
+        clearPhotoMusic();player.stop();player.media=nil
+    }
+    func choosePhotoMusic(){
+        guard current?.kind == .photos else{return}
+        let picker=NSOpenPanel();picker.allowsMultipleSelection=true;picker.canChooseDirectories=false
+        picker.allowedContentTypes=[.audio]
+        guard picker.runModal()==.OK else{return}
+        let rows=OMPPlaylistTools.unique(picker.urls.map{MediaEntry(url:$0)}.filter{$0.kind == .music})
+        guard let first=rows.first else{return}
+        photoMusicQueue=rows;playPhotoMusic(first)
+    }
+    private func playPhotoMusic(_ item:MediaEntry){
+        guard current?.kind == .photos,item.kind == .music else{return}
+        player.stop();photoMusic=item;photoMusicObserved=false;photoMusicEndHandled=false;photoMusicStart=Date()
+        photoMusicElapsed=0;photoMusicDuration=0
+        player.media=makeMedia(item);player.play();player.rate=speed;applyVolume()
+        photoMusicPlaying=true
+    }
+    func togglePhotoMusic(){
+        guard let item=photoMusic else{choosePhotoMusic();return}
+        if photoMusicEndHandled{playPhotoMusic(item)}
+        else if player.isPlaying{player.pause();photoMusicPlaying=false}
+        else{player.play();player.rate=speed;photoMusicPlaying=true}
+    }
+    func seekPhotoMusic(_ value:Double){
+        guard photoMusic != nil,photoMusicDuration>0,player.isSeekable,value.isFinite else{return}
+        player.position=Float(max(0,min(1,value/photoMusicDuration)))
+    }
+    func nextPhotoMusic(automatic:Bool=false){
+        guard let item=photoMusic else{return}
+        if automatic && repeatMode == .one{playPhotoMusic(item);return}
+        let candidates=LibraryTools.shuffleCandidates(photoMusicQueue,current:item)
+        if shuffle,let target=candidates.randomElement(){playPhotoMusic(target);return}
+        if let target=LibraryTools.nextEntry(photoMusicQueue,current:item,repeatMode:repeatMode,automatic:automatic){playPhotoMusic(target)}
+        else if repeatMode == .all{playPhotoMusic(item)}
+        else if automatic{photoMusicEndHandled=true;photoMusicPlaying=false}
+    }
+    func previousPhotoMusic(){
+        guard let item=photoMusic,let index=photoMusicQueue.firstIndex(where:{$0.id==item.id}) else{return}
+        if index>0{playPhotoMusic(photoMusicQueue[index-1])}
+        else if repeatMode == .all,let last=photoMusicQueue.last{playPhotoMusic(last)}
+        else{playPhotoMusic(item)}
+    }
+    private func refreshPhotoMusic(){
+        guard photoMusic != nil else{return}
+        let actual=max(0,Double(player.time.intValue)/1000)
+        let length=max(0,Double(player.media?.length.intValue ?? 0)/1000)
+        if abs(photoMusicElapsed-actual)>0.015{photoMusicElapsed=actual}
+        if length>0,photoMusicDuration != length{photoMusicDuration=length}
+        let running=player.isPlaying
+        if photoMusicPlaying != running{photoMusicPlaying=running}
+        if running{photoMusicObserved=true}
+        let terminal=player.state == .ended || player.state == .stopped
+        if !photoMusicEndHandled,photoMusicObserved,terminal,!running,Date().timeIntervalSince(photoMusicStart)>0.3{
+            photoMusicEndHandled=true;nextPhotoMusic(automatic:true)
+        }
+    }
     @Published private(set) var slideshowRunning=false
     @Published private(set) var slideshowIndex=0
     @Published private(set) var slideshowCount=0
@@ -939,7 +1017,8 @@ final class PlayerState: ObservableObject {
     deinit { slideshowTimer?.invalidate();warmupTask?.cancel();libraryMetadataTask?.cancel();trackTimer?.invalidate();seekFadeTimer?.invalidate();timer?.invalidate();scanTimer?.invalidate(); enrichmentTask?.cancel(); subtitleTask?.cancel(); player.stop(); frameOutput.detach(player); tempSubtitles.forEach{try? FileManager.default.removeItem(at:$0)} }
     private func refresh() {
         defer { syncSystemControls() }
-        guard current != nil, photo == nil else { return }
+        guard current != nil else{return}
+        if current?.kind == .photos{refreshPhotoMusic();return}
         let actual=max(0,Double(player.time.intValue) / 1000)
         var shown=actual
         if let target=seekTarget {if fadePhase != 1 && (abs(actual-target)<0.6 || Date()>=seekDeadline){seekTarget=nil}else{shown=target}}
@@ -1144,6 +1223,7 @@ final class PlayerState: ObservableObject {
         UserDefaults.standard.set(Array(favorites),forKey:"media.favorites")
     }
     private func setPlaybackList(_ source:[MediaEntry],for item:MediaEntry,mixed:Bool=false) {
+        if item.kind == .photos{preserveMusicForPhotos()}
         var seen=Set<String>()
         explicitPlaybackList=true
         mixedPlaylist=mixed
@@ -1182,6 +1262,7 @@ final class PlayerState: ObservableObject {
         guard alert.runModal() == .alertFirstButtonReturn else{return}
         cancelTrackTransition()
         if current?.id==item.id{stop()}
+        if photoMusic?.id==item.id{stopPhotoMusic()}
         do{
             try FileManager.default.trashItem(at:item.url,resultingItemURL:nil)
             for id in savedPlaylists.map(\.id){removeSavedEntry(id,item)}
@@ -1356,7 +1437,23 @@ final class PlayerState: ObservableObject {
         loadNow(item,restartFromBeginning:true)
     }
     private func loadNow(_ item:MediaEntry,restartFromBeginning:Bool=false){
-        if item.kind != .photos{stopSlideshow()}
+        if item.kind == .photos{
+            preserveMusicForPhotos()
+            if current?.kind == .photos || photoMusic != nil{
+                // Viewing and advancing photos must never reset the audio decoder.
+                enrichmentTask?.cancel();subtitleTask?.cancel()
+                current=item;photo=NSImage(contentsOf:item.url)
+                playing=false;elapsed=0;duration=0;pendingResume=nil
+                status=photo == nil ? "Cannot open image":"Photo"
+                history.removeAll{$0.id==item.id};history.insert(item,at:0)
+                if ProcessInfo.processInfo.environment["CI"] != "true"{
+                    savedHistory.removeAll{$0.id==item.id};savedHistory.insert(item,at:0);savedHistory=Array(savedHistory.prefix(200))
+                    if let data=try? JSONEncoder().encode(savedHistory){UserDefaults.standard.set(data,forKey:"media.history")}
+                    saveSession()
+                }
+                return
+            }
+        }else{stopSlideshow();clearPhotoMusic()}
         if item.kind == .playlists && item.url.isFileURL{add([item.url]);return}
         if item.kind == .streams && !sourceAccepted(item){if item.url.isFileURL{add([item.url])}else{addURL(item.url.absoluteString)};return}
         cancelSeekFade()
@@ -1719,7 +1816,7 @@ final class PlayerState: ObservableObject {
         if let i=list.firstIndex(where:{$0.id==current.id}),i>0{enqueue([list[i-1]]);transitionTrack(list[i-1])}
         else if repeatMode == .all,let last=list.last{enqueue([last]);transitionTrack(last)}
     }
-    func stop() { stopSlideshow();cancelTrackTransition();cancelSeekFade();seekTarget=nil;saveProgress();pendingResume=nil;playbackGeneration = UUID(); pendingVideo = false; videoOutputDeadline=nil;videoOutputRetryPosition=nil; enrichmentTask?.cancel();subtitleTask?.cancel();cover=nil;lyrics=[];plainLyrics="";subtitleChoices=[];localSubtitles=[];photo=nil; player.stop(); frameOutput.detach(player); useFrameOutput=false; player.drawable=nativeDrawable; player.media = nil; current = nil; playing = false; elapsed = 0; duration = 0; status = "Ready to play" }
+    func stop() { stopSlideshow();clearPhotoMusic();cancelTrackTransition();cancelSeekFade();seekTarget=nil;saveProgress();pendingResume=nil;playbackGeneration = UUID(); pendingVideo = false; videoOutputDeadline=nil;videoOutputRetryPosition=nil; enrichmentTask?.cancel();subtitleTask?.cancel();cover=nil;lyrics=[];plainLyrics="";subtitleChoices=[];localSubtitles=[];photo=nil; player.stop(); frameOutput.detach(player); useFrameOutput=false; player.drawable=nativeDrawable; player.media = nil; current = nil; playing = false; elapsed = 0; duration = 0; status = "Ready to play" }
 }
 
 final class PlayerSystemControls: NSObject {
@@ -1733,17 +1830,17 @@ final class PlayerSystemControls: NSObject {
         let center=MPRemoteCommandCenter.shared()
         func add(_ command:MPRemoteCommand,_ action:@escaping(PlayerState)->Void){
             let token=command.addTarget{[weak self] _ in
-                guard let state=self?.state,state.current != nil,state.current?.kind != .photos else{return .commandFailed}
+                guard let state=self?.state,state.current != nil,(state.current?.kind != .photos || state.photoMusic != nil) else{return .commandFailed}
                 DispatchQueue.main.async{action(state)}
                 return .success
             }
             targets.append((command,token))
         }
-        add(center.playCommand){if !$0.player.isPlaying{$0.toggle()}}
-        add(center.pauseCommand){if $0.player.isPlaying{$0.toggle()}}
-        add(center.togglePlayPauseCommand){$0.toggle()}
-        add(center.nextTrackCommand){$0.next()}
-        add(center.previousTrackCommand){$0.previous()}
+        add(center.playCommand){if !$0.player.isPlaying{if $0.current?.kind == .photos{$0.togglePhotoMusic()}else{$0.toggle()}}}
+        add(center.pauseCommand){if $0.player.isPlaying{if $0.current?.kind == .photos{$0.togglePhotoMusic()}else{$0.toggle()}}}
+        add(center.togglePlayPauseCommand){if $0.current?.kind == .photos{$0.togglePhotoMusic()}else{$0.toggle()}}
+        add(center.nextTrackCommand){if $0.current?.kind == .photos{$0.nextPhotoMusic()}else{$0.next()}}
+        add(center.previousTrackCommand){if $0.current?.kind == .photos{$0.previousPhotoMusic()}else{$0.previous()}}
     }
     private func pulse(_ sender:NSStatusBarButton) {
         guard state?.effectsEnabled != false,!NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else{sender.alphaValue=1;return}
@@ -1756,11 +1853,17 @@ final class PlayerSystemControls: NSObject {
             sender.animator().alphaValue=1
         }
     }
-    @objc private func prev(_ sender:NSStatusBarButton){pulse(sender);state?.previous()}
-    @objc private func toggle(_ sender:NSStatusBarButton){pulse(sender);state?.toggle()}
-    @objc private func next(_ sender:NSStatusBarButton){pulse(sender);state?.next()}
+    @objc private func prev(_ sender:NSStatusBarButton){pulse(sender);if state?.current?.kind == .photos{state?.previousPhotoMusic()}else{state?.previous()}}
+    @objc private func toggle(_ sender:NSStatusBarButton){pulse(sender);if state?.current?.kind == .photos{state?.togglePhotoMusic()}else{state?.toggle()}}
+    @objc private func next(_ sender:NSStatusBarButton){pulse(sender);if state?.current?.kind == .photos{state?.nextPhotoMusic()}else{state?.next()}}
     func update(_ state:PlayerState){
-        let active=state.current != nil && state.current?.kind != .photos
+        let photoMode=state.current?.kind == .photos
+        let active=state.current != nil && (!photoMode || state.photoMusic != nil)
+        let audioPlaying=photoMode ? state.photoMusicPlaying:state.playing
+        let audioTitle=photoMode ? state.photoMusic.map{state.songDisplay($0)} ?? "":state.trackTitle
+        let audioArtist=photoMode ? state.photoMusic.map{state.songArtist($0)} ?? "":state.artist
+        let audioElapsed=photoMode ? state.photoMusicElapsed:state.elapsed
+        let audioDuration=photoMode ? state.photoMusicDuration:state.duration
         if state.quickControls && items.isEmpty {
             // macOS inserts each new status item to the left of existing items.
             // Create right-to-left, then store left-to-right so icons, actions
@@ -1772,21 +1875,21 @@ final class PlayerSystemControls: NSObject {
         }else if !state.quickControls && !items.isEmpty {
             items.forEach{NSStatusBar.system.removeStatusItem($0)};items=[]
         }
-        let icons=["backward.end.fill",state.playing ? "pause.fill":"play.fill","forward.end.fill"]
+        let icons=["backward.end.fill",audioPlaying ? "pause.fill":"play.fill","forward.end.fill"]
         let labels=["Previous","Play / Pause","Next"]
         for (i,item) in items.enumerated(){
             let image=NSImage(systemSymbolName:icons[i],accessibilityDescription:I18n.text(labels[i]));image?.isTemplate=true
             item.button?.image=image;item.button?.toolTip=I18n.text(labels[i]);item.button?.isEnabled=active
         }
-        let key=(state.current?.id ?? "")+"|"+state.trackTitle+"|"+state.artist+"|"+String(state.playing)
+        let key=(photoMode ? state.photoMusic?.id ?? "":state.current?.id ?? "")+"|"+audioTitle+"|"+audioArtist+"|"+String(audioPlaying)
         guard key != signature || Date().timeIntervalSince(lastUpdate)>=1 else{return}
         signature=key;lastUpdate=Date()
         targets.forEach{$0.0.isEnabled=active}
         let now=MPNowPlayingInfoCenter.default()
         if active {
-            var info:[String:Any]=[MPMediaItemPropertyTitle:state.trackTitle.isEmpty ? state.current?.name ?? "":state.trackTitle,MPMediaItemPropertyArtist:state.artist,MPNowPlayingInfoPropertyElapsedPlaybackTime:state.elapsed,MPNowPlayingInfoPropertyPlaybackRate:state.playing ? Double(state.speed):0]
-            if state.duration>0{info[MPMediaItemPropertyPlaybackDuration]=state.duration}
-            now.nowPlayingInfo=info;now.playbackState=state.playing ? .playing:.paused
+            var info:[String:Any]=[MPMediaItemPropertyTitle:audioTitle.isEmpty ? state.current?.name ?? "":audioTitle,MPMediaItemPropertyArtist:audioArtist,MPNowPlayingInfoPropertyElapsedPlaybackTime:audioElapsed,MPNowPlayingInfoPropertyPlaybackRate:audioPlaying ? Double(state.speed):0]
+            if audioDuration>0{info[MPMediaItemPropertyPlaybackDuration]=audioDuration}
+            now.nowPlayingInfo=info;now.playbackState=audioPlaying ? .playing:.paused
         }else{now.nowPlayingInfo=nil;now.playbackState = .stopped}
     }
     deinit{targets.forEach{$0.0.removeTarget($0.1)};items.forEach{NSStatusBar.system.removeStatusItem($0)}}
@@ -2301,6 +2404,79 @@ struct PlayerView: View {
     @AppStorage("media.slideshow.pairPortraits") private var slideshowPairPortraits=true
     @OMPState private var ownsSlideshowFullscreen=false
     @OMPState private var photoFullscreen=false
+    @OMPState private var photoControlsVisible=false
+    @OMPState private var photoControlsHover=false
+    @OMPState private var photoControlsIdle=OMPFullscreenIdle()
+    private func wakePhotoControls(){
+        guard photoFullscreen else{return}
+        photoControlsIdle.last=ProcessInfo.processInfo.systemUptime
+        if !photoControlsVisible{photoControlsVisible=true}
+    }
+    private var photoPositionLabel:String{
+        guard state.slideshowRunning else{return ""}
+        return state.slideshowCompanion != nil ? "\(state.slideshowIndex+1)–\(state.slideshowIndex+2) / \(state.slideshowCount)":"\(state.slideshowIndex+1) / \(state.slideshowCount)"
+    }
+    private var photoMusicMenu:some View{
+        Menu{
+            Button(I18n.text("Choose background music…"),action:state.choosePhotoMusic)
+            if let song=state.photoMusic{
+                Text(state.songDisplay(song))
+                Divider()
+                Button(I18n.text(state.photoMusicPlaying ? "Pause music":"Play music"),action:state.togglePhotoMusic)
+                Button(I18n.text("Previous song"),action:state.previousPhotoMusic)
+                Button(I18n.text("Next song")){state.nextPhotoMusic()}
+                Button(I18n.text("Stop music"),action:state.stopPhotoMusic)
+            }
+        }label:{Image(systemName:state.photoMusicPlaying ? "music.note" : "music.note.list").foregroundStyle(state.photoMusicPlaying ? accent:Color.secondary)}
+        .help(I18n.text("Background music"))
+    }
+    private var photoFullscreenToolbar:some View{
+        HStack(spacing:6){
+            icon("backward.end.fill","Previous"){wakePhotoControls();state.previous()}
+            icon(state.slideshowRunning ? "stop.fill":"play.fill",state.slideshowRunning ? "Stop slideshow":"Slideshow"){wakePhotoControls();slideshowAction()}
+            icon("forward.end.fill","Next"){wakePhotoControls();state.next()}
+            if state.slideshowRunning{
+                Text(photoPositionLabel).font(.caption.monospacedDigit()).lineLimit(1)
+                icon("rectangle.split.2x1","Pair portrait photos"){wakePhotoControls();slideshowPairPortraits.toggle()}.foregroundStyle(slideshowPairPortraits ? accent:Color.secondary)
+            }
+            Spacer(minLength:8)
+            if let song=state.photoMusic{
+                Text(state.songDisplay(song)).font(.caption).lineLimit(1)
+                icon(state.photoMusicPlaying ? "pause.fill":"play.fill","Background music",action:state.togglePhotoMusic)
+            }
+            photoMusicMenu
+            Slider(value:$state.volume,in:0...1).frame(width:85).tint(accent)
+            icon("arrow.down.right.and.arrow.up.left","Exit fullscreen",action:leavePhotoFullscreen)
+        }.foregroundStyle(.white)
+        .padding(12)
+        .background(Color.black.opacity(0.78),in:RoundedRectangle(cornerRadius:14))
+        .padding(.horizontal,24).padding(.bottom,20)
+        .onHover{inside in photoControlsHover=inside;if inside{wakePhotoControls()}}
+        .transition(.opacity.combined(with:.offset(y:8)))
+    }
+    private var photoControlOverlay:some View{
+        ZStack(alignment:.bottom){
+            Color.clear.allowsHitTesting(false)
+            if photoControlsVisible{photoFullscreenToolbar}
+        }.animation(reduceMotion ? nil:.easeOut(duration:0.18),value:photoControlsVisible)
+        .task(id:photoFullscreen){
+            guard photoFullscreen else{return}
+            photoControlsIdle.mouse=NSEvent.mouseLocation
+            photoControlsIdle.last = -.infinity
+            photoControlsVisible=false;photoControlsHover=false
+            if photoFullscreenWindow?.isKeyWindow == true{NSCursor.setHiddenUntilMouseMoves(true)}
+            while !Task.isCancelled{
+                let point=NSEvent.mouseLocation
+                if point != photoControlsIdle.mouse{photoControlsIdle.mouse=point;wakePhotoControls()}
+                if photoControlsHover || showSlideshow{wakePhotoControls()}
+                else if photoControlsVisible && !LibraryTools.photoControlsVisible(now:ProcessInfo.processInfo.systemUptime,lastActivity:photoControlsIdle.last,hovering:false,dialogOpen:false){
+                    photoControlsVisible=false;photoControlsHover=false
+                    if photoFullscreenWindow?.isKeyWindow == true{NSCursor.setHiddenUntilMouseMoves(true)}
+                }
+                try? await Task.sleep(nanoseconds:100_000_000)
+            }
+        }
+    }
     @OMPState private var ownsPhotoWindowFullscreen=false
     @OMPState private var photoFullscreenWindow:NSWindow?
     @OMPState private var playerHostWindow:NSWindow?
@@ -2330,6 +2506,7 @@ struct PlayerView: View {
         let candidate=playerHostWindow ?? preferredWindow ?? NSApp.mainWindow ?? NSApp.keyWindow
         guard let window=candidate?.sheetParent ?? candidate else{return}
         expandedPlayer=true;photoFullscreen=true
+        photoControlsVisible=false;photoControlsHover=false
         photoFullscreenWindow=window
         ownsPhotoWindowFullscreen = !window.styleMask.contains(.fullScreen)
         guard ownsPhotoWindowFullscreen else{return}
@@ -2353,6 +2530,7 @@ struct PlayerView: View {
     }
     private func leavePhotoFullscreen(){
         photoFullscreen=false;ownsSlideshowFullscreen=false;photoFullscreenRequest=UUID()
+        photoControlsVisible=false;photoControlsHover=false;NSCursor.setHiddenUntilMouseMoves(false)
         if ownsPhotoWindowFullscreen,let window=photoFullscreenWindow{
             if window.styleMask.contains(.fullScreen){
                 window.toggleFullScreen(nil)
@@ -2608,7 +2786,7 @@ struct PlayerView: View {
         case 53: if photoFullscreen{if state.slideshowRunning{state.stopSlideshow()};leavePhotoFullscreen();return true};if state.slideshowRunning{state.stopSlideshow();return true};if videoFullscreen{leaveVideoFullscreen();return true};return false
         case 3: if !event.isARepeat{if isVideo{toggleVideoFullscreen();return true};if state.current?.kind == .photos{togglePhotoFullscreen();return true}};return false
         case 49: if !event.isARepeat{if state.current?.kind == .photos{slideshowAction()}else{state.toggle()}};return true
-        case 36,76: if !event.isARepeat{if videoFullscreen{state.toggle()}else{playSelected()}};return true
+        case 36,76: if !event.isARepeat{if photoFullscreen{slideshowAction()}else if videoFullscreen{state.toggle()}else{playSelected()}};return true
         case 125: if videoFullscreen{state.volume=max(0,state.volume-0.05)}else{moveItem(1)};return true
         case 126: if videoFullscreen{state.volume=min(1,state.volume+0.05)}else{moveItem(-1)};return true
         case 123:
@@ -3212,19 +3390,7 @@ struct PlayerView: View {
                                     }
                                 }.padding(photoFullscreen ? 0:12).id(state.current?.id).transition(photoTransition)
                             }.animation(photoAnimation,value:state.current?.id).clipped()
-                            VStack{
-                                Spacer()
-                                HStack{
-                                    if state.slideshowRunning{Text(state.slideshowCompanion != nil ? "\(state.slideshowIndex+1)–\(state.slideshowIndex+2) / \(state.slideshowCount)":"\(state.slideshowIndex+1) / \(state.slideshowCount)").font(.caption.monospacedDigit())}
-                                    Spacer()
-                                    if state.slideshowRunning{
-                                        Button{slideshowPairPortraits.toggle()}label:{Image(systemName:"rectangle.split.2x1").foregroundStyle(slideshowPairPortraits ? accent:Color.secondary)}.buttonStyle(.borderless).help(I18n.text("Pair portrait photos"))
-                                    }
-                                    if photoFullscreen{icon("arrow.down.right.and.arrow.up.left","Exit fullscreen",action:leavePhotoFullscreen)}
-                                    Button(action:slideshowAction){Label(I18n.text(state.slideshowRunning ? "Stop slideshow":"Slideshow"),systemImage:state.slideshowRunning ? "stop.fill":"play.rectangle")}
-                                        .buttonStyle(.borderedProminent).tint(accent)
-                                }.padding(12)
-                            }
+                            if photoFullscreen{photoControlOverlay}
                         }
                         else if state.current?.kind == .music {
                             playingPanel(video:false)
@@ -3266,16 +3432,36 @@ struct PlayerView: View {
                     icon("forward.end.fill","Next",action:state.next)
                     icon(state.repeatMode == .one ? "repeat.1":"repeat",state.repeatMode.label,action:state.cycleRepeat).foregroundStyle(state.repeatMode == .off ? Color.secondary:accent)
                 }
-                HStack(spacing:6){
-                    Text(time(state.elapsed)).monospacedDigit()
-                    Slider(value:Binding(get:{min(state.elapsed,max(1,state.duration))},set:{state.seek($0)}),in:0...max(1,state.duration)).tint(accent).disabled(!state.canSeek)
-                    Text("-"+time(max(0,state.duration-state.elapsed))).monospacedDigit()
+                Group{
+                    if state.current?.kind == .photos{
+                        HStack(spacing:5){
+                            if let song=state.photoMusic{
+                                icon(state.photoMusicPlaying ? "pause.fill":"play.fill","Background music",action:state.togglePhotoMusic).frame(height:20)
+                                Text(state.songDisplay(song)).lineLimit(1)
+                                Slider(value:Binding(get:{min(state.photoMusicElapsed,max(1,state.photoMusicDuration))},set:{state.seekPhotoMusic($0)}),in:0...max(1,state.photoMusicDuration)).tint(accent).disabled(state.photoMusicDuration<=0)
+                            }else{Spacer(minLength:0)}
+                            Text(photoPositionLabel).monospacedDigit()
+                        }.frame(height:20)
+                    }else{
+                        HStack(spacing:6){
+                            Text(time(state.elapsed)).monospacedDigit()
+                            Slider(value:Binding(get:{min(state.elapsed,max(1,state.duration))},set:{state.seek($0)}),in:0...max(1,state.duration)).tint(accent).disabled(!state.canSeek)
+                            Text("-"+time(max(0,state.duration-state.elapsed))).monospacedDigit()
+                        }
+                    }
                 }.font(.caption2).foregroundStyle(.secondary).ompLayoutProbe("timeline")
             }.frame(maxWidth:.infinity)
             VStack(spacing:4){
                 HStack(spacing:2){
+                    if state.current?.kind == .photos{
+                        icon(state.slideshowRunning ? "stop.fill":"play.rectangle",state.slideshowRunning ? "Stop slideshow":"Slideshow",action:slideshowAction)
+                        photoMusicMenu
+                    }
                     Menu {
                         Button(I18n.text("Stop"),action:state.stop)
+                        if state.current?.kind == .photos{
+                            Button(I18n.text("Pair portrait photos")){slideshowPairPortraits.toggle()}
+                        }
                         Button(I18n.text("Lyrics")){showLyrics.toggle()}.disabled(state.current?.kind != .music)
                         Button(I18n.text("Subtitles")){showSubtitles=true}.disabled(state.current?.kind != .video)
                         Picker(I18n.text("Speed"),selection:$state.speed){ForEach([Float(0.5),0.75,1,1.25,1.5,2],id:\.self){Text(String(format:"%g×",$0)).tag($0)}}
@@ -3285,7 +3471,7 @@ struct PlayerView: View {
                     icon("arrow.up.left.and.arrow.down.right",isVideo ? "Video fullscreen":"Fullscreen"){if isVideo{toggleVideoFullscreen()}else if state.current?.kind == .photos{togglePhotoFullscreen()}else{NSApp.keyWindow?.toggleFullScreen(nil)}}
                 }
                 HStack(spacing:3){icon(state.volume==0 ? "speaker.slash":"speaker.wave.2","Mute"){state.volume=state.volume==0 ? 0.8:0};Slider(value:$state.volume,in:0...1).tint(accent)}
-            }.frame(width:128)
+            }.frame(width:state.current?.kind == .photos ? 205:128)
         }.padding(.horizontal,12).padding(.vertical,8).ompLayoutProbe("transportContent")
             .background(panel.opacity(0.87),in:RoundedRectangle(cornerRadius:14))
             .overlay(RoundedRectangle(cornerRadius:14).strokeBorder(Color.primary.opacity(0.075),lineWidth:1).allowsHitTesting(false)).padding(8)
@@ -3536,7 +3722,7 @@ struct PlayerView: View {
         .onChange(of:state.current?.id){id in if !isVideo && videoFullscreen{leaveVideoFullscreen()};if state.current?.kind != .photos && photoFullscreen{leavePhotoFullscreen()};if id != nil && !browsing{expandedPlayer=true}}
         .onReceive(NotificationCenter.default.publisher(for:NSWindow.didExitFullScreenNotification)){notification in
             if videoFullscreen{videoFullscreen=false;ownsVideoFullscreen=false}
-            if photoFullscreen,let window=notification.object as? NSWindow,window === photoFullscreenWindow{photoFullscreen=false;ownsPhotoWindowFullscreen=false;ownsSlideshowFullscreen=false;photoFullscreenWindow=nil;photoWindowSnapshot=nil;photoFullscreenRequest=UUID()}
+            if photoFullscreen,let window=notification.object as? NSWindow,window === photoFullscreenWindow{photoFullscreen=false;photoControlsVisible=false;photoControlsHover=false;NSCursor.setHiddenUntilMouseMoves(false);ownsPhotoWindowFullscreen=false;ownsSlideshowFullscreen=false;photoFullscreenWindow=nil;photoWindowSnapshot=nil;photoFullscreenRequest=UUID()}
         }
         .onChange(of:state.current == nil){empty in if !empty{expandedPlayer=true;section="queue";mediaFilter="all";folderFilter=""}}
         .task {
