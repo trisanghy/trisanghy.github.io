@@ -2354,11 +2354,14 @@ private struct OMPSwipePreview:View{
     let accent:Color
     let title:String
     let artist:String
+    var photoBackground:Color = .black
+    var photoInset:CGFloat = 0
+    var photoRadius:CGFloat = 0
     @OMPState private var image:NSImage?
     var body:some View{
         GeometryReader{geo in
             ZStack{
-                Color.black
+                if item.kind == .photos{photoBackground}else{Color.black}
                 if item.kind == .music{
                     VStack(spacing:12){
                         Group{
@@ -2369,7 +2372,10 @@ private struct OMPSwipePreview:View{
                         Text(artist).foregroundStyle(.secondary).lineLimit(1)
                     }.foregroundStyle(.white).padding(12)
                 }else if let image{
-                    Image(nsImage:image).resizable().scaledToFit().frame(maxWidth:.infinity,maxHeight:.infinity)
+                    Image(nsImage:image).resizable().scaledToFit()
+                        .clipShape(RoundedRectangle(cornerRadius:item.kind == .photos ? photoRadius:0))
+                        .frame(maxWidth:.infinity,maxHeight:.infinity)
+                        .padding(item.kind == .photos ? photoInset:0)
                 }else{
                     VStack(spacing:10){
                         Image(systemName:item.kind.icon).font(.system(size:42)).foregroundStyle(accent)
@@ -3520,7 +3526,7 @@ struct PlayerView: View {
                         .offset(x:swipeFraction*geo.size.width)
                         .allowsHitTesting(false).accessibilityHidden(true)
                 }else if let item=swipePreview,!reduceMotion{
-                    OMPSwipePreview(item:item,accent:accent,title:state.mediaDisplay(item),artist:state.songArtist(item))
+                    OMPSwipePreview(item:item,accent:accent,title:state.mediaDisplay(item),artist:state.songArtist(item),photoBackground:state.slideshowRunning ? slideshowBackground:(photoFullscreen ? .black:dark),photoInset:state.slideshowRunning || !photoFullscreen ? 12:0,photoRadius:state.slideshowRunning ? CGFloat(slideshowCornerRadius):0)
                         .id(item.id)
                         .frame(width:geo.size.width,height:geo.size.height)
                         .offset(x:(CGFloat(swipePreviewDirection)+swipeFraction)*geo.size.width)
