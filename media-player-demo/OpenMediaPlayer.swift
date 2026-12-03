@@ -3418,9 +3418,12 @@ struct PlayerView: View {
         return handleHorizontalMediaSwipe(event,width:width)
     }
     private func swipePage<Content:View>(@ViewBuilder content:()->Content)->some View{
-        GeometryReader{geo in
+        // Build the view value now, rather than capturing a non-escaping
+        // builder in GeometryReader's stored closure.
+        let page=content()
+        return GeometryReader{geo in
             ZStack{
-                content().frame(width:geo.size.width,height:geo.size.height)
+                page.frame(width:geo.size.width,height:geo.size.height)
                     .offset(x:swipeFraction*geo.size.width)
                 if let item=swipePreview,!reduceMotion{
                     OMPSwipePreview(item:item,accent:accent,title:state.mediaDisplay(item),artist:state.songArtist(item))
