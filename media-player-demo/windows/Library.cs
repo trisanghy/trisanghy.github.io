@@ -57,10 +57,18 @@ static class Library {
  public static (string Title,string? Year) TitleYear(Uri u){var s=Regex.Replace(Path.GetFileNameWithoutExtension(u.LocalPath).Replace('.',' ').Replace('_',' '),@"(?i)\b(480p|720p|1080p|2160p|4k|bluray|brrip|web[- ]?dl|webrip|x264|x265|hevc|h264|h265)\b.*$","").Trim();var m=Regex.Match(s,@"\b(19|20)\d{2}\b");return m.Success&&m.Index>0?(s[..m.Index].Trim(' ','(',')','[',']','-'),m.Value):(s,null);}
 }
 static class LyricsLookup {
- public static string Key(string s)=>Regex.Replace(Library.Normalized(s),@"[^\p{L}\p{N}]+"," ").Trim();
+ public static string Repair(string value){
+  var result=value;
+  for(int n=0;n<2;n++){
+   if(!new[]{"Ã","Ä","Â","á»","áº","â€","Æ"}.Any(result.Contains))break;
+   try{var bytes=new List<byte>();const string cp="€\u0081‚ƒ„…†‡ˆ‰Š‹Œ\u008dŽ\u008f\u0090‘’“”•–—˜™š›œ\u009džŸ";foreach(char ch in result){int i=cp.IndexOf(ch);if(i>=0)bytes.Add((byte)(128+i));else if(ch<=255)bytes.Add((byte)ch);else throw new FormatException();}var decoded=new System.Text.UTF8Encoding(false,true).GetString(bytes.ToArray());if(decoded==result)break;result=decoded;}catch{break;}
+  }
+  return result;
+ }
+ public static string Key(string s)=>Regex.Replace(Library.Normalized(Repair(s)),@"[^\p{L}\p{N}]+"," ").Trim();
  public static string Artist(string s)=>Regex.Replace(Key(s),@"\s+idol$","");
  public static string Clean(string s){
-  s=Regex.Replace(s,@"(?i)\.(mp3|flac|wav|m4a|aac|ogg|opus|wma|alac|ape)$","").Replace('_',' ').Replace('.',' ');
+  s=Regex.Replace(Repair(s),@"(?i)\.(mp3|flac|wav|m4a|aac|ogg|opus|wma|alac|ape)$","").Replace('_',' ').Replace('.',' ');
   s=Regex.Replace(s,@"^\s*\d{1,3}\s*[-._ ]+\s*","");
   s=Regex.Replace(s,@"(?i)[\(\[][^)\]]*(official|lyrics?|audio|video|mv|hq|hd|kbps|320k|128k)[^)\]]*[\)\]]"," ");
   s=Regex.Replace(s,@"(?i)\s*(?:[-|]\s*)?\b(official\s*(music\s*video|audio|video|mv)?|lyrics?|lyric\s*video|320\s*kbps|128\s*kbps|high\s*quality|full\s*hd)\b\s*$","");
@@ -105,7 +113,7 @@ static class LyricsLookup {
  }
 }
 sealed class Preferences {
- public string UiLanguage{get;set;}="en"; public string Theme{get;set;}="Graphite Purple"; public bool AutoRefresh{get;set;}=true; public Dictionary<string,double> Resume{get;set;}=new(); public List<Entry> History{get;set;}=new(); public bool DefaultPromptShown{get;set;} public List<string>? Folders{get;set;} public HashSet<string> Favorites{get;set;}=new();public bool Online{get;set;} public string Language{get;set;}="vi";
+ public string UiLanguage{get;set;}="en"; public string Theme{get;set;}="Graphite Purple"; public bool AutoRefresh{get;set;}=true; public Dictionary<string,double> Resume{get;set;}=new(); public List<Entry> History{get;set;}=new(); public bool DefaultPromptShown{get;set;} public List<string>? Folders{get;set;} public HashSet<string> Favorites{get;set;}=new();public bool QuickControls{get;set;} public Dictionary<string,string[]> MetadataOverrides{get;set;}=new(); public bool Online{get;set;} public string Language{get;set;}="vi";
  static string FileName=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"OpenMediaPlayer","settings.json");
  public static Preferences Load(){try{return JsonSerializer.Deserialize<Preferences>(File.ReadAllText(FileName))??new();}catch{return new();}}
  public void Save(){try{Directory.CreateDirectory(Path.GetDirectoryName(FileName)!);File.WriteAllText(FileName,JsonSerializer.Serialize(this));}catch{}}

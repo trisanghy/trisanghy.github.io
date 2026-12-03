@@ -17,6 +17,9 @@ import Foundation
     precondition(EnrichmentTools.lyricScore(titles:titles,artist:"Trung Quan Idol",duration:245,row:row) != nil)
     precondition(EnrichmentTools.lyricScore(titles:titles,artist:"Other Artist",duration:245,row:row) == nil)
     precondition(EnrichmentTools.lyricScore(titles:titles,artist:"Trung Quan Idol",duration:390,row:row) == nil)
-    print("Enrichment: 12 regression checks passed")
+    precondition(EnrichmentTools.repairMetadata("Chưa Bao Giờ")=="Chưa Bao Giờ")
+    let corrupt=String(data:Data("Đừng Buông Tay Anh".utf8),encoding:.windowsCP1252)
+    if let corrupt {precondition(EnrichmentTools.repairMetadata(corrupt)=="Đừng Buông Tay Anh")}
+    print("Enrichment: regression checks passed")
  }
 }
