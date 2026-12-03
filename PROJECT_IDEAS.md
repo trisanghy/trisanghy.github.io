@@ -15,3 +15,10 @@
 - Startup scan: first launch automatically indexes standard Movies, Music, Pictures, Downloads folders; future launches rescan saved paths. Explicit opt-out is retained across restarts; no whole-disk scan. Fix Swift compiler whitespace error in folder picker.
 
 - Preview 0.4: embedded/local cover artwork, online MusicBrainz/CAA and TMDB poster lookup (opt-in and TMDB token); local LRC and LRCLIB timed/plain lyrics with playback sync and offset; matching local subtitle files, OpenSubtitles language/version search and selected download, VLC subtitle attachment. Session-only credentials, no embedded key; real provider tests need credentials. TMDB attribution/license review before release. Added timing/title regression tests.
+
+## Bất biến đồng bộ Open Media Player (03/12/2026)
+- macOS ARM64 SwiftUI + VLCKit và Windows x64 WPF + LibVLCSharp cùng phát triển trên nhánh experiment/open-media-player-demo.
+- Mỗi thay đổi tính năng, UI hoặc sửa lỗi phải cập nhật/đối chiếu cả hai nền tảng trong cùng vòng. Không tuyên bố đồng bộ nếu một bên chưa triển khai hoặc chưa kiểm thử.
+- Cùng version và contract hành vi. CI bắt buộc build/test cả macOS và Windows; ghi rõ kết quả riêng, lưu ảnh thực tế nếu có. Không phát hành Stable/Latest nếu chưa có lệnh riêng.
+- Windows self-contained, không yêu cầu người dùng cài .NET hoặc VLC riêng; không phân phối binary VLC trước khi audit giấy phép.
+- Bản Windows 0.4 mới: local library, M3U/HLS, stream, favorites, photos, lyrics, artwork, subtitle selector. Các khác biệt (tự tìm phụ đề nền, poster UI, format ảnh tùy codec, HTTP playlist, native screenshot) cần khép trước khi xác nhận parity.

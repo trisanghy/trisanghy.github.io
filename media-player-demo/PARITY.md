@@ -1,0 +1,13 @@
+# Cross-platform parity gate
+| Feature | macOS | Windows |
+|---|---|---|
+| Native VLC backend | implemented; playback smoke pending | implemented; build/smoke pending |
+| Startup scan, selected folders, opt-out | implemented | implemented |
+| M3U local, HLS, direct stream | implemented | implemented |
+| Remote playlist | HTTP/HTTPS | HTTPS only — gap |
+| Video/music/photo library, favorites, shuffle/repeat | implemented | implemented |
+| Local/embedded album art, LRCLIB, timed lyrics | implemented | implemented |
+| TMDB poster | implemented | fetch implemented; poster presentation gap |
+| OpenSubtitles languages and versions | implemented; credentials required | implemented manual search; auto-search gap |
+| Screenshot of real app | CI attempt | pending |
+Do not count implementation as verified parity. Each change must update both platform sources or document explicit platform-specific reason and tests; both jobs must pass before claiming cross-platform completion. Experimental only.
