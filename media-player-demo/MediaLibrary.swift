@@ -146,6 +146,23 @@ struct OMPHorizontalSwipe{
         return x<0 ? 1:-1
     }
     var consumesHorizontal:Bool{axis==1 || fired}
+    mutating func drag(dx:Double,dy:Double){
+        guard dx.isFinite,dy.isFinite else{return}
+        x+=dx;y+=dy
+        if axis==0{
+            if abs(x)>=10 && abs(x)>abs(y)*1.5{axis=1}
+            else if abs(y)>=10 && abs(y)>abs(x)*1.5{axis=2}
+        }
+    }
+    func progress(width:Double,hasNeighbor:Bool)->Double{
+        guard axis==1,width.isFinite,width>0 else{return 0}
+        let fraction=max(-1,min(1,x/width))
+        return hasNeighbor ? fraction:fraction*0.16
+    }
+    func releaseDirection(width:Double)->Int{
+        guard axis==1,width.isFinite,width>0,abs(x)>=max(55,min(145,width*0.22)) else{return 0}
+        return x<0 ? 1:-1
+    }
 }
 struct OMPViewportTransform:Equatable{
     var zoom=1.0

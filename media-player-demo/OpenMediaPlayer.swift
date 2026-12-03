@@ -2235,6 +2235,46 @@ final class PlayerState: ObservableObject {
         let candidates=(library+items).filter{$0.kind==item.kind && isVisibleInLibrary($0) && seen.insert($0.id).inserted}
         return candidates.contains(where:{$0.id==item.id}) ? candidates : [item]+candidates
     }
+    // Resolve the actual neighbor once per direction, including shuffle history.
+    func swipeNeighbor(_ direction:Int)->MediaEntry?{
+        guard let current else{return nil}
+        if slideshowRunning,!slideshowRows.isEmpty{
+            let n=slideshowRows.count
+            var i=direction<0 ? (slideshowFrameStarts.last ?? slideshowIndex-1):slideshowIndex+slideshowFrameSpan
+            if i<0 || i>=n{guard slideshowLoop else{return nil};i=i<0 ? n-1:0}
+            return slideshowRows[i].id==current.id ? nil:slideshowRows[i]
+        }
+        let list=navigationList(current)
+        if shuffle{
+            if direction<0,let prior=playedBack.last{return prior.id==current.id ? nil:prior}
+            if direction>0{
+                let forward=playedForward.last
+                let item=(mixedPlaylist || forward?.kind==current.kind ? forward:nil) ?? LibraryTools.shuffleCandidates(list,current:current,mixed:mixedPlaylist).randomElement()
+                return item?.id==current.id ? nil:item
+            }
+        }
+        guard let index=list.firstIndex(where:{$0.id==current.id}) else{return nil}
+        let i=index+direction
+        if list.indices.contains(i){return list[i]}
+        if repeatMode == .all,list.count>1{return direction<0 ? list.last:list.first}
+        return nil
+    }
+    func pauseSlideshowForSwipe(){if slideshowRunning{slideshowTimer?.invalidate();slideshowTimer=nil}}
+    func resumeSlideshowAfterSwipe(){if slideshowRunning{armSlideshow()}}
+    func commitMediaSwipe(_ item:MediaEntry,direction:Int){
+        guard let current,item.id != current.id,isVisibleInLibrary(item) else{resumeSlideshowAfterSwipe();return}
+        if slideshowRunning{stepSlideshow(direction);return}
+        if shuffle{
+            if direction>0{
+                if playedForward.last?.id==item.id{_ = playedForward.popLast()}
+                else{playedForward.removeAll()}
+                playedBack.append(current)
+            }else if playedBack.last?.id==item.id{
+                _ = playedBack.popLast();playedForward.append(current)
+            }
+        }
+        enqueue([item]);load(item)
+    }
     func next(){if slideshowRunning{stepSlideshow(1)}else{next(automatic:false)}}
     private func next(automatic:Bool) {
         guard let current else{if let first=explicitPlaybackList ? playbackList.first(where:isVisibleInLibrary):(playbackList.first(where:isVisibleInLibrary) ?? items.first(where:isVisibleInLibrary)){transitionTrack(first)};return}
@@ -2309,6 +2349,48 @@ final class PlayerSystemControls: NSObject {
 }
 // The monitor observes only events inside the media viewport, without
 // installing a hit-testing overlay over the native VLC view or the controls.
+private struct OMPSwipePreview:View{
+    let item:MediaEntry
+    let accent:Color
+    let title:String
+    let artist:String
+    @OMPState private var image:NSImage?
+    var body:some View{
+        GeometryReader{geo in
+            ZStack{
+                Color.black
+                if item.kind == .music{
+                    VStack(spacing:12){
+                        Group{
+                            if let image{Image(nsImage:image).resizable().scaledToFit()}
+                            else{OMPMediaThumbnail(item:item,accent:accent,online:false)}
+                        }.frame(width:min(geo.size.width*0.62,geo.size.height*0.57),height:min(geo.size.width*0.62,geo.size.height*0.57)).clipShape(RoundedRectangle(cornerRadius:14))
+                        Text(title).font(.title2.bold()).lineLimit(2)
+                        Text(artist).foregroundStyle(.secondary).lineLimit(1)
+                    }.foregroundStyle(.white).padding(12)
+                }else if let image{
+                    Image(nsImage:image).resizable().scaledToFit().frame(maxWidth:.infinity,maxHeight:.infinity)
+                }else{
+                    VStack(spacing:10){
+                        Image(systemName:item.kind.icon).font(.system(size:42)).foregroundStyle(accent)
+                        Text(title).font(.headline).lineLimit(2)
+                    }.foregroundStyle(.white)
+                }
+            }
+        }.task(id:item.id){
+            image=OMPMediaThumbnail.cached(item.id)
+            if item.kind == .photos,item.url.isFileURL{
+                let url=item.url
+                let decoded=await Task.detached(priority:.userInitiated){()->CGImage? in
+                    guard let source=CGImageSourceCreateWithURL(url as CFURL,nil) else{return nil}
+                    let options:[CFString:Any]=[kCGImageSourceCreateThumbnailFromImageAlways:true,kCGImageSourceCreateThumbnailWithTransform:true,kCGImageSourceThumbnailMaxPixelSize:1600,kCGImageSourceShouldCacheImmediately:true]
+                    return CGImageSourceCreateThumbnailAtIndex(source,0,options as CFDictionary)
+                }.value
+                if !Task.isCancelled,let decoded{image=NSImage(cgImage:decoded,size:.zero)}
+            }
+        }
+    }
+}
 private struct OMPViewportGestureProbe:NSViewRepresentable{
     let enabled:Bool
     let handle:(NSEvent,CGSize,CGPoint)->Bool
@@ -3246,39 +3328,109 @@ struct PlayerView: View {
         var tracker=OMPHorizontalSwipe()
         var active=false
         var blockedByPan=false
+        var direction=0
+        var target:MediaEntry?
+        var origin:String?
+        var settling=false
+        var token=UUID()
+        var suppressMomentum=false
     }
     @OMPState private var swipeSession=SwipeSession()
+    @OMPState private var swipeFraction:CGFloat=0
+    @OMPState private var swipePreview:MediaEntry?
+    @OMPState private var swipePreviewDirection=0
     @OMPState private var mediaViewport=OMPViewportTransform()
     @AppStorage("media.trackpadGestures") private var trackpadGestures=true
     @AppStorage("media.horizontalMediaSwipe") private var horizontalMediaSwipe=true
-    private func handleHorizontalMediaSwipe(_ event:NSEvent,pan:Bool=false)->Bool{
+    private func clearSwipeVisuals(){
+        var tx=Transaction();tx.disablesAnimations=true
+        withTransaction(tx){swipeFraction=0;swipePreview=nil;swipePreviewDirection=0}
+    }
+    private func cancelMediaSwipe(){
+        let session=swipeSession
+        session.token=UUID();session.active=false;session.settling=false;session.target=nil
+        clearSwipeVisuals();state.resumeSlideshowAfterSwipe()
+    }
+    private func finishMediaSwipe(commit:Bool){
+        let session=swipeSession
+        guard !session.settling else{return}
+        let target=commit ? session.target:nil
+        let direction=session.direction
+        session.active=false;session.settling=true
+        let token=UUID();session.token=token
+        let duration=reduceMotion ? 0.0:0.24
+        let end:CGFloat=target != nil ? CGFloat(-direction):0
+        if reduceMotion{swipeFraction=end}
+        else{withAnimation(.timingCurve(0.20,0.78,0.22,1,duration:duration)){swipeFraction=end}}
+        let settle={
+            guard session.token==token else{return}
+            var tx=Transaction();tx.disablesAnimations=true
+            withTransaction(tx){
+                if let target,state.current?.id==session.origin{state.commitMediaSwipe(target,direction:direction)}
+                else{state.resumeSlideshowAfterSwipe()}
+                swipeFraction=0;swipePreview=nil;swipePreviewDirection=0
+            }
+            session.settling=false;session.target=nil
+        }
+        if duration==0{settle()}
+        else{DispatchQueue.main.asyncAfter(deadline:.now()+duration,execute:settle)}
+    }
+    private func handleHorizontalMediaSwipe(_ event:NSEvent,width:CGFloat,pan:Bool=false)->Bool{
         guard event.type == .scrollWheel,event.hasPreciseScrollingDeltas else{return false}
         let session=swipeSession
-        // Momentum continues after the user's fingers leave the pad, and may
-        // arrive after the next item or viewport has already been displayed.
-        if !event.momentumPhase.isEmpty{return session.tracker.consumesHorizontal}
+        if !event.momentumPhase.isEmpty{return session.suppressMomentum}
+        if session.settling{return true}
         if event.phase.contains(.began) || event.phase.contains(.mayBegin){
             session.tracker.reset();session.active=true;session.blockedByPan=pan
+            session.direction=0;session.target=nil;session.origin=state.current?.id;session.suppressMomentum=false
+            clearSwipeVisuals()
         }
         if event.phase.contains(.cancelled) || event.phase.contains(.ended){
-            session.active=false
-            return session.tracker.consumesHorizontal
+            let consumed=session.tracker.consumesHorizontal
+            if consumed{
+                session.suppressMomentum=true
+                let direction=session.tracker.releaseDirection(width:Double(width))
+                finishMediaSwipe(commit:!event.phase.contains(.cancelled) && direction != 0 && direction==session.direction && session.target != nil)
+            }else{session.active=false}
+            return consumed
         }
         if pan{session.blockedByPan=true;return false}
         guard horizontalMediaSwipe,session.active,!session.blockedByPan,
               event.phase.contains(.changed) || event.phase.contains(.began) else{return false}
-        // Use physical swipe direction regardless of the natural-scroll preference.
         let sign=event.isDirectionInvertedFromDevice ? 1.0:-1.0
-        let direction=session.tracker.move(dx:Double(event.scrollingDeltaX)*sign,dy:Double(event.scrollingDeltaY)*sign)
-        if direction != 0{
-            if direction>0{state.next()}else{state.previous()}
-            wakeFullscreen();wakePhotoControls()
+        session.tracker.drag(dx:Double(event.scrollingDeltaX)*sign,dy:Double(event.scrollingDeltaY)*sign)
+        guard session.tracker.consumesHorizontal else{return false}
+        if !session.suppressMomentum{state.pauseSlideshowForSwipe();session.suppressMomentum=true}
+        let direction=session.tracker.x<0 ? 1:-1
+        if direction != session.direction{
+            session.direction=direction;session.target=state.swipeNeighbor(direction)
+            swipePreview=session.target;swipePreviewDirection=direction
         }
-        return session.tracker.consumesHorizontal
+        if !reduceMotion{
+            var tx=Transaction();tx.disablesAnimations=true
+            withTransaction(tx){swipeFraction=CGFloat(session.tracker.progress(width:Double(width),hasNeighbor:session.target != nil))}
+        }
+        wakeFullscreen();wakePhotoControls()
+        return true
     }
-    private func handleMusicSwipe(_ event:NSEvent)->Bool{
+    private func handleMusicSwipe(_ event:NSEvent,width:CGFloat)->Bool{
         guard trackpadGestures,!browsing,!viewportModalOpen,!showingTrackList,state.current?.kind == .music else{return false}
-        return handleHorizontalMediaSwipe(event)
+        return handleHorizontalMediaSwipe(event,width:width)
+    }
+    private func swipePage<Content:View>(@ViewBuilder content:()->Content)->some View{
+        GeometryReader{geo in
+            ZStack{
+                content().frame(width:geo.size.width,height:geo.size.height)
+                    .offset(x:swipeFraction*geo.size.width)
+                if let item=swipePreview,!reduceMotion{
+                    OMPSwipePreview(item:item,accent:accent,title:state.mediaDisplay(item),artist:state.songArtist(item))
+                        .id(item.id)
+                        .frame(width:geo.size.width,height:geo.size.height)
+                        .offset(x:(CGFloat(swipePreviewDirection)+swipeFraction)*geo.size.width)
+                        .allowsHitTesting(false).accessibilityHidden(true)
+                }
+            }.frame(width:geo.size.width,height:geo.size.height).clipped()
+        }
     }
     private var viewportModalOpen:Bool{
         showCastPicker || showVideoSizing || showTransportCC || showTransportOptions || showSlideshow || showPhotoMusicPicker || showSavedFilePicker || showMetadata || showSubtitles || showFolders || showURL || showStreamSources || showListEditor
@@ -3299,8 +3451,8 @@ struct PlayerView: View {
             if next.zoom>1{next.zoom=1;next.x=0;next.y=0}
             else{next.magnify(1,anchorX:Double(anchor.x),anchorY:Double(anchor.y))}
         case .scrollWheel:
-            if next.zoom<=1{return handleHorizontalMediaSwipe(event)}
-            if handleHorizontalMediaSwipe(event,pan:true){return true}
+            if next.zoom<=1{return handleHorizontalMediaSwipe(event,width:size.width)}
+            if handleHorizontalMediaSwipe(event,width:size.width,pan:true){return true}
             guard event.hasPreciseScrollingDeltas else{return false}
             next.pan(Double(event.scrollingDeltaX),Double(event.scrollingDeltaY))
         default:return false
@@ -3320,8 +3472,10 @@ struct PlayerView: View {
     private var videoPanel:some View{
         ZStack(alignment:.bottom){
             VStack(spacing:0){
-                NativeVideo(state:state,sizingMode:videoSizing,viewport:mediaViewport)
-                    .frame(maxWidth:.infinity,maxHeight:.infinity).background(.black).clipped()
+                swipePage{
+                    NativeVideo(state:state,sizingMode:videoSizing,viewport:mediaViewport)
+                        .frame(maxWidth:.infinity,maxHeight:.infinity).background(.black).clipped()
+                }
                     .background(OMPViewportGestureProbe(enabled:trackpadGestures && !pipActive && !state.casting,handle:{event,size,anchor in
                         handleViewportGesture(event,size:size,anchor:anchor,photo:false)
                     }).allowsHitTesting(false))
@@ -3584,7 +3738,7 @@ struct PlayerView: View {
         "flip-horizontal":"Horizontal flip","flip-vertical":"Vertical flip","blur":"Blur transition","random":"Random transitions"
     ]}
     private var photoTransition:AnyTransition{
-        guard state.slideshowRunning,!reduceMotion else{return .identity}
+        guard state.slideshowRunning,!reduceMotion,!swipeSession.settling else{return .identity}
         switch state.slideshowCurrentEffect{
         case "none":return .identity
         case "slide-left":return .asymmetric(insertion:.move(edge:.trailing).combined(with:.opacity),removal:.move(edge:.leading).combined(with:.opacity))
@@ -3600,7 +3754,7 @@ struct PlayerView: View {
         }
     }
     private var photoAnimation:Animation?{
-        guard state.slideshowRunning,!reduceMotion,state.slideshowCurrentEffect != "none" else{return nil}
+        guard state.slideshowRunning,!reduceMotion,!swipeSession.settling,state.slideshowCurrentEffect != "none" else{return nil}
         return .easeInOut(duration:LibraryTools.slideshowTransitionDuration(slideshowEffectDuration,interval:slideshowSeconds))
     }
     private var slideshowStartupOptions:some View{
@@ -4317,6 +4471,7 @@ struct PlayerView: View {
             let showCard=showLyrics && !video
             HStack(spacing:16){
                 ZStack{
+                swipePage{
                 VStack(spacing:compact ? 6:12){
                     if video {
                         NativeVideo(state:state).background(.black).clipShape(RoundedRectangle(cornerRadius:14)).frame(maxWidth:.infinity,maxHeight:.infinity)
@@ -4327,10 +4482,11 @@ struct PlayerView: View {
                     Text(state.artist.isEmpty ? " ":state.artist).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                     if video {HStack{Button(I18n.text("Subtitles")){showSubtitles=true};Button(I18n.text("Import subtitles"),action:pickSubtitleFile)}}else{trackActions}
                 }.frame(maxWidth:.infinity,maxHeight:.infinity)
+                }
                     .modifier(OMPMusicFlip(angle:showingTrackList && !video ? 180:0,enabled:!reduceMotion && !video,front:true))
                     .allowsHitTesting(!showingTrackList || video)
-                    .background(OMPViewportGestureProbe(enabled:trackpadGestures && horizontalMediaSwipe && !video && !showingTrackList,handle:{event,_,_ in
-                        handleMusicSwipe(event)
+                    .background(OMPViewportGestureProbe(enabled:trackpadGestures && horizontalMediaSwipe && !video && !showingTrackList,handle:{event,size,_ in
+                        handleMusicSwipe(event,width:size.width)
                     }).allowsHitTesting(false))
                     if !video{
                         trackListPanel
@@ -4699,6 +4855,7 @@ struct PlayerView: View {
                         if let photo=state.photo {
                             if state.slideshowRunning{slideshowBackground}
                             else if photoFullscreen{Color.black}
+                            swipePage{
                             GeometryReader{viewportGeometry in
                             ZStack{
                                 Group{
@@ -4721,6 +4878,7 @@ struct PlayerView: View {
                             .offset(x:CGFloat(mediaViewport.x),y:CGFloat(mediaViewport.y))
                             .animation(photoAnimation,value:state.current?.id)
                             }.clipped()
+                            }
                             .background(OMPViewportGestureProbe(enabled:trackpadGestures,handle:{event,size,anchor in
                                 handleViewportGesture(event,size:size,anchor:anchor,photo:true)
                             }).allowsHitTesting(false))
@@ -5268,7 +5426,9 @@ struct PlayerView: View {
         .onChange(of:query){_ in clearMediaSelection()}
         .onChange(of:state.scanning){scanning in if !scanning{fileFacts.sizes.removeAll();fileFacts.dates.removeAll();fileFacts.visibleKey=""}}
         .onChange(of:state.onlineMetadata){enabled in if enabled{state.scheduleLibraryMetadata()}}
-        .onChange(of:state.current?.id){id in resetMediaViewport();if !isVideo && pipActive{pipController.close()};if !isVideo && videoFullscreen{leaveVideoFullscreen()};if state.current?.kind != .photos && photoFullscreen{leavePhotoFullscreen()};if id != nil && !browsing{expandedPlayer=true}}
+        .onChange(of:horizontalMediaSwipe){enabled in if !enabled{cancelMediaSwipe()}}
+        .onChange(of:trackpadGestures){enabled in if !enabled{cancelMediaSwipe()}}
+        .onChange(of:state.current?.id){id in if swipeSession.active && !swipeSession.settling{cancelMediaSwipe()};resetMediaViewport();if !isVideo && pipActive{pipController.close()};if !isVideo && videoFullscreen{leaveVideoFullscreen()};if state.current?.kind != .photos && photoFullscreen{leavePhotoFullscreen()};if id != nil && !browsing{expandedPlayer=true}}
         .onReceive(NotificationCenter.default.publisher(for:NSWindow.didExitFullScreenNotification)){notification in
             if videoFullscreen,let window=notification.object as? NSWindow,window === videoFullscreenWindow{
                 videoFullscreen=false;ownsVideoFullscreen=false;videoFullscreenFallback=false;videoFullscreenWindow=nil;videoFullscreenSnapshot=nil;videoFullscreenRequest=UUID();showVideoSizing=false
