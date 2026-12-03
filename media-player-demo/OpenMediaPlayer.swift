@@ -886,7 +886,7 @@ struct PlayerView: View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 ZStack { RoundedRectangle(cornerRadius: 12).fill(LinearGradient(colors:[.cyan,accent],startPoint:.topLeading,endPoint:.bottomTrailing)); Image(systemName:"play.fill").font(.title3).foregroundStyle(.white) }.frame(width: 38,height: 38)
-                VStack(alignment:.leading,spacing:3) { Text("Open Media Player").font(.system(size:17,weight:.semibold)); Text(I18n.text("LIBVLC PREVIEW")+"  ·  0.7").font(.system(size:9,weight:.semibold)).tracking(1.8).foregroundStyle(.secondary) }
+                VStack(alignment:.leading,spacing:3) { Text("Open Media Player").font(.system(size:17,weight:.semibold)); Text(I18n.text("LIBVLC PREVIEW")+"  ·  "+(Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "?")+"  ·  "+String((Bundle.main.object(forInfoDictionaryKey:"OMPSourceSHA") as? String ?? "unknown").prefix(8))).font(.system(size:9,weight:.semibold)).tracking(1.8).foregroundStyle(.secondary) }
                 Spacer()
                 Picker(I18n.text("Interface language"),selection:$uiLanguage) {
                     ForEach(I18n.catalog.enabled,id:\.self) { code in Text(I18n.catalog.languages[code] ?? code).tag(code) }

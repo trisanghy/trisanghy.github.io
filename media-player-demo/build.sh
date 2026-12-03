@@ -34,15 +34,19 @@ cp localization/catalog.json "$APP/Contents/Resources/catalog.json"
 cp dist/VLCKIT-ARCHIVE-SHA256.txt "$APP/Contents/Resources/"
 otool -L "$APP/Contents/MacOS/OpenMediaPlayer" | grep VLCKit
 codesign --force --deep --sign - "$APP/Contents/Frameworks/VLCKit.framework"
-cat > "$APP/Contents/Info.plist" <<'PLIST'
+SOURCE_SHA="${GITHUB_SHA:-$(git rev-parse HEAD)}"
+[[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+BUILD_VERSION="8.${GITHUB_RUN_NUMBER:-1}.${GITHUB_RUN_ATTEMPT:-1}"
+cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>CFBundleName</key><string>Open Media Player</string>
 <key>CFBundleExecutable</key><string>OpenMediaPlayer</string>
 <key>CFBundleIdentifier</key><string>org.openprojects.mediaplayer.preview</string>
-<key>CFBundleVersion</key><string>7</string>
-<key>CFBundleShortVersionString</key><string>0.7.0</string>
+<key>CFBundleVersion</key><string>$BUILD_VERSION</string>
+<key>CFBundleShortVersionString</key><string>0.8.0</string>
+<key>OMPSourceSHA</key><string>$SOURCE_SHA</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>NSHighResolutionCapable</key><true/>

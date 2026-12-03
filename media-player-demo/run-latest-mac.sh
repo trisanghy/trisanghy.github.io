@@ -11,18 +11,14 @@ trap 'rm -rf "$d"' EXIT
 local_test=false
 local_base="https://raw.githubusercontent.com/trisanghy/trisanghy.github.io/experiment/open-media-player-demo/media-player-demo/previews-local"
 if [[ "$mode" == try ]]; then
-  if ! curl -fsSL --retry 2 "$local_base/mac-local-current.txt" -o "$d/current" 2>/dev/null; then
-    # Known archived 0.7 local-test package; never fall back to the 0.1 demo.
-    sha=d764f549655b99cb4d356d1c695a4da1557a318d
-    version=0.7.0
-    curl -fsSL --retry 3 "$local_base/$sha/APP-SHA256.txt" -o "$d/apphash"
-    curl -fsSL --retry 3 "$local_base/$sha/VLCKIT-ARCHIVE-SHA256.txt" -o "$d/vlchash"
-    printf '%s\n%s\n%s\n%s\n' "$sha" "$version" "$(cat "$d/apphash")" "$(cat "$d/vlchash")" > "$d/current"
+  if ! curl -fsSL --retry 3 -H 'Cache-Control: no-cache' "$local_base/mac-local-current.txt?ts=$(date +%s)" -o "$d/current"; then
+    echo "Latest local-test manifest unavailable; refusing to launch an old build." >&2
+    exit 1
   fi
   base="$local_base"
   local_test=true
 else
-  if ! curl -fsSL --retry 2 "$base/mac-current.txt" -o "$d/current" 2>/dev/null; then
+  if ! curl -fsSL --retry 3 -H 'Cache-Control: no-cache' "$base/mac-current.txt?ts=$(date +%s)" -o "$d/current" 2>/dev/null; then
     echo "No verified libVLC macOS preview yet. Use try for the unverified local-test build." >&2
     exit 1
   fi
@@ -30,6 +26,10 @@ fi
 { read -r sha; read -r version; read -r apphash; read -r vlchash; } < "$d/current"
 [[ "$sha" =~ ^[0-9a-f]{40}$ && "$apphash" =~ ^[0-9a-f]{64}$ && "$vlchash" =~ ^[0-9a-f]{64}$ && "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid preview manifest"; exit 1; }
 [[ "$version" != 0.1.0 ]] || { echo "Old AVFoundation build rejected"; exit 1; }
+if [[ "$local_test" == true && "$version" == 0.7.* ]]; then
+  echo "Latest published local-test build is still $version ($sha). The 0.8 preview has not been archived yet; refusing to launch 0.7." >&2
+  exit 1
+fi
 if [[ "$local_test" == true ]]; then
   curl -fsSL --retry 3 "$base/$sha/source-sha.txt" -o "$d/source-sha"
   test "$(cat "$d/source-sha")" = "$sha"
@@ -45,6 +45,9 @@ printf '%s  %s\n' "$vlchash" "$d/vlc.tar.xz" | shasum -a 256 -c -
 ditto -x -k "$d/app.zip" "$d"
 app="$d/Open Media Player.app"
 test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist")" = "$version"
+if [[ "$version" != 0.7.* ]]; then
+  test "$(/usr/libexec/PlistBuddy -c 'Print OMPSourceSHA' "$app/Contents/Info.plist")" = "$sha"
+fi
 mkdir -p "$d/vlc" "$app/Contents/Frameworks"
 tar -xf "$d/vlc.tar.xz" -C "$d/vlc"
 framework="$(find "$d/vlc" -type d -name VLCKit.framework -print -quit)"
@@ -63,5 +66,6 @@ if [[ "$mode" == install ]]; then
   ditto "$app" "$dest"
   open "$dest"
 else
+  echo "Launching version $version, source $sha; temporary files will be removed on exit."
   open -n -W "$app"
 fi
