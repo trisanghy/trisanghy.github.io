@@ -4497,6 +4497,30 @@ struct PlayerView: View {
     @OMPState private var musicLyricsHover=false
     @OMPState private var musicControlsIdle=OMPFullscreenIdle()
     private var contentFullscreen:Bool{videoFullscreen || photoFullscreen || musicFullscreen}
+    @OMPState private var nativeWindowFullscreen=false
+    @OMPState private var fullscreenToggleTime=Date.distantPast
+    private var anyFullscreen:Bool{contentFullscreen || nativeWindowFullscreen}
+    // One entry point for the transport button and the F key. Library pages
+    // retain their layout; the dedicated player modes retain their overlays.
+    private func toggleFullscreen(){
+        guard Date().timeIntervalSince(fullscreenToggleTime)>0.45 else{return}
+        let candidate=playerHostWindow ?? NSApp.mainWindow ?? NSApp.keyWindow
+        guard let window=candidate?.sheetParent ?? candidate,window.attachedSheet==nil else{return}
+        fullscreenToggleTime=Date()
+        if musicFullscreen{leaveMusicFullscreen();return}
+        if videoFullscreen{leaveVideoFullscreen();return}
+        if photoFullscreen{leavePhotoFullscreen();return}
+        if window.styleMask.contains(.fullScreen){window.toggleFullScreen(nil);return}
+        if !browsing{
+            if isVideo{toggleVideoFullscreen();return}
+            if state.current?.kind == .photos{togglePhotoFullscreen();return}
+            if state.current?.kind == .music{toggleMusicFullscreen();return}
+        }
+        window.collectionBehavior.remove(.fullScreenAuxiliary)
+        window.collectionBehavior.insert(.fullScreenPrimary)
+        window.level = .normal
+        window.toggleFullScreen(nil)
+    }
     private func wakeMusicControls(){
         guard musicFullscreen else{return}
         musicControlsIdle.last=ProcessInfo.processInfo.systemUptime
@@ -4919,9 +4943,9 @@ struct PlayerView: View {
             }
         }
         switch event.keyCode {
-        case 53: if musicFullscreen{leaveMusicFullscreen();return true};if photoFullscreen{if state.slideshowRunning{state.stopSlideshow()};leavePhotoFullscreen();return true};if state.slideshowRunning{state.stopSlideshow();return true};if videoFullscreen{leaveVideoFullscreen();return true};return false
+        case 53: if musicFullscreen{leaveMusicFullscreen();return true};if photoFullscreen{if state.slideshowRunning{state.stopSlideshow()};leavePhotoFullscreen();return true};if state.slideshowRunning{state.stopSlideshow();return true};if videoFullscreen{leaveVideoFullscreen();return true};if nativeWindowFullscreen || playerHostWindow?.styleMask.contains(.fullScreen) == true{toggleFullscreen();return true};return false
         case 29,82: if !browsing && (isVideo || state.current?.kind == .photos){resetMediaViewport();return true};return false
-        case 3: if !event.isARepeat{if isVideo{toggleVideoFullscreen();return true};if state.current?.kind == .photos{togglePhotoFullscreen();return true};if state.current?.kind == .music{toggleMusicFullscreen();return true}};return false
+        case 3: if !event.isARepeat{toggleFullscreen()};return true
         case 49: if !event.isARepeat{if state.current?.kind == .photos{slideshowAction()}else{state.toggle()}};return true
         case 36,76: if !event.isARepeat{if photoFullscreen{slideshowAction()}else if videoFullscreen || musicFullscreen{state.toggle()}else{playSelected()}};return true
         case 125: if videoFullscreen || musicFullscreen{state.volume=max(0,state.volume-0.05)}else{moveItem(1)};return true
@@ -5681,7 +5705,7 @@ struct PlayerView: View {
                             }.padding(12).frame(width:260)
                         }
                     if state.current != nil && !musicFullscreen{transportIcon(expandedPlayer ? "rectangle.split.1x2":"rectangle",expandedPlayer ? "Show media list":"Expand player"){expandedPlayer.toggle()}}
-                    transportIcon(musicFullscreen ? "arrow.down.right.and.arrow.up.left":"arrow.up.left.and.arrow.down.right",musicFullscreen ? "Exit fullscreen":isVideo ? "Video fullscreen":"Fullscreen"){if isVideo{toggleVideoFullscreen()}else if state.current?.kind == .photos{togglePhotoFullscreen()}else if state.current?.kind == .music{toggleMusicFullscreen()}else{NSApp.keyWindow?.toggleFullScreen(nil)}}
+                    transportIcon(anyFullscreen ? "arrow.down.right.and.arrow.up.left":"arrow.up.left.and.arrow.down.right",anyFullscreen ? "Exit fullscreen":"Fullscreen",action:toggleFullscreen)
                 }
                 HStack(spacing:3){transportIcon(state.volume==0 ? "speaker.slash":"speaker.wave.2","Mute"){state.volume=state.volume==0 ? 0.8:0};Slider(value:$state.volume,in:0...1).tint(accent)}
             }.frame(width:state.current?.kind == .photos ? 267:(isVideo ? 288:174))
@@ -6088,10 +6112,13 @@ struct PlayerView: View {
         }
         .background(OMPLayoutTestWindow().allowsHitTesting(false))
         .background(OMPPhotoWindowReader{window in
-            if playerHostWindow !== window{playerHostWindow=window;applyAlwaysOnTop(window)}
+            if playerHostWindow !== window{playerHostWindow=window;nativeWindowFullscreen=window.styleMask.contains(.fullScreen);applyAlwaysOnTop(window)}
         }.allowsHitTesting(false))
         .onChange(of:alwaysOnTop){_ in applyAlwaysOnTop()}
-        .onReceive(NotificationCenter.default.publisher(for:NSWindow.didEnterFullScreenNotification)){_ in refreshNotchInset()}
+        .onReceive(NotificationCenter.default.publisher(for:NSWindow.didEnterFullScreenNotification)){note in
+            if let window=note.object as? NSWindow,window === playerHostWindow{nativeWindowFullscreen=true}
+            refreshNotchInset()
+        }
         .onReceive(NotificationCenter.default.publisher(for:NSWindow.didChangeScreenNotification)){_ in refreshNotchInset()}
         .onReceive(NotificationCenter.default.publisher(for:NSWindow.didResizeNotification)){note in
             if let window=note.object as? NSWindow,window === playerHostWindow,(videoFullscreen || musicFullscreen){refreshNotchInset()}
@@ -6130,7 +6157,7 @@ struct PlayerView: View {
             }
             if photoFullscreen,let window=notification.object as? NSWindow,window === photoFullscreenWindow{photoFullscreen=false;photoControlsVisible=false;photoControlsHover=false;NSCursor.setHiddenUntilMouseMoves(false);ownsPhotoWindowFullscreen=false;ownsSlideshowFullscreen=false;photoFullscreenWindow=nil;photoWindowSnapshot=nil;photoFullscreenRequest=UUID()}
             if musicFullscreen,let window=notification.object as? NSWindow,window === musicFullscreenWindow{resetMusicFullscreenState()}
-            if let window=notification.object as? NSWindow,window === playerHostWindow{applyAlwaysOnTop(window)}
+            if let window=notification.object as? NSWindow,window === playerHostWindow{nativeWindowFullscreen=false;applyAlwaysOnTop(window)}
         }
         .onChange(of:state.current == nil){empty in if !empty{expandedPlayer=true;section="queue";mediaFilter="all";folderFilter=""}}
         .task {
