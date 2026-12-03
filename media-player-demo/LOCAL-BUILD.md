@@ -18,3 +18,6 @@ Older launchers using shallow clones are supported: version.sh automatically fet
 
 ## VLCKit cache
 The first local build saves the verified official VLCKit 3.7.3 archive in `~/Downloads/VLCKit-3.7.3-319ed2c0-79128878.tar.xz`. Future builds reuse it after checking the expected size and pinned SHA-256. A missing or invalid archive is downloaded to a temporary file, validated, and atomically moved into place. Quit still deletes the temporary source and app, not the reusable archive. CI uses an isolated temporary cache. If the upstream version changes, update the name, URL, expected digest and size together in prepare-vlckit.sh.
+
+## Install / update permanently
+Run the same latest-source launcher with the `install` argument. It builds locally, stages and verifies the new app, requests graceful termination of an existing copy at `~/Applications/Open Media Player.app`, replaces that copy only after build success, then opens the installed application. A failed replacement restores the previous copy. The app remains after quit; temporary files are cleaned, Downloads dependency cache and preferences are retained. No sudo needed when developer tools are already available. The default `try` mode is unchanged. This installs an experimental build, not a Stable release.

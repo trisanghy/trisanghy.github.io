@@ -2,7 +2,9 @@
 # Build current experimental source, run from a temporary bundle, clean on exit.
 set -euo pipefail
 export LC_ALL=C
-printf '%s\n' 'Open Media Player — LOCAL SOURCE BUILD ONLY / launcher v9 — verified Downloads dependency cache'
+printf '%s\n' 'Open Media Player — LOCAL SOURCE BUILD ONLY / launcher v10 — try or install from source'
+mode="${1:-try}"
+[[ "$mode" == try || "$mode" == install ]] || { echo "Usage: build-latest-mac.sh [try|install]" >&2; exit 2; }
 export GIT_TERMINAL_PROMPT=0
 unset CI MEDIA_SMOKE_FILE MEDIA_SMOKE_REPORT
 [[ "$(uname -s)" == Darwin && "$(uname -m)" == arm64 ]] || { echo "Requires Apple Silicon macOS (native Terminal, not Rosetta)." >&2; exit 1; }
@@ -98,6 +100,60 @@ test -x "$app/Contents/MacOS/OpenMediaPlayer"
 test "$(/usr/libexec/PlistBuddy -c 'Print OMPSourceSHA' "$app/Contents/Info.plist")" = "$sha"
 /usr/bin/codesign --verify --deep --strict "$app"
 version="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist")"
-echo "Launching local source build $version ($sha). Quit with Command-Q to clean all temporary build files."
-/usr/bin/open -n -W "$app"
-echo "Application exited; removing temporary source and app."
+if [[ "$mode" == try ]]; then
+  echo "Launching local source build $version ($sha). Quit with Command-Q to clean all temporary build files."
+  /usr/bin/open -n -W "$app"
+  echo "Application exited; removing temporary source and app."
+else
+  # Stage the verified app beside the destination, without administrator rights.
+  # Do not touch existing installations until a new build has succeeded.
+  install_dir="$HOME/Applications"
+  mkdir -p "$install_dir"
+  dest="$install_dir/Open Media Player.app"
+  stage="$(mktemp -d "$install_dir/.omp-install.XXXXXXXX")"
+  backup="$stage/previous.app"
+  staged="$stage/Open Media Player.app"
+  install_cleanup() {
+    # Restore the previous application if interrupted during replacement.
+    if [[ -e "$backup" && ! -e "$dest" ]]; then
+      mv "$backup" "$dest" || { echo "Previous app retained at $backup" >&2; cleanup; return; }
+    fi
+    rm -rf "$stage"
+    cleanup
+  }
+  trap install_cleanup EXIT
+  /usr/bin/ditto "$app" "$staged"
+  /usr/bin/codesign --verify --deep --strict "$staged"
+  # Ask only running copies at this destination to quit gracefully.
+  cat > "$work/quit-installed.swift" <<'SWIFT'
+import AppKit
+import Foundation
+let destination = URL(fileURLWithPath: CommandLine.arguments[1]).resolvingSymlinksInPath().standardizedFileURL.path
+let apps = NSWorkspace.shared.runningApplications.filter {
+    $0.bundleURL?.resolvingSymlinksInPath().standardizedFileURL.path == destination
+}
+for app in apps { _ = app.terminate() }
+let deadline = Date().addingTimeInterval(15)
+while apps.contains(where: { !$0.isTerminated }) && Date() < deadline {
+    RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+}
+if apps.contains(where: { !$0.isTerminated }) {
+    fputs("Existing app did not quit; installation left unchanged.\n", stderr)
+    exit(1)
+}
+SWIFT
+  if [[ -e "$dest" || -L "$dest" ]]; then
+    [[ ! -L "$dest" && -d "$dest" ]] || { echo "Unexpected destination; refusing to replace $dest" >&2; exit 1; }
+    [[ "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$dest/Contents/Info.plist")" == org.openprojects.mediaplayer.preview ]] || { echo "Different app at destination; not replaced." >&2; exit 1; }
+    /usr/bin/xcrun swift "$work/quit-installed.swift" "$dest"
+    mv "$dest" "$backup"
+  fi
+  mv "$staged" "$dest"
+  if ! /usr/bin/codesign --verify --deep --strict "$dest" || ! /usr/bin/open "$dest"; then
+    rm -rf "$dest"
+    echo "Installation or launch failed; restoring previous app if present." >&2
+    exit 1
+  fi
+  echo "Installed Open Media Player $version ($sha) at $dest"
+  echo "The app stays installed after quitting; temporary files are removed."
+fi
