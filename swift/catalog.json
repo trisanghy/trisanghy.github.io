@@ -1,6 +1,171 @@
 [
   {
     "kind": "build",
+    "version": "CI 47059988867",
+    "date": "2026-12-03T07:50:12.227961+00:00",
+    "sha": "f0f2b474a22960fc9b822393f36362adf81aca8b",
+    "title": "Build native và bằng chứng giao diện",
+    "status": "Build failure · công bố skipped · thiếu bằng chứng",
+    "changes": [
+      "Bản ghi bất biến theo workflow run và attempt."
+    ],
+    "tests": [
+      "Native job: failure; bước công bố: skipped."
+    ],
+    "gaps": [
+      "Ảnh cửa sổ chính không thay thế QA từng chức năng hoặc kiểm thử trên máy người dùng.",
+      "Không đánh dấu vòng hoàn tất nếu thiếu ảnh thật hoặc DMG đúng commit."
+    ],
+    "images": [],
+    "imageNote": "Không có ảnh đúng revision: build thất bại hoặc chưa có GUI trên runner.",
+    "ci": "https://github.com/trisanghy/open-iptv-pro/actions/runs/47059988867",
+    "complete": false
+  },
+  {
+    "kind": "build",
+    "version": "CI 47060530052",
+    "date": "2026-12-03T07:48:35.481184+00:00",
+    "sha": "d280fcf2e23e7b0cf6e82383f2d79b448b5775dd",
+    "title": "Build native và bằng chứng giao diện",
+    "status": "Build success · công bố skipped",
+    "changes": [
+      "Bản ghi bất biến theo workflow run và attempt."
+    ],
+    "tests": [
+      "Native job: success; bước công bố: skipped.",
+      "Swift bundle identity: sidebar and title: PASS",
+      "Smart Discovery: native catalog and preview: PASS",
+      "Timeshift: failed start clears state: PASS",
+      "Timeshift: real FFmpeg relay and HLS segments: PASS",
+      "Timeshift: original renderer button and LIVE return: PASS",
+      "Timeshift: LIVE button stops relay: PASS",
+      "PiP: actual WebKit mode on playing video: FAIL"
+    ],
+    "gaps": [
+      "Ảnh cửa sổ chính không thay thế QA từng chức năng hoặc kiểm thử trên máy người dùng.",
+      "Kiểm thử Discovery/Timeshift native chưa đạt; xem functional-smoke.json."
+    ],
+    "images": [
+      {
+        "path": "screenshots/47060530052-1/home-real.png",
+        "sha256": "d2a1599e30fdca5fdc4e130e49545376d86dedfff50340b6c824411043863fe0",
+        "caption": "Cửa sổ chính · WindowServer · macOS Apple Silicon CI · d280fcf2e23e · 2026-12-03T07:48:06Z"
+      },
+      {
+        "path": "screenshots/47060530052-1/settings-real.png",
+        "sha256": "e31494c3725b525086806900d74bd139523fbb8aa895fb31ace8e12aeaa5477b",
+        "caption": "Cài đặt · WKWebView snapshot · macOS Apple Silicon CI · d280fcf2e23e"
+      },
+      {
+        "path": "screenshots/47060530052-1/discovery-real.png",
+        "sha256": "2a67111a88dcf5a889cf45290457bf758423a7442b15797b309cf77866ce7649",
+        "caption": "Smart Discovery · WKWebView snapshot · macOS CI · d280fcf2e23e (kết quả trong smoke log)"
+      },
+      {
+        "path": "screenshots/47060530052-1/timeshift-real.png",
+        "sha256": "ad856580172fdf755bd1cb3885d5ee7baec555f7da6a4a0627d635f3296be1d9",
+        "caption": "Timeshift · WKWebView snapshot · macOS CI · d280fcf2e23e (kết quả trong smoke log)"
+      }
+    ],
+    "imageNote": "Đã chụp giao diện thật đúng revision bằng WindowServer; chưa kiểm chứng từng chức năng.",
+    "ci": "https://github.com/trisanghy/open-iptv-pro/actions/runs/47060530052",
+    "functionalSmoke": "https://raw.githubusercontent.com/trisanghy/open-iptv-pro/experiment/swift-native-macos/docs/swift-changelog/screenshots/47060530052-1/functional-smoke.json",
+    "dmg": "https://raw.githubusercontent.com/trisanghy/open-iptv-pro/experiment/swift-native-macos/docs/swift-changelog/artifacts/47060530052-1/OpenIPTVPro-SwiftLab-mac-arm64.dmg",
+    "dmgSha256": "d3a9744ab680b9d7a187df802c41c63dcd99954e907cfa4f223bff9b596961ec",
+    "checksum": "https://raw.githubusercontent.com/trisanghy/open-iptv-pro/experiment/swift-native-macos/docs/swift-changelog/artifacts/47060530052-1/SHA256SUMS-SWIFT.txt",
+    "qa": "https://raw.githubusercontent.com/trisanghy/open-iptv-pro/experiment/swift-native-macos/docs/swift-changelog/artifacts/47060530052-1/QA20-ROUNDS.tsv",
+    "complete": true
+  },
+  {
+    "kind": "build",
+    "version": "CI 47052424196",
+    "date": "2026-12-03T06:49:37.868900+00:00",
+    "sha": "93cda01ea4a0daf3af309566ba88acd2f1cdc215",
+    "title": "Build native và bằng chứng giao diện",
+    "status": "Build success · công bố skipped",
+    "changes": [
+      "Bản ghi bất biến theo workflow run và attempt."
+    ],
+    "tests": [
+      "Native job: success; bước công bố: skipped.",
+      "Smart Discovery: native catalog and preview: PASS",
+      "Timeshift: failed start clears state: PASS",
+      "Timeshift: real FFmpeg relay and HLS segments: PASS",
+      "Timeshift: original renderer button and LIVE return: PASS",
+      "Timeshift: LIVE button stops relay: PASS"
+    ],
+    "gaps": [
+      "Ảnh cửa sổ chính không thay thế QA từng chức năng hoặc kiểm thử trên máy người dùng."
+    ],
+    "images": [
+      {
+        "path": "screenshots/47052424196-1/home-real.png",
+        "sha256": "bb036b70eba896f2271649328a802748ee29bc33084aa46965180522c6e75c26",
+        "caption": "Cửa sổ chính · WindowServer · macOS Apple Silicon CI · 93cda01ea4a0 · 2026-12-03T06:48:58Z"
+      },
+      {
+        "path": "screenshots/47052424196-1/settings-real.png",
+        "sha256": "939ab7f8655267a4df365bf5d63531e109292655550232454a93c470dadfa6f2",
+        "caption": "Cài đặt · WKWebView snapshot · macOS Apple Silicon CI · 93cda01ea4a0"
+      },
+      {
+        "path": "screenshots/47052424196-1/discovery-real.png",
+        "sha256": "cc939ab1c56058197146ab672f5ec78b5bc45fc7b16ee345849de1600ac56f74",
+        "caption": "Smart Discovery · WKWebView snapshot · macOS CI · 93cda01ea4a0 (kết quả trong smoke log)"
+      },
+      {
+        "path": "screenshots/47052424196-1/timeshift-real.png",
+        "sha256": "9903a8fb0382dd5c33f71e677d349077f926c807323ef739c976cff65afdabbc",
+        "caption": "Timeshift · WKWebView snapshot · macOS CI · 93cda01ea4a0 (kết quả trong smoke log)"
+      }
+    ],
+    "imageNote": "Đã chụp giao diện thật đúng revision bằng WindowServer; chưa kiểm chứng từng chức năng.",
+    "ci": "https://github.com/trisanghy/open-iptv-pro/actions/runs/47052424196",
+    "functionalSmoke": "https://raw.githubusercontent.com/trisanghy/open-iptv-pro/experiment/swift-native-macos/docs/swift-changelog/screenshots/47052424196-1/functional-smoke.json",
+    "dmg": "https://raw.githubusercontent.com/trisanghy/open-iptv-pro/experiment/swift-native-macos/docs/swift-changelog/artifacts/47052424196-1/OpenIPTVPro-SwiftLab-mac-arm64.dmg",
+    "dmgSha256": "b9fab10753483044c3b79cd62c14ad5135d0adda57bb9485368807057d7b070b",
+    "checksum": "https://raw.githubusercontent.com/trisanghy/open-iptv-pro/experiment/swift-native-macos/docs/swift-changelog/artifacts/47052424196-1/SHA256SUMS-SWIFT.txt",
+    "qa": "https://raw.githubusercontent.com/trisanghy/open-iptv-pro/experiment/swift-native-macos/docs/swift-changelog/artifacts/47052424196-1/QA20-ROUNDS.tsv",
+    "complete": true
+  },
+  {
+    "kind": "build",
+    "version": "CI 47051606050",
+    "date": "2026-12-03T06:43:37.059360+00:00",
+    "sha": "b688e50ed12d7a34560f77431d8373e3008fad2d",
+    "title": "Build native và bằng chứng giao diện",
+    "status": "Build success · công bố skipped",
+    "changes": [
+      "Bản ghi bất biến theo workflow run và attempt."
+    ],
+    "tests": [
+      "Native job: success; bước công bố: skipped."
+    ],
+    "gaps": [
+      "Ảnh cửa sổ chính không thay thế QA từng chức năng hoặc kiểm thử trên máy người dùng."
+    ],
+    "images": [
+      {
+        "path": "screenshots/47051606050-1/home-real.png",
+        "sha256": "4b91e073bc3d10050a0a198f5d6686138eb139171e0dfc336fca7e1e4b0013a2",
+        "caption": "Cửa sổ chính · WindowServer · macOS Apple Silicon CI · b688e50ed12d · 2026-12-03T06:43:07Z"
+      },
+      {
+        "path": "screenshots/47051606050-1/settings-real.png",
+        "sha256": "939ab7f8655267a4df365bf5d63531e109292655550232454a93c470dadfa6f2",
+        "caption": "Cài đặt · WKWebView snapshot · macOS Apple Silicon CI · b688e50ed12d"
+      }
+    ],
+    "imageNote": "Đã chụp giao diện thật đúng revision bằng WindowServer; chưa kiểm chứng từng chức năng.",
+    "ci": "https://github.com/trisanghy/open-iptv-pro/actions/runs/47051606050",
+    "dmg": "https://raw.githubusercontent.com/trisanghy/open-iptv-pro/experiment/swift-native-macos/docs/swift-changelog/artifacts/47051606050-1/OpenIPTVPro-SwiftLab-mac-arm64.dmg",
+    "dmgSha256": "10ecf9950f75d69bdfb237c33d6789db540e5d5f075d24e19def9dd7b4dbf714",
+    "checksum": "https://raw.githubusercontent.com/trisanghy/open-iptv-pro/experiment/swift-native-macos/docs/swift-changelog/artifacts/47051606050-1/SHA256SUMS-SWIFT.txt",
+    "qa": "https://raw.githubusercontent.com/trisanghy/open-iptv-pro/experiment/swift-native-macos/docs/swift-changelog/artifacts/47051606050-1/QA20-ROUNDS.tsv",
+    "complete": true
+  },
+  {
+    "kind": "build",
     "version": "CI 47048961713",
     "date": "2026-12-03T06:21:38.305467+00:00",
     "sha": "fd1d078549460203e65a138f60bb65232a5defdb",

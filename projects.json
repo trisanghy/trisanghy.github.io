@@ -15,19 +15,19 @@
       },
       "commits": [
         {
-          "sha": "5a53608ab153179dc91b116b3b22ec9e777b202e",
-          "subject": "docs: improve reader-facing language",
+          "sha": "83eddf97cf197fbedc9591c12de8ce6e1c04e452",
+          "subject": "docs: clarify user guidance and product descriptions",
           "date": "2026-12-03"
         },
         {
-          "sha": "d8183d1b6dfe6f3203d59ff381b6b8172c51022f",
-          "subject": "docs: polish Vietnamese README for readers",
+          "sha": "598939b12afdd1117ed7b17e9f45043eb727e720",
+          "subject": "docs: clarify technical guidance for readers",
           "date": "2026-12-03"
         },
         {
-          "sha": "32838ccffd50df6d6b0992b1d598a858587fd1dd",
-          "subject": "Add macOS version picker and verified DMG update handoff",
-          "date": "2026-12-02"
+          "sha": "65e5b70c7d48f70aa739f7831d659af493c0b11d",
+          "subject": "docs: clarify technical guidance for readers",
+          "date": "2026-12-03"
         }
       ]
     },
@@ -45,18 +45,18 @@
       },
       "commits": [
         {
+          "sha": "3cffd3e5c1a6a6218bc4d9cfd4814e5378314262",
+          "subject": "docs: clarify technical guidance for readers",
+          "date": "2026-12-03"
+        },
+        {
+          "sha": "7f6ca888da1db1e0a63dc575d3d9893d17191fa4",
+          "subject": "docs: make localized introduction more natural",
+          "date": "2026-12-03"
+        },
+        {
           "sha": "1e15c0b6bfc4b254568b178c468eda195eab52e9",
           "subject": "docs: improve reader-facing language",
-          "date": "2026-12-03"
-        },
-        {
-          "sha": "bb2a81714711c4b06de3731f03ae08c349d2e9d3",
-          "subject": "docs: polish Vietnamese README for readers",
-          "date": "2026-12-03"
-        },
-        {
-          "sha": "ade41c029a5963a7d91dbbdff6fc69238d647971",
-          "subject": "docs: restore published v2.0.2 changelog entry [skip ci]",
           "date": "2026-12-03"
         }
       ]
@@ -72,18 +72,18 @@
       "preview": null,
       "commits": [
         {
-          "sha": "61769b088c69c808d4612e3d53b132ce63477029",
-          "subject": "docs: improve reader-facing language",
+          "sha": "de01e4cc77329e8047beb31e82cf0028834becbf",
+          "subject": "docs: clarify user guidance and product descriptions",
           "date": "2026-12-03"
         },
         {
-          "sha": "ae74c2cbafd770181e528c5d63157ae1db5cb323",
-          "subject": "docs: polish Vietnamese README for readers",
+          "sha": "5a5189d3cf0547336632861bd84488ceb9cf285f",
+          "subject": "docs: clarify technical guidance for readers",
           "date": "2026-12-03"
         },
         {
-          "sha": "69ab537928784a66e0aeaa4b8017db9fee49c1ad",
-          "subject": "docs: require explicit owner authorization for coordinated Stable [skip ci]",
+          "sha": "96d9da0b6b7ecb204b690040493c4224ed30848c",
+          "subject": "docs: clarify technical guidance for readers",
           "date": "2026-12-03"
         }
       ]
