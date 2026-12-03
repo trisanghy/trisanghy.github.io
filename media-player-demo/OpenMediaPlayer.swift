@@ -3337,6 +3337,7 @@ struct PlayerView: View {
     }
     @OMPState private var swipeSession=SwipeSession()
     @OMPState private var swipeFraction:CGFloat=0
+    @OMPState private var swipeFade:Double=1
     @OMPState private var swipePreview:MediaEntry?
     @OMPState private var swipePreviewDirection=0
     @OMPState private var mediaViewport=OMPViewportTransform()
@@ -3344,7 +3345,8 @@ struct PlayerView: View {
     @AppStorage("media.horizontalMediaSwipe") private var horizontalMediaSwipe=true
     private func clearSwipeVisuals(){
         var tx=Transaction();tx.disablesAnimations=true
-        withTransaction(tx){swipeFraction=0;swipePreview=nil;swipePreviewDirection=0}
+        swipeSession.token=UUID()
+        withTransaction(tx){swipeFraction=0;swipePreview=nil;swipePreviewDirection=0;swipeFade=1}
     }
     private func cancelMediaSwipe(){
         let session=swipeSession
@@ -3358,14 +3360,25 @@ struct PlayerView: View {
         let direction=session.direction
         session.active=false;session.settling=true
         // The page follows the fingers during the gesture. Release commits
-        // immediately; no trailing animation, timer, or input lockout.
+        // immediately. Only a subtle visual fade remains; never lock input.
+        let valid=target != nil && state.current?.id==session.origin
+        let fade=valid && !reduceMotion
+        let token=UUID();session.token=token
         var tx=Transaction();tx.animation=nil;tx.disablesAnimations=true
         withTransaction(tx){
-            if let target,state.current?.id==session.origin{state.commitMediaSwipe(target,direction:direction)}
+            if let target,valid{state.commitMediaSwipe(target,direction:direction)}
             else{state.resumeSlideshowAfterSwipe()}
             swipeFraction=0;swipePreview=nil;swipePreviewDirection=0
+            swipeFade=fade ? 0.86:1
         }
         session.settling=false;session.target=nil
+        if fade{
+            // Separate the visual starting value from the animation transaction.
+            DispatchQueue.main.asyncAfter(deadline:.now()+0.016){
+                guard session.token==token else{return}
+                withAnimation(.easeOut(duration:0.12)){swipeFade=1}
+            }
+        }
     }
     private func handleHorizontalMediaSwipe(_ event:NSEvent,width:CGFloat,pan:Bool=false)->Bool{
         guard event.type == .scrollWheel,event.hasPreciseScrollingDeltas else{return false}
@@ -3425,6 +3438,7 @@ struct PlayerView: View {
                         .allowsHitTesting(false).accessibilityHidden(true)
                 }
             }.frame(width:geo.size.width,height:geo.size.height).clipped()
+                .opacity(swipeFade)
         }
     }
     private var viewportModalOpen:Bool{
