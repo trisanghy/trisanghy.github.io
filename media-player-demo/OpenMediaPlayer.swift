@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 import AVFoundation
 import MediaPlayer
 import QuickLookThumbnailing
+import CryptoKit
 
 // Explicitly name SwiftUI's existing property-wrapper type instead of invoking
 // the newer @State macro (its plugin is missing in some standalone CLT SDKs).
@@ -57,14 +58,29 @@ private typealias OMPState<Value> = SwiftUI.State<Value>
         return nil
     }
 }
+private enum OMPSongArt {
+    static func file(_ id:String)->URL {
+        let hash=SHA256.hash(data:Data(id.utf8)).map{String(format:"%02x",$0)}.joined()
+        return FileManager.default.urls(for:.cachesDirectory,in:.userDomainMask)[0].appendingPathComponent("OpenMediaPlayer/SongArtwork",isDirectory:true).appendingPathComponent(hash+".jpg")
+    }
+    static func load(_ id:String)->NSImage?{NSImage(contentsOf:file(id))}
+    static func save(_ image:NSImage,_ id:String){
+        let url=file(id)
+        guard let tiff=image.tiffRepresentation,let bitmap=NSBitmapImageRep(data:tiff),let data=bitmap.representation(using:.jpeg,properties:[.compressionFactor:0.82]),data.count<=4*1024*1024 else{return}
+        try? FileManager.default.createDirectory(at:url.deletingLastPathComponent(),withIntermediateDirectories:true)
+        try? data.write(to:url,options:.atomic)
+    }
+}
 private struct OMPMediaThumbnail:View {
     let item:MediaEntry
     let accent:Color
     let online:Bool
+    var revision:Int=0
     @OMPState private var image:NSImage?
     @OMPState private var duration:Double?
     private static let cache=NSCache<NSString,NSImage>()
     static func cached(_ id:String)->NSImage?{cache.object(forKey:id as NSString)}
+    static func remember(_ image:NSImage,id:String){cache.countLimit=300;cache.setObject(image,forKey:id as NSString)}
     var body:some View{
         GeometryReader{geo in
             ZStack(alignment:.bottomTrailing){
@@ -76,10 +92,11 @@ private struct OMPMediaThumbnail:View {
                     Text(String(format:"%02d:%02d",Int(duration)/60,Int(duration)%60)).font(.caption2.monospacedDigit()).padding(4).background(.black.opacity(0.7),in:RoundedRectangle(cornerRadius:4)).foregroundStyle(.white).padding(5)
                 }
             }.frame(width:geo.size.width,height:geo.size.height).clipped()
-        }.task(id:item.id+"|"+String(online)){
+        }.task(id:item.id+"|"+String(revision)){
             image=nil;duration=nil
             guard item.url.isFileURL else{return}
-            if let cached=Self.cache.object(forKey:item.id as NSString){image=cached}
+            if let cached=Self.cache.object(forKey:item.id as NSString){image=cached;if item.kind == .music{return}}
+            if item.kind == .music,let saved=OMPSongArt.load(item.id){image=saved;Self.cache.setObject(saved,forKey:item.id as NSString);return}
             if item.kind == .music {
                 let asset=AVURLAsset(url:item.url)
                 let tags=(try? await asset.load(.commonMetadata)) ?? []
@@ -91,7 +108,7 @@ private struct OMPMediaThumbnail:View {
                 }
                 if image==nil,let local=EnrichmentTools.sidecars(item.url,extensions:["jpg","jpeg","png"]).first{image=NSImage(contentsOf:local)}
                 if let value=try? await asset.load(.duration),!Task.isCancelled{duration=value.seconds}
-                if image==nil,online,!Task.isCancelled{image=await OMPCoverLookup.find(title:EnrichmentTools.repairMetadata(title),artist:EnrichmentTools.repairMetadata(artist),filename:item.name)}
+                // Online lookups are performed in the library worker, not during scrolling.
             }else{
                 if image==nil{
                     let request=QLThumbnailGenerator.Request(fileAt:item.url,size:CGSize(width:320,height:180),scale:1,representationTypes:[.thumbnail,.lowQualityThumbnail])
@@ -306,6 +323,9 @@ final class PlayerState: ObservableObject {
     @Published var quickControls = UserDefaults.standard.bool(forKey:"media.quickControls") {
         didSet { UserDefaults.standard.set(quickControls,forKey:"media.quickControls");syncSystemControls() }
     }
+    @Published private var artRevisions:[String:Int]=[:]
+    private var libraryMetadataTask:Task<Void,Never>?
+    private var metadataAttempts:[String:Date]=[:]
     @Published private var resolvedSongs = UserDefaults.standard.dictionary(forKey:"media.resolvedSongs") as? [String:[String]] ?? [:]
     @Published private var metadataOverrides = UserDefaults.standard.dictionary(forKey:"media.metadataOverrides") as? [String:[String]] ?? [:]
     @Published private var playbackList:[MediaEntry]=[]
@@ -366,7 +386,7 @@ final class PlayerState: ObservableObject {
         timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in self?.refresh() }
         if ProcessInfo.processInfo.environment["CI"] != "true" {systemControls.bind(self);syncSystemControls()}
     }
-    deinit { trackTimer?.invalidate();seekFadeTimer?.invalidate();timer?.invalidate();scanTimer?.invalidate(); enrichmentTask?.cancel(); subtitleTask?.cancel(); player.stop(); frameOutput.detach(player); tempSubtitles.forEach{try? FileManager.default.removeItem(at:$0)} }
+    deinit { libraryMetadataTask?.cancel();trackTimer?.invalidate();seekFadeTimer?.invalidate();timer?.invalidate();scanTimer?.invalidate(); enrichmentTask?.cancel(); subtitleTask?.cancel(); player.stop(); frameOutput.detach(player); tempSubtitles.forEach{try? FileManager.default.removeItem(at:$0)} }
     private func refresh() {
         defer { syncSystemControls() }
         guard current != nil, photo == nil else { return }
@@ -499,11 +519,12 @@ final class PlayerState: ObservableObject {
             DispatchQueue.main.async {
                 guard let self, self.scanGeneration==generation else{return}
                 if self.library != found{self.library=found};self.scanning=false
-                self.status="Library: \(found.count) items"
+                self.status="Library: \(found.count) items";self.scheduleLibraryMetadata()
             }
         }
     }
     func clearFolders() {
+        libraryMetadataTask?.cancel()
         scanGeneration=UUID(); scanning=false; folderPaths=[]; library=[]
         UserDefaults.standard.set([String](),forKey:"media.scanFolders")
     }
@@ -558,6 +579,50 @@ final class PlayerState: ObservableObject {
             if let data=try? JSONEncoder().encode(savedHistory){UserDefaults.standard.set(data,forKey:"media.history")}
             rescan()
         }catch{status=error.localizedDescription}
+    }
+    func artworkRevision(_ id:String)->Int{artRevisions[id] ?? 0}
+    private func rememberArtwork(_ image:NSImage,_ item:MediaEntry){
+        OMPSongArt.save(image,item.id);OMPMediaThumbnail.remember(image,id:item.id)
+        artRevisions[item.id,default:0]+=1
+        if current?.id==item.id,cover==nil{cover=image}
+    }
+    func scheduleLibraryMetadata(){
+        guard onlineMetadata,libraryMetadataTask==nil,ProcessInfo.processInfo.environment["CI"] != "true" else{return}
+        let candidates=library.filter{item in item.kind == .music && item.url.isFileURL && (metadataAttempts[item.id].map{Date().timeIntervalSince($0)>3600} ?? true)}
+        guard !candidates.isEmpty else{return}
+        libraryMetadataTask=Task { @MainActor [weak self] in
+            guard let self else{return}
+            defer{self.libraryMetadataTask=nil}
+            for item in candidates.prefix(6) {
+                guard !Task.isCancelled,self.onlineMetadata else{return}
+                self.metadataAttempts[item.id]=Date()
+                let asset=AVURLAsset(url:item.url)
+                let tags=(try? await asset.load(.commonMetadata)) ?? []
+                var title=EnrichmentTools.cleanTitle(item.url),artist="",album=""
+                var embedded:NSImage?
+                for tag in tags{
+                    if tag.commonKey == .commonKeyTitle,let value=try? await tag.load(.stringValue),!value.isEmpty{title=value}
+                    if tag.commonKey == .commonKeyArtist{artist=(try? await tag.load(.stringValue)) ?? ""}
+                    if tag.commonKey == .commonKeyAlbumName{album=(try? await tag.load(.stringValue)) ?? ""}
+                    if tag.commonKey == .commonKeyArtwork,let data=try? await tag.load(.dataValue){embedded=NSImage(data:data)}
+                }
+                guard !Task.isCancelled,self.onlineMetadata else{return}
+                title=EnrichmentTools.repairMetadata(title);artist=EnrichmentTools.repairMetadata(artist)
+                if let saved=self.savedSong(item.id),saved.count==2{title=saved[0];artist=saved[1]}
+                if self.metadataOverrides[item.id]==nil,self.resolvedSongs[item.id]==nil {
+                    let duration=(try? await asset.load(.duration))?.seconds ?? 0
+                    if let row=await EnrichmentTools.findLyrics(title:title,filename:item.name,artist:artist,album:album,duration:duration),
+                       let pair=EnrichmentTools.canonicalSong(title:title,filename:item.name,artist:artist,duration:duration,row:row),!Task.isCancelled,self.onlineMetadata{
+                        title=pair[0];artist=pair[1];self.rememberSong(item,pair)
+                    }
+                }
+                if OMPSongArt.load(item.id)==nil,!Task.isCancelled,self.onlineMetadata{
+                    if let embedded{self.rememberArtwork(embedded,item)}
+                    else if let art=await OMPCoverLookup.find(title:title,artist:artist,filename:item.name),!Task.isCancelled,self.onlineMetadata{self.rememberArtwork(art,item)}
+                }
+                try? await Task.sleep(nanoseconds:1_500_000_000)
+            }
+        }
     }
     private func savedSong(_ id:String)->[String]?{metadataOverrides[id] ?? resolvedSongs[id]}
     private func rememberSong(_ item:MediaEntry,_ pair:[String]){
@@ -627,7 +692,7 @@ final class PlayerState: ObservableObject {
         pendingResume = restoreLastPosition && item.kind == .video && item.url.isFileURL ? resumePositions[item.id] : nil
         enrichmentTask?.cancel(); subtitleTask?.cancel()
         loadingSongInfo=item.kind == .music
-        cover=OMPMediaThumbnail.cached(item.id);lyrics=[];plainLyrics="";lyricOffset=0;subtitleChoices=[];localSubtitles=[];selectedSubtitle="";metadataStatus="";artist=savedSong(item.id).flatMap{$0.count>1 ? $0[1]:nil} ?? "";trackTitle=savedSong(item.id)?.first ?? EnrichmentTools.cleanTitle(item.url)
+        cover=OMPMediaThumbnail.cached(item.id) ?? (item.kind == .music ? OMPSongArt.load(item.id):nil);lyrics=[];plainLyrics="";lyricOffset=0;subtitleChoices=[];localSubtitles=[];selectedSubtitle="";metadataStatus="";artist=savedSong(item.id).flatMap{$0.count>1 ? $0[1]:nil} ?? "";trackTitle=savedSong(item.id)?.first ?? EnrichmentTools.cleanTitle(item.url)
         seekTarget=nil;playbackGeneration = UUID(); pendingVideo = false
         softwareDecode = ProcessInfo.processInfo.environment["MEDIA_SMOKE_REPORT"] != nil
         videoOutputDeadline = nil; videoOutputRetryPosition = nil; outputFailureReported=false
@@ -767,7 +832,7 @@ final class PlayerState: ObservableObject {
             }
             if self.cover==nil,!Task.isCancelled {
                 let art=await OMPCoverLookup.find(title:title,artist:performer,filename:item.name)
-                if self.current?.id==id,!Task.isCancelled,let art{self.cover=art}
+                if self.current?.id==id,!Task.isCancelled,let art{self.rememberArtwork(art,item)}
             }
             if self.current?.id==id,!Task.isCancelled{self.metadataStatus=self.lyrics.isEmpty ? (self.plainLyrics.isEmpty ? "No timed lyrics found":""):"Timed lyrics ready"}
         }
@@ -1364,7 +1429,7 @@ struct PlayerView: View {
                         HStack(spacing:5){
                             Button{state.playFromList(item)}label:{
                                 HStack(spacing:9){
-                                    OMPMediaThumbnail(item:item,accent:accent,online:state.onlineMetadata).frame(width:58,height:42).clipShape(RoundedRectangle(cornerRadius:6))
+                                    OMPMediaThumbnail(item:item,accent:accent,online:state.onlineMetadata,revision:state.artworkRevision(item.id)).frame(width:58,height:42).clipShape(RoundedRectangle(cornerRadius:6))
                                     VStack(alignment:.leading,spacing:3){Text(state.songDisplay(item)).lineLimit(1).font(.system(size:13,weight:.medium));if !state.songArtist(item).isEmpty{Text(state.songArtist(item)).font(.caption2).foregroundStyle(.secondary).lineLimit(1)}}
                                     Spacer(minLength:0)
                                     if state.current?.id==item.id{Image(systemName:"speaker.wave.2.fill").foregroundStyle(accent).font(.caption)}
@@ -1493,7 +1558,7 @@ struct PlayerView: View {
         return ZStack(alignment:.topTrailing){
             Button{openMediaSelection(item)}label:{
                 VStack(alignment:.leading,spacing:6){
-                    OMPMediaThumbnail(item:item,accent:accent,online:state.onlineMetadata).frame(width:max(1,width-12),height:112).clipShape(RoundedRectangle(cornerRadius:9))
+                    OMPMediaThumbnail(item:item,accent:accent,online:state.onlineMetadata,revision:state.artworkRevision(item.id)).frame(width:max(1,width-12),height:112).clipShape(RoundedRectangle(cornerRadius:9))
                     Text(item.kind == .music ? state.songDisplay(item):item.name).font(.system(size:12,weight:.medium)).lineLimit(1).truncationMode(.tail)
                     Text(item.url.pathExtension.uppercased()+" • "+ByteCountFormatter.string(fromByteCount:mediaFileSize(item),countStyle:.file)).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                 }.padding(6).frame(width:width,height:166,alignment:.topLeading).contentShape(Rectangle()).clipped()
@@ -1509,7 +1574,7 @@ struct PlayerView: View {
         HStack(spacing:6){
             Button{openMediaSelection(item)}label:{
                 HStack(spacing:10){
-                    OMPMediaThumbnail(item:item,accent:accent,online:state.onlineMetadata).frame(width:84,height:48).clipShape(RoundedRectangle(cornerRadius:6))
+                    OMPMediaThumbnail(item:item,accent:accent,online:state.onlineMetadata,revision:state.artworkRevision(item.id)).frame(width:84,height:48).clipShape(RoundedRectangle(cornerRadius:6))
                     VStack(alignment:.leading){Text(item.kind == .music ? state.songDisplay(item):item.name).lineLimit(1);Text(item.url.pathExtension.uppercased()+" • "+ByteCountFormatter.string(fromByteCount:mediaFileSize(item),countStyle:.file)).font(.caption).foregroundStyle(.secondary)}
                     Spacer(minLength:0)
                 }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle()).clipped()
@@ -1740,6 +1805,7 @@ struct PlayerView: View {
         .background(dark).preferredColorScheme(theme == "Light Minimal" ? .light : .dark)
         .background(PlayerKeyboardBridge(handler:routeKey).allowsHitTesting(false))
         .onChange(of:query){_ in clearMediaSelection()}
+        .onChange(of:state.onlineMetadata){enabled in if enabled{state.scheduleLibraryMetadata()}}
         .onChange(of:state.current?.id){id in if id != nil && !browsing{expandedPlayer=true}}
         .onChange(of:state.current == nil){empty in if !empty{expandedPlayer=true;section="queue";mediaFilter="all";folderFilter=""}}
         .task {
