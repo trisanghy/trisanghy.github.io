@@ -1,0 +1,44 @@
+name: Open Media Player macOS preview
+on:
+  push:
+    branches: [experiment/open-media-player-demo]
+    paths: ['media-player-demo/**', '.github/workflows/open-media-player-demo.yml']
+permissions:
+  contents: write
+concurrency:
+  group: media-player-demo
+  cancel-in-progress: false
+jobs:
+  preview:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build native ARM64 preview (no release)
+        run: bash media-player-demo/build.sh
+      - name: Capture actual native window
+        id: capture
+        continue-on-error: true
+        run: bash media-player-demo/capture.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: open-media-player-preview-${{ github.run_id }}
+          path: |
+            media-player-demo/dist/*.dmg
+            media-player-demo/dist/SHA256SUMS.txt
+            media-player-demo/dist/home-real.png
+            media-player-demo/dist/launch.log
+      - name: Archive versioned demo on experimental branch only
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/experiment/open-media-player-demo
+          out="media-player-demo/previews/$GITHUB_SHA"
+          mkdir -p "$out"
+          cp media-player-demo/dist/*.dmg media-player-demo/dist/SHA256SUMS.txt "$out/"
+          if test -s media-player-demo/dist/home-real.png; then cp media-player-demo/dist/home-real.png "$out/"; fi
+          printf '%s\n' "$GITHUB_SHA" > "$out/source-sha.txt"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -f "$out"
+          git commit -m 'archive: Open Media Player preview [skip ci]'
+          git push origin HEAD:experiment/open-media-player-demo

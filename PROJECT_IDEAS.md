@@ -1,0 +1,9 @@
+# Open Projects — ý tưởng phát triển sau
+
+## Open Media Player
+- Ngày ghi nhận: 03/12/2026.
+- Trạng thái: backlog / demo macOS; chưa triển khai sản phẩm chính thức.
+- Mục tiêu: bộ phát đa phương tiện mạnh như VLC, giao diện hiện đại SwiftUI + AppKit, tối giản, dark mode, thư viện/playlist, điều khiển phát rõ ràng.
+- Demo 0.1: macOS ARM64, AVFoundation/AVKit để kiểm tra giao diện, mở tệp, URL, playlist, điều khiển và lịch sử phiên. Không tuyên bố tương thích codec VLC.
+- Giai đoạn sau: tích hợp VLCKit/libVLC (LGPL, kiểm tra license và đóng gói thư viện ARM64); phụ đề/track âm thanh, EQ, tăng tốc phần cứng, streaming, PiP/AirPlay, AI phụ đề tùy chọn. Đánh giá tương thích thực tế, không hứa parity trước khi test.
+- Repo riêng dự kiến: trisanghy/open-media-player. Tạm lưu demo trên nhánh experiment/open-media-player-demo, không sửa trang chủ, không tạo Stable, không lập lịch triển khai mới.
