@@ -3,6 +3,7 @@ import AppKit
 import VLCKit
 import UniformTypeIdentifiers
 import AVFoundation
+import MediaPlayer
 
 final class PlayerState: ObservableObject {
     // VLC's VideoToolbox decoder is a distinct module; avcodec-hw=none
@@ -52,6 +53,14 @@ final class PlayerState: ObservableObject {
     @Published var metadataStatus = ""
     @Published var artist = ""
     @Published var trackTitle = ""
+    @Published var quickControls = UserDefaults.standard.bool(forKey:"media.quickControls") {
+        didSet { UserDefaults.standard.set(quickControls,forKey:"media.quickControls");syncSystemControls() }
+    }
+    private var metadataOverrides = UserDefaults.standard.dictionary(forKey:"media.metadataOverrides") as? [String:[String]] ?? [:]
+    private var playbackList:[MediaEntry]=[]
+    private var playedBack:[MediaEntry]=[]
+    private var playedForward:[MediaEntry]=[]
+    private let systemControls=PlayerSystemControls()
     @Published var selectedSubtitle = ""
     private var enrichmentTask: Task<Void,Never>?
     private var subtitleTask: Task<Void,Never>?
@@ -101,9 +110,11 @@ final class PlayerState: ObservableObject {
             self.rescan()
         }
         timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in self?.refresh() }
+        if ProcessInfo.processInfo.environment["CI"] != "true" {systemControls.bind(self);syncSystemControls()}
     }
     deinit { timer?.invalidate();scanTimer?.invalidate(); enrichmentTask?.cancel(); subtitleTask?.cancel(); player.stop(); frameOutput.detach(player); tempSubtitles.forEach{try? FileManager.default.removeItem(at:$0)} }
     private func refresh() {
+        defer { syncSystemControls() }
         guard current != nil, photo == nil else { return }
         elapsed = max(0,Double(player.time.intValue) / 1000)
         duration = max(0,Double(player.media?.length.intValue ?? 0) / 1000)
@@ -190,7 +201,7 @@ final class PlayerState: ObservableObject {
             } else { added.append(MediaEntry(url:url)) }
         }
         enqueue(added)
-        if let first=added.first { load(first) }
+        if let first=added.first { setPlaybackList(added,for:first);load(first) }
     }
     func enqueue(_ added: [MediaEntry]) {
         var seen=Set(items.map(\.id))
@@ -234,8 +245,24 @@ final class PlayerState: ObservableObject {
         if favorites.contains(item.id){favorites.remove(item.id)}else{favorites.insert(item.id)}
         UserDefaults.standard.set(Array(favorites),forKey:"media.favorites")
     }
-    func select(_ item: MediaEntry) {
+    private func setPlaybackList(_ source:[MediaEntry],for item:MediaEntry) {
+        var seen=Set<String>()
+        playbackList=source.filter{$0.kind==item.kind && seen.insert($0.id).inserted}
+        if !playbackList.contains(where:{$0.id==item.id}){playbackList.insert(item,at:0)}
+        playedBack=[];playedForward=[]
+    }
+    func editMetadata(title:String,artist:String) {
+        guard let item=current,item.kind == .music,!title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else{return}
+        metadataOverrides[item.id]=[title.trimmingCharacters(in:.whitespacesAndNewlines),artist.trimmingCharacters(in:.whitespacesAndNewlines)]
+        UserDefaults.standard.set(metadataOverrides,forKey:"media.metadataOverrides")
+        onlineMetadata=true;lyrics=[];plainLyrics="";enrich(item,manual:true)
+    }
+    func syncSystemControls(){
+        if ProcessInfo.processInfo.environment["CI"] != "true" {systemControls.update(self)}
+    }
+    func select(_ item: MediaEntry,context:[MediaEntry]? = nil) {
         if item.kind == .playlists && item.url.isFileURL { add([item.url]); return }
+        setPlaybackList(context ?? (library+items),for:item)
         enqueue([item]); load(item)
     }
     func addURL(_ text: String) {
@@ -335,7 +362,7 @@ final class PlayerState: ObservableObject {
               view.bounds.width > 1, view.bounds.height > 1 else {return}
         beginPlayback()
     }
-    func enrich(_ item:MediaEntry) {
+    func enrich(_ item:MediaEntry,manual:Bool = false) {
         enrichmentTask?.cancel()
         let id=item.id
         enrichmentTask=Task { @MainActor [weak self] in
@@ -355,6 +382,8 @@ final class PlayerState: ObservableObject {
             }
             guard !Task.isCancelled,self.current?.id==id else{return}
             // Do not assume filename order: title - artist is equally common. Keep both parts for fuzzy lookup.
+            title=EnrichmentTools.repairMetadata(title);performer=EnrichmentTools.repairMetadata(performer);album=EnrichmentTools.repairMetadata(album)
+            if let edited=self.metadataOverrides[id],edited.count==2 {title=edited[0];performer=edited[1]}
             self.artist=performer;self.trackTitle=title
             if self.cover==nil {
                 let side=EnrichmentTools.sidecars(item.url,extensions:["jpg","jpeg","png"]).first
@@ -382,13 +411,13 @@ final class PlayerState: ObservableObject {
                 if self.onlineMetadata,!self.subtitleKey.isEmpty,!Task.isCancelled,self.current?.id==id { self.searchSubtitles() }
                 return
             }
-            if let local=EnrichmentTools.sidecars(item.url,extensions:["lrc"]).first,let text=try? String(contentsOf:local,encoding:.utf8) {
+            if !manual,let local=EnrichmentTools.sidecars(item.url,extensions:["lrc"]).first,let text=try? String(contentsOf:local,encoding:.utf8) {
                 self.lyrics=EnrichmentTools.lrc(text)
             }
             guard self.onlineMetadata,!Task.isCancelled,self.current?.id==id else{return}
             if self.lyrics.isEmpty,self.plainLyrics.isEmpty {
                 let duration=(try? await asset.load(.duration))?.seconds ?? 0
-                let filename=item.url.deletingPathExtension().lastPathComponent
+                let filename=self.metadataOverrides[id] != nil ? title:item.url.deletingPathExtension().lastPathComponent
                 if let row=await EnrichmentTools.findLyrics(title:title,filename:filename,artist:performer,album:album,duration:duration),
                    self.current?.id==id,!Task.isCancelled {
                     let synced=EnrichmentTools.lrc(row["syncedLyrics"] as? String ?? "")
@@ -481,28 +510,88 @@ final class PlayerState: ObservableObject {
         guard duration > 0, seconds.isFinite, player.isSeekable else { return }
         player.position = Float(min(1,max(0,seconds/duration)))
     }
+    private func navigationList(_ item:MediaEntry)->[MediaEntry] {
+        if playbackList.contains(where:{$0.id==item.id}),playbackList.count>1{return playbackList}
+        var seen=Set<String>()
+        let candidates=(library+items).filter{$0.kind==item.kind && seen.insert($0.id).inserted}
+        return candidates.contains(where:{$0.id==item.id}) ? candidates : [item]+candidates
+    }
     func next() {
-        guard !items.isEmpty else{return}
-        if shuffle,let current {
-            if let random=LibraryTools.shuffleCandidates(items+library,current:current).randomElement(){enqueue([random]);load(random)}
-            else if repeatAll {load(current)}
+        guard let current else{if let first=playbackList.first ?? items.first{load(first)};return}
+        let list=navigationList(current)
+        if shuffle {
+            if let target=playedForward.popLast() ?? list.filter({$0.id != current.id}).randomElement(){playedBack.append(current);enqueue([target]);load(target)}
+            else if repeatAll{load(current)}
             return
         }
-        if let current,let i=items.firstIndex(where:{$0.id==current.id}),i+1<items.count{load(items[i+1])}
-        else if repeatAll,let first=items.first{load(first)}
+        if let i=list.firstIndex(where:{$0.id==current.id}),i+1<list.count{enqueue([list[i+1]]);load(list[i+1])}
+        else if repeatAll,let first=list.first{enqueue([first]);load(first)}
     }
     func previous() {
         guard let current else{return}
-        if shuffle {
-            if let random=LibraryTools.shuffleCandidates(items+library,current:current).randomElement(){enqueue([random]);load(random)}
-            else if repeatAll {load(current)}
-            return
-        }
-        if let i=items.firstIndex(where:{$0.id==current.id}),i>0 {load(items[i-1])}
+        let list=navigationList(current)
+        if shuffle,let prior=playedBack.popLast(){playedForward.append(current);load(prior);return}
+        if let i=list.firstIndex(where:{$0.id==current.id}),i>0{enqueue([list[i-1]]);load(list[i-1])}
+        else if repeatAll,let last=list.last{enqueue([last]);load(last)}
     }
     func stop() { saveProgress();pendingResume=nil;playbackGeneration = UUID(); pendingVideo = false; videoOutputDeadline=nil;videoOutputRetryPosition=nil; enrichmentTask?.cancel();subtitleTask?.cancel();cover=nil;lyrics=[];plainLyrics="";subtitleChoices=[];localSubtitles=[];photo=nil; player.stop(); frameOutput.detach(player); useFrameOutput=false; player.drawable=nativeDrawable; player.media = nil; current = nil; playing = false; elapsed = 0; duration = 0; status = "Ready to play" }
 }
 
+final class PlayerSystemControls: NSObject {
+    weak var state:PlayerState?
+    private var items:[NSStatusItem]=[]
+    private var targets:[(MPRemoteCommand,Any)]=[]
+    private var lastUpdate=Date.distantPast
+    private var signature=""
+    func bind(_ state:PlayerState) {
+        self.state=state
+        let center=MPRemoteCommandCenter.shared()
+        func add(_ command:MPRemoteCommand,_ action:@escaping(PlayerState)->Void){
+            let token=command.addTarget{[weak self] _ in
+                guard let state=self?.state,state.current != nil,state.current?.kind != .photos else{return .commandFailed}
+                DispatchQueue.main.async{action(state)}
+                return .success
+            }
+            targets.append((command,token))
+        }
+        add(center.playCommand){if !$0.player.isPlaying{$0.toggle()}}
+        add(center.pauseCommand){if $0.player.isPlaying{$0.toggle()}}
+        add(center.togglePlayPauseCommand){$0.toggle()}
+        add(center.nextTrackCommand){$0.next()}
+        add(center.previousTrackCommand){$0.previous()}
+    }
+    @objc private func prev(){state?.previous()}
+    @objc private func toggle(){state?.toggle()}
+    @objc private func next(){state?.next()}
+    func update(_ state:PlayerState){
+        let active=state.current != nil && state.current?.kind != .photos
+        if state.quickControls && items.isEmpty {
+            for action in [#selector(prev),#selector(toggle),#selector(next)] {
+                let item=NSStatusBar.system.statusItem(withLength:28)
+                item.button?.target=self;item.button?.action=action;items.append(item)
+            }
+        }else if !state.quickControls && !items.isEmpty {
+            items.forEach{NSStatusBar.system.removeStatusItem($0)};items=[]
+        }
+        let icons=["backward.end.fill",state.playing ? "pause.fill":"play.fill","forward.end.fill"]
+        let labels=["Previous","Play / Pause","Next"]
+        for (i,item) in items.enumerated(){
+            let image=NSImage(systemSymbolName:icons[i],accessibilityDescription:I18n.text(labels[i]));image?.isTemplate=true
+            item.button?.image=image;item.button?.toolTip=I18n.text(labels[i]);item.button?.isEnabled=active
+        }
+        let key=(state.current?.id ?? "")+"|"+state.trackTitle+"|"+state.artist+"|"+String(state.playing)
+        guard key != signature || Date().timeIntervalSince(lastUpdate)>=1 else{return}
+        signature=key;lastUpdate=Date()
+        targets.forEach{$0.0.isEnabled=active}
+        let now=MPNowPlayingInfoCenter.default()
+        if active {
+            var info:[String:Any]=[MPMediaItemPropertyTitle:state.trackTitle.isEmpty ? state.current?.name ?? "":state.trackTitle,MPMediaItemPropertyArtist:state.artist,MPNowPlayingInfoPropertyElapsedPlaybackTime:state.elapsed,MPNowPlayingInfoPropertyPlaybackRate:state.playing ? Double(state.speed):0]
+            if state.duration>0{info[MPMediaItemPropertyPlaybackDuration]=state.duration}
+            now.nowPlayingInfo=info;now.playbackState=state.playing ? .playing:.paused
+        }else{now.nowPlayingInfo=nil;now.playbackState = .stopped}
+    }
+    deinit{targets.forEach{$0.0.removeTarget($0.1)};items.forEach{NSStatusBar.system.removeStatusItem($0)}}
+}
 final class OMPVideoHost: NSView {
     let native = VLCVideoView(frame:.zero)
     let frames: OMPFrameView
@@ -607,6 +696,9 @@ struct PlayerView: View {
     }
     @State private var showSubtitles = false
     @State private var showLyrics = true
+    @State private var showEditMetadata = false
+    @State private var manualTitle = ""
+    @State private var manualArtist = ""
     @State private var url = ""
     private var accent: Color {
         switch theme {case "Midnight Blue":return Color(red:0.42,green:0.65,blue:0.93);case "Forest Green":return Color(red:0.55,green:0.78,blue:0.67);case "Pure Black":return .white;case "Light Minimal":return Color(red:0.45,green:0.28,blue:0.75);default:return Color(red:0.72,green:0.55,blue:0.98)}
@@ -656,11 +748,11 @@ struct PlayerView: View {
     private func playSelected() {
         if let item=visible.first(where:{$0.id==keyboardItemID}) ?? visible.first {
             keyboardItemID=item.id
-            state.select(item)
+            state.select(item,context:visible)
         }else if state.current != nil { state.toggle() }
     }
     private func routeKey(_ event:NSEvent)->Bool {
-        guard !showURL,!showMetadata,!showSubtitles,!defaultPrompt,!showDefaultResult else{return false}
+        guard !showURL,!showMetadata,!showSubtitles,!showEditMetadata,!defaultPrompt,!showDefaultResult else{return false}
         let modifiers=event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         guard !modifiers.contains(.command),!modifiers.contains(.control),!modifiers.contains(.shift) else{return false}
         if modifiers.contains(.option) {
@@ -733,7 +825,7 @@ struct PlayerView: View {
                             ScrollView { LazyVStack(alignment:.leading,spacing:5) {
                                 ForEach(visible) { item in
                                     HStack(spacing:0) {
-                                        Button { keyboardItemID=item.id;state.select(item) } label: {
+                                        Button { keyboardItemID=item.id;state.select(item,context:visible) } label: {
                                             HStack { Image(systemName:item.kind.icon); VStack(alignment:.leading){Text(item.name).lineLimit(1);if let group=item.group{Text(group).font(.caption2).foregroundStyle(.secondary).lineLimit(1)}}; Spacer(minLength:0) }
                                                 .font(.system(size:12)).padding(.horizontal,7)
                                                 .frame(maxWidth:.infinity,minHeight:36,alignment:.leading).contentShape(Rectangle())
@@ -757,6 +849,7 @@ struct PlayerView: View {
                                     else{Image(systemName:"music.note").font(.system(size:64)).foregroundStyle(accent).frame(width:180,height:180)}
                                     Text(state.trackTitle.isEmpty ? state.current?.name ?? "" : state.trackTitle).font(.title2).multilineTextAlignment(.center)
                                     Text(state.artist).foregroundStyle(.secondary)
+                                    Button(I18n.text("Edit song information")){manualTitle=state.trackTitle.isEmpty ? state.current?.name ?? "":state.trackTitle;manualArtist=state.artist;showEditMetadata=true}
                                 }.frame(maxWidth:.infinity)
                                 if showLyrics {
                                     VStack(alignment:.leading,spacing:8) {
@@ -789,7 +882,7 @@ struct PlayerView: View {
     }
 
     private func mediaTile(_ item:MediaEntry)->some View {
-        Button { keyboardItemID=item.id;state.select(item) } label: {
+        Button { keyboardItemID=item.id;state.select(item,context:visible) } label: {
             VStack(alignment:.leading,spacing:7) {
                 ZStack {
                     RoundedRectangle(cornerRadius:10).fill(accent.opacity(0.12))
@@ -884,6 +977,7 @@ struct PlayerView: View {
                 Text(I18n.text("Artwork, lyrics & subtitles")).font(.headline)
                 Toggle(I18n.text("Automatically look up media online"),isOn:$state.onlineMetadata)
                 Toggle(I18n.text("Auto-refresh library every minute"),isOn:$state.autoRefresh)
+                 Toggle(I18n.text("Show quick playback controls"),isOn:$state.quickControls)
                 Picker(I18n.text("Theme"),selection:$theme) { ForEach(["Graphite Purple","Midnight Blue","Pure Black","Light Minimal","Forest Green"],id:\.self){Text(I18n.text($0)).tag($0)} }
                 Text(I18n.text("Only the media title, artist, release year or duration is sent to the selected provider. Local scanning never uploads media. Online lookup is opt-in.")).font(.caption).foregroundStyle(.secondary)
                 Button(I18n.text("Make default media player…")) { showMetadata = false; DispatchQueue.main.asyncAfter(deadline:.now()+0.4) { defaultPrompt = true } }
@@ -992,6 +1086,15 @@ struct PlayerView: View {
         .alert("Default media player",isPresented:$showDefaultResult) {
             Button(I18n.text("OK"),role:.cancel) {}
         } message: { Text(I18n.message(defaultResult)) }
+        .sheet(isPresented:$showEditMetadata) {
+            VStack(alignment:.leading,spacing:12) {
+                Text(I18n.text("Edit song information")).font(.headline)
+                TextField(I18n.text("Song title"),text:$manualTitle).textFieldStyle(.roundedBorder)
+                TextField(I18n.text("Artist"),text:$manualArtist).textFieldStyle(.roundedBorder)
+                Text(I18n.text("Search online using the entered information")).font(.caption).foregroundStyle(.secondary)
+                HStack{Button(I18n.text("Cancel")){showEditMetadata=false};Spacer();Button(I18n.text("Find lyrics")){state.editMetadata(title:manualTitle,artist:manualArtist);showEditMetadata=false}.buttonStyle(.borderedProminent).disabled(manualTitle.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)}
+            }.padding(22).frame(width:440)
+        }
         .sheet(isPresented:$showMetadata) {
             metadataSheet
         }

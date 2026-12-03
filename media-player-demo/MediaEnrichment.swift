@@ -36,14 +36,24 @@ enum EnrichmentTools {
         return s.trimmingCharacters(in:.whitespacesAndNewlines)
     }
     // Lyrics lookup is separate from movie filename parsing.
+    static func repairMetadata(_ value:String)->String {
+        var result=value
+        for _ in 0..<2 {
+            guard ["Ã","Ä","Â","á»","áº","â€","Æ"].contains(where:{result.contains($0)}) else{break}
+            let bytes=result.data(using:.windowsCP1252) ?? result.data(using:.isoLatin1)
+            guard let bytes,let decoded=String(data:bytes,encoding:.utf8),decoded != result,!decoded.contains("�") else{break}
+            result=decoded
+        }
+        return result
+    }
     static func songKey(_ value:String)->String {
-        let folded=value.folding(options:[.diacriticInsensitive,.caseInsensitive],locale:Locale(identifier:"vi"))
+        let folded=repairMetadata(value).folding(options:[.diacriticInsensitive,.caseInsensitive],locale:Locale(identifier:"vi"))
             .lowercased().replacingOccurrences(of:"đ",with:"d")
         return folded.replacingOccurrences(of:#"[^\p{L}\p{N}]+"#,with:" ",options:.regularExpression)
             .trimmingCharacters(in:.whitespacesAndNewlines)
     }
     static func songTitle(_ value:String)->String {
-        var s=value.replacingOccurrences(of:#"(?i)\.(mp3|flac|wav|m4a|aac|ogg|opus|wma|alac|ape)$"#,with:"",options:.regularExpression)
+        var s=repairMetadata(value).replacingOccurrences(of:#"(?i)\.(mp3|flac|wav|m4a|aac|ogg|opus|wma|alac|ape)$"#,with:"",options:.regularExpression)
         s=s.replacingOccurrences(of:"_",with:" ").replacingOccurrences(of:".",with:" ")
         s=s.replacingOccurrences(of:#"^\s*\d{1,3}\s*[-._ ]+\s*"#,with:"",options:.regularExpression)
         s=s.replacingOccurrences(of:#"(?i)[\(\[][^)\]]*(official|lyrics?|audio|video|mv|hq|hd|kbps|320k|128k)[^)\]]*[\)\]]"#,with:" ",options:.regularExpression)

@@ -177,7 +177,13 @@
       "Light Minimal": "Light Minimal",
       "Forest Green": "Forest Green",
       "Show media list": "Show media list",
-      "Expand player": "Expand player"
+      "Expand player": "Expand player",
+      "Edit song information": "Edit song information",
+      "Song title": "Song title",
+      "Artist": "Artist",
+      "Find lyrics": "Find lyrics",
+      "Search online using the entered information": "Search online using the entered information",
+      "Show quick playback controls": "Show quick playback controls"
     },
     "vi": {
       "Ready to play": "Sẵn sàng phát",
@@ -341,7 +347,13 @@
       "Light Minimal": "Sáng tối giản",
       "Forest Green": "Xanh rừng",
       "Show media list": "Hiện danh sách media",
-      "Expand player": "Mở rộng trình phát"
+      "Expand player": "Mở rộng trình phát",
+      "Edit song information": "Sửa thông tin bài hát",
+      "Song title": "Tên bài hát",
+      "Artist": "Ca sĩ",
+      "Find lyrics": "Tìm lời bài hát",
+      "Search online using the entered information": "Tìm trực tuyến bằng thông tin đã nhập",
+      "Show quick playback controls": "Hiện ba nút điều khiển nhanh"
     },
     "es": {
       "Ready": "Listo",
