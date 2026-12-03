@@ -646,7 +646,14 @@
       "Install the app in Applications to enable launch at login. Temporary builds are removed on exit.": "Cài ứng dụng vào Applications để tự mở khi khởi động. Bản chạy thử sẽ bị xóa khi thoát.",
       "Approve in Login Items": "Cho phép trong mục Đăng nhập",
       "Always on top": "Luôn nổi trên ứng dụng khác",
-      "Keep the player above other normal windows.": "Giữ cửa sổ trình phát trên các cửa sổ thông thường khác."
+      "Keep the player above other normal windows.": "Giữ cửa sổ trình phát trên các cửa sổ thông thường khác.",
+      "Picture in picture": "Hình trong hình (PiP)",
+      "Return to player": "Trở về trình phát",
+      "Playing in picture in picture": "Đang phát trong cửa sổ PiP",
+      "Auto picture in picture": "Tự bật PiP khi chuyển ứng dụng",
+      "Open a floating video when switching apps.": "Mở cửa sổ video nổi khi trình phát mất tiêu điểm.",
+      "Play this video at startup": "Tự phát video này khi khởi động ứng dụng",
+      "Remove startup video": "Bỏ video khởi động"
     },
     "es": {
       "Ready": "Listo",

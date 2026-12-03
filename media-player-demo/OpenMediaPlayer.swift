@@ -758,6 +758,25 @@ final class PlayerState: ObservableObject {
     private var autoSubtitleAttempted=false
     @Published var reopenLastFile=UserDefaults.standard.bool(forKey:"media.reopenLastFile"){didSet{UserDefaults.standard.set(reopenLastFile,forKey:"media.reopenLastFile")}}
     @Published var restoreLastPosition=UserDefaults.standard.object(forKey:"media.restoreLastPosition") as? Bool ?? true {didSet{UserDefaults.standard.set(restoreLastPosition,forKey:"media.restoreLastPosition")}}
+    @Published private(set) var startupVideo:MediaEntry?={
+        guard let data=UserDefaults.standard.data(forKey:"media.startupVideo.v1"),
+              let entry=try? JSONDecoder().decode(MediaEntry.self,from:data),LibraryTools.canPinStartupVideo(entry) else{return nil}
+        return entry
+    }()
+    func setStartupVideo(_ item:MediaEntry?){
+        if let item,LibraryTools.canPinStartupVideo(item),let data=try? JSONEncoder().encode(item){
+            startupVideo=item;UserDefaults.standard.set(data,forKey:"media.startupVideo.v1")
+        }else if item==nil{
+            startupVideo=nil;UserDefaults.standard.removeObject(forKey:"media.startupVideo.v1")
+        }
+    }
+    func restorePinnedStartupVideo()->Bool{
+        guard !startupRestored,current==nil,ProcessInfo.processInfo.environment["CI"] != "true",
+              let item=startupVideo,FileManager.default.fileExists(atPath:item.url.path) else{return false}
+        startupRestored=true
+        setPlaybackList([item],for:item);enqueue([item]);load(item);pendingResume=nil
+        return true
+    }
     private var startupRestored=false
     func restoreStartupSlideshow(source:String,interval:Double,random:Bool,loop:Bool,pairPortraits:Bool,effect:String)->Bool{
         guard !startupRestored,ProcessInfo.processInfo.environment["CI"] != "true",current==nil else{return false}
@@ -1139,6 +1158,7 @@ final class PlayerState: ObservableObject {
     @Published private(set) var useFrameOutput = false
     let frameOutput = OMPFrameView(frame:.zero)
     weak var nativeDrawable: VLCVideoView?
+    weak var videoHost:OMPVideoHost?
     private var videoOutputDeadline: Date?
     private var videoOutputRetryPosition: Double?
     private var outputFailureReported = false
@@ -2081,21 +2101,100 @@ final class OMPVideoHost: NSView {
     }
     required init?(coder:NSCoder) { fatalError("init(coder:) is not supported") }
 }
+final class OMPVideoContainer:NSView{
+    let host:OMPVideoHost
+    init(host:OMPVideoHost){
+        self.host=host
+        super.init(frame:.zero)
+        wantsLayer=true;layer?.backgroundColor=NSColor.black.cgColor
+        host.frame=bounds;host.autoresizingMask=[.width,.height];addSubview(host)
+    }
+    required init?(coder:NSCoder){fatalError("init(coder:) is not supported")}
+}
 struct NativeVideo: NSViewRepresentable {
     @ObservedObject var state: PlayerState
     var sizingMode="fit"
-    func makeNSView(context:Context)->OMPVideoHost {
+    func makeNSView(context:Context)->OMPVideoContainer {
         let host=OMPVideoHost(frames:state.frameOutput)
-        state.nativeDrawable=host.native
-        updateNSView(host,context:context)
-        return host
+        let container=OMPVideoContainer(host:host)
+        state.nativeDrawable=host.native;state.videoHost=host
+        updateNSView(container,context:context)
+        return container
     }
-    func updateNSView(_ host:OMPVideoHost,context:Context) {
+    func updateNSView(_ container:OMPVideoContainer,context:Context) {
+        let host=container.host
         host.sizingMode=sizingMode;host.sizingPlayer=state.player;host.nativeOutput = !state.useFrameOutput;host.applySizingIfNeeded()
         host.native.isHidden=state.useFrameOutput
         host.frames.isHidden = !state.useFrameOutput
         if !state.useFrameOutput,(state.player.drawable as? NSView) !== host.native { state.player.drawable=host.native }
         DispatchQueue.main.async { state.startVideoIfReady() }
+    }
+}
+private struct OMPPiPControls:View{
+    @ObservedObject var state:PlayerState
+    let restore:()->Void
+    var body:some View{
+        HStack(spacing:9){
+            Button{state.previous()}label:{Image(systemName:"backward.end.fill")}
+            Button{state.toggle()}label:{Image(systemName:state.playing ? "pause.fill":"play.fill")}
+            Button{state.next()}label:{Image(systemName:"forward.end.fill")}
+            if state.canSeek{
+                Slider(value:Binding(get:{min(state.elapsed,max(1,state.duration))},set:{state.seek($0)}),in:0...max(1,state.duration))
+            }else{Spacer(minLength:2)}
+            Button{state.volume=state.volume==0 ? 0.8:0}label:{Image(systemName:state.volume==0 ? "speaker.slash":"speaker.wave.2")}
+            Button(action:restore){Image(systemName:"pip.exit")}.help(I18n.text("Return to player"))
+        }.buttonStyle(.borderless).foregroundStyle(.white).padding(.horizontal,10)
+            .frame(height:38).background(Color.black)
+    }
+}
+private final class OMPPiPController:NSObject,NSWindowDelegate{
+    private var panel:NSPanel?
+    private weak var parent:NSView?
+    private weak var host:OMPVideoHost?
+    private var onClose:(()->Void)?
+    var active:Bool{panel != nil}
+    func open(state:PlayerState,window:NSWindow?,onClose:@escaping()->Void)->Bool{
+        guard panel==nil,let host=state.videoHost,let parent=host.superview,host.window != nil,
+              let screen=window?.screen ?? NSScreen.main else{return false}
+        self.parent=parent;self.host=host;self.onClose=onClose
+        let size=state.player.videoSize
+        let aspect=size.width>0 && size.height>0 ? max(0.5,min(2.4,size.width/size.height)):16.0/9.0
+        let available=screen.visibleFrame
+        let width=min(CGFloat(420),available.width*0.42)
+        let height=min(width/aspect,available.height*0.55)
+        let frame=NSRect(x:available.maxX-width-20,y:available.minY+20,width:width,height:height+38)
+        let floating=NSPanel(contentRect:frame,styleMask:[.titled,.closable,.resizable,.nonactivatingPanel],backing:.buffered,defer:false,screen:screen)
+        floating.title=I18n.text("Picture in picture")
+        floating.isReleasedWhenClosed=false;floating.hidesOnDeactivate=false;floating.isFloatingPanel=true
+        floating.level = .floating;floating.collectionBehavior=[.canJoinAllSpaces,.fullScreenAuxiliary]
+        floating.minSize=NSSize(width:240,height:160);floating.backgroundColor = .black
+        floating.delegate=self
+        let root=NSView(frame:NSRect(origin:.zero,size:frame.size))
+        root.wantsLayer=true;root.layer?.backgroundColor=NSColor.black.cgColor
+        floating.contentView=root
+        host.removeFromSuperview();host.translatesAutoresizingMaskIntoConstraints=false
+        root.addSubview(host)
+        let controls=NSHostingView(rootView:OMPPiPControls(state:state,restore:{[weak self] in self?.close()}))
+        controls.translatesAutoresizingMaskIntoConstraints=false;root.addSubview(controls)
+        NSLayoutConstraint.activate([
+            host.topAnchor.constraint(equalTo:root.topAnchor),host.leadingAnchor.constraint(equalTo:root.leadingAnchor),host.trailingAnchor.constraint(equalTo:root.trailingAnchor),
+            host.bottomAnchor.constraint(equalTo:controls.topAnchor),
+            controls.leadingAnchor.constraint(equalTo:root.leadingAnchor),controls.trailingAnchor.constraint(equalTo:root.trailingAnchor),controls.bottomAnchor.constraint(equalTo:root.bottomAnchor),controls.heightAnchor.constraint(equalToConstant:38)
+        ])
+        panel=floating
+        floating.orderFrontRegardless()
+        host.needsLayout=true
+        return true
+    }
+    func close(){panel?.close()}
+    func windowWillClose(_ notification:Notification){
+        guard let closing=notification.object as? NSWindow,closing === panel else{return}
+        if let host,let parent{
+            host.removeFromSuperview();host.translatesAutoresizingMaskIntoConstraints=true
+            host.frame=parent.bounds;host.autoresizingMask=[.width,.height];parent.addSubview(host);host.needsLayout=true
+        }
+        panel?.delegate=nil;panel=nil;host=nil;parent=nil
+        let callback=onClose;onClose=nil;callback?()
     }
 }
 
@@ -2335,10 +2434,39 @@ struct PlayerView: View {
         .animation(reduceMotion ? nil:.easeOut(duration:0.18),value:fullscreenControls)
         .onHover{inside in fullscreenHover=inside;if inside{wakeFullscreen()}}
     }
+    @AppStorage("media.autoPiP") private var autoPiP=false
+    @OMPState private var pipController=OMPPiPController()
+    @OMPState private var pipActive=false
+    @OMPState private var pipAutomatic=false
+    private func enterPiP(automatic:Bool=false){
+        guard isVideo,!pipActive,!contentFullscreen,state.videoHost?.window != nil else{return}
+        let started=pipController.open(state:state,window:playerHostWindow,onClose:{
+            pipActive=false;pipAutomatic=false;applyAlwaysOnTop()
+        })
+        if started{
+            pipActive=true;pipAutomatic=automatic
+            playerHostWindow?.level = .normal
+        }
+    }
+    private func togglePiP(){if pipActive{pipController.close()}else{enterPiP()}}
+    private func maybeAutoPiP(){
+        guard autoPiP,isVideo,state.playing,!pipActive,!contentFullscreen,
+              let window=playerHostWindow,window.attachedSheet==nil,NSApp.modalWindow==nil,
+              !showMetadata,!showSubtitles,!showURL,!showFolders,!showStreamSources,!showListEditor else{return}
+        // A menu or sheet can temporarily resign key without switching apps.
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.25){
+            guard autoPiP,isVideo,state.playing,!pipActive,!contentFullscreen,
+                  window.attachedSheet==nil,NSApp.modalWindow==nil,
+                  !showMetadata,!showSubtitles,!showURL,!showFolders,!showStreamSources,!showListEditor,
+                  !NSApp.isActive || (!window.isKeyWindow && NSApp.keyWindow != nil && NSApp.keyWindow?.sheetParent==nil) else{return}
+            enterPiP(automatic:true)
+        }
+    }
     private var isVideo:Bool{state.current?.kind == .video || state.current?.kind == .streams}
     private func toggleVideoFullscreen(){
         guard isVideo else{return}
         if videoFullscreen{leaveVideoFullscreen();return}
+        if pipActive{pipController.close()}
         expandedPlayer=true;videoFullscreen=true;fullscreenControls=true;fullscreenHover=false;fullscreenIdle.last=ProcessInfo.processInfo.systemUptime
         if let window=NSApp.keyWindow,!window.styleMask.contains(.fullScreen){
             window.level = .normal
@@ -2356,6 +2484,15 @@ struct PlayerView: View {
             VStack(spacing:0){
                 NativeVideo(state:state,sizingMode:videoSizing)
                     .frame(maxWidth:.infinity,maxHeight:.infinity).background(.black).clipped()
+                    .overlay{
+                        if pipActive{
+                            VStack(spacing:12){
+                                Image(systemName:"pip").font(.largeTitle)
+                                Text(I18n.text("Playing in picture in picture"))
+                                Button(I18n.text("Return to player")){pipController.close()}.buttonStyle(.borderedProminent)
+                            }.foregroundStyle(.white)
+                        }
+                    }
                 if !videoFullscreen{
                     HStack(spacing:5){
                         Text(trackName).font(.caption.weight(.medium)).lineLimit(1)
@@ -3672,9 +3809,19 @@ struct PlayerView: View {
                         icon(state.slideshowRunning ? "stop.fill":"play.rectangle",state.slideshowRunning ? "Stop slideshow":"Slideshow",action:slideshowAction)
                         photoMusicMenu
                     }
+                    if isVideo{
+                        icon(pipActive ? "pip.exit":"pip.enter","Picture in picture",action:togglePiP).foregroundStyle(pipActive ? accent:Color.primary)
+                    }
                     Menu {
                         Button(I18n.text("Stop"),action:state.stop)
                         Toggle(I18n.text("Always on top"),isOn:$alwaysOnTop)
+                        if isVideo{
+                            Button(I18n.text(pipActive ? "Return to player":"Picture in picture"),action:togglePiP)
+                            Toggle(I18n.text("Auto picture in picture"),isOn:$autoPiP)
+                        }
+                        if let item=state.current,LibraryTools.canPinStartupVideo(item){
+                            Toggle(I18n.text("Play this video at startup"),isOn:Binding(get:{state.startupVideo?.id==item.id},set:{enabled in state.setStartupVideo(enabled ? item:nil)}))
+                        }
                         if state.current?.kind == .photos{
                             Button(I18n.text("Pair portrait photos")){slideshowPairPortraits.toggle()}
                         }
@@ -3687,7 +3834,7 @@ struct PlayerView: View {
                     icon("arrow.up.left.and.arrow.down.right",isVideo ? "Video fullscreen":"Fullscreen"){if isVideo{toggleVideoFullscreen()}else if state.current?.kind == .photos{togglePhotoFullscreen()}else{NSApp.keyWindow?.toggleFullScreen(nil)}}
                 }
                 HStack(spacing:3){icon(state.volume==0 ? "speaker.slash":"speaker.wave.2","Mute"){state.volume=state.volume==0 ? 0.8:0};Slider(value:$state.volume,in:0...1).tint(accent)}
-            }.frame(width:state.current?.kind == .photos ? 205:128)
+            }.frame(width:state.current?.kind == .photos ? 205:(isVideo ? 166:128))
         }.padding(.horizontal,12).padding(.vertical,8).ompLayoutProbe("transportContent")
             .background(panel.opacity(0.87),in:RoundedRectangle(cornerRadius:14))
             .overlay(RoundedRectangle(cornerRadius:14).strokeBorder(Color.primary.opacity(0.075),lineWidth:1).allowsHitTesting(false)).padding(8)
@@ -3718,7 +3865,7 @@ struct PlayerView: View {
         refreshLoginItem()
     }
     private func applyAlwaysOnTop(_ window:NSWindow?=nil){
-        guard let target=window ?? playerHostWindow,!contentFullscreen,!target.styleMask.contains(.fullScreen) else{return}
+        guard let target=window ?? playerHostWindow,!pipActive,!contentFullscreen,!target.styleMask.contains(.fullScreen) else{return}
         target.level = alwaysOnTop ? .floating:.normal
     }
     private var loginAndWindowOptions:some View{
@@ -3778,6 +3925,19 @@ struct PlayerView: View {
                 settingsToggle("Resume last playback position",value:$state.restoreLastPosition)
                 Divider()
                 settingsToggle("Show quick playback controls",value:$state.quickControls)
+                Divider()
+                settingsToggle("Auto picture in picture","Open a floating video when switching apps.",value:$autoPiP)
+                if let pinned=state.startupVideo{
+                    Divider()
+                    HStack{
+                        VStack(alignment:.leading,spacing:4){
+                            Text(I18n.text("Play this video at startup"))
+                            Text(pinned.name).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                        Spacer()
+                        Button(I18n.text("Remove startup video")){state.setStartupVideo(nil)}
+                    }.padding(.vertical,8)
+                }
             }.padding(14).background(panel,in:RoundedRectangle(cornerRadius:12))
         case "slideshow":
             Text(I18n.text("Slideshow")).font(.title2.bold())
@@ -3996,8 +4156,18 @@ struct PlayerView: View {
         .onChange(of:alwaysOnTop){_ in applyAlwaysOnTop()}
         .onChange(of:showMetadata){shown in if shown{refreshLoginItem()}}
         .onReceive(NotificationCenter.default.publisher(for:NSApplication.didBecomeActiveNotification)){_ in refreshLoginItem()}
+        .onReceive(NotificationCenter.default.publisher(for:NSApplication.didResignActiveNotification)){_ in maybeAutoPiP()}
+        .onReceive(NotificationCenter.default.publisher(for:NSWindow.didResignKeyNotification)){note in
+            if let window=note.object as? NSWindow,window === playerHostWindow{maybeAutoPiP()}
+        }
+        .onReceive(NotificationCenter.default.publisher(for:NSWindow.willCloseNotification)){note in
+            if let window=note.object as? NSWindow,window === playerHostWindow{pipController.close()}
+        }
         .onReceive(NotificationCenter.default.publisher(for:NSWindow.didBecomeKeyNotification)){note in
-            if let window=note.object as? NSWindow,window === playerHostWindow{applyAlwaysOnTop(window)}
+            if let window=note.object as? NSWindow,window === playerHostWindow{
+                if pipActive && pipAutomatic{pipController.close()}
+                applyAlwaysOnTop(window)
+            }
         }
         .frame(minWidth:820,minHeight:540)
         .background(dark).preferredColorScheme(theme == "Light Minimal" ? .light : .dark)
@@ -4005,7 +4175,7 @@ struct PlayerView: View {
         .onChange(of:query){_ in clearMediaSelection()}
         .onChange(of:state.scanning){scanning in if !scanning{fileFacts.sizes.removeAll();fileFacts.dates.removeAll();fileFacts.visibleKey=""}}
         .onChange(of:state.onlineMetadata){enabled in if enabled{state.scheduleLibraryMetadata()}}
-        .onChange(of:state.current?.id){id in if !isVideo && videoFullscreen{leaveVideoFullscreen()};if state.current?.kind != .photos && photoFullscreen{leavePhotoFullscreen()};if id != nil && !browsing{expandedPlayer=true}}
+        .onChange(of:state.current?.id){id in if !isVideo && pipActive{pipController.close()};if !isVideo && videoFullscreen{leaveVideoFullscreen()};if state.current?.kind != .photos && photoFullscreen{leavePhotoFullscreen()};if id != nil && !browsing{expandedPlayer=true}}
         .onReceive(NotificationCenter.default.publisher(for:NSWindow.didExitFullScreenNotification)){notification in
             if videoFullscreen{videoFullscreen=false;ownsVideoFullscreen=false}
             if photoFullscreen,let window=notification.object as? NSWindow,window === photoFullscreenWindow{photoFullscreen=false;photoControlsVisible=false;photoControlsHover=false;NSCursor.setHiddenUntilMouseMoves(false);ownsPhotoWindowFullscreen=false;ownsSlideshowFullscreen=false;photoFullscreenWindow=nil;photoWindowSnapshot=nil;photoFullscreenRequest=UUID()}
@@ -4014,6 +4184,7 @@ struct PlayerView: View {
         .onChange(of:state.current == nil){empty in if !empty{expandedPlayer=true;section="queue";mediaFilter="all";folderFilter=""}}
         .task {
             guard ProcessInfo.processInfo.environment["CI"] != "true" else{return}
+            if state.restorePinnedStartupVideo(){expandedPlayer=true;section="queue";return}
             if slideshowAutoStart,state.restoreStartupSlideshow(source:slideshowStartupSource,interval:slideshowSeconds,random:slideshowRandom,loop:slideshowRepeat,pairPortraits:slideshowPairPortraits,effect:preferredSlideshowEffect){
                 expandedPlayer=true;section="queue"
                 if slideshowFullscreen{

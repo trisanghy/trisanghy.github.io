@@ -128,6 +128,9 @@ enum LibraryTools {
         let angle=atan2(y,x)/(2*Double.pi)
         return (angle<0 ? angle+1:angle,min(1,hypot(x,y)/radius))
     }
+    static func canPinStartupVideo(_ item:MediaEntry)->Bool{
+        item.kind == .video && item.url.isFileURL
+    }
     static func portraitPhoto(width:Double,height:Double,orientation:Int=1)->Bool{
         guard width.isFinite,height.isFinite,width>0,height>0 else{return false}
         return (5...8).contains(orientation) ? width>height:height>width
