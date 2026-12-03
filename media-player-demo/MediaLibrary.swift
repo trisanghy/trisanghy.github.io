@@ -138,10 +138,10 @@ struct OMPHorizontalSwipe{
         guard !fired,dx.isFinite,dy.isFinite else{return 0}
         x+=dx;y+=dy
         if axis==0{
-            if abs(x)>=10 && abs(x)>abs(y)*1.5{axis=1}
-            else if abs(y)>=10 && abs(y)>abs(x)*1.5{axis=2}
+            if abs(x)>=5 && abs(x)>abs(y)*1.35{axis=1}
+            else if abs(y)>=5 && abs(y)>abs(x)*1.35{axis=2}
         }
-        guard axis==1,abs(x)>=55,abs(x)>abs(y)*1.5 else{return 0}
+        guard axis==1,abs(x)>=32,abs(x)>abs(y)*1.35 else{return 0}
         fired=true
         return x<0 ? 1:-1
     }
@@ -150,8 +150,8 @@ struct OMPHorizontalSwipe{
         guard dx.isFinite,dy.isFinite else{return}
         x+=dx;y+=dy
         if axis==0{
-            if abs(x)>=10 && abs(x)>abs(y)*1.5{axis=1}
-            else if abs(y)>=10 && abs(y)>abs(x)*1.5{axis=2}
+            if abs(x)>=5 && abs(x)>abs(y)*1.35{axis=1}
+            else if abs(y)>=5 && abs(y)>abs(x)*1.35{axis=2}
         }
     }
     func progress(width:Double,hasNeighbor:Bool)->Double{
@@ -160,7 +160,7 @@ struct OMPHorizontalSwipe{
         return hasNeighbor ? fraction:fraction*0.16
     }
     func releaseDirection(width:Double)->Int{
-        guard axis==1,width.isFinite,width>0,abs(x)>=max(55,min(145,width*0.22)) else{return 0}
+        guard axis==1,width.isFinite,width>0,abs(x)>=max(24,min(48,width*0.12)) else{return 0}
         return x<0 ? 1:-1
     }
 }
@@ -188,7 +188,9 @@ struct OMPViewportTransform:Equatable{
     mutating func magnify(_ delta:Double,anchorX:Double=0,anchorY:Double=0){
         guard delta.isFinite,anchorX.isFinite,anchorY.isFinite else{return}
         let before=zoom
-        zoom=max(1,min(8,zoom*max(0.1,1+delta)))
+        // Slightly amplify small native pinch increments without changing large gestures.
+        let gain=1+0.35*max(0,1-abs(delta))
+        zoom=max(1,min(8,zoom*max(0.1,1+delta*gain)))
         let ratio=zoom/before
         x=anchorX+(x-anchorX)*ratio;y=anchorY+(y-anchorY)*ratio
         if zoom==1{x=0;y=0}
@@ -198,6 +200,17 @@ struct OMPViewportTransform:Equatable{
         degrees=(degrees+delta).truncatingRemainder(dividingBy:360)
         if degrees>180{degrees-=360};if degrees < -180{degrees+=360}
         if abs(degrees)<0.0001{degrees=0}
+    }
+    // Keep the point beneath the gesture fixed while rotating, including the fit-scale change.
+    mutating func rotateAround(_ delta:Double,anchorX:Double,anchorY:Double,width:Double,height:Double,viewportWidth:Double,viewportHeight:Double){
+        guard delta.isFinite,anchorX.isFinite,anchorY.isFinite else{return}
+        let before=rotationFit(width:width,height:height,viewportWidth:viewportWidth,viewportHeight:viewportHeight)
+        let dx=x-anchorX,dy=y-anchorY
+        rotate(delta)
+        let after=rotationFit(width:width,height:height,viewportWidth:viewportWidth,viewportHeight:viewportHeight)
+        let ratio=after/max(before,0.000001),angle=delta*Double.pi/180
+        x=anchorX+(dx*cos(angle)-dy*sin(angle))*ratio
+        y=anchorY+(dx*sin(angle)+dy*cos(angle))*ratio
     }
     mutating func pan(_ dx:Double,_ dy:Double){
         guard dx.isFinite,dy.isFinite else{return}
