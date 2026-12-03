@@ -163,7 +163,19 @@ enum EnrichmentTools {
             }
             if let b=best,b.1>=98{return b.0}
         }
-        return best?.0
+        if let result=best?.0{return result}
+        // lyrics.ovh returns text only. Never synthesize LRC timing.
+        guard !artist.isEmpty,!Task.isCancelled else{return nil}
+        for name in titles.prefix(3) {
+            var parts=URLComponents();parts.scheme="https";parts.host="api.lyrics.ovh"
+            let allowed=CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn:"/;?#%"))
+            guard let ar=artist.addingPercentEncoding(withAllowedCharacters:allowed),let song=name.addingPercentEncoding(withAllowedCharacters:allowed) else{continue}
+            parts.percentEncodedPath="/v1/"+ar+"/"+song
+            if let u=parts.url,let row=try? await json(u),let lyrics=row["lyrics"] as? String,!lyrics.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,!Task.isCancelled {
+                return ["trackName":name,"artistName":artist,"plainLyrics":lyrics,"source":"lyrics.ovh"]
+            }
+        }
+        return nil
     }
     static func titleYear(_ url:URL)->(String,String?) {
         let s=cleanTitle(url)
@@ -214,4 +226,5 @@ struct SubtitleChoice: Identifiable {
     let release: String
     let downloads: Int
     let hearingImpaired: Bool
+    var directURL: URL? = nil
 }

@@ -21,8 +21,8 @@ private typealias OMPState<Value> = SwiftUI.State<Value>
         let titles=Set(EnrichmentTools.songTitles(title,filename,artist).map{EnrichmentTools.songKey($0)})
         guard !titles.isEmpty,!a.isEmpty else{return nil}
         let terms=[title+" "+artist,EnrichmentTools.songKey(title)+" "+a]
-        for term in Array(NSOrderedSet(array:terms)) as? [String] ?? terms {
-            guard !Task.isCancelled,let u=EnrichmentTools.url("https://itunes.apple.com/search",[("term",term),("country","VN"),("entity","song"),("limit","20")]),
+        for (term,country) in terms.flatMap({term in ["VN","US"].map{(term,$0)}}) {
+            guard !Task.isCancelled,let u=EnrichmentTools.url("https://itunes.apple.com/search",[("term",term),("country",country),("entity","song"),("limit","20")]),
                   let data=try? await EnrichmentTools.json(u),let rows=data["results"] as? [[String:Any]] else{continue}
             for row in rows {
                 guard let name=row["trackName"] as? String,titles.contains(EnrichmentTools.songKey(name)),
@@ -32,6 +32,57 @@ private typealias OMPState<Value> = SwiftUI.State<Value>
                 let seconds=((row["trackTimeMillis"] as? NSNumber)?.doubleValue ?? 0)/1000
                 guard !duration.isFinite || duration<=0 || seconds<=0 || abs(duration-seconds)<=max(8,duration*0.04) else{continue}
                 if let bytes=try? await EnrichmentTools.request(url,limit:2*1024*1024),let image=NSImage(data:bytes),!Task.isCancelled{return image}
+            }
+        }
+        return nil
+    }
+    private static func deezerTrack(title:String,artist:String,filename:String,duration:Double) async -> NSImage? {
+        let a=EnrichmentTools.artistKey(artist)
+        let titles=Set(EnrichmentTools.songTitles(title,filename,artist).map{EnrichmentTools.songKey($0)})
+        guard !a.isEmpty,!titles.isEmpty else{return nil}
+        for term in [title+" "+artist,EnrichmentTools.songKey(title)+" "+a] {
+            guard !Task.isCancelled,let u=EnrichmentTools.url("https://api.deezer.com/search",[("q",term),("limit","15")]),
+                  let data=try? await EnrichmentTools.json(u),let rows=data["data"] as? [[String:Any]] else{continue}
+            for row in rows {
+                guard let name=row["title"] as? String,titles.contains(EnrichmentTools.songKey(name)),
+                      let ar=row["artist"] as? [String:Any],let performer=ar["name"] as? String,EnrichmentTools.similarity(a,EnrichmentTools.artistKey(performer))>=0.92,
+                      let album=row["album"] as? [String:Any] else{continue}
+                let seconds=(row["duration"] as? NSNumber)?.doubleValue ?? 0
+                guard !duration.isFinite || duration<=0 || seconds<=0 || abs(duration-seconds)<=max(8,duration*0.04) else{continue}
+                if let image=await deezerImage(album["cover_medium"] as? String){return image}
+            }
+        }
+        return nil
+    }
+    private static func deezerImage(_ raw:String?) async -> NSImage? {
+        guard let raw,let u=URL(string:raw),u.scheme=="https",let host=u.host,
+              host=="api.deezer.com" || host.hasSuffix(".dzcdn.net") else{return nil}
+        guard let data=try? await EnrichmentTools.request(u,limit:2*1024*1024),!Task.isCancelled else{return nil}
+        return NSImage(data:data)
+    }
+    static func artistFallback(_ artist:String) async -> NSImage? {
+        let a=EnrichmentTools.artistKey(artist)
+        guard !a.isEmpty,!Task.isCancelled else{return nil}
+        let key="artist|"+a
+        if let image=cache.object(forKey:key as NSString){return image}
+        for term in [artist,a] {
+            guard let u=EnrichmentTools.url("https://api.deezer.com/search/artist",[("q",term),("limit","15")]),
+                  let data=try? await EnrichmentTools.json(u),let rows=data["data"] as? [[String:Any]],!Task.isCancelled else{continue}
+            let exact=rows.filter{EnrichmentTools.artistKey($0["name"] as? String ?? "")==a}
+            guard exact.count==1,let image=await deezerImage(exact[0]["picture_medium"] as? String) else{continue}
+            cache.setObject(image,forKey:key as NSString);return image
+        }
+        // Wikimedia portrait only for an exact artist title and musician description.
+        for lang in ["vi","en"] {
+            guard let u=EnrichmentTools.url("https://"+lang+".wikipedia.org/w/api.php",[("action","query"),("format","json"),("prop","pageimages|pageterms"),("piprop","thumbnail"),("pithumbsize","320"),("wbptterms","description"),("titles",artist)]),
+                  let data=try? await EnrichmentTools.json(u),let query=data["query"] as? [String:Any],let pages=query["pages"] as? [String:Any],!Task.isCancelled else{continue}
+            for value in pages.values {
+                guard let page=value as? [String:Any],EnrichmentTools.artistKey(page["title"] as? String ?? "")==a,
+                      let terms=page["terms"] as? [String:Any],let descriptions=terms["description"] as? [String],
+                      descriptions.contains(where:{d in let k=EnrichmentTools.songKey(d);return ["ca si","nhac si","singer","musician","rapper","vocalist","songwriter"].contains(where:{k.contains($0)})}),
+                      let thumb=page["thumbnail"] as? [String:Any],let raw=thumb["source"] as? String,let url=URL(string:raw),url.host=="upload.wikimedia.org",
+                      let bytes=try? await EnrichmentTools.request(url,limit:2*1024*1024),let image=NSImage(data:bytes),!Task.isCancelled else{continue}
+                cache.setObject(image,forKey:key as NSString);return image
             }
         }
         return nil
@@ -52,6 +103,9 @@ private typealias OMPState<Value> = SwiftUI.State<Value>
         guard !Task.isCancelled else{return nil}
         if let image=cache.object(forKey:key as NSString){return image}
         if let image=await storeLookup(title:clean,artist:artist,filename:filename,duration:duration),!Task.isCancelled{
+            cache.countLimit=300;cache.setObject(image,forKey:key as NSString);return image
+        }
+        if let image=await deezerTrack(title:clean,artist:artist,filename:filename,duration:duration),!Task.isCancelled{
             cache.countLimit=300;cache.setObject(image,forKey:key as NSString);return image
         }
         let quoted=clean.replacingOccurrences(of:"\"",with:"")
@@ -347,6 +401,7 @@ final class PlayerState: ObservableObject {
     @Published var onlineMetadata = UserDefaults.standard.bool(forKey:"media.onlineMetadata") { didSet { UserDefaults.standard.set(onlineMetadata,forKey:"media.onlineMetadata") } }
     @Published var tmdbKey = ""
     @Published var subtitleKey = ""
+    @Published var subdlKey = ""
     @Published var subtitleToken = ""
     @Published var metadataStatus = ""
     @Published var artist = ""
@@ -619,6 +674,13 @@ final class PlayerState: ObservableObject {
     private func rememberArtwork(_ image:NSImage,_ item:MediaEntry){
         OMPSongArt.save(image,item.id);OMPMediaThumbnail.remember(image,id:item.id)
         artRevisions[item.id,default:0]+=1
+        if current?.id==item.id{cover=image}
+    }
+    private func rememberArtistArtwork(_ image:NSImage,_ item:MediaEntry){
+        // Do not persist a portrait as an exact song cover; retry exact art later.
+        guard OMPSongArt.load(item.id)==nil else{return}
+        OMPMediaThumbnail.remember(image,id:item.id)
+        artRevisions[item.id,default:0]+=1
         if current?.id==item.id,cover==nil{cover=image}
     }
     func scheduleLibraryMetadata(){
@@ -660,6 +722,7 @@ final class PlayerState: ObservableObject {
                     if let embedded{self.rememberArtwork(embedded,item)}
                     else if let art=await OMPCoverLookup.find(title:title,artist:artist,filename:item.name,duration:duration),!Task.isCancelled,self.onlineMetadata{self.rememberArtwork(art,item)}
                 }
+                if OMPSongArt.load(item.id)==nil,!Task.isCancelled,self.onlineMetadata,let image=await OMPCoverLookup.artistFallback(artist),!Task.isCancelled,self.onlineMetadata{self.rememberArtistArtwork(image,item)}
                 guard !Task.isCancelled else{return}
                 self.metadataAttempts[item.id]=Date()
                 try? await Task.sleep(nanoseconds:1_500_000_000)
@@ -852,7 +915,7 @@ final class PlayerState: ObservableObject {
                         self.cover=NSImage(data:art)
                     }
                 }
-                if self.onlineMetadata,!self.subtitleKey.isEmpty,!Task.isCancelled,self.current?.id==id { self.searchSubtitles() }
+                if self.onlineMetadata,(!self.subtitleKey.isEmpty || !self.subdlKey.isEmpty),!Task.isCancelled,self.current?.id==id { self.searchSubtitles() }
                 return
             }
             if !manual,let local=EnrichmentTools.sidecars(item.url,extensions:["lrc"]).first,let text=try? String(contentsOf:local,encoding:.utf8) {
@@ -883,20 +946,22 @@ final class PlayerState: ObservableObject {
             if self.cover==nil,!Task.isCancelled,(title != originalTitle || performer != originalArtist){
                 await self.refreshPlayingArtwork(item,title:title,artist:performer,duration:duration)
             }
+            if self.cover==nil,!Task.isCancelled,self.onlineMetadata,let portrait=await OMPCoverLookup.artistFallback(performer),self.current?.id==id,!Task.isCancelled{self.rememberArtistArtwork(portrait,item)}
             if self.current?.id==id,!Task.isCancelled{self.metadataStatus=self.lyrics.isEmpty ? (self.plainLyrics.isEmpty ? "No timed lyrics found":""):"Timed lyrics ready"}
         }
     }
     func searchSubtitles(query:String = "") {
-        guard let item=current,item.kind == .video,item.url.isFileURL,onlineMetadata,!subtitleKey.isEmpty else{metadataStatus="Enable online lookup and enter OpenSubtitles API key";return}
+        guard let item=current,item.kind == .video,item.url.isFileURL,onlineMetadata,(!subtitleKey.isEmpty || !subdlKey.isEmpty) else{metadataStatus="Enable online lookup and enter OpenSubtitles or SubDL API key";return}
         subtitleTask?.cancel();subtitleChoices=[];metadataStatus="Searching subtitles…"
         let (defaultTitle,defaultYear)=EnrichmentTools.titleYear(item.url)
         let entered=query.trimmingCharacters(in:.whitespacesAndNewlines)
         let title=entered.isEmpty ? defaultTitle:entered
         let year=entered.isEmpty ? defaultYear:nil
-        let lang=subtitleLanguage,key=subtitleKey,token=subtitleToken
+        let lang=subtitleLanguage,key=subtitleKey,token=subtitleToken,backupKey=subdlKey
         subtitleTask=Task { @MainActor [weak self] in
             guard let self else{return}
-            do {
+            var collected:[SubtitleChoice]=[]
+            if !key.isEmpty { do {
                 var params=[("query",title),("languages",lang),("order_by","download_count"),("order_direction","desc")]
                 if let year{params.append(("year",year))}
                 guard let url=EnrichmentTools.url("https://api.opensubtitles.com/api/v1/subtitles",params) else{return}
@@ -912,9 +977,46 @@ final class PlayerState: ObservableObject {
                     }
                 }
                 guard self.current?.id==item.id,!Task.isCancelled else{return}
-                var seen=Set<Int>();self.subtitleChoices=choices.filter{seen.insert($0.id).inserted}
-                self.metadataStatus="Found \(self.subtitleChoices.count) subtitle versions"
-            }catch{if !Task.isCancelled,self.current?.id==item.id{self.metadataStatus="Subtitle search: "+error.localizedDescription}}
+                collected=choices
+            }catch{if Task.isCancelled{return}}
+            }
+            if !backupKey.isEmpty,!Task.isCancelled {
+                let codes=["vi":"VI","en":"EN","zh":"ZH","ja":"JA","ko":"KO","fr":"FR","de":"DE","es":"ES","ru":"RU","th":"TH","id":"ID","ar":"AR"]
+                var params=[("api_key",backupKey),("film_name",title),("languages",codes[lang] ?? lang.uppercased()),("subs_per_page","20"),("unpack","1"),("client","custom_integration")]
+                if let year{params.append(("year",year))}
+                let episodePattern = #"(?i)S(\d{1,2})E(\d{1,3})"#
+                let file=item.url.deletingPathExtension().lastPathComponent
+                var season:Int?,episode:Int?
+                if let match=try? NSRegularExpression(pattern:episodePattern).firstMatch(in:file,range:NSRange(file.startIndex...,in:file)),
+                   let sr=Range(match.range(at:1),in:file),let er=Range(match.range(at:2),in:file){
+                    season=Int(file[sr]);episode=Int(file[er])
+                }
+                if let season,let episode {params.append(("type","tv"));params.append(("season_number",String(season)));params.append(("episode_number",String(episode)))}
+                else{params.append(("type","movie"))}
+                if let u=EnrichmentTools.url("https://api.subdl.com/api/v1/subtitles",params),
+                   let row=try? await EnrichmentTools.json(u),let results=row["results"] as? [[String:Any]],let first=results.first,
+                   EnrichmentTools.songKey(first["name"] as? String ?? "")==EnrichmentTools.songKey(title),
+                   year==nil || (first["year"] as? NSNumber)?.stringValue==year,
+                   let subs=row["subtitles"] as? [[String:Any]] {
+                    var seen=Set<String>()
+                    for sub in subs {
+                        for file in sub["unpack_files"] as? [[String:Any]] ?? [] {
+                            guard let name=file["name"] as? String,name.lowercased().hasSuffix(".srt"),
+                                  let rel=file["url"] as? String,rel.hasPrefix("/subtitle/"),!rel.contains(".."),seen.insert(rel).inserted,
+                                  let url=URL(string:"https://dl.subdl.com"+rel),url.host=="dl.subdl.com" else{continue}
+                            if let season,let episode {
+                                guard (file["season"] as? Int)==season,(file["episode"] as? Int)==episode else{continue}
+                            }
+                            let language=file["language"] as? String ?? ""
+                            guard language.uppercased()==(codes[lang] ?? lang.uppercased()) else{continue}
+                            collected.append(SubtitleChoice(id:-1-seen.count,name:"[SubDL] "+name,language:language,release:file["release_name"] as? String ?? "",downloads:0,hearingImpaired:file["hi"] as? Bool ?? false,directURL:url))
+                        }
+                    }
+                }
+            }
+            guard self.current?.id==item.id,!Task.isCancelled else{return}
+            var seen=Set<Int>();self.subtitleChoices=collected.filter{seen.insert($0.id).inserted}
+            self.metadataStatus="Found \(self.subtitleChoices.count) subtitle versions"
         }
     }
     func attachSubtitle(_ url:URL) {
@@ -924,21 +1026,29 @@ final class PlayerState: ObservableObject {
         else{metadataStatus="VLC could not attach subtitle (\(code))"}
     }
     func downloadSubtitle(_ choice:SubtitleChoice) {
-        guard let item=current,!subtitleKey.isEmpty,onlineMetadata else{return}
+        guard let item=current,onlineMetadata,(choice.directURL != nil || !subtitleKey.isEmpty) else{return}
         subtitleTask?.cancel();metadataStatus="Downloading selected subtitle…"
         let key=subtitleKey,token=subtitleToken
         subtitleTask=Task { @MainActor [weak self] in
             guard let self else{return}
             do {
+                let data:Data
+                if let direct=choice.directURL {
+                    guard direct.scheme=="https",direct.host=="dl.subdl.com" else{throw URLError(.badURL)}
+                    data=try await EnrichmentTools.request(direct)
+                }else{
                 var headers=["Api-Key":key,"Content-Type":"application/json","Accept":"application/json"]
                 if !token.isEmpty{headers["Authorization"]="Bearer "+token}
                 let body=try JSONSerialization.data(withJSONObject:["file_id":choice.id,"sub_format":"srt"])
                 let row=try await EnrichmentTools.json(URL(string:"https://api.opensubtitles.com/api/v1/download")!,headers:headers,body:body)
                 guard let link=row["link"] as? String,let url=URL(string:link),let host=url.host?.lowercased(),host=="opensubtitles.com" || host.hasSuffix(".opensubtitles.com") else{throw URLError(.badURL)}
-                let data=try await EnrichmentTools.request(url)
+                data=try await EnrichmentTools.request(url)
+                }
+                guard let text=String(data:data,encoding:.utf8) ?? String(data:data,encoding:.utf16),
+                      text.range(of:#"\d{1,2}:\d{2}:\d{2}[,.]\d{3}\s*-->\s*\d{1,2}:\d{2}:\d{2}"#,options:.regularExpression) != nil else{throw URLError(.cannotDecodeContentData)}
                 guard self.current?.id==item.id,!Task.isCancelled else{return}
                 let out=FileManager.default.temporaryDirectory.appendingPathComponent("omp-"+UUID().uuidString+".srt")
-                try data.write(to:out,options:.atomic)
+                try Data(text.utf8).write(to:out,options:.atomic)
                 self.tempSubtitles.append(out);self.attachSubtitle(out)
                 self.selectedSubtitle=choice.name
             }catch{if !Task.isCancelled,self.current?.id==item.id{self.metadataStatus="Subtitle download: "+error.localizedDescription}}
@@ -1864,6 +1974,7 @@ struct PlayerView: View {
                 Button(I18n.text("Make default media player…")) { showMetadata = false; DispatchQueue.main.asyncAfter(deadline:.now()+0.4) { defaultPrompt = true } }
                 SecureField(I18n.text("TMDB API read access token"),text:$state.tmdbKey)
                 SecureField(I18n.text("OpenSubtitles API key"),text:$state.subtitleKey)
+                SecureField("SubDL API key",text:$state.subdlKey)
                 SecureField(I18n.text("OpenSubtitles access token (if required)"),text:$state.subtitleToken)
                 Text(I18n.text("Keys remain in memory for this session. MusicBrainz / Cover Art Archive, LRCLIB, TMDB and OpenSubtitles. This product uses the TMDB API but is not endorsed or certified by TMDB.")).font(.caption).foregroundStyle(.secondary)
                 HStack{Button(I18n.text("Refresh current media")){if let item=state.current,item.url.isFileURL{state.enrich(item)}}
