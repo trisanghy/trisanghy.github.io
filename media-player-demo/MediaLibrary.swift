@@ -28,6 +28,10 @@ struct MediaEntry: Identifiable, Equatable, Codable {
     var name: String { title.flatMap{$0.isEmpty ? nil : $0} ?? (url.lastPathComponent.isEmpty ? (url.host ?? "Media") : url.lastPathComponent) }
 }
 enum LibraryTools {
+    static func shuffleCandidates(_ entries:[MediaEntry],current:MediaEntry)->[MediaEntry] {
+        var seen=Set<String>()
+        return entries.filter { $0.kind == current.kind && $0.id != current.id && seen.insert($0.id).inserted }
+    }
     static func normalized(_ text:String)->String {
         text.folding(options:[.caseInsensitive,.diacriticInsensitive,.widthInsensitive],locale:Locale(identifier:"en_US_POSIX")).replacingOccurrences(of:"đ",with:"d")
     }

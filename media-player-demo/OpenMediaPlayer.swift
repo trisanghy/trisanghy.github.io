@@ -483,11 +483,23 @@ final class PlayerState: ObservableObject {
     }
     func next() {
         guard !items.isEmpty else{return}
-        if shuffle,let random=items.filter({$0.id != current?.id}).randomElement(){load(random);return}
+        if shuffle,let current {
+            if let random=LibraryTools.shuffleCandidates(items+library,current:current).randomElement(){enqueue([random]);load(random)}
+            else if repeatAll {load(current)}
+            return
+        }
         if let current,let i=items.firstIndex(where:{$0.id==current.id}),i+1<items.count{load(items[i+1])}
         else if repeatAll,let first=items.first{load(first)}
     }
-    func previous() { if let current, let i = items.firstIndex(of: current), i>0 { load(items[i-1]) } }
+    func previous() {
+        guard let current else{return}
+        if shuffle {
+            if let random=LibraryTools.shuffleCandidates(items+library,current:current).randomElement(){enqueue([random]);load(random)}
+            else if repeatAll {load(current)}
+            return
+        }
+        if let i=items.firstIndex(where:{$0.id==current.id}),i>0 {load(items[i-1])}
+    }
     func stop() { saveProgress();pendingResume=nil;playbackGeneration = UUID(); pendingVideo = false; videoOutputDeadline=nil;videoOutputRetryPosition=nil; enrichmentTask?.cancel();subtitleTask?.cancel();cover=nil;lyrics=[];plainLyrics="";subtitleChoices=[];localSubtitles=[];photo=nil; player.stop(); frameOutput.detach(player); useFrameOutput=false; player.drawable=nativeDrawable; player.media = nil; current = nil; playing = false; elapsed = 0; duration = 0; status = "Ready to play" }
 }
 
@@ -554,6 +566,12 @@ struct PlayerView: View {
     @AppStorage("media.uiLanguage") private var uiLanguage = "en"
     @State private var sidebar = true
     @State private var section = "home"
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var expandedPlayer = false
+    private var browsing: Bool { section != "home" && !expandedPlayer }
+    private var sectionTitle: String {
+        switch section {case "home":return "Home";case "queue":return "Now playing";case "recent":return "Recently played";case "favorites":return "Favorites";default:return MediaKind(rawValue:section)?.label ?? "Library"}
+    }
     @State private var keyboardItemID: String?
     @State private var hoveredItemID: String?
     @State private var hoveredNav: String?
@@ -616,8 +634,11 @@ struct PlayerView: View {
     }
     private var sections:[String] { ["home","queue","recent","favorites"]+MediaKind.allCases.map(\.rawValue) }
     private func changeSection(_ value:String) {
-        section=value
-        keyboardItemID=nil
+        withAnimation(reduceMotion ? nil : .easeInOut(duration:0.30)) {
+            section=value
+            expandedPlayer=false
+            keyboardItemID=nil
+        }
     }
     private func moveSection(_ direction:Int) {
         let list=sections
@@ -628,7 +649,6 @@ struct PlayerView: View {
     private func moveItem(_ direction:Int) {
         let list=visible
         guard !list.isEmpty else{return}
-        sidebar=true
         let index=list.firstIndex(where:{$0.id==keyboardItemID}) ?? list.firstIndex(where:{$0.id==state.current?.id})
         let target=index.map{max(0,min(list.count-1,$0+direction))} ?? (direction>0 ? 0:list.count-1)
         keyboardItemID=list[target].id
@@ -697,7 +717,19 @@ struct PlayerView: View {
                         } label:{Label(I18n.text(state.scanning ? "Scanning…" : "Scan library"),systemImage:"folder.badge.plus")}
                         Button { showURL=true } label: { Label(I18n.text("Open URL / M3U"),systemImage:"globe").padding(.horizontal,6).frame(maxWidth:.infinity,minHeight:36,alignment:.leading).contentShape(Rectangle()) }.buttonStyle(.plain)
                         TextField(I18n.text("Search library"),text:$query).textFieldStyle(.roundedBorder)
-                        ScrollViewReader { proxy in
+                        Spacer(minLength:0)
+                        Text(I18n.text("{0} items · {1} scanned",String(visible.count),String(state.library.count))).font(.caption2).foregroundStyle(.secondary)
+                    }.padding(15).frame(width:260).background(panel)
+    }
+
+    private var mediaListPanel: some View {
+        VStack(alignment:.leading,spacing:8) {
+            HStack {
+                Text(I18n.text(sectionTitle)).font(.title3.bold())
+                Spacer()
+                Text(I18n.text("{0} items · {1} scanned",String(visible.count),String(state.library.count))).font(.caption).foregroundStyle(.secondary)
+            }.padding(.horizontal,8)
+            ScrollViewReader { proxy in
                             ScrollView { LazyVStack(alignment:.leading,spacing:5) {
                                 ForEach(visible) { item in
                                     HStack(spacing:0) {
@@ -716,10 +748,8 @@ struct PlayerView: View {
                             }}
                             .onChange(of:keyboardItemID){id in if let id{proxy.scrollTo(id,anchor:.center)}}
                         }
-                        Text(I18n.text("{0} items · {1} scanned",String(visible.count),String(state.library.count))).font(.caption2).foregroundStyle(.secondary)
-                    }.padding(15).frame(width:260).background(panel)
+        }.padding(12).frame(maxWidth:.infinity,maxHeight:.infinity).background(dark)
     }
-
     private var musicPanel: some View {
                             HStack(spacing:22) {
                                 VStack(spacing:14) {
@@ -767,7 +797,7 @@ struct PlayerView: View {
                 }.frame(height:95)
                 Text(item.name).font(.caption).lineLimit(2)
                 Text(I18n.text(item.kind.label)).font(.caption2).foregroundStyle(.secondary)
-            }.padding(6).frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
+            }.padding(6).frame(maxWidth:.infinity,alignment:.leading).background(keyboardItemID==item.id ? accent.opacity(0.22):Color.clear,in:RoundedRectangle(cornerRadius:9)).contentShape(Rectangle())
         }.buttonStyle(.plain).help(item.name)
     }
     private var homePanel: some View {
@@ -808,7 +838,7 @@ struct PlayerView: View {
                         else if state.current != nil { NativeVideo(state:state)
                             if let cover=state.cover,!state.playing{VStack{Image(nsImage:cover).resizable().scaledToFit().frame(maxHeight:180);Text(state.trackTitle).font(.headline)}.padding(12).background(.black.opacity(0.7),in:RoundedRectangle(cornerRadius:12)).allowsHitTesting(false)}
                         }
-                        else if section == "home" || !visible.isEmpty { homePanel }
+                        else if section == "home" { homePanel }
                         else {
                             RadialGradient(colors:[accent.opacity(0.12),dark],center:.center,startRadius:20,endRadius:330)
                             VStack(spacing:16) {
@@ -821,7 +851,7 @@ struct PlayerView: View {
                                 }.controlSize(.large)
                             }
                         }
-                    }.frame(minHeight:320).onDrop(of:[UTType.fileURL],isTargeted:nil) { providers in
+                    }.frame(maxWidth:.infinity,maxHeight:.infinity).clipped().onDrop(of:[UTType.fileURL],isTargeted:nil) { providers in
                         for provider in providers { _ = provider.loadObject(ofClass: URL.self) { value,_ in if let value { DispatchQueue.main.async { state.add([value]) } } } }
                         return !providers.isEmpty
                     }
@@ -843,6 +873,7 @@ struct PlayerView: View {
                             Picker(I18n.text("Speed"),selection:$state.speed){ForEach([Float(0.5),0.75,1,1.25,1.5,2],id:\.self){Text(String(format:"%g×",$0)).tag($0)}}.labelsHidden().frame(width:72)
                             icon(state.volume==0 ? "speaker.slash":"speaker.wave.2","Mute"){state.volume=state.volume==0 ? 0.8:0}
                             Slider(value:$state.volume,in:0...1).frame(width:85).tint(accent)
+                            if section != "home" { icon(expandedPlayer ? "rectangle.split.1x2" : "arrow.up.left.and.arrow.down.right",expandedPlayer ? "Show media list":"Expand player"){withAnimation(reduceMotion ? nil : .easeInOut(duration:0.30)){expandedPlayer.toggle()}} }
                             icon("arrow.up.left.and.arrow.down.right","Fullscreen"){NSApp.keyWindow?.toggleFullScreen(nil)}
                         }
                     }.padding(16).background(panel)
@@ -930,9 +961,16 @@ struct PlayerView: View {
                     librarySidebar
                     Divider()
                 }
-                VStack(spacing:0) {
-                    displayPanel
-                    playbackControls
+                GeometryReader { geometry in
+                    VStack(spacing:0) {
+                        displayPanel.frame(height:browsing ? max(110,geometry.size.height*0.38) : nil)
+                        playbackControls
+                        if browsing {
+                            Divider()
+                            mediaListPanel.id(section)
+                                .transition(reduceMotion ? .identity : .offset(y:12).combined(with:.opacity))
+                        }
+                    }.frame(maxWidth:.infinity,maxHeight:.infinity).clipped()
                 }
             }
             Divider()

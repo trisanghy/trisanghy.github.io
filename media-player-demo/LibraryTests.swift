@@ -19,6 +19,11 @@ import Foundation
     precondition(LibraryTools.scan([root],limit:1).count==1)
     precondition(LibraryTools.matches("Điện ảnh Việt Nam","dien anh viet"))
     precondition(LibraryTools.resumable(15,60) && !LibraryTools.resumable(58,60))
-    print("Library: 10 regression checks passed")
+    let music=MediaEntry(url:root.appendingPathComponent("b.mp3"))
+    let music2=MediaEntry(url:root.appendingPathComponent("another.mp3"))
+    let mixed=scanned+[music2,music2]
+    precondition(LibraryTools.shuffleCandidates(mixed,current:music).map{$0.id} == [music2.id])
+    precondition(LibraryTools.shuffleCandidates(scanned,current:music).isEmpty)
+    print("Library: 12 regression checks passed")
  }
 }

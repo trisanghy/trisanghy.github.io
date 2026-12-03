@@ -19,6 +19,8 @@ record Entry(string Location,string Title,string Kind,string Group="") {
 record Lyric(double Seconds,string Text);
 record Subtitle(int Id,string Name,string Language,string Release,int Downloads);
 static class Library {
+ public static List<Entry> ShuffleCandidates(IEnumerable<Entry> entries,Entry current)=>entries.Where(e=>e.Kind==current.Kind&&e.Location!=current.Location).DistinctBy(e=>e.Location).ToList();
+
  public static string Normalized(string text)=>string.Concat(text.ToLowerInvariant().Replace('đ','d').Normalize(System.Text.NormalizationForm.FormD).Where(c=>System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c)!=System.Globalization.UnicodeCategory.NonSpacingMark)).Normalize(System.Text.NormalizationForm.FormC);
  public static bool Matches(string text,string query)=>Normalized(text).Contains(Normalized(query),StringComparison.Ordinal);
  public static bool Resumable(double seconds,double duration)=>double.IsFinite(seconds)&&double.IsFinite(duration)&&seconds>=5&&duration>15&&seconds<duration-8;

@@ -17,3 +17,5 @@ Do not count implementation as verified parity. Each change must update both pla
 | Shared offline localization catalog, English default, user choice | implemented English/Vietnamese, six draft catalogs disabled | implemented English/Vietnamese, six draft catalogs disabled; restart to apply |
 
 | Home media grid, resume/history, accent-insensitive search, periodic rescan, 5 themes | implemented 0.7; tests pending | implemented 0.7; tests pending |
+
+| 0.9 sliding compact player + media-list fade; category-isolated shuffle (including previous/next and repeat) | implemented, CI pending | implemented, CI pending |

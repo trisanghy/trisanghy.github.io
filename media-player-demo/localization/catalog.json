@@ -175,7 +175,9 @@
       "Midnight Blue": "Midnight Blue",
       "Pure Black": "Pure Black",
       "Light Minimal": "Light Minimal",
-      "Forest Green": "Forest Green"
+      "Forest Green": "Forest Green",
+      "Show media list": "Show media list",
+      "Expand player": "Expand player"
     },
     "vi": {
       "Ready to play": "Sẵn sàng phát",
@@ -337,7 +339,9 @@
       "Midnight Blue": "Xanh đêm",
       "Pure Black": "Đen thuần",
       "Light Minimal": "Sáng tối giản",
-      "Forest Green": "Xanh rừng"
+      "Forest Green": "Xanh rừng",
+      "Show media list": "Hiện danh sách media",
+      "Expand player": "Mở rộng trình phát"
     },
     "es": {
       "Ready": "Listo",
