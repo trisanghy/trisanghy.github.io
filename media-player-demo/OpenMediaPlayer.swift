@@ -420,6 +420,53 @@ final class PlayerState: ObservableObject {
     fileprivate private(set) var indexedFacts:[String:OMPCachedFile]=[:]
     private var warmupTask:Task<Void,Never>?
     @Published var items: [MediaEntry] = [] {didSet{libraryRevision &+= 1}}
+    @Published private(set) var streamSources:[OMPStreamSource]={
+        guard let data=UserDefaults.standard.data(forKey:"media.streamSources.v1"),let sources=try? JSONDecoder().decode([OMPStreamSource].self,from:data) else{return []}
+        return sources
+    }()
+    @Published private(set) var importingStream=false
+    private func sourceAccepted(_ item:MediaEntry)->Bool{streamSources.contains{source in source.entries.contains{$0.id==item.id}}}
+    private func consentToSource()->Bool{
+        let alert=NSAlert()
+        alert.messageText=I18n.text("IPTV / M3U usage terms")
+        alert.informativeText=I18n.text("Only import streams and playlists you have permission to use. You are responsible for checking copyright and provider terms. This app does not supply channels or bypass access restrictions.")
+        alert.addButton(withTitle:I18n.text("Accept and import"))
+        alert.addButton(withTitle:I18n.text("Cancel"))
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+    private func storeSource(_ url:URL,entries:[MediaEntry]){
+        let old=Set(streamSources.first(where:{$0.id==url.absoluteString})?.entries.map(\.id) ?? [])
+        streamSources.removeAll{$0.id==url.absoluteString}
+        streamSources.append(OMPStreamSource(url:url,entries:entries))
+        removeOrphanedStreams(old)
+        enqueue(entries)
+        persistSources()
+    }
+    private func persistSources(){if let data=try? JSONEncoder().encode(streamSources){UserDefaults.standard.set(data,forKey:"media.streamSources.v1")}}
+    private func removeOrphanedStreams(_ ids:Set<String>){
+        let remaining=Set(streamSources.flatMap{$0.entries.map(\.id)})
+        let removed=ids.subtracting(remaining)
+        guard !removed.isEmpty else{return}
+        if let current,removed.contains(current.id){stop()}
+        items.removeAll{removed.contains($0.id)}
+        playbackList.removeAll{removed.contains($0.id)}
+        playedBack.removeAll{removed.contains($0.id)}
+        playedForward.removeAll{removed.contains($0.id)}
+        history.removeAll{removed.contains($0.id)}
+    }
+    func removeStreamSource(_ source:OMPStreamSource){
+        guard !importingStream else{return}
+        let alert=NSAlert();alert.messageText=I18n.text("Remove source?");alert.informativeText=I18n.text("Remove the saved source and its exclusive channels. Original files are not deleted.")
+        alert.addButton(withTitle:I18n.text("Remove source"));alert.addButton(withTitle:I18n.text("Cancel"))
+        guard alert.runModal() == .alertFirstButtonReturn else{return}
+        streamSources.removeAll{$0.id==source.id};removeOrphanedStreams(Set(source.entries.map(\.id)));persistSources()
+    }
+    func chooseStreamFiles(){
+        let panel=NSOpenPanel();panel.allowsMultipleSelection=true;panel.canChooseDirectories=false
+        panel.allowedContentTypes=[UTType(filenameExtension:"m3u"),UTType(filenameExtension:"m3u8")].compactMap{$0}
+        guard panel.runModal() == .OK else{return}
+        add(panel.urls,playFirst:false)
+    }
     @Published var history: [MediaEntry] = [] {didSet{libraryRevision &+= 1}}
     @Published var library: [MediaEntry] = [] {didSet{libraryRevision &+= 1}}
     @Published var favorites: Set<String> = Set(UserDefaults.standard.stringArray(forKey:"media.favorites") ?? []) {didSet{libraryRevision &+= 1}}
@@ -448,7 +495,7 @@ final class PlayerState: ObservableObject {
     func restoreSession(){
         guard !startupRestored,ProcessInfo.processInfo.environment["CI"] != "true" else{return}
         startupRestored=true
-        guard reopenLastFile,current==nil,let data=UserDefaults.standard.data(forKey:"media.lastSession"),let item=try? JSONDecoder().decode(MediaEntry.self,from:data),item.url.isFileURL,FileManager.default.fileExists(atPath:item.url.path) else{return}
+        guard reopenLastFile,current==nil,let data=UserDefaults.standard.data(forKey:"media.lastSession"),let item=try? JSONDecoder().decode(MediaEntry.self,from:data),item.url.isFileURL,FileManager.default.fileExists(atPath:item.url.path),item.kind != .playlists,(item.kind != .streams || sourceAccepted(item)) else{return}
         let pos=restoreLastPosition ? UserDefaults.standard.double(forKey:"media.lastSessionPosition"):0
         setPlaybackList([item],for:item);explicitPlaybackList=false;enqueue([item]);load(item);pendingResume=pos>0 && item.kind != .photos ? pos:nil
         saveSession()
@@ -646,6 +693,7 @@ final class PlayerState: ObservableObject {
             }
         }
         history=savedHistory
+        enqueue(streamSources.flatMap{$0.entries})
         scanTimer = Timer.scheduledTimer(withTimeInterval:60,repeats:true) { [weak self] _ in
             guard let self,self.autoRefresh,!self.scanning,!self.folderPaths.isEmpty,ProcessInfo.processInfo.environment["CI"] != "true" else{return}
             self.rescan()
@@ -761,19 +809,22 @@ final class PlayerState: ObservableObject {
         panel.canChooseDirectories = false
         if panel.runModal() == .OK { add(panel.urls) }
     }
-    func add(_ urls: [URL]) {
+    func add(_ urls: [URL],playFirst:Bool=true) {
         var added: [MediaEntry] = []
         for url in urls {
-            if url.isFileURL && MediaKind.classify(url) == .playlists {
+            if !url.isFileURL {addURL(url.absoluteString,playFirst:playFirst);continue}
+            if MediaKind.classify(url) == .playlists {
+                guard consentToSource() else{continue}
                 do {
                     let text = try LibraryTools.readLocalPlaylist(url)
-                    if LibraryTools.isHLS(text) { added.append(MediaEntry(url:url,title:url.lastPathComponent,kindOverride:.streams)) }
-                    else { added.append(contentsOf:LibraryTools.parse(text,base:url)) }
+                    let entries=LibraryTools.isHLS(text) ? [MediaEntry(url:url,title:url.lastPathComponent,kindOverride:.streams)]:LibraryTools.parse(text,base:url)
+                    guard !entries.isEmpty else{status="No media found";continue}
+                    storeSource(url,entries:entries);added.append(contentsOf:entries)
                 } catch { status = "Cannot read playlist: " + error.localizedDescription }
             } else { added.append(MediaEntry(url:url)) }
         }
         enqueue(added)
-        if let first=added.first {
+        if playFirst,let first=added.first {
             setPlaybackList(added,for:first)
             if added.count==1 && first.kind != .streams && urls.count==1 && MediaKind.classify(urls[0]) != .playlists{explicitPlaybackList=false}
             load(first)
@@ -1018,36 +1069,44 @@ final class PlayerState: ObservableObject {
         setPlaybackList(context ?? (library+items),for:item)
         enqueue([item]); load(item)
     }
-    func addURL(_ text: String) {
-        guard let url = URL(string: text.trimmingCharacters(in: .whitespacesAndNewlines)),
-              ["http","https","rtsp","rtmp"].contains(url.scheme?.lowercased() ?? ""), url.host != nil,
-              url.user == nil, url.password == nil else { status = "Enter a valid HTTP(S), RTSP or RTMP URL"; return }
-        if ["m3u","m3u8"].contains(url.pathExtension.lowercased()), ["http","https"].contains(url.scheme?.lowercased() ?? "") {
-            remoteTask?.cancel(); status="Reading playlist…"
+    func addURL(_ text:String,playFirst:Bool=true){
+        guard let url=URL(string:text.trimmingCharacters(in:.whitespacesAndNewlines)),LibraryTools.networkURL(url) else{status="Enter a valid HTTP(S), RTSP or RTMP URL";return}
+        importStream(url,playFirst:playFirst)
+    }
+    func refreshStreamSource(_ source:OMPStreamSource){
+        if source.url.isFileURL{add([source.url],playFirst:false)}else{importStream(source.url,playFirst:false)}
+    }
+    private func importStream(_ url:URL,playFirst:Bool){
+        guard !importingStream,consentToSource() else{return}
+        if ["m3u","m3u8"].contains(url.pathExtension.lowercased()),["http","https"].contains(url.scheme?.lowercased() ?? ""){
+            remoteTask?.cancel();importingStream=true;status="Reading playlist…"
             remoteTask=Task { @MainActor [weak self] in
-                do {
+                guard let self else{return}
+                defer{self.importingStream=false}
+                do{
                     let (bytes,response)=try await URLSession.shared.bytes(from:url)
-                    guard let http=response as? HTTPURLResponse, (200...299).contains(http.statusCode), let base=response.url, LibraryTools.networkURL(base) else { throw URLError(.badServerResponse) }
+                    guard let http=response as? HTTPURLResponse,(200...299).contains(http.statusCode),let base=response.url,LibraryTools.networkURL(base) else{throw URLError(.badServerResponse)}
                     var data=Data()
-                    for try await byte in bytes {
-                        try Task.checkCancellation()
-                        guard data.count < 25*1024*1024 else {throw CocoaError(.fileReadTooLarge)}
-                        data.append(byte)
-                    }
-                    try Task.checkCancellation()
+                    for try await byte in bytes{try Task.checkCancellation();guard data.count<25*1024*1024 else{throw CocoaError(.fileReadTooLarge)};data.append(byte)}
                     let text=String(decoding:data,as:UTF8.self)
-                    if LibraryTools.isHLS(text){self?.add([url])}
-                    else {
-                        let entries=LibraryTools.parse(text,base:base)
-                        self?.enqueue(entries)
-                        self?.status="Imported \(entries.count) streams"
-                    }
-                }catch{if !Task.isCancelled{self?.status=error.localizedDescription}}
+                    guard !Task.isCancelled else{return}
+                    let hls=LibraryTools.isHLS(text)
+                    let entries=hls ? [MediaEntry(url:url,kindOverride:.streams)]:LibraryTools.parse(text,base:base)
+                    guard !entries.isEmpty else{self.status="No media found";return}
+                    self.storeSource(url,entries:entries);self.status="Imported \(entries.count) streams"
+                    if playFirst && hls,let first=entries.first{self.setPlaybackList(entries,for:first);self.load(first)}
+                }catch{if !Task.isCancelled{self.status=error.localizedDescription}}
             }
-        }else{add([url])}
+        }else{
+            let item=MediaEntry(url:url,kindOverride:.streams)
+            storeSource(url,entries:[item])
+            if playFirst{setPlaybackList([item],for:item);load(item)}
+        }
     }
     func load(_ item: MediaEntry) {cancelTrackTransition();loadNow(item)}
     private func loadNow(_ item:MediaEntry){
+        if item.kind == .playlists && item.url.isFileURL{add([item.url]);return}
+        if item.kind == .streams && !sourceAccepted(item){if item.url.isFileURL{add([item.url])}else{addURL(item.url.absoluteString)};return}
         cancelSeekFade();saveProgress();autoSubtitleAttempted=false
         pendingResume = restoreLastPosition && item.kind == .video && item.url.isFileURL ? resumePositions[item.id] : nil
         enrichmentTask?.cancel(); subtitleTask?.cancel()
@@ -1791,6 +1850,8 @@ struct PlayerView: View {
     @AppStorage("media.theme") private var theme = "Graphite Purple"
     @OMPState private var query = ""
     @OMPState private var showURL = false
+    @OMPState private var showStreamSources=false
+    @OMPState private var sourceURL=""
     @OMPState private var showMetadata = false
     @OMPState private var showFolders=false
     @OMPState private var defaultPrompt = false
@@ -1995,7 +2056,7 @@ struct PlayerView: View {
         }else if state.current != nil { state.toggle() }
     }
     private func routeKey(_ event:NSEvent)->Bool {
-        guard !showURL,!showMetadata,!showFolders,!showSubtitles,!showEditMetadata,!showEditMedia,!showLyricTypography,!defaultPrompt,!showDefaultResult else{return false}
+        guard !showURL,!showStreamSources,!showMetadata,!showFolders,!showSubtitles,!showEditMetadata,!showEditMedia,!showLyricTypography,!defaultPrompt,!showDefaultResult else{return false}
         let modifiers=event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         guard !modifiers.contains(.command),!modifiers.contains(.control),!modifiers.contains(.shift) else{return false}
         if videoFullscreen{wakeFullscreen()}
@@ -2052,17 +2113,6 @@ struct PlayerView: View {
                         nav("recent","Recently played","clock")
                         nav("favorites","Favorites","heart")
                         ForEach(MediaKind.allCases,id:\.rawValue){kind in nav(kind.rawValue,kind.label,kind.icon)}
-                        Divider()
-                        Button{changeSection("home");folderFilter=NSHomeDirectory()}label:{Label(I18n.text("Computer"),systemImage:"desktopcomputer").frame(maxWidth:.infinity,alignment:.leading).padding(8).contentShape(Rectangle())}.buttonStyle(OMPPressFadeStyle())
-                        Button{changeSection("home");folderFilter=FileManager.default.urls(for:.downloadsDirectory,in:.userDomainMask).first?.path ?? ""}label:{Label(I18n.text("Downloads"),systemImage:"arrow.down.to.line").frame(maxWidth:.infinity,alignment:.leading).padding(8).contentShape(Rectangle())}.buttonStyle(OMPPressFadeStyle())
-                        Menu {
-                            Button(I18n.text("Choose folders…")){state.chooseFolders()}
-                            Button(I18n.text("Scan Movies, Music, Pictures & Downloads")){state.scanMediaFolders()}
-                            Button(I18n.text("Rescan saved folders")){state.rescan()}.disabled(state.folderPaths.isEmpty||state.scanning)
-                            Button(I18n.text("Disable auto-scan / forget folders")){state.clearFolders()}
-                        } label:{Label(I18n.text(state.scanning ? "Scanning…" : "Scan library"),systemImage:"folder.badge.plus")}
-                        Button { showURL=true } label: { Label(I18n.text("Open URL / M3U"),systemImage:"globe").padding(.horizontal,6).frame(maxWidth:.infinity,minHeight:36,alignment:.leading).contentShape(Rectangle()) }.buttonStyle(OMPPressFadeStyle())
-                        
                     }.padding(12).frame(maxWidth:.infinity,alignment:.leading).ompThinScrollIndicator()
             }.frame(maxHeight:.infinity)
             Text(I18n.text("{0} items · {1} scanned",String(visible.count),String(state.library.count))).font(.caption2).foregroundStyle(.secondary).lineLimit(1).padding(12)
@@ -2283,6 +2333,7 @@ struct PlayerView: View {
         VStack(alignment:.leading,spacing:7){
             ScrollView(.horizontal,showsIndicators:false){
                 HStack(spacing:6){
+                    if section=="streams"{Button{showStreamSources=true}label:{Label(I18n.text("Manage IPTV sources"),systemImage:"list.bullet.rectangle")}.controlSize(.large)}else{
                     filterButton("all","All media","square.stack")
                     filterButton("video","Videos","film")
                     filterButton("music","Music","music.note")
@@ -2293,6 +2344,7 @@ struct PlayerView: View {
                         ForEach(state.folderPaths.filter{state.folderVisible($0)},id:\.self){path in Button(URL(fileURLWithPath:path).lastPathComponent){folderFilter=path;clearMediaSelection()}}
                     }label:{Label(I18n.text("Folders"),systemImage:"folder").padding(.horizontal,6)}
                     Button{showFolders=true}label:{Label(I18n.text("Manage folders"),systemImage:"folder").padding(.horizontal,5)}.controlSize(.large)
+                    }
                     Divider().frame(height:22)
                     icon("square.grid.2x2","Grid view"){gridView=true}.foregroundStyle(gridView ? accent:Color.secondary)
                     icon("list.bullet","List view"){gridView=false}.foregroundStyle(!gridView ? accent:Color.secondary)
@@ -2652,7 +2704,7 @@ struct PlayerView: View {
             VStack(alignment:.leading,spacing:12){
                 Text(I18n.text("Manage folders")).font(.title2.bold())
                 ScrollView{VStack(spacing:6){ForEach(state.folderPaths,id:\.self){path in OMPFolderRow(state:state,path:path,depth:0,onChange:{if !state.folderVisible(folderFilter)||state.folderHiddenByParent(folderFilter){folderFilter=""}},onRemove:{state.removeFolder(path);if folderFilter==path{folderFilter=""}})}}}
-                HStack{Button(I18n.text("Add folder"),action:state.chooseFolders);Spacer();Button(I18n.text("Done")){showFolders=false}.buttonStyle(.borderedProminent)}
+                HStack{Button(I18n.text("Add folder"),action:state.chooseFolders);Button(I18n.text("Rescan saved folders"),action:state.rescan).disabled(state.scanning);Spacer();Button(I18n.text("Done")){showFolders=false}.buttonStyle(.borderedProminent)}
             }.padding(20).frame(width:540,height:390)
         }
         .sheet(isPresented:$showMetadata) {
@@ -2660,6 +2712,28 @@ struct PlayerView: View {
         }
         .sheet(isPresented:$showSubtitles) {
             subtitleSheet
+        }
+        .sheet(isPresented:$showStreamSources){
+            VStack(alignment:.leading,spacing:12){
+                Text(I18n.text("Manage IPTV sources")).font(.title2.bold())
+                HStack{TextField("https://…",text:$sourceURL).textFieldStyle(.roundedBorder);Button(I18n.text("Add URL")){state.addURL(sourceURL,playFirst:false)}.disabled(sourceURL.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || state.importingStream)}
+                Button(I18n.text("Import M3U file")){state.chooseStreamFiles()}.disabled(state.importingStream)
+                if state.importingStream{ProgressView().controlSize(.small)}
+                ScrollView{
+                    LazyVStack(alignment:.leading,spacing:8){
+                        ForEach(state.streamSources){source in
+                            HStack{
+                                VStack(alignment:.leading,spacing:4){Text(source.name).font(.headline).lineLimit(1);Text(I18n.text("{0} items",String(source.entries.count))).font(.caption).foregroundStyle(.secondary)}
+                                Spacer()
+                                icon("arrow.clockwise","Refresh source"){state.refreshStreamSource(source)}.disabled(state.importingStream)
+                                icon("trash","Remove source"){state.removeStreamSource(source)}.disabled(state.importingStream)
+                            }.padding(8).background(Color.secondary.opacity(0.1),in:RoundedRectangle(cornerRadius:8))
+                        }
+                    }
+                }.frame(minHeight:200)
+                Text(I18n.message(state.status)).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                HStack{Spacer();Button(I18n.text("Done")){showStreamSources=false}.buttonStyle(.borderedProminent)}
+            }.padding(20).frame(width:570,height:420)
         }
         .sheet(isPresented:$showURL) { VStack(alignment:.leading,spacing:14) { Text(I18n.text("Open network stream")).font(.headline); TextField("https://…",text:$url).textFieldStyle(.roundedBorder); HStack{Spacer();Button(I18n.text("Cancel")){showURL=false};Button(I18n.text("Play")){state.addURL(url);showURL=false}.buttonStyle(.borderedProminent)} }.padding(24).frame(width:440) }
     }

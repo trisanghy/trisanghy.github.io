@@ -158,7 +158,11 @@ record ManualLyric(string Id,string Title,string Artist,string Album,double Dura
  public string DisplayText=>string.IsNullOrEmpty(Plain)?string.Join("\n",Library.Lrc(Synced).Select(x=>x.Text)):Plain;
 }
 record SelectedLyric(ManualLyric Result,bool Timed);
+record StreamSource(string Location,List<Entry> Entries){
+ public string Name{get{var uri=new Uri(Location);return uri.IsFile?Path.GetFileName(uri.LocalPath):uri.Host+" / "+Path.GetFileName(uri.AbsolutePath);}}
+}
 sealed class Preferences {
+ public List<StreamSource> StreamSources{get;set;}=new();
  public double LyricFontSize{get;set;}=16;
  public double LyricLineSpacing{get;set;}=9;
  public bool LyricBold{get;set;}

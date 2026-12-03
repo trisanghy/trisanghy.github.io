@@ -41,3 +41,5 @@ Do not count implementation as verified parity. Each change must update both pla
 | Lyrics typography | ellipsis menu, live preview, font size 12–36, spacing 0–24, weight, alignment, font design, reset; persisted | equivalent controls in lyric menu, persisted; rounded uses Segoe UI fallback | applies to plain and timed lyrics without re-fetching; native validation pending |
 
 | Music artwork / playlist flip | restore scoped 360 ms 3D Y-axis flip, reduced-motion and effects setting respected | 360 ms horizontal two-phase card flip; respects Windows animation preference | no layout animation on library scrolling or lyrics; native visual verification pending |
+
+| IPTV source management | compact sidebar, IPTV-specific manager, persisted local/remote M3U and HLS sources, refresh/remove, explicit rights consent before import and previously unapproved stream playback | equivalent source manager and consent, persistent sources; HTTP(S) manifests supported | scanner only indexes manifests; shared channels retained when a source is removed; native verification pending |

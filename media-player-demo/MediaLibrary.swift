@@ -28,6 +28,12 @@ struct MediaEntry: Identifiable, Equatable, Codable {
     var kind: MediaKind { kindOverride ?? MediaKind.classify(url) ?? .video }
     var name: String { title.flatMap{$0.isEmpty ? nil : $0} ?? (url.lastPathComponent.isEmpty ? (url.host ?? "Media") : url.lastPathComponent) }
 }
+struct OMPStreamSource: Codable, Identifiable {
+    let url:URL
+    var entries:[MediaEntry]
+    var id:String{url.absoluteString}
+    var name:String{url.isFileURL ? url.lastPathComponent : (url.host ?? "IPTV / HLS")+(url.lastPathComponent.isEmpty ? "":" / "+url.lastPathComponent)}
+}
 enum OMPRepeatMode:Int,CaseIterable {
     case off=0,all,one
     var next:Self{Self(rawValue:(rawValue+1)%3) ?? .off}

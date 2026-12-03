@@ -65,7 +65,7 @@ sealed class MainWindow:Window {
  readonly WrapPanel homeTiles=new(){Margin=new Thickness(16)};readonly StackPanel home=new(){Margin=new Thickness(16)};readonly DispatcherTimer scanTicker=new(){Interval=TimeSpan.FromMinutes(1)};
  double? pendingResume;DateTime lastSaved=DateTime.MinValue;
  void SaveSession(){if(Environment.GetEnvironmentVariable("CI")=="true"||current==null||!current.Uri.IsFile)return;var time=Math.Max(0,player.Time/1000.0);prefs.LastSession=current;prefs.LastSessionPosition=pendingResume??(player.Length>0&&player.Time>=player.Length-500?0:time);prefs.Save();}
- void RestoreSession(){if(!prefs.ReopenLastFile||prefs.LastSession is not Entry item||!item.Uri.IsFile||!File.Exists(item.Uri.LocalPath))return;var pos=prefs.RestoreLastPosition?prefs.LastSessionPosition:0;SetPlaybackList(new[]{item},item);explicitPlaybackList=false;Enqueue(new[]{item});Play(item);pendingResume=pos>0&&item.Kind!="Photos"?pos:null;SaveSession();}
+ void RestoreSession(){if(!prefs.ReopenLastFile||prefs.LastSession is not Entry item||!item.Uri.IsFile||!File.Exists(item.Uri.LocalPath)||item.Kind=="Playlists"||(item.Kind=="IPTV / Streams"&&!SourceAccepted(item)))return;var pos=prefs.RestoreLastPosition?prefs.LastSessionPosition:0;SetPlaybackList(new[]{item},item);explicitPlaybackList=false;Enqueue(new[]{item});Play(item);pendingResume=pos>0&&item.Kind!="Photos"?pos:null;SaveSession();}
  void SaveProgress(){SaveSession();if(Environment.GetEnvironmentVariable("CI")=="true"||current?.Kind!="Videos"||!current.Uri.IsFile||player.Length<=15000)return;var t=player.Time/1000.0;var len=player.Length/1000.0;if(Library.Resumable(t,len))prefs.Resume[current.Location]=t;else if(t>=len-8)prefs.Resume.Remove(current.Location);if(prefs.Resume.Count>500)prefs.Resume=prefs.Resume.Where(x=>prefs.History.Any(e=>e.Location==x.Key)).ToDictionary(x=>x.Key,x=>x.Value);prefs.Save();}
  void ApplyTheme(){
   (Color bg,Color pane,Color a,Color fg)=prefs.Theme switch {
@@ -85,7 +85,7 @@ sealed class MainWindow:Window {
  readonly DispatcherTimer ticker=new(){Interval=TimeSpan.FromMilliseconds(250)};
  public MainWindow(string[] args){
   I18n.Set(prefs.UiLanguage);status.Text=I18n.T("Ready to play");
-  Title=I18n.T("Open Media Player · Windows Preview");Icon=BitmapFrame.Create(new Uri("pack://application:,,,/OpenMediaPlayer.ico"));Width=1120;Height=760;MinWidth=900;MinHeight=600;Background=surface;Foreground=ink;ApplyTheme();history.AddRange(prefs.History);WindowStartupLocation=WindowStartupLocation.CenterScreen;AllowDrop=true;
+  Title=I18n.T("Open Media Player · Windows Preview");Icon=BitmapFrame.Create(new Uri("pack://application:,,,/OpenMediaPlayer.ico"));Width=1120;Height=760;MinWidth=900;MinHeight=600;Background=surface;Foreground=ink;ApplyTheme();history.AddRange(prefs.History);queue.AddRange(prefs.StreamSources.SelectMany(x=>x.Entries).DistinctBy(x=>x.Location));WindowStartupLocation=WindowStartupLocation.CenterScreen;AllowDrop=true;
   player=new MediaPlayer(engine);video.MediaPlayer=player;player.Volume=80;
   player.EndReached+=(_,_)=>{long generation=Interlocked.Read(ref playbackGeneration);Dispatcher.BeginInvoke(new Action(()=>{if(generation==Interlocked.Read(ref playbackGeneration)&&!closing&&!player.IsPlaying&&(player.State==VLCState.Ended||player.State==VLCState.Stopped))HandlePlaybackEnd();}));};
   var root=new Grid{ClipToBounds=true};windowRoot=root;root.RowDefinitions.Add(new RowDefinition{Height=new GridLength(56)});root.RowDefinitions.Add(new RowDefinition{Height=new GridLength(1,GridUnitType.Star)});root.RowDefinitions.Add(new RowDefinition{Height=new GridLength(120)});root.RowDefinitions.Add(new RowDefinition{Height=new GridLength(26)});Content=root;
@@ -93,7 +93,7 @@ sealed class MainWindow:Window {
   var brand=new TextBlock{Text="♫  Open Media Player  ·  "+(System.Reflection.Assembly.GetExecutingAssembly().GetName().Version?.ToString(3)??"?"),FontSize=19,FontWeight=FontWeights.SemiBold,Margin=new Thickness(16),VerticalAlignment=VerticalAlignment.Center,Foreground=ink};DockPanel.SetDock(brand,Dock.Left);top.Children.Add(brand);
   var topActions=new StackPanel{Orientation=Orientation.Horizontal};DockPanel.SetDock(topActions,Dock.Right);top.Children.Add(topActions);
   void TopAction(string glyph,string label,Action action){var button=B(glyph,action);button.ToolTip=I18n.T(label);System.Windows.Automation.AutomationProperties.SetName(button,I18n.T(label));topActions.Children.Add(button);}
-  TopAction("+","Open media",OpenFiles);TopAction("文","Interface language",ChooseLanguage);TopAction("↗","Open URL",OpenUrl);TopAction("⚙","Settings",Settings);TopAction("☰","Sidebar",()=>sideCol.Width=sideCol.Width.Value==0?new GridLength(220):new GridLength(0));
+  TopAction("+","Open media",OpenFiles);TopAction("文","Interface language",ChooseLanguage);TopAction("⚙","Settings",Settings);TopAction("☰","Sidebar",()=>sideCol.Width=sideCol.Width.Value==0?new GridLength(220):new GridLength(0));
   search.Margin=new Thickness(8,9,8,9);search.Padding=new Thickness(10,5,10,5);search.Background=buttonFill;search.Foreground=ink;search.BorderThickness=new Thickness(0);search.ToolTip=I18n.T("Search library");search.TextChanged+=(_,_)=>{chosenIds.Clear();mediaLimit=120;Render();};top.Children.Add(search);
   status.TextTrimming=TextTrimming.CharacterEllipsis;status.VerticalAlignment=VerticalAlignment.Center;var footer=new Border{Background=panel,Padding=new Thickness(12,0,12,0),Child=status};Grid.SetRow(footer,3);root.Children.Add(footer);
   var bottom=BuildTransport();Grid.SetRow(bottom,2);root.Children.Add(bottom);
@@ -101,7 +101,7 @@ sealed class MainWindow:Window {
   var side=new DockPanel{Background=panel,Margin=new Thickness(0,1,1,0)};grid.Children.Add(side);
   var nav=new StackPanel{Margin=new Thickness(8)};
   foreach(var name in sections){var label=name;var button=B(label,()=>ChangeSection(label));button.HorizontalContentAlignment=HorizontalAlignment.Left;navButtons[label]=button;nav.Children.Add(button);}
-  nav.Children.Add(B("Computer",()=>{ChangeSection("Home");folderFilter=Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);Render();}));nav.Children.Add(B("Downloads",()=>{ChangeSection("Home");folderFilter=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"Downloads");Render();}));nav.Children.Add(B("Choose scan folders",ChooseFolders));nav.Children.Add(B("Rescan",()=>_=Scan()));nav.Children.Add(B("Disable auto-scan",()=>{scan?.Cancel();warmup?.Cancel();prefs.Folders=[];prefs.Save();library.Clear();fileFacts.Clear();Render();}));
+
 
   count.Margin=new Thickness(10,4,10,6);count.TextTrimming=TextTrimming.CharacterEllipsis;DockPanel.SetDock(count,Dock.Bottom);side.Children.Add(count);side.Children.Add(new ScrollViewer{Content=nav,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled});
   entries.PreviewMouseWheel+=(_,_)=>lastLibraryScroll=Stopwatch.GetTimestamp();entries.Background=Brushes.Transparent;entries.Foreground=ink;entries.BorderThickness=new Thickness(0);entries.SelectionMode=SelectionMode.Extended;entries.SelectionChanged+=(_,_)=>{if(!renderingSelection){foreach(var e in entries.Items.OfType<ListBoxItem>()){if(e.Tag is Entry item){if(e.IsSelected)chosenIds.Add(item.Location);else chosenIds.Remove(item.Location);}}UpdateSelection();}};entries.HorizontalContentAlignment=HorizontalAlignment.Stretch;
@@ -328,20 +328,22 @@ sealed class MainWindow:Window {
    return node;
   }
   void Fill(){tree.Items.Clear();foreach(var path in prefs.Folders??[])tree.Items.Add(Node(path,true));}
-  buttons.Children.Add(B("Add folder",()=>{ChooseFolders();Fill();}));buttons.Children.Add(B("Done",()=>dialog.Close()));dock.Children.Add(tree);Fill();dialog.ShowDialog();
+  buttons.Children.Add(B("Add folder",()=>{ChooseFolders();Fill();}));buttons.Children.Add(B("Rescan",()=>_=Scan()));buttons.Children.Add(B("Done",()=>dialog.Close()));dock.Children.Add(tree);Fill();dialog.ShowDialog();
  }
  void ChooseFolders(){var dialog=new OpenFolderDialog{Multiselect=true,Title=I18n.T("Choose local media folders")};if(dialog.ShowDialog()==true){prefs.Folders=(prefs.Folders??[]).Concat(dialog.FolderNames).Distinct(StringComparer.OrdinalIgnoreCase).ToList();prefs.Save();_=Scan();}}
  (long size,DateTime date) Facts(Entry e){if(fileFacts.TryGetValue(e.Location,out var found))return found;try{if(e.Uri.IsFile){var info=new FileInfo(e.Uri.LocalPath);found=(info.Length,info.LastWriteTime);}}catch{}if(fileFacts.Count>35000)fileFacts.Clear();fileFacts[e.Location]=found;return found;}
  static string SizeLabel(long n)=>n>=1073741824?$"{n/1073741824.0:0.#} GB":n>=1048576?$"{n/1048576.0:0.#} MB":$"{n/1024.0:0.#} KB";
  bool InsideFolder(Entry e){if(folderFilter.Length==0)return true;if(!e.Uri.IsFile)return false;try{var root=Path.TrimEndingDirectorySeparator(Path.GetFullPath(folderFilter))+Path.DirectorySeparatorChar;return Path.GetFullPath(e.Uri.LocalPath).StartsWith(root,StringComparison.OrdinalIgnoreCase);}catch{return false;}}
  void FilterMedia(string filter){mediaFilter=filter;chosenIds.Clear();mediaLimit=120;Render();}
+ Action? streamToolsUpdate;
  void BuildMediaBrowser(){
   mediaBrowser.Background=Gradient();mediaBrowser.CornerRadius=new CornerRadius(12);mediaBrowser.Margin=new Thickness(8);mediaBrowser.Padding=new Thickness(9);mediaBrowser.Height=double.NaN;
   var dock=new DockPanel();mediaBrowser.Child=dock;
   var top=new StackPanel();DockPanel.SetDock(top,Dock.Top);dock.Children.Add(top);top.Children.Add(mediaTools);
   foreach(var f in new[]{"All media","Videos","Music","Photos"}){var key=f;var button=B(key,()=>FilterMedia(key));filters[key]=button;mediaTools.Children.Add(button);}
+  var sourceManager=B("Manage IPTV sources",ManageStreamSources);mediaTools.Children.Add(sourceManager);sourceManager.Visibility=Visibility.Collapsed;
   var folders=B("Folders",()=>{});folders.Click+=(_,_)=>{var menu=new ContextMenu{PlacementTarget=folders};void Add(string name,string path){var mi=new MenuItem{Header=name};mi.Click+=(_,_)=>{folderFilter=path;chosenIds.Clear();mediaLimit=120;Render();};menu.Items.Add(mi);}Add(I18n.T("All folders"),"");foreach(var path in (prefs.Folders??[]).Where(FolderVisible))Add(Path.GetFileName(Path.TrimEndingDirectorySeparator(path)),path);menu.IsOpen=true;};mediaTools.Children.Add(folders);
-  mediaTools.Children.Add(B("Manage folders",ManageFolders));var grid=B("▦",()=>{gridMedia=true;Render();});grid.ToolTip=I18n.T("Grid view");mediaTools.Children.Add(grid);var list=B("☰",()=>{gridMedia=false;Render();});list.ToolTip=I18n.T("List view");mediaTools.Children.Add(list);
+  var folderManager=B("Manage folders",ManageFolders);mediaTools.Children.Add(folderManager);streamToolsUpdate=()=>{bool streams=section=="IPTV / Streams";sourceManager.Visibility=streams?Visibility.Visible:Visibility.Collapsed;folders.Visibility=folderManager.Visibility=streams?Visibility.Collapsed:Visibility.Visible;foreach(var button in filters.Values)button.Visibility=streams?Visibility.Collapsed:Visibility.Visible;};var grid=B("▦",()=>{gridMedia=true;Render();});grid.ToolTip=I18n.T("Grid view");mediaTools.Children.Add(grid);var list=B("☰",()=>{gridMedia=false;Render();});list.ToolTip=I18n.T("List view");mediaTools.Children.Add(list);
   var sort=new ComboBox{Width=115,Margin=new Thickness(4),ItemsSource=new[]{"Name","Date modified","Size"}.Select(x=>new KeyValuePair<string,string>(x,I18n.T(x))),DisplayMemberPath="Value",SelectedValuePath="Key",SelectedValue="Name"};sort.SelectionChanged+=(_,_)=>{sortMedia=sort.SelectedValue as string??"Name";Render();};mediaTools.Children.Add(sort);
   folderCaption.Foreground=ink;folderCaption.Opacity=.7;folderCaption.TextTrimming=TextTrimming.CharacterEllipsis;folderCaption.Margin=new Thickness(6);top.Children.Add(folderCaption);
   loadMore.Content=I18n.T("Load more");loadMore.Background=buttonFill;loadMore.Foreground=ink;loadMore.Margin=new Thickness(3);loadMore.Padding=new Thickness(9);StyleButton(loadMore);loadMore.Click+=(_,_)=>{mediaLimit+=120;Render();};DockPanel.SetDock(loadMore,Dock.Bottom);dock.Children.Add(loadMore);dock.Children.Add(entries);
@@ -351,7 +353,7 @@ sealed class MainWindow:Window {
  readonly Dictionary<string,(TextBlock title,WImage artwork)> visibleSongCards=new();
  void UpdateVisibleSong(Entry e,BitmapSource? art=null){if(visibleSongCards.TryGetValue(e.Location,out var cell)){cell.title.Text=SongTitle(e);if(art!=null)cell.artwork.Source=art;}}
  void Render(){
-  visibleSongCards.Clear();
+  streamToolsUpdate?.Invoke();visibleSongCards.Clear();
   if(showingTrackList)RenderTrackList();
   foreach(var pair in navButtons)pair.Value.Background=pair.Key==section?new SolidColorBrush(Color.FromArgb(150,112,73,170)):buttonFill;
   foreach(var pair in filters)pair.Value.Background=pair.Key==mediaFilter?accent:buttonFill;
@@ -388,12 +390,56 @@ sealed class MainWindow:Window {
  void RefreshRepeatButtons(){foreach(var button in repeatButtons){button.Content=prefs.RepeatMode==RepeatMode.One?"↻¹":"↻";button.Foreground=prefs.RepeatMode==RepeatMode.Off?ink:accent;button.Opacity=prefs.RepeatMode==RepeatMode.Off?.65:1;button.ToolTip=I18n.T(RepeatLabel());System.Windows.Automation.AutomationProperties.SetName(button,I18n.T(RepeatLabel()));}}
  void HandlePlaybackEnd(){if(closing||endHandled||current==null||current.Kind=="Photos")return;endHandled=true;CancelTrackTransition();CancelSeekFade();prefs.Resume.Remove(current.Location);prefs.Save();pendingResume=null;if(prefs.RepeatMode==RepeatMode.One){Play(current);pendingResume=null;return;}NextCore(true);}
  void Enqueue(IEnumerable<Entry> items){foreach(var e in items)if(!queue.Any(x=>x.Location==e.Location))queue.Add(e);Render();}
+ bool importingStream;
+ bool SourceAccepted(Entry item)=>prefs.StreamSources.Any(s=>s.Entries.Any(x=>x.Location==item.Location));
+ bool ConsentToSource()=>MessageBox.Show(this,I18n.T("Only import streams and playlists you have permission to use. You are responsible for checking copyright and provider terms. This app does not supply channels or bypass access restrictions."),I18n.T("IPTV / M3U usage terms"),MessageBoxButton.OKCancel,MessageBoxImage.Information)==MessageBoxResult.OK;
+ void RemoveOrphanedStreams(IEnumerable<string> previous){
+  var remaining=prefs.StreamSources.SelectMany(s=>s.Entries).Select(e=>e.Location).ToHashSet();var removed=previous.Where(id=>!remaining.Contains(id)).ToHashSet();
+  if(current!=null&&removed.Contains(current.Location))Stop();
+  queue.RemoveAll(e=>removed.Contains(e.Location));playbackList.RemoveAll(e=>removed.Contains(e.Location));playedBack.RemoveAll(e=>removed.Contains(e.Location));playedForward.RemoveAll(e=>removed.Contains(e.Location));history.RemoveAll(e=>removed.Contains(e.Location));prefs.History.RemoveAll(e=>removed.Contains(e.Location));
+ }
+ void StoreSource(Uri uri,List<Entry> entries){
+  var old=prefs.StreamSources.Where(s=>s.Location==uri.AbsoluteUri).SelectMany(s=>s.Entries).Select(e=>e.Location).ToArray();
+  prefs.StreamSources.RemoveAll(s=>s.Location==uri.AbsoluteUri);prefs.StreamSources.Add(new(uri.AbsoluteUri,entries));
+  RemoveOrphanedStreams(old);prefs.Save();Enqueue(entries);
+ }
+ async Task ImportStream(Uri u,bool playFirst=false){
+  if(importingStream||!ConsentToSource())return;importingStream=true;
+  try{
+   List<Entry> entries;
+   bool manifest=new[]{".m3u",".m3u8"}.Contains(Path.GetExtension(u.AbsolutePath),StringComparer.OrdinalIgnoreCase);
+   if(u.IsFile||manifest&&(u.Scheme=="http"||u.Scheme=="https")){
+    string text;Uri origin=u;
+    if(u.IsFile){if(new FileInfo(u.LocalPath).Length>25*1024*1024)throw new InvalidDataException("Playlist too large");text=await File.ReadAllTextAsync(u.LocalPath);}
+    else{using var client=new System.Net.Http.HttpClient{Timeout=TimeSpan.FromSeconds(30)};using var response=await client.GetAsync(u,System.Net.Http.HttpCompletionOption.ResponseHeadersRead);response.EnsureSuccessStatusCode();origin=response.RequestMessage?.RequestUri??u;if(!Library.Network(origin))throw new InvalidDataException("Invalid stream URL");using var input=await response.Content.ReadAsStreamAsync();using var output=new MemoryStream();var buffer=new byte[16384];int n;while((n=await input.ReadAsync(buffer))>0){if(output.Length+n>25*1024*1024)throw new InvalidDataException("Playlist too large");output.Write(buffer,0,n);}text=Encoding.UTF8.GetString(output.ToArray());}
+    entries=Library.Hls(text)?new(){Entry.From(u) with{Kind="IPTV / Streams"}}:Library.Parse(text,origin);
+   }else entries=new(){Entry.From(u) with{Kind="IPTV / Streams"}};
+   if(entries.Count==0){status.Text=I18n.T("No media found");return;}
+   StoreSource(u,entries);status.Text=I18n.T("Imported {0} streams",entries.Count.ToString());
+   if(playFirst){SetPlaybackList(entries,entries[0]);Play(entries[0]);}
+  }catch(Exception e){status.Text=e.Message;}finally{importingStream=false;}
+ }
+ void ManageStreamSources(){
+  var dialog=new Window{Title=I18n.T("Manage IPTV sources"),Owner=this,Width=610,Height=440,WindowStartupLocation=WindowStartupLocation.CenterOwner,Background=panel,Foreground=ink};
+  var dock=new DockPanel{Margin=new Thickness(12)};dialog.Content=dock;
+  var top=new StackPanel();DockPanel.SetDock(top,Dock.Top);dock.Children.Add(top);var urlBox=new TextBox{Margin=new Thickness(4)};top.Children.Add(urlBox);
+  var buttons=new StackPanel{Orientation=Orientation.Horizontal};top.Children.Add(buttons);
+  var info=new TextBlock{TextWrapping=TextWrapping.Wrap,Margin=new Thickness(4)};top.Children.Add(info);
+  var rows=new ListBox();dock.Children.Add(rows);
+  void Fill(){rows.Items.Clear();foreach(var source in prefs.StreamSources)rows.Items.Add(new ListBoxItem{Tag=source,Content=source.Name+" · "+source.Entries.Count});info.Text=status.Text;}
+  async Task Run(Uri u){if(importingStream)return;buttons.IsEnabled=false;try{await ImportStream(u);}finally{buttons.IsEnabled=true;Fill();}}
+  buttons.Children.Add(B("Add URL",async ()=>{if(Uri.TryCreate(urlBox.Text.Trim(),UriKind.Absolute,out var uri)&&Library.Network(uri))await Run(uri);else info.Text=I18n.T("Invalid stream URL");}));
+  buttons.Children.Add(B("Import M3U file",async ()=>{var pick=new OpenFileDialog{Filter="M3U / HLS|*.m3u;*.m3u8",Multiselect=true};if(pick.ShowDialog(dialog)==true)foreach(var path in pick.FileNames)await Run(new Uri(Path.GetFullPath(path)));}));
+  buttons.Children.Add(B("Refresh source",async ()=>{if(rows.SelectedItem is ListBoxItem{Tag:StreamSource source})await Run(new Uri(source.Location));}));
+  buttons.Children.Add(B("Remove source",()=>{if(importingStream||rows.SelectedItem is not ListBoxItem{Tag:StreamSource source})return;if(MessageBox.Show(dialog,I18n.T("Remove the saved source and its exclusive channels. Original files are not deleted."),I18n.T("Remove source?"),MessageBoxButton.OKCancel)!=MessageBoxResult.OK)return;prefs.StreamSources.Remove(source);RemoveOrphanedStreams(source.Entries.Select(e=>e.Location));prefs.Save();Render();Fill();}));
+  Fill();dialog.ShowDialog();
+ }
  void OpenFiles(){var p=new OpenFileDialog{Multiselect=true,Filter=I18n.T("All media")+"|*.*"};if(p.ShowDialog()==true)_=AddFiles(p.FileNames);}
- async Task AddFiles(string[] paths){var result=new List<Entry>();try{foreach(var path in paths){var u=new Uri(Path.GetFullPath(path));if(Entry.KindOf(u)=="Playlists"){if(new FileInfo(path).Length>25*1024*1024)throw new InvalidDataException("Playlist too large");var text=await File.ReadAllTextAsync(path);if(Library.Hls(text))result.Add(Entry.From(u) with{Kind="IPTV / Streams"});else result.AddRange(Library.Parse(text,u));}else result.Add(Entry.From(u));}Enqueue(result);if(result.Count>0){SetPlaybackList(result,result[0]);if(result.Count==1&&result[0].Kind!="IPTV / Streams"&&paths.Length==1&&Entry.KindOf(new Uri(Path.GetFullPath(paths[0])))!="Playlists")explicitPlaybackList=false;Play(result[0]);}}catch(Exception e){status.Text=e.Message;}}
+ async Task AddFiles(string[] paths){var result=new List<Entry>();try{foreach(var path in paths){var u=new Uri(Path.GetFullPath(path));if(Entry.KindOf(u)=="Playlists"){await ImportStream(u,true);}else result.Add(Entry.From(u));}if(result.Count>0){Enqueue(result);SetPlaybackList(result,result[0]);if(result.Count==1&&paths.Length==1)explicitPlaybackList=false;Play(result[0]);}}catch(Exception e){status.Text=e.Message;}}
  async Task Select(Entry e){if(e.Kind=="Playlists"&&e.Uri.IsFile){await AddFiles(new[]{e.Uri.LocalPath});return;}SetPlaybackList(entries.Items.OfType<ListBoxItem>().Select(x=>x.Tag).OfType<Entry>(),e);Enqueue(new[]{e});Play(e);}
- async void OpenUrl(){var box=new TextBox{MinWidth=420};if(!Dialog("Open URL / M3U",box))return;if(!Uri.TryCreate(box.Text.Trim(),UriKind.Absolute,out var u)||!Library.Network(u)){status.Text=I18n.T("Invalid stream URL");return;}try{if(new[]{".m3u",".m3u8"}.Contains(Path.GetExtension(u.AbsolutePath),StringComparer.OrdinalIgnoreCase)&&u.Scheme=="https"){var bytes=await Providers.Bytes(u.AbsoluteUri,CancellationToken.None,cap:25*1024*1024);var text=Encoding.UTF8.GetString(bytes);if(!Library.Hls(text)){Enqueue(Library.Parse(text,u));ChangeSection("IPTV / Streams");return;}}await Select(Entry.From(u));}catch(Exception e){status.Text=e.Message;}}
+ async void OpenUrl(){var box=new TextBox{MinWidth=420};if(!Dialog("Open URL / M3U",box))return;if(!Uri.TryCreate(box.Text.Trim(),UriKind.Absolute,out var u)||!Library.Network(u)){status.Text=I18n.T("Invalid stream URL");return;}await ImportStream(u,true);}
  void Play(Entry e){CancelTrackTransition();PlayNow(e);}
- void PlayNow(Entry e){Interlocked.Increment(ref playbackGeneration);endHandled=false;observedPlayback=false;lastPlayingPosition=0;lastPlayingLength=0;autoSubtitleAttempted=false;localSubtitleLoaded=false;onlineSubtitleResults.Clear();CancelSeekFade();section="Now playing";expandedPlayer=true;mediaFilter="All media";folderFilter="";chosenIds.Clear();SaveProgress();pendingResume=prefs.RestoreLastPosition&&e.Kind=="Videos"&&e.Uri.IsFile&&prefs.Resume.TryGetValue(e.Location,out var position)?position:null;enrichment?.Cancel();subtitles?.Cancel();player.Stop();media?.Dispose();media=null;current=e;if(Environment.GetEnvironmentVariable("CI")!="true"&&e.Uri.IsFile){prefs.LastSession=e;prefs.LastSessionPosition=pendingResume??0;}history.RemoveAll(x=>x.Location==e.Location);history.Insert(0,e);if(Environment.GetEnvironmentVariable("CI")!="true"&&e.Uri.IsFile){prefs.History.RemoveAll(x=>x.Location==e.Location);prefs.History.Insert(0,e);prefs.History=prefs.History.Take(200).ToList();prefs.Save();}pendingSeek=null;SetLyrics(new());lastLyric=-1;lyricOffset=0;cover.Source=MediaThumbnail.Cached(e)??(e.Kind=="Music"?SongArtwork.Load(e.Location):null);image.Source=null;var edited=SavedSong(e);headline.Text=edited!=null&&edited.Length>0?edited[0]:Path.GetFileNameWithoutExtension(e.Name);artistLabel.Text=edited!=null&&edited.Length>1?edited[1]:" ";Render();if(e.Kind=="Photos"){Mode("photo");try{image.Source=Bitmap(File.ReadAllBytes(e.Uri.LocalPath));status.Text=I18n.T("Photo");}catch(Exception ex){status.Text=ex.Message;}return;}Mode(e.Kind=="Music"?"music":"video");media=new Media(engine,e.Uri);player.Play(media);ApplyVolume();status.Text=I18n.T("Opening ")+e.Name;_=Enrich(e);}
+ void PlayNow(Entry e){if(e.Kind=="Playlists"&&e.Uri.IsFile){_=ImportStream(e.Uri,true);return;}if(e.Kind=="IPTV / Streams"&&!SourceAccepted(e)){_=ImportStream(e.Uri,true);return;}Interlocked.Increment(ref playbackGeneration);endHandled=false;observedPlayback=false;lastPlayingPosition=0;lastPlayingLength=0;autoSubtitleAttempted=false;localSubtitleLoaded=false;onlineSubtitleResults.Clear();CancelSeekFade();section="Now playing";expandedPlayer=true;mediaFilter="All media";folderFilter="";chosenIds.Clear();SaveProgress();pendingResume=prefs.RestoreLastPosition&&e.Kind=="Videos"&&e.Uri.IsFile&&prefs.Resume.TryGetValue(e.Location,out var position)?position:null;enrichment?.Cancel();subtitles?.Cancel();player.Stop();media?.Dispose();media=null;current=e;if(Environment.GetEnvironmentVariable("CI")!="true"&&e.Uri.IsFile){prefs.LastSession=e;prefs.LastSessionPosition=pendingResume??0;}history.RemoveAll(x=>x.Location==e.Location);history.Insert(0,e);if(Environment.GetEnvironmentVariable("CI")!="true"&&e.Uri.IsFile){prefs.History.RemoveAll(x=>x.Location==e.Location);prefs.History.Insert(0,e);prefs.History=prefs.History.Take(200).ToList();prefs.Save();}pendingSeek=null;SetLyrics(new());lastLyric=-1;lyricOffset=0;cover.Source=MediaThumbnail.Cached(e)??(e.Kind=="Music"?SongArtwork.Load(e.Location):null);image.Source=null;var edited=SavedSong(e);headline.Text=edited!=null&&edited.Length>0?edited[0]:Path.GetFileNameWithoutExtension(e.Name);artistLabel.Text=edited!=null&&edited.Length>1?edited[1]:" ";Render();if(e.Kind=="Photos"){Mode("photo");try{image.Source=Bitmap(File.ReadAllBytes(e.Uri.LocalPath));status.Text=I18n.T("Photo");}catch(Exception ex){status.Text=ex.Message;}return;}Mode(e.Kind=="Music"?"music":"video");media=new Media(engine,e.Uri);player.Play(media);ApplyVolume();status.Text=I18n.T("Opening ")+e.Name;_=Enrich(e);}
  void Toggle(){if(current==null){OpenFiles();return;}if(current.Kind=="Photos")return;CancelTrackTransition();if(endHandled){Play(current);pendingResume=null;return;}if(player.IsPlaying)player.Pause();else player.Play();}
  void Stop(){Interlocked.Increment(ref playbackGeneration);endHandled=true;CancelTrackTransition();CancelSeekFade();expandedPlayer=false;pendingSeek=null;SaveProgress();pendingResume=null;enrichment?.Cancel();subtitles?.Cancel();player.Stop();current=null;Mode("empty");status.Text=I18n.T("Ready");}
  void SetPlaybackList(IEnumerable<Entry> source,Entry item){explicitPlaybackList=true;playbackList.Clear();playbackList.AddRange(source.Where(e=>e.Kind==item.Kind).DistinctBy(e=>e.Location));if(!playbackList.Any(e=>e.Location==item.Location))playbackList.Insert(0,item);playedBack.Clear();playedForward.Clear();}

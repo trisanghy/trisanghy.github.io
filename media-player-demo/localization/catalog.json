@@ -257,7 +257,18 @@
       "Lyrics preview": "Lyrics preview",
       "Reset typography": "Reset typography",
       "Edit media information": "Edit media information",
-      "Display name only; original file is unchanged.": "Display name only; original file is unchanged."
+      "Display name only; original file is unchanged.": "Display name only; original file is unchanged.",
+      "IPTV / M3U usage terms": "IPTV / M3U usage terms",
+      "Only import streams and playlists you have permission to use. You are responsible for checking copyright and provider terms. This app does not supply channels or bypass access restrictions.": "Only import streams and playlists you have permission to use. You are responsible for checking copyright and provider terms. This app does not supply channels or bypass access restrictions.",
+      "Accept and import": "Accept and import",
+      "Manage IPTV sources": "Manage IPTV sources",
+      "Add URL": "Add URL",
+      "Import M3U file": "Import M3U file",
+      "Refresh source": "Refresh source",
+      "Remove source": "Remove source",
+      "Remove source?": "Remove source?",
+      "Remove the saved source and its exclusive channels. Original files are not deleted.": "Remove the saved source and its exclusive channels. Original files are not deleted.",
+      "{0} items": "{0} items"
     },
     "vi": {
       "Ready to play": "Sẵn sàng phát",
@@ -501,7 +512,18 @@
       "Lyrics preview": "Xem trước lời bài hát",
       "Reset typography": "Khôi phục mặc định",
       "Edit media information": "Sửa thông tin tệp",
-      "Display name only; original file is unchanged.": "Chỉ đổi tên hiển thị; tệp gốc không thay đổi."
+      "Display name only; original file is unchanged.": "Chỉ đổi tên hiển thị; tệp gốc không thay đổi.",
+      "IPTV / M3U usage terms": "Điều khoản sử dụng IPTV / M3U",
+      "Only import streams and playlists you have permission to use. You are responsible for checking copyright and provider terms. This app does not supply channels or bypass access restrictions.": "Chỉ nhập các luồng và danh sách phát mà bạn có quyền sử dụng. Bạn chịu trách nhiệm kiểm tra bản quyền và điều khoản của nhà cung cấp. Ứng dụng không cung cấp kênh hoặc vượt qua hạn chế truy cập.",
+      "Accept and import": "Đồng ý và nhập",
+      "Manage IPTV sources": "Quản lý nguồn IPTV",
+      "Add URL": "Thêm URL",
+      "Import M3U file": "Nhập file M3U",
+      "Refresh source": "Cập nhật nguồn",
+      "Remove source": "Xóa nguồn",
+      "Remove source?": "Xóa nguồn này?",
+      "Remove the saved source and its exclusive channels. Original files are not deleted.": "Xóa nguồn đã lưu và các kênh chỉ thuộc nguồn này. Không xóa tệp gốc.",
+      "{0} items": "{0} mục"
     },
     "es": {
       "Ready": "Listo",
