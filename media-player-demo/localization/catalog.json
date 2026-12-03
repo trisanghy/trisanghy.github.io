@@ -188,7 +188,19 @@
       "Seek to lyric": "Seek to lyric",
       "Expand lyrics": "Expand lyrics",
       "Seeking…": "Seeking…",
-      "Audio output settings": "Audio output settings"
+      "Audio output settings": "Audio output settings",
+      "Folders": "Folders",
+      "Add folder": "Add folder",
+      "All folders": "All folders",
+      "Grid view": "Grid view",
+      "List view": "List view",
+      "Sort by": "Sort by",
+      "Name": "Name",
+      "Date modified": "Date modified",
+      "Size": "Size",
+      "{0} selected": "{0} selected",
+      "Computer": "Computer",
+      "Downloads": "Downloads"
     },
     "vi": {
       "Ready to play": "Sẵn sàng phát",
@@ -363,7 +375,19 @@
       "Seek to lyric": "Tua đến dòng lời",
       "Expand lyrics": "Mở rộng lời bài hát",
       "Seeking…": "Đang tua…",
-      "Audio output settings": "Cài đặt đầu ra âm thanh"
+      "Audio output settings": "Cài đặt đầu ra âm thanh",
+      "Folders": "Thư mục",
+      "Add folder": "Thêm thư mục",
+      "All folders": "Tất cả thư mục",
+      "Grid view": "Dạng lưới",
+      "List view": "Dạng danh sách",
+      "Sort by": "Sắp xếp",
+      "Name": "Tên",
+      "Date modified": "Ngày sửa",
+      "Size": "Kích thước",
+      "{0} selected": "Đã chọn: {0} tệp",
+      "Computer": "Máy tính",
+      "Downloads": "Tải về"
     },
     "es": {
       "Ready": "Listo",

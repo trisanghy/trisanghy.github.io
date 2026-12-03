@@ -4,11 +4,46 @@ import VLCKit
 import UniformTypeIdentifiers
 import AVFoundation
 import MediaPlayer
+import QuickLookThumbnailing
 
 // Explicitly name SwiftUI's existing property-wrapper type instead of invoking
 // the newer @State macro (its plugin is missing in some standalone CLT SDKs).
 private typealias OMPState<Value> = SwiftUI.State<Value>
 
+private struct OMPMediaThumbnail:View {
+    let item:MediaEntry
+    let accent:Color
+    @OMPState private var image:NSImage?
+    @OMPState private var duration:Double?
+    private static let cache=NSCache<NSString,NSImage>()
+    var body:some View{
+        ZStack(alignment:.bottomTrailing){
+            ZStack{
+                LinearGradient(colors:[accent.opacity(0.45),accent.opacity(0.08)],startPoint:.topLeading,endPoint:.bottomTrailing)
+                if let image{Image(nsImage:image).resizable().scaledToFill()}
+                else{Image(systemName:item.kind.icon).font(.system(size:30)).foregroundStyle(accent)}
+                if item.kind == .video{Image(systemName:"play.fill").font(.title2).foregroundStyle(.white).shadow(radius:5)}
+            }.frame(maxWidth:.infinity,maxHeight:.infinity).clipped()
+            if let duration,duration.isFinite,duration>0{
+                Text(String(format:"%02d:%02d",Int(duration)/60,Int(duration)%60)).font(.caption2.monospacedDigit()).padding(4).background(.black.opacity(0.7),in:RoundedRectangle(cornerRadius:4)).foregroundStyle(.white).padding(5)
+            }
+        }.task(id:item.id){
+            image=nil;duration=nil
+            guard item.url.isFileURL else{return}
+            if let cached=Self.cache.object(forKey:item.id as NSString){image=cached}
+            else{
+                let request=QLThumbnailGenerator.Request(fileAt:item.url,size:CGSize(width:320,height:180),scale:1,representationTypes:[.thumbnail,.lowQualityThumbnail])
+                if let result=try? await QLThumbnailGenerator.shared.generateBestRepresentation(for:request),!Task.isCancelled{
+                    let thumbnail=result.nsImage;Self.cache.countLimit=300;Self.cache.setObject(thumbnail,forKey:item.id as NSString);image=thumbnail
+                }
+            }
+            if item.kind == .video || item.kind == .music {
+                let asset=AVURLAsset(url:item.url)
+                if let value=try? await asset.load(.duration),!Task.isCancelled{duration=value.seconds}
+            }
+        }
+    }
+}
 private struct OMPLayoutBounds: PreferenceKey {
     static var defaultValue:[String:CGRect]=[:]
     static func reduce(value:inout [String:CGRect],nextValue:()->[String:CGRect]){value.merge(nextValue(),uniquingKeysWith:{_,new in new})}
@@ -729,10 +764,16 @@ struct PlayerView: View {
     @OMPState private var section = "home"
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @OMPState private var expandedPlayer = false
-    private var browsing: Bool { section != "home" && !expandedPlayer }
+    private var browsing: Bool { !expandedPlayer || state.current == nil }
     private var sectionTitle: String {
         switch section {case "home":return "Home";case "queue":return "Now playing";case "recent":return "Recently played";case "favorites":return "Favorites";default:return MediaKind(rawValue:section)?.label ?? "Library"}
     }
+    @OMPState private var mediaFilter = "all"
+    @OMPState private var folderFilter = ""
+    @OMPState private var selectedMedia = Set<String>()
+    @OMPState private var selectionAnchor: String?
+    @OMPState private var gridView = true
+    @OMPState private var mediaSort = "Name"
     @OMPState private var keyboardItemID: String?
     @OMPState private var hoveredItemID: String?
     @OMPState private var hoveredNav: String?
@@ -784,26 +825,59 @@ struct PlayerView: View {
         switch theme {case "Midnight Blue":return Color(red:0.06,green:0.1,blue:0.18);case "Forest Green":return Color(red:0.07,green:0.14,blue:0.11);case "Pure Black":return .black;case "Light Minimal":return Color(white:0.94);default:return Color(red:0.075,green:0.065,blue:0.13)}
     }
     private var visible: [MediaEntry] {
-        let entries: [MediaEntry]
+        let entries:[MediaEntry]
         switch section {
-        case "home": entries=state.library
-        case "queue": entries=state.items
-        case "recent": entries=state.history
-        case "favorites":
-            var seen=Set<String>()
-            entries=(state.library+state.items).filter{state.favorites.contains($0.id)&&seen.insert($0.id).inserted}
-        default:
-            var seen=Set<String>()
-            entries=(state.library+state.items).filter{$0.kind.rawValue==section&&seen.insert($0.id).inserted}
+        case "queue":entries=state.items
+        case "recent":entries=state.history
+        case "favorites":entries=(state.library+state.items).filter{state.favorites.contains($0.id)}
+        case "playlists","streams":entries=(state.library+state.items).filter{$0.kind.rawValue==section}
+        default:entries=state.library+state.items
         }
-        return query.isEmpty ? entries : entries.filter{LibraryTools.matches($0.name+" "+($0.group ?? ""),query)}
+        var seen=Set<String>()
+        let filtered=entries.filter{item in
+            seen.insert(item.id).inserted && (mediaFilter=="all" || item.kind.rawValue==mediaFilter) &&
+            (folderFilter.isEmpty || (item.url.isFileURL && item.url.standardizedFileURL.path.hasPrefix(folderFilter.hasSuffix("/") ? folderFilter:folderFilter+"/"))) &&
+            (query.isEmpty || LibraryTools.matches(item.name+" "+(item.group ?? "")+" "+item.url.deletingLastPathComponent().path,query))
+        }
+        if mediaSort=="Date modified" {return filtered.sorted{mediaFileDate($0)>mediaFileDate($1)}}
+        if mediaSort=="Size" {return filtered.sorted{mediaFileSize($0)>mediaFileSize($1)}}
+        return filtered.sorted{$0.name.localizedStandardCompare($1.name) == .orderedAscending}
+    }
+    private func mediaFileSize(_ item:MediaEntry)->Int64 {
+        guard item.url.isFileURL else{return 0}
+        return Int64((try? item.url.resourceValues(forKeys:[.fileSizeKey]).fileSize) ?? 0)
+    }
+    private func mediaFileDate(_ item:MediaEntry)->Date {
+        guard item.url.isFileURL else{return .distantPast}
+        return (try? item.url.resourceValues(forKeys:[.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+    }
+    private func clearMediaSelection(){selectedMedia=[];selectionAnchor=nil;keyboardItemID=nil}
+    private func selectMedia(_ item:MediaEntry){
+        keyboardItemID=item.id
+        let flags=NSEvent.modifierFlags
+        if flags.contains(.shift),let anchor=selectionAnchor,let a=visible.firstIndex(where:{$0.id==anchor}),let b=visible.firstIndex(where:{$0.id==item.id}){
+            selectedMedia.formUnion(visible[min(a,b)...max(a,b)].map(\.id))
+        }else{
+            if selectedMedia.contains(item.id){selectedMedia.remove(item.id)}else{selectedMedia.insert(item.id)}
+            selectionAnchor=item.id
+        }
+    }
+    private func openMediaSelection(_ single:MediaEntry? = nil){
+        let list=visible
+        let chosen=single.map{[$0]} ?? list.filter{selectedMedia.contains($0.id)}
+        guard let first=chosen.first else{return}
+        state.enqueue(chosen)
+        state.select(first,context:chosen.count>1 ? chosen:list)
+        clearMediaSelection()
+        expandedPlayer=true;section="queue";mediaFilter="all";folderFilter=""
     }
     private var sections:[String] { ["home","queue","recent","favorites"]+MediaKind.allCases.map(\.rawValue) }
     private func changeSection(_ value:String) {
         withAnimation(reduceMotion ? nil : .easeInOut(duration:0.30)) {
             section=value
             expandedPlayer=value=="queue" && state.current != nil
-            keyboardItemID=nil
+            mediaFilter=["video","music","photos"].contains(value) ? value:"all"
+            folderFilter="";clearMediaSelection()
         }
     }
     private func moveSection(_ direction:Int) {
@@ -823,7 +897,7 @@ struct PlayerView: View {
     private func playSelected() {
         if let item=visible.first(where:{$0.id==keyboardItemID}) ?? visible.first {
             keyboardItemID=item.id
-            state.select(item,context:visible)
+            if browsing{openMediaSelection(item)}else{state.select(item,context:visible)}
         }else if state.current != nil { state.toggle() }
     }
     private func routeKey(_ event:NSEvent)->Bool {
@@ -878,6 +952,8 @@ struct PlayerView: View {
                         nav("favorites","Favorites","heart")
                         ForEach(MediaKind.allCases,id:\.rawValue){kind in nav(kind.rawValue,kind.label,kind.icon)}
                         Divider()
+                        Button{changeSection("home");folderFilter=NSHomeDirectory()}label:{Label(I18n.text("Computer"),systemImage:"desktopcomputer").frame(maxWidth:.infinity,alignment:.leading).padding(8).contentShape(Rectangle())}.buttonStyle(OMPPressFadeStyle())
+                        Button{changeSection("home");folderFilter=FileManager.default.urls(for:.downloadsDirectory,in:.userDomainMask).first?.path ?? ""}label:{Label(I18n.text("Downloads"),systemImage:"arrow.down.to.line").frame(maxWidth:.infinity,alignment:.leading).padding(8).contentShape(Rectangle())}.buttonStyle(OMPPressFadeStyle())
                         Menu {
                             Button(I18n.text("Choose folders…")){state.chooseFolders()}
                             Button(I18n.text("Scan Movies, Music, Pictures & Downloads")){state.scanMediaFolders()}
@@ -1017,44 +1093,82 @@ struct PlayerView: View {
         }.background(RadialGradient(colors:[accent.opacity(0.18),dark],center:.topLeading,startRadius:0,endRadius:650))
     }
 
-    private func mediaTile(_ item:MediaEntry)->some View {
-        Button { keyboardItemID=item.id;state.select(item,context:visible) } label: {
-            VStack(alignment:.leading,spacing:7) {
-                ZStack {
-                    RoundedRectangle(cornerRadius:10).fill(accent.opacity(0.12))
-                    Image(systemName:item.kind.icon).font(.system(size:30)).foregroundStyle(accent)
-                }.frame(height:95)
-                Text(item.name).font(.caption).lineLimit(2)
-                Text(I18n.text(item.kind.label)).font(.caption2).foregroundStyle(.secondary)
-            }.padding(6).frame(maxWidth:.infinity,alignment:.leading).background(keyboardItemID==item.id ? accent.opacity(0.22):Color.clear,in:RoundedRectangle(cornerRadius:9)).contentShape(Rectangle())
-        }.buttonStyle(OMPPressFadeStyle()).help(item.name)
+    private func filterButton(_ key:String,_ label:String,_ glyph:String)->some View{
+        Button{mediaFilter=key;clearMediaSelection()}label:{
+            Label(I18n.text(label),systemImage:glyph).font(.system(size:12,weight:.medium)).padding(.horizontal,9).frame(height:34)
+                .background(mediaFilter==key ? accent.opacity(0.65):accent.opacity(0.10),in:RoundedRectangle(cornerRadius:9)).contentShape(Rectangle())
+        }.buttonStyle(OMPPressFadeStyle())
     }
-    private var homePanel: some View {
-        ScrollView {
-            VStack(alignment:.leading,spacing:20) {
-                HStack {
-                    VStack(alignment:.leading,spacing:8) {
-                        Text(I18n.text("Home")).font(.largeTitle.bold())
-                        Text(I18n.text("Your media, without the clutter.")).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Button(I18n.text("Open media"),action:state.openFiles).buttonStyle(.borderedProminent).tint(accent)
+    private var mediaToolbar:some View{
+        VStack(alignment:.leading,spacing:7){
+            ScrollView(.horizontal,showsIndicators:false){
+                HStack(spacing:6){
+                    filterButton("all","All media","square.stack")
+                    filterButton("video","Videos","film")
+                    filterButton("music","Music","music.note")
+                    filterButton("photos","Photos","photo")
+                    Divider().frame(height:22)
+                    Menu{
+                        Button(I18n.text("All folders")){folderFilter="";clearMediaSelection()}
+                        ForEach(state.folderPaths,id:\.self){path in Button(URL(fileURLWithPath:path).lastPathComponent){folderFilter=path;clearMediaSelection()}}
+                    }label:{Label(I18n.text("Folders"),systemImage:"folder").padding(.horizontal,6)}
+                    Button{state.chooseFolders()}label:{Label(I18n.text("Add folder"),systemImage:"folder.badge.plus").padding(.horizontal,5)}.controlSize(.large)
+                    Divider().frame(height:22)
+                    icon("square.grid.2x2","Grid view"){gridView=true}.foregroundStyle(gridView ? accent:Color.secondary)
+                    icon("list.bullet","List view"){gridView=false}.foregroundStyle(!gridView ? accent:Color.secondary)
+                    Picker(I18n.text("Sort by"),selection:$mediaSort){ForEach(["Name","Date modified","Size"],id:\.self){key in Text(I18n.text(key)).tag(key)}}.labelsHidden().frame(width:120)
                 }
-                if let resume=state.savedHistory.first(where:{state.resumePositions[$0.id] != nil && FileManager.default.fileExists(atPath:$0.url.path)}) {
-                    VStack(alignment:.leading,spacing:8) {
-                        Text(I18n.text("Continue watching")).font(.headline)
-                        Text(resume.name).font(.title2.bold()).lineLimit(1)
-                        Text(time(state.resumePositions[resume.id] ?? 0)).foregroundStyle(.secondary)
-                        Button(I18n.text("Resume")) {state.select(resume)}.buttonStyle(.borderedProminent).tint(accent)
-                    }.padding(20).frame(maxWidth:.infinity,alignment:.leading).background(accent.opacity(0.13),in:RoundedRectangle(cornerRadius:12))
-                }
-                Text(I18n.text("Library")).font(.title2.bold())
-                LazyVGrid(columns:[GridItem(.adaptive(minimum:126),spacing:12)],spacing:12) {
-                    ForEach(Array(visible.prefix(120))) { item in mediaTile(item) }
-                }
-                if visible.isEmpty {Text(I18n.text("No media found")).foregroundStyle(.secondary)}
-            }.padding(24)
+            }
+            if !folderFilter.isEmpty{
+                HStack{Image(systemName:"folder");Text(folderFilter).lineLimit(1);Spacer();Button{folderFilter="";clearMediaSelection()}label:{Image(systemName:"xmark.circle.fill")}.buttonStyle(.plain)}.font(.caption).foregroundStyle(.secondary)
+            }
         }
+    }
+    private func mediaTile(_ item:MediaEntry)->some View {
+        let selected=selectedMedia.contains(item.id)
+        return VStack(alignment:.leading,spacing:6){
+            ZStack(alignment:.topTrailing){
+                OMPMediaThumbnail(item:item,accent:accent).frame(height:112).clipShape(RoundedRectangle(cornerRadius:9))
+                Image(systemName:selected ? "checkmark.square.fill":"square").font(.system(size:20)).foregroundStyle(selected ? accent:Color.white).padding(8)
+            }
+            Text(item.name).font(.system(size:12,weight:.medium)).lineLimit(1)
+            Text(item.url.pathExtension.uppercased()+" • "+ByteCountFormatter.string(fromByteCount:mediaFileSize(item),countStyle:.file)).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+        }.padding(6).frame(maxWidth:.infinity,alignment:.leading)
+            .background(LinearGradient(colors:[panel,accent.opacity(selected ? 0.20:0.07)],startPoint:.top,endPoint:.bottom),in:RoundedRectangle(cornerRadius:12))
+            .overlay(RoundedRectangle(cornerRadius:12).strokeBorder(selected || keyboardItemID==item.id ? accent:accent.opacity(0.15),lineWidth:selected ? 2:1).allowsHitTesting(false))
+            .contentShape(Rectangle()).onTapGesture(count:2){openMediaSelection(item)}
+            .onTapGesture{selectMedia(item)}.help(item.name).id(item.id)
+            .accessibilityElement(children:.combine).accessibilityAddTraits(.isButton).accessibilityAction{selectMedia(item)}
+            .contextMenu{Button(I18n.text("Play")){openMediaSelection(item)};Button(I18n.text("Favorites")){state.toggleFavorite(item)}}
+    }
+    private func browserRow(_ item:MediaEntry)->some View {
+        HStack(spacing:10){
+            Image(systemName:selectedMedia.contains(item.id) ? "checkmark.square.fill":"square").foregroundStyle(accent)
+            OMPMediaThumbnail(item:item,accent:accent).frame(width:84,height:48).clipShape(RoundedRectangle(cornerRadius:6))
+            VStack(alignment:.leading){Text(item.name).lineLimit(1);Text(item.url.pathExtension.uppercased()+" • "+ByteCountFormatter.string(fromByteCount:mediaFileSize(item),countStyle:.file)).font(.caption).foregroundStyle(.secondary)}
+            Spacer()
+            icon(state.favorites.contains(item.id) ? "heart.fill":"heart","Favorites"){state.toggleFavorite(item)}
+        }.padding(5).background(selectedMedia.contains(item.id) || keyboardItemID==item.id ? accent.opacity(0.2):panel,in:RoundedRectangle(cornerRadius:8)).contentShape(Rectangle()).onTapGesture(count:2){openMediaSelection(item)}.onTapGesture{selectMedia(item)}.id(item.id)
+    }
+    private var homePanel:some View {
+        VStack(spacing:10){
+            mediaToolbar
+            ScrollViewReader{proxy in
+                ScrollView{
+                    if gridView{
+                        LazyVGrid(columns:[GridItem(.adaptive(minimum:148),spacing:10)],spacing:10){ForEach(visible){item in mediaTile(item)}}
+                    }else{LazyVStack(spacing:5){ForEach(visible){item in browserRow(item)}}}
+                    if visible.isEmpty{Text(I18n.text("No media found")).foregroundStyle(.secondary).padding(30)}
+                }.onChange(of:keyboardItemID){id in if let id{proxy.scrollTo(id,anchor:.center)}}
+            }.frame(maxHeight:.infinity)
+            HStack{
+                let chosen=visible.filter{selectedMedia.contains($0.id)}
+                Label(I18n.text("{0} selected",String(chosen.count))+" ("+ByteCountFormatter.string(fromByteCount:chosen.reduce(Int64(0)){$0+mediaFileSize($1)},countStyle:.file)+")",systemImage:"square.stack").font(.caption).lineLimit(1)
+                Spacer()
+                Button(I18n.text("Cancel")){clearMediaSelection()}.disabled(chosen.isEmpty)
+                Button{if chosen.isEmpty{state.openFiles()}else{openMediaSelection()}}label:{Label(I18n.text("Open file"),systemImage:"folder")}.buttonStyle(.borderedProminent).tint(accent)
+            }.padding(10).background(panel,in:RoundedRectangle(cornerRadius:12))
+        }.padding(12).frame(maxWidth:.infinity,maxHeight:.infinity).background(RadialGradient(colors:[accent.opacity(0.17),dark],center:.topLeading,startRadius:0,endRadius:700))
     }
     private var displayPanel: some View {
                     ZStack {
@@ -1115,7 +1229,7 @@ struct PlayerView: View {
                         Picker(I18n.text("Speed"),selection:$state.speed){ForEach([Float(0.5),0.75,1,1.25,1.5,2],id:\.self){Text(String(format:"%g×",$0)).tag($0)}}
                         Button(I18n.text("Audio output settings")){if let url=URL(string:"x-apple.systempreferences:com.apple.Sound-Settings.extension"){NSWorkspace.shared.open(url)}}
                     }label:{Image(systemName:"ellipsis.circle").frame(width:32,height:32)}
-                    if section != "home"{icon(expandedPlayer ? "rectangle.split.1x2":"arrow.up.left.and.arrow.down.right",expandedPlayer ? "Show media list":"Expand player"){withAnimation(reduceMotion ? nil:.easeInOut(duration:0.30)){expandedPlayer.toggle()}}}
+                    if state.current != nil{icon(expandedPlayer ? "rectangle.split.1x2":"arrow.up.left.and.arrow.down.right",expandedPlayer ? "Show media list":"Expand player"){withAnimation(reduceMotion ? nil:.easeInOut(duration:0.30)){expandedPlayer.toggle()}}}
                     icon("arrow.up.left.and.arrow.down.right","Fullscreen"){NSApp.keyWindow?.toggleFullScreen(nil)}
                 }
                 HStack(spacing:3){icon(state.volume==0 ? "speaker.slash":"speaker.wave.2","Mute"){state.volume=state.volume==0 ? 0.8:0};Slider(value:$state.volume,in:0...1).tint(accent)}
@@ -1235,14 +1349,10 @@ struct PlayerView: View {
                     if sidebar {librarySidebar;Divider()}
                     GeometryReader{geometry in
                         let available=geometry.size.height
-                        let split=browsing ? max(0,min(available*0.52,available-90)):available
-                        VStack(spacing:0){
-                            displayPanel.frame(width:geometry.size.width,height:split).clipped()
-                            if browsing {
-                                mediaListPanel.id(section).frame(width:geometry.size.width,height:max(0,available-split)).clipped()
-                                    .transition(reduceMotion ? .identity : .offset(y:12).combined(with:.opacity))
-                            }
-                        }.frame(width:geometry.size.width,height:available,alignment:.top).clipped()
+                        ZStack{
+                            if state.current != nil{displayPanel.opacity(browsing ? 0:1).allowsHitTesting(!browsing)}
+                            if browsing{homePanel}
+                        }.frame(width:geometry.size.width,height:available).clipped()
                     }
                 }.frame(width:width,height:contentHeight).clipped()
                 playbackControls.frame(width:width,height:transportHeight).ompLayoutProbe("transport").clipped()
@@ -1260,7 +1370,9 @@ struct PlayerView: View {
         .frame(minWidth:820,minHeight:540)
         .background(dark).preferredColorScheme(theme == "Light Minimal" ? .light : .dark)
         .background(PlayerKeyboardBridge(handler:routeKey).allowsHitTesting(false))
-        .onChange(of:query){_ in keyboardItemID=nil}
+        .onChange(of:query){_ in clearMediaSelection()}
+        .onChange(of:state.current?.id){id in if id != nil && !browsing{expandedPlayer=true}}
+        .onChange(of:state.current == nil){empty in if !empty{expandedPlayer=true;section="queue";mediaFilter="all";folderFilter=""}}
         .task {
             if ProcessInfo.processInfo.environment["CI"] != "true", installed, !defaultPromptShown {
                 defaultPromptShown = true
