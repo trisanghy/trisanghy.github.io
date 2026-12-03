@@ -138,8 +138,7 @@ jobs:
           git rebase origin/experiment/open-media-player-demo
           git push origin HEAD:experiment/open-media-player-demo
   windows-preview:
-    needs: preview
-    if: ${{ always() && !cancelled() }}
+    name: Windows x64 build and playback smoke
     runs-on: windows-2022
     timeout-minutes: 20
     steps:

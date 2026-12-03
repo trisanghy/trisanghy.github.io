@@ -43,3 +43,9 @@ Do not count implementation as verified parity. Each change must update both pla
 | Music artwork / playlist flip | restore scoped 360 ms 3D Y-axis flip, reduced-motion and effects setting respected | 360 ms horizontal two-phase card flip; respects Windows animation preference | no layout animation on library scrolling or lyrics; native visual verification pending |
 
 | IPTV source management | compact sidebar, IPTV-specific manager, persisted local/remote M3U and HLS sources, refresh/remove, explicit rights consent before import and previously unapproved stream playback | equivalent source manager and consent, persistent sources; HTTP(S) manifests supported | scanner only indexes manifests; shared channels retained when a source is removed; native verification pending |
+
+## Windows parity work after macOS 0.9.92
+- Fix missing WPF visual-tree descendant helper (CS0103) and English/Vietnamese key-set mismatch.
+- Match the Mac audio EOF stall fallback with pause, seek and buffering guards; add policy tests.
+- Add persistent always-on-top, effects toggle, pinned startup video, basic photo slideshow, photo fullscreen, mouse zoom/pan and 90-degree rotation. Native Windows verification pending.
+- Remaining gaps: precision-touchpad interactive swipe/pinch/rotation, video viewport transforms, borderless PiP/auto PiP, slideshow pairing/background music/effect selection, full mixed collections and multi-select picker, nested IPTV browsing parity, Cast/AirPlay, subtitle styling/automatic provider lookup and version selection/updater. Do not label the Windows build feature-complete or publish Stable until verified.

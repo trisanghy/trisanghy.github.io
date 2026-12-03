@@ -31,6 +31,9 @@ static class Library {
   if(index<0)return list.FirstOrDefault();if(index+1<list.Count)return list[index+1];return mode==RepeatMode.All?list.FirstOrDefault():null;
  }
  public static bool NearEnd(double time,double length)=>double.IsFinite(time)&&double.IsFinite(length)&&length>0&&time>0&&time>=length-Math.Min(.65,length*.15);
+ public static bool AudioEndFallback(bool observed,bool handled,bool paused,bool seeking,bool buffering,bool running,double position,double length,double stalledSeconds){
+  return observed&&!handled&&!paused&&!seeking&&!buffering&&double.IsFinite(position)&&double.IsFinite(length)&&double.IsFinite(stalledSeconds)&&length>0&&position>0&&position>=length-Math.Min(.30,length*.10)&&stalledSeconds>=(running?1.2:.45);
+ }
  public static List<Entry> ShuffleCandidates(IEnumerable<Entry> entries,Entry current)=>entries.Where(e=>e.Kind==current.Kind&&e.Location!=current.Location).DistinctBy(e=>e.Location).ToList();
 
  public static string Normalized(string text)=>string.Concat(text.ToLowerInvariant().Replace('đ','d').Normalize(System.Text.NormalizationForm.FormD).Where(c=>System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c)!=System.Globalization.UnicodeCategory.NonSpacingMark)).Normalize(System.Text.NormalizationForm.FormC);
@@ -163,6 +166,12 @@ record StreamSource(string Location,List<Entry> Entries){
 }
 sealed class Preferences {
  public List<StreamSource> StreamSources{get;set;}=new();
+ public bool AlwaysOnTop{get;set;}
+ public bool DisableEffects{get;set;}
+ public Entry? StartupVideo{get;set;}
+ public bool SlideshowAutoStart{get;set;}
+ public bool SlideshowLoop{get;set;}=true;
+ public double SlideshowSeconds{get;set;}=5;
  public double LyricFontSize{get;set;}=16;
  public double LyricLineSpacing{get;set;}=9;
  public bool LyricBold{get;set;}
