@@ -44,6 +44,7 @@ for i in $(seq 1 25); do
      kill -0 "$PID"
      sleep 1
    done
+   cat dist/playback.log >&2 || true
    exit 1
  fi
  kill -0 "$PID"

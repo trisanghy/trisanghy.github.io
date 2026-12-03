@@ -22,17 +22,30 @@ jobs:
           xcrun swiftc -swift-version 5 MediaEnrichment.swift EnrichmentTests.swift -o /tmp/media-enrichment-tests
           /tmp/media-enrichment-tests
       - name: Build native ARM64 preview (no release)
-        run: bash media-player-demo/build.sh
+        run: OMP_SKIP_DMG=1 bash media-player-demo/build.sh
       - name: Prepare synthetic test clip tool
         run: command -v ffmpeg || brew install ffmpeg
       - name: Capture actual native window
         id: capture
         run: bash media-player-demo/capture.sh
+      - name: Package first-party app for local assembly
+        run: |
+          set -euo pipefail
+          cd media-player-demo/dist
+          mkdir -p thin
+          ditto "Open Media Player.app" "thin/Open Media Player.app"
+          rm -rf "thin/Open Media Player.app/Contents/Frameworks" "thin/Open Media Player.app/Contents/_CodeSignature"
+          ditto -c -k --keepParent "thin/Open Media Player.app" OpenMediaPlayer-mac-app.zip
+          test "$(stat -f %z OpenMediaPlayer-mac-app.zip)" -lt 10000000
+          shasum -a 256 OpenMediaPlayer-mac-app.zip | awk '{print $1}' > APP-SHA256.txt
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: open-media-player-preview-${{ github.run_id }}
           path: |
-            media-player-demo/dist/SHA256SUMS.txt
+            media-player-demo/dist/APP-SHA256.txt
+            media-player-demo/dist/OpenMediaPlayer-mac-app.zip
+            media-player-demo/dist/playback.log
             media-player-demo/dist/home-real.png
             media-player-demo/dist/launch.log
             media-player-demo/dist/playback.json
@@ -44,13 +57,15 @@ jobs:
           test "$GITHUB_REF" = refs/heads/experiment/open-media-player-demo
           out="media-player-demo/previews/$GITHUB_SHA"
           mkdir -p "$out"
-          cp media-player-demo/dist/SHA256SUMS.txt media-player-demo/dist/VLCKIT-ARCHIVE-SHA256.txt media-player-demo/dist/playback.json "$out/"
+          cp media-player-demo/dist/APP-SHA256.txt media-player-demo/dist/OpenMediaPlayer-mac-app.zip media-player-demo/dist/VLCKIT-ARCHIVE-SHA256.txt media-player-demo/dist/playback.json "$out/"
+          version=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "media-player-demo/dist/Open Media Player.app/Contents/Info.plist")
+          printf '%s\n%s\n%s\n%s\n' "$GITHUB_SHA" "$version" "$(cat "$out/APP-SHA256.txt")" "$(cat "$out/VLCKIT-ARCHIVE-SHA256.txt")" > media-player-demo/previews/mac-current.txt
           cp media-player-demo/dist/playback-real.png "$out/"
           if test -s media-player-demo/dist/home-real.png; then cp media-player-demo/dist/home-real.png "$out/"; fi
           printf '%s\n' "$GITHUB_SHA" > "$out/source-sha.txt"
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add -f "$out"
+          git add -f "$out" media-player-demo/previews/mac-current.txt
           git commit -m 'archive: Open Media Player preview [skip ci]'
           git fetch origin experiment/open-media-player-demo
           git rebase origin/experiment/open-media-player-demo

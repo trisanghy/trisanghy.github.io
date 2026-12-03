@@ -57,6 +57,8 @@ PLIST
 codesign --force --sign - "$APP"
 codesign --verify --strict "$APP"
 file "$APP/Contents/MacOS/OpenMediaPlayer" | grep arm64
+# Preserve the signed native app independently of disk image staging.
+if [[ "${OMP_SKIP_DMG:-0}" == 1 ]]; then exit 0; fi
 # Explicit disk image size avoids hdiutil's undersized staging volume.
 SIZE_KB=$(du -sk "$APP" | awk '{print $1}')
 SIZE_MB=$((SIZE_KB / 1024 * 2 + 128))
