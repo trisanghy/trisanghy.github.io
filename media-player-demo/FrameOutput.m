@@ -42,6 +42,68 @@ static void *VLCFunction(const char *name) {
     dlclose(handle);
     return symbol;
 }
+// Renderer discovery through the public VLCKit Objective-C API.
+@protocol OMPRenderDiscoveryAPI <NSObject>
++ (NSArray *)list;
+- (instancetype)initWithName:(NSString *)name;
+- (BOOL)start;
+- (void)stop;
+- (NSArray *)renderers;
+@end
+@protocol OMPRenderDeviceAPI <NSObject>
+@property(nonatomic,readonly) NSString *name;
+@property(nonatomic,readonly) NSString *type;
+@property(nonatomic,readonly) int flags;
+@end
+@protocol OMPRenderPlayerAPI <NSObject>
+- (BOOL)setRendererItem:(id _Nullable)item;
+@end
+@interface OMPCastDiscovery ()
+@property(nonatomic,strong) NSMutableArray *discoverers;
+@property(nonatomic,strong) NSMutableDictionary *items;
+@property(nonatomic,strong) id selected;
+@end
+@implementation OMPCastDiscovery
+- (BOOL)start{
+    if(self.discoverers.count)return YES;
+    Class cls=NSClassFromString(@"VLCRendererDiscoverer");
+    if(!cls || ![cls respondsToSelector:@selector(list)] ||
+       ![NSClassFromString(@"VLCMediaPlayer") instancesRespondToSelector:@selector(setRendererItem:)])return NO;
+    self.discoverers=[NSMutableArray array];
+    for(id<OMPRenderDeviceAPI> desc in [(Class<OMPRenderDiscoveryAPI>)cls list]){
+        id<OMPRenderDiscoveryAPI> d=[(id<OMPRenderDiscoveryAPI>)[cls alloc] initWithName:desc.name];
+        if(d && [d start])[self.discoverers addObject:d];
+    }
+    return self.discoverers.count>0;
+}
+- (NSArray<NSDictionary<NSString *,NSString *> *> *)devices{
+    NSMutableDictionary *fresh=[NSMutableDictionary dictionary];
+    NSMutableArray *rows=[NSMutableArray array];
+    for(id<OMPRenderDiscoveryAPI> d in self.discoverers){
+        for(id<OMPRenderDeviceAPI> item in [[d renderers] copy]){
+            if(![item.type isEqualToString:@"chromecast"])continue;
+            NSString *key=[NSString stringWithFormat:@"%p",(__bridge void *)item];
+            if(fresh[key])continue;
+            fresh[key]=item;
+            [rows addObject:@{@"id":key,@"name":item.name ?: @"Chromecast",@"flags":[NSString stringWithFormat:@"%d",item.flags]}];
+        }
+    }
+    self.items=fresh;return rows;
+}
+- (BOOL)selectDevice:(NSString *)identifier{
+    [self devices];id item=self.items[identifier];if(!item)return NO;
+    self.selected=item;return YES;
+}
+- (BOOL)applyToPlayer:(NSObject *)player{
+    return self.selected && [player respondsToSelector:@selector(setRendererItem:)] && [(id<OMPRenderPlayerAPI>)player setRendererItem:self.selected];
+}
+- (BOOL)clearPlayer:(NSObject *)player{
+    return [player respondsToSelector:@selector(setRendererItem:)] && [(id<OMPRenderPlayerAPI>)player setRendererItem:nil];
+}
+- (void)clearSelection{self.selected=nil;}
+- (void)stop{for(id<OMPRenderDiscoveryAPI> d in self.discoverers)[d stop];self.discoverers=nil;self.items=nil;}
+- (void)dealloc{[self stop];}
+@end
 // libVLC 3 media-player events start at 0x100; EndReached is 0x109.
 typedef void (*OMPVLCEventCallback)(const void *,void *);
 typedef void *(*OMPEventManager)(void *);

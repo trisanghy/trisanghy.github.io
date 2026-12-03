@@ -1,5 +1,14 @@
 #import <AppKit/AppKit.h>
 NS_ASSUME_NONNULL_BEGIN
+@interface OMPCastDiscovery : NSObject
+- (BOOL)start;
+- (void)stop;
+- (NSArray<NSDictionary<NSString *,NSString *> *> *)devices;
+- (BOOL)selectDevice:(NSString *)identifier NS_SWIFT_NAME(select(_:));
+- (BOOL)applyToPlayer:(NSObject *)player NS_SWIFT_NAME(apply(to:));
+- (BOOL)clearPlayer:(NSObject *)player NS_SWIFT_NAME(clear(_:));
+- (void)clearSelection;
+@end
 @interface OMPPlaybackEndObserver : NSObject
 - (BOOL)observePlayer:(NSObject *)player completion:(void (^)(void))completion NS_SWIFT_NAME(observe(_:completion:));
 - (void)invalidate;

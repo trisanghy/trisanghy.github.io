@@ -662,6 +662,103 @@ final class PlayerState: ObservableObject {
     let player: VLCMediaPlayer = ProcessInfo.processInfo.environment["MEDIA_SMOKE_FILE"] != nil
         ? VLCMediaPlayer(options: ["--codec=avcodec", "--avcodec-hw=none"])
         : VLCMediaPlayer()
+    struct CastDevice:Identifiable,Equatable{
+        let id:String
+        let name:String
+        let flags:Int
+    }
+    private let castDiscovery=OMPCastDiscovery()
+    private let castPhotoPlayer=VLCMediaPlayer()
+    @Published private(set) var castDevices:[CastDevice]=[]
+    @Published private(set) var castScanning=false
+    @Published private(set) var castName=""
+    @Published private(set) var castStatus=""
+    @Published private(set) var castPhotoMode=false
+    var casting:Bool{!castName.isEmpty}
+    private var castScanTimer:Timer?
+    private var castScanStarted=Date()
+    private var castPhotoURL:URL?
+    private var castResume:Double?
+    func scanCastDevices(){
+        guard castScanTimer==nil else{return}
+        guard castDiscovery.start() else{castStatus="Cast discovery unavailable";return}
+        castScanning=true;castScanStarted=Date();castStatus="Searching for Cast devices"
+        let timer=Timer(timeInterval:1,repeats:true){[weak self] _ in self?.refreshCastDevices()}
+        castScanTimer=timer;RunLoop.main.add(timer,forMode:.common);refreshCastDevices()
+    }
+    private func refreshCastDevices(){
+        let devices=castDiscovery.devices().compactMap{row -> CastDevice? in
+            guard let id=row["id"],let name=row["name"] else{return nil}
+            return CastDevice(id:id,name:name,flags:Int(row["flags"] ?? "0") ?? 0)
+        }.sorted{$0.name.localizedStandardCompare($1.name) == .orderedAscending}
+        if devices != castDevices{castDevices=devices}
+        if Date().timeIntervalSince(castScanStarted)>=12{
+            castScanning=false
+            if !casting{castStatus=devices.isEmpty ? "No Cast devices found":"Choose a Cast device"}
+            castScanTimer?.invalidate();castScanTimer=nil
+        }
+    }
+    func connectCast(_ device:CastDevice){
+        guard let item=current,item.kind != .playlists else{return}
+        let required=item.kind == .music ? 1:2
+        guard device.flags & required != 0 else{castStatus="Unsupported media type on device";return}
+        if casting{disconnectCast()}
+        guard castDiscovery.select(device.id) else{castStatus="Cast device unavailable";return}
+        castPhotoMode=item.kind == .photos
+        if castPhotoMode{
+            guard castDiscovery.apply(to:castPhotoPlayer) else{castPhotoMode=false;castDiscovery.clearSelection();castStatus="Cannot start Cast";return}
+            castName=device.name;sendCastPhoto()
+        }else{
+            let position=elapsed
+            cancelTrackTransition();cancelSeekFade();resetEndDetection();player.stop()
+            guard castDiscovery.apply(to:player) else{castDiscovery.clearSelection();castStatus="Cannot start Cast";loadNow(item);return}
+            castName=device.name;castStatus="Connecting to Cast device"
+            loadNow(item,restartFromBeginning:true)
+            if item.url.isFileURL && position>0{castResume=position}
+        }
+    }
+    func disconnectCast(resumeLocal:Bool=true){
+        guard casting else{return}
+        let wasPhoto=castPhotoMode,position=elapsed,item=current
+        castName="";castPhotoMode=false;castResume=nil
+        if wasPhoto{
+            castPhotoPlayer.stop();_ = castDiscovery.clear(castPhotoPlayer);castPhotoPlayer.media=nil
+            if let url=castPhotoURL{try? FileManager.default.removeItem(at:url)};castPhotoURL=nil
+        }else{
+            resetEndDetection();player.stop();_ = castDiscovery.clear(player)
+            if resumeLocal,let item,item.kind != .photos{
+                loadNow(item,restartFromBeginning:true)
+                if item.url.isFileURL && position>0{castResume=position}
+            }
+        }
+        castDiscovery.clearSelection();castStatus="Cast disconnected"
+    }
+    private func sendCastPhoto(){
+        guard casting,castPhotoMode,let photo else{return}
+        let canvas=NSImage(size:NSSize(width:1920,height:1080))
+        canvas.lockFocus()
+        NSColor.black.setFill();NSBezierPath(rect:NSRect(x:0,y:0,width:1920,height:1080)).fill()
+        let pictures=[photo]+(slideshowCompanion.map{[$0]} ?? [])
+        let width:CGFloat=pictures.count==2 ? 950:1920
+        for (index,image) in pictures.enumerated(){
+            guard image.size.width>0,image.size.height>0 else{continue}
+            let scale=min(width/image.size.width,1080/image.size.height)
+            let w=image.size.width*scale,h=image.size.height*scale
+            image.draw(in:NSRect(x:CGFloat(index)*(width+20)+(width-w)/2,y:(1080-h)/2,width:w,height:h),from:.zero,operation:.sourceOver,fraction:1)
+        }
+        canvas.unlockFocus()
+        guard let data=canvas.tiffRepresentation,let bitmap=NSBitmapImageRep(data:data),
+              let jpeg=bitmap.representation(using:.jpeg,properties:[.compressionFactor:0.9]) else{castStatus="Cannot prepare Cast photo";return}
+        let url=FileManager.default.temporaryDirectory.appendingPathComponent("omp-cast-"+UUID().uuidString+".jpg")
+        do{try jpeg.write(to:url,options:.atomic)}catch{castStatus=error.localizedDescription;return}
+        castPhotoPlayer.stop()
+        if let old=castPhotoURL{try? FileManager.default.removeItem(at:old)}
+        castPhotoURL=url
+        let media=VLCMedia(url:url)
+        media.addOption(":image-duration=-1");media.addOption(":image-fps=25/1")
+        castPhotoPlayer.media=media;castPhotoPlayer.play()
+        castStatus="Sending photo (experimental)"
+    }
     private(set) var libraryRevision:UInt64=0
     fileprivate private(set) var indexedFacts:[String:OMPCachedFile]=[:]
     private var warmupTask:Task<Void,Never>?
@@ -1070,6 +1167,7 @@ final class PlayerState: ObservableObject {
         if slideshowRunning{prepareSlideshowFrame()}
     }
     private func prepareSlideshowFrame(){
+        defer{if castPhotoMode{sendCastPhoto()}}
         slideshowCompanion=nil;slideshowFrameSpan=1
         guard slideshowPairPortraits,slideshowRows.indices.contains(slideshowIndex),let photo else{return}
         let a=slideshowRows[slideshowIndex]
@@ -1258,7 +1356,7 @@ final class PlayerState: ObservableObject {
     var videoHostInPiP=false
     private var videoSurfaceGeneration=UUID()
     func reconnectVideoSurface(_ host:OMPVideoHost,afterWindowMove:Bool=false){
-        guard videoHost === host,current?.kind == .video || current?.kind == .streams else{return}
+        guard !casting,videoHost === host,current?.kind == .video || current?.kind == .streams else{return}
         nativeDrawable=host.native
         host.needsLayout=true;host.layoutSubtreeIfNeeded()
         host.native.needsDisplay=true;host.frames.needsDisplay=true
@@ -1328,11 +1426,15 @@ final class PlayerState: ObservableObject {
         timer=playbackTimer;RunLoop.main.add(playbackTimer,forMode:.common)
         if ProcessInfo.processInfo.environment["CI"] != "true" {systemControls.bind(self);syncSystemControls()}
     }
-    deinit { endObserver.invalidate();slideshowTimer?.invalidate();warmupTask?.cancel();libraryMetadataTask?.cancel();trackTimer?.invalidate();seekFadeTimer?.invalidate();timer?.invalidate();scanTimer?.invalidate(); enrichmentTask?.cancel(); subtitleTask?.cancel(); player.stop(); frameOutput.detach(player); tempSubtitles.forEach{try? FileManager.default.removeItem(at:$0)} }
+    deinit { castScanTimer?.invalidate();castPhotoPlayer.stop();castDiscovery.stop();if let url=castPhotoURL{try? FileManager.default.removeItem(at:url)};endObserver.invalidate();slideshowTimer?.invalidate();warmupTask?.cancel();libraryMetadataTask?.cancel();trackTimer?.invalidate();seekFadeTimer?.invalidate();timer?.invalidate();scanTimer?.invalidate(); enrichmentTask?.cancel(); subtitleTask?.cancel(); player.stop(); frameOutput.detach(player); tempSubtitles.forEach{try? FileManager.default.removeItem(at:$0)} }
     private func refresh() {
         defer { syncSystemControls() }
         guard current != nil else{return}
-        if current?.kind == .photos{refreshPhotoMusic();return}
+        if current?.kind == .photos{
+            refreshPhotoMusic()
+            if castPhotoMode,castPhotoPlayer.state == .error{castStatus="Photo Cast failed"}
+            return
+        }
         let actual=max(0,Double(player.time.intValue) / 1000)
         var shown=actual
         if let target=seekTarget {if fadePhase != 1 && (abs(actual-target)<0.6 || Date()>=seekDeadline){seekTarget=nil}else{shown=target}}
@@ -1348,7 +1450,16 @@ final class PlayerState: ObservableObject {
         }
         if Date().timeIntervalSince(lastSaved)>=5,playing,pendingResume==nil {lastSaved=Date();saveProgress()}
         if pendingVideo { startVideoIfReady() }
-        if videoOutputReady {
+        if let position=castResume,running,player.isSeekable,length>0{
+            castResume=nil
+            if position<length-0.5{commitSeek(position)}
+        }
+        if casting && !castPhotoMode{
+            if player.state == .error{castStatus="Cast playback failed"}
+            else if running && castStatus != "Sending media to Cast device"{castStatus="Sending media to Cast device"}
+        }
+        if casting{videoOutputDeadline=nil}
+        else if videoOutputReady {
             videoOutputDeadline = nil
             if let position = videoOutputRetryPosition, playing, player.isSeekable, duration > 0 {
                 videoOutputRetryPosition = nil
@@ -1757,6 +1868,7 @@ final class PlayerState: ObservableObject {
     }
     private func loadNow(_ item:MediaEntry,restartFromBeginning:Bool=false){
         guard item.kind != .streams || sourceVisibility.allows(item) else{return}
+        if casting,castPhotoMode != (item.kind == .photos){disconnectCast(resumeLocal:item.kind == .photos)}
         if item.kind == .photos{
             preserveMusicForPhotos()
             if current?.kind == .photos || photoMusic != nil{
@@ -1771,6 +1883,7 @@ final class PlayerState: ObservableObject {
                     if let data=try? JSONEncoder().encode(savedHistory){UserDefaults.standard.set(data,forKey:"media.history")}
                     saveSession()
                 }
+                if castPhotoMode && !slideshowRunning{sendCastPhoto()}
                 return
             }
         }else{stopSlideshow();clearPhotoMusic()}
@@ -1816,7 +1929,7 @@ final class PlayerState: ObservableObject {
             if !useFrameOutput { player.drawable = nativeDrawable }
         }
         player.media = makeMedia(item)
-        if item.kind == .music {
+        if item.kind == .music || casting {
             beginPlayback()
         } else {
             pendingVideo = true
@@ -1832,14 +1945,14 @@ final class PlayerState: ObservableObject {
         let media = VLCMedia(url:item.url)
         if item.kind != .music {
             // libVLC 3 uses the macosx video output for an AppKit NSView drawable.
-            if !useFrameOutput { media.addOption(":vout=macosx") }
+            if !useFrameOutput && !casting { media.addOption(":vout=macosx") }
             if softwareDecode { media.addOption(":codec=avcodec"); media.addOption(":avcodec-hw=none") }
         }
         return media
     }
     private func beginPlayback() {
         pendingVideo = false
-        if current?.kind == .video { videoOutputDeadline = Date().addingTimeInterval(5) }
+        if current?.kind == .video && !casting { videoOutputDeadline = Date().addingTimeInterval(5) }
         armEndDetection();player.play()
         applyVolume()
         player.rate = speed
@@ -2146,7 +2259,7 @@ final class PlayerState: ObservableObject {
         if let i=list.firstIndex(where:{$0.id==current.id}),i>0{enqueue([list[i-1]]);transitionTrack(list[i-1])}
         else if repeatMode == .all,let last=list.last{enqueue([last]);transitionTrack(last)}
     }
-    func stop() { resetEndDetection();stopSlideshow();clearPhotoMusic();cancelTrackTransition();cancelSeekFade();seekTarget=nil;saveProgress();pendingResume=nil;playbackGeneration = UUID(); pendingVideo = false; videoOutputDeadline=nil;videoOutputRetryPosition=nil; enrichmentTask?.cancel();subtitleTask?.cancel();cover=nil;lyrics=[];plainLyrics="";subtitleChoices=[];localSubtitles=[];photo=nil; player.stop(); frameOutput.detach(player); useFrameOutput=false; player.drawable=nativeDrawable; player.media = nil; current = nil; playing = false; elapsed = 0; duration = 0; status = "Ready to play" }
+    func stop() { disconnectCast(resumeLocal:false);resetEndDetection();stopSlideshow();clearPhotoMusic();cancelTrackTransition();cancelSeekFade();seekTarget=nil;saveProgress();pendingResume=nil;playbackGeneration = UUID(); pendingVideo = false; videoOutputDeadline=nil;videoOutputRetryPosition=nil; enrichmentTask?.cancel();subtitleTask?.cancel();cover=nil;lyrics=[];plainLyrics="";subtitleChoices=[];localSubtitles=[];photo=nil; player.stop(); frameOutput.detach(player); useFrameOutput=false; player.drawable=nativeDrawable; player.media = nil; current = nil; playing = false; elapsed = 0; duration = 0; status = "Ready to play" }
 }
 
 final class PlayerSystemControls: NSObject {
@@ -2934,6 +3047,56 @@ struct PlayerView: View {
         fullscreenIdle.last=ProcessInfo.processInfo.systemUptime
         if !fullscreenControls{fullscreenControls=true}
     }
+    @OMPState private var showCastPicker=false
+    private func openAirPlaySettings(audio:Bool){
+        showCastPicker=false
+        if state.casting{state.disconnectCast()}
+        let pane=audio ? "com.apple.Sound-Settings.extension":"com.apple.Displays-Settings.extension"
+        if let url=URL(string:"x-apple.systempreferences:"+pane){NSWorkspace.shared.open(url)}
+    }
+    private func castButton(fullscreen:Bool=false,photos:Bool=false)->some View{
+        transportIcon("airplay.video","Cast / AirPlay"){
+            wakeFullscreen();wakePhotoControls();showCastPicker.toggle()
+            if showCastPicker{state.scanCastDevices()}
+        }.foregroundStyle(state.casting ? accent:Color.primary)
+        .popover(isPresented:Binding(get:{showCastPicker && videoFullscreen==fullscreen && photoFullscreen==photos},set:{if !$0 && videoFullscreen==fullscreen && photoFullscreen==photos{showCastPicker=false}}),arrowEdge:.bottom){
+            VStack(alignment:.leading,spacing:10){
+                Label(I18n.text("Cast / AirPlay"),systemImage:"airplay.video").font(.headline)
+                HStack{
+                    Text("Google Cast").font(.subheadline.bold())
+                    Spacer()
+                    if state.castScanning{ProgressView().controlSize(.small)}
+                    Button(I18n.text("Scan again")){state.scanCastDevices()}
+                }
+                if state.casting{
+                    Text(state.castName).font(.caption).foregroundStyle(accent)
+                    Button(I18n.text("Disconnect Cast")){state.disconnectCast()}
+                }
+                ScrollView{
+                    VStack(alignment:.leading,spacing:8){
+                        ForEach(state.castDevices){device in
+                            Button{
+                                if pipActive{pipController.close()}
+                                state.connectCast(device)
+                            }label:{
+                                HStack{
+                                    Image(systemName:device.flags & 2 != 0 ? "tv":"speaker.wave.2")
+                                    Text(device.name).lineLimit(1);Spacer()
+                                }
+                            }.buttonStyle(.plain)
+                        }
+                    }
+                }.frame(maxHeight:130)
+                if !state.castStatus.isEmpty{Text(I18n.text(state.castStatus)).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)}
+                Text(I18n.text("Photo Cast is experimental; background music stays on Mac.")).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                Divider()
+                Text("AirPlay").font(.subheadline.bold())
+                Button{openAirPlaySettings(audio:true)}label:{Label(I18n.text("AirPlay audio output"),systemImage:"airplay.audio")}
+                Button{openAirPlaySettings(audio:false)}label:{Label(I18n.text("AirPlay screen mirroring"),systemImage:"airplay.video")}
+                Text(I18n.text("Choose AirPlay in macOS Sound or Displays. System routing, not direct media Cast.")).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+            }.padding(14).frame(width:310)
+        }
+    }
     private var fullscreenToolbar:some View{
         VStack(spacing:7){
             HStack(spacing:8){
@@ -2951,6 +3114,7 @@ struct PlayerView: View {
                 Spacer(minLength:8)
                 transportIcon(state.volume==0 ? "speaker.slash":"speaker.wave.2","Mute"){state.volume=state.volume==0 ? 0.8:0}
                 Slider(value:$state.volume,in:0...1).frame(width:90).tint(accent)
+                castButton(fullscreen:true)
                 videoSizingMenu(fullscreen:true)
                 if state.current?.kind == .video{subtitleCCMenu(fullscreen:true)}
                 transportIcon("arrow.down.right.and.arrow.up.left","Exit video fullscreen",action:leaveVideoFullscreen)
@@ -2971,7 +3135,7 @@ struct PlayerView: View {
     @OMPState private var pipAutomatic=false
     @OMPState private var pipClosedAt=Date.distantPast
     private func enterPiP(automatic:Bool=false){
-        guard isVideo,!pipActive,!contentFullscreen,state.videoHost?.window != nil else{return}
+        guard isVideo,!state.casting,!pipActive,!contentFullscreen,state.videoHost?.window != nil else{return}
         let started=pipController.open(state:state,window:playerHostWindow,onClose:{
             pipClosedAt=Date();pipActive=false;pipAutomatic=false
             if isVideo{expandedPlayer=true}
@@ -2984,14 +3148,14 @@ struct PlayerView: View {
     }
     private func togglePiP(){if pipActive{pipController.close(returnToMain:true)}else{enterPiP()}}
     private func maybeAutoPiP(){
-        guard autoPiP,isVideo,state.playing,!pipActive,!contentFullscreen,Date().timeIntervalSince(pipClosedAt)>1.5,
+        guard autoPiP,isVideo,state.playing,!state.casting,!pipActive,!contentFullscreen,Date().timeIntervalSince(pipClosedAt)>1.5,
               let window=playerHostWindow,window.attachedSheet==nil,NSApp.modalWindow==nil,
-              !showTransportCC,!showTransportOptions,!showVideoSizing,!showMetadata,!showSubtitles,!showURL,!showFolders,!showStreamSources,!showSavedFilePicker,!showListEditor else{return}
+              !showCastPicker,!showTransportCC,!showTransportOptions,!showVideoSizing,!showMetadata,!showSubtitles,!showURL,!showFolders,!showStreamSources,!showSavedFilePicker,!showListEditor else{return}
         // A menu or sheet can temporarily resign key without switching apps.
         DispatchQueue.main.asyncAfter(deadline:.now()+0.25){
-            guard autoPiP,isVideo,state.playing,!pipActive,!contentFullscreen,Date().timeIntervalSince(pipClosedAt)>1.5,
+            guard autoPiP,isVideo,state.playing,!state.casting,!pipActive,!contentFullscreen,Date().timeIntervalSince(pipClosedAt)>1.5,
                   window.attachedSheet==nil,NSApp.modalWindow==nil,
-                  !showTransportCC,!showTransportOptions,!showVideoSizing,!showMetadata,!showSubtitles,!showURL,!showFolders,!showStreamSources,!showSavedFilePicker,!showListEditor,
+                  !showCastPicker,!showTransportCC,!showTransportOptions,!showVideoSizing,!showMetadata,!showSubtitles,!showURL,!showFolders,!showStreamSources,!showSavedFilePicker,!showListEditor,
                   !NSApp.isActive || (!window.isKeyWindow && NSApp.keyWindow != nil && NSApp.keyWindow?.sheetParent==nil) else{return}
             enterPiP(automatic:true)
         }
@@ -3067,7 +3231,7 @@ struct PlayerView: View {
             while !Task.isCancelled{
                 let point=NSEvent.mouseLocation
                 if point != fullscreenIdle.mouse{fullscreenIdle.mouse=point;wakeFullscreen()}
-                if fullscreenHover || showSubtitles || showVideoSizing || showTransportCC{wakeFullscreen()}
+                if fullscreenHover || showSubtitles || showVideoSizing || showTransportCC || showCastPicker{wakeFullscreen()}
                 else if fullscreenControls && ProcessInfo.processInfo.systemUptime-fullscreenIdle.last>=2.5{
                     fullscreenControls=false
                     if videoFullscreenWindow?.isKeyWindow == true{NSCursor.setHiddenUntilMouseMoves(true)}
@@ -3440,6 +3604,7 @@ struct PlayerView: View {
                 transportIcon(state.photoMusicPlaying ? "pause.fill":"play.fill","Background music",action:state.togglePhotoMusic)
             }
             photoMusicMenu
+            castButton(photos:true)
             Slider(value:$state.volume,in:0...1).frame(width:85).tint(accent)
             transportIcon("arrow.down.right.and.arrow.up.left","Exit fullscreen",action:leavePhotoFullscreen)
         }.foregroundStyle(.white)
@@ -3463,7 +3628,7 @@ struct PlayerView: View {
             while !Task.isCancelled{
                 let point=NSEvent.mouseLocation
                 if point != photoControlsIdle.mouse{photoControlsIdle.mouse=point;wakePhotoControls()}
-                if photoControlsHover || showSlideshow || showPhotoMusicPicker{wakePhotoControls()}
+                if photoControlsHover || showSlideshow || showPhotoMusicPicker || showCastPicker{wakePhotoControls()}
                 else if photoControlsVisible && !LibraryTools.photoControlsVisible(now:ProcessInfo.processInfo.systemUptime,lastActivity:photoControlsIdle.last,hovering:false,dialogOpen:false){
                     photoControlsVisible=false;photoControlsHover=false
                     if photoFullscreenWindow?.isKeyWindow == true{NSCursor.setHiddenUntilMouseMoves(true)}
@@ -3773,6 +3938,10 @@ struct PlayerView: View {
         }else if state.current != nil { state.toggle() }
     }
     private func routeKey(_ event:NSEvent)->Bool {
+        if showCastPicker{
+            if event.keyCode==53{showCastPicker=false;return true}
+            return false
+        }
         if showIPTVFolders{
             if event.keyCode==53{showIPTVFolders=false;return true}
             return false
@@ -4500,6 +4669,7 @@ struct PlayerView: View {
                         videoSizingMenu()
                         transportIcon(pipActive ? "pip.exit":"pip.enter","Picture in picture",action:togglePiP).foregroundStyle(pipActive ? accent:Color.primary)
                     }
+                    if state.current != nil{castButton()}
                     transportIcon("ellipsis.circle","Options"){showTransportOptions.toggle()}
                         .popover(isPresented:$showTransportOptions,arrowEdge:.bottom){
                             VStack(alignment:.leading,spacing:5){
@@ -4526,7 +4696,7 @@ struct PlayerView: View {
                     transportIcon("arrow.up.left.and.arrow.down.right",isVideo ? "Video fullscreen":"Fullscreen"){if isVideo{toggleVideoFullscreen()}else if state.current?.kind == .photos{togglePhotoFullscreen()}else{NSApp.keyWindow?.toggleFullScreen(nil)}}
                 }
                 HStack(spacing:3){transportIcon(state.volume==0 ? "speaker.slash":"speaker.wave.2","Mute"){state.volume=state.volume==0 ? 0.8:0};Slider(value:$state.volume,in:0...1).tint(accent)}
-            }.frame(width:state.current?.kind == .photos ? 205:(isVideo ? 226:112))
+            }.frame(width:state.current?.kind == .photos ? 241:(isVideo ? 262:148))
         }.padding(.horizontal,12).padding(.vertical,8).ompLayoutProbe("transportContent")
             .background(panel.opacity(0.87),in:RoundedRectangle(cornerRadius:14))
             .overlay(RoundedRectangle(cornerRadius:14).strokeBorder(Color.primary.opacity(0.075),lineWidth:1).allowsHitTesting(false)).padding(8)
