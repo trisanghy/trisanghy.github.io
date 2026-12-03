@@ -19,6 +19,22 @@ enum MediaKind: String, CaseIterable, Codable {
         }
     }
 }
+// Normalize Finder/Launch Services requests before starting a playback session.
+// Keep the selection order and reject directories and unrelated documents.
+enum OMPExternalOpen{
+    static func files(_ urls:[URL])->[URL]{
+        var seen=Set<String>()
+        return urls.compactMap{url in
+            guard url.isFileURL else{return nil}
+            let file=url.standardizedFileURL
+            var directory:ObjCBool=false
+            guard MediaKind.classify(file) != nil,
+                  FileManager.default.fileExists(atPath:file.path,isDirectory:&directory),
+                  !directory.boolValue,seen.insert(file.path).inserted else{return nil}
+            return file
+        }
+    }
+}
 struct MediaEntry: Identifiable, Equatable, Codable {
     var id: String { url.absoluteString }
     let url: URL
