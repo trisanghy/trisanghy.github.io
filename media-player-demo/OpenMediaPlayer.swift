@@ -4531,7 +4531,16 @@ struct PlayerView: View {
     private func wakeMusicControls(){
         guard musicFullscreen else{return}
         musicControlsIdle.last=ProcessInfo.processInfo.systemUptime
-        if !musicControlsVisible{musicControlsVisible=true}
+        if !musicControlsVisible{
+            NSCursor.setHiddenUntilMouseMoves(false)
+            musicControlsVisible=true
+        }
+    }
+    private func hideMusicCursorIfNeeded(){
+        guard musicFullscreen,!musicControlsVisible,NSApp.isActive,
+              let window=musicFullscreenWindow,window.isKeyWindow,window.attachedSheet==nil,
+              window.frame.contains(NSEvent.mouseLocation),NSApp.modalWindow==nil else{return}
+        NSCursor.setHiddenUntilMouseMoves(true)
     }
     private func toggleMusicFullscreen(){
         guard state.current?.kind == .music else{return}
@@ -4555,9 +4564,11 @@ struct PlayerView: View {
             if let screen=window.screen,window.frame != screen.frame{snapshot.fillScreen(borderless:true)}
             refreshNotchInset()
             musicControlsIdle.mouse=NSEvent.mouseLocation
+            hideMusicCursorIfNeeded()
         }
     }
     private func resetMusicFullscreenState(){
+        NSCursor.setHiddenUntilMouseMoves(false)
         musicFullscreen=false;musicControlsVisible=false;musicControlsHover=false;musicArtworkHover=false;musicLyricsHover=false
         musicFullscreenRequest=UUID()
         showSleepTimer=false;showCastPicker=false;showTransportOptions=false
@@ -4584,6 +4595,7 @@ struct PlayerView: View {
             .task(id:musicFullscreen){
                 guard musicFullscreen else{return}
                 musicControlsIdle.mouse=NSEvent.mouseLocation
+                hideMusicCursorIfNeeded()
                 while !Task.isCancelled{
                     guard musicFullscreen else{return}
                     let point=NSEvent.mouseLocation
@@ -4592,7 +4604,10 @@ struct PlayerView: View {
                         if musicFullscreenWindow?.frame.contains(point) == true && NSApp.isActive{wakeMusicControls()}
                     }
                     if musicControlsHover || musicArtworkHover || musicLyricsHover || showSleepTimer || showCastPicker || showTransportOptions || showLyricTypography || showEditMetadata || showingTrackList{wakeMusicControls()}
-                    else if musicControlsVisible && ProcessInfo.processInfo.systemUptime-musicControlsIdle.last>=2.5{musicControlsVisible=false}
+                    else if musicControlsVisible && ProcessInfo.processInfo.systemUptime-musicControlsIdle.last>=2.5{
+                        musicControlsVisible=false
+                        hideMusicCursorIfNeeded()
+                    }
                     try? await Task.sleep(nanoseconds:100_000_000)
                 }
             }
@@ -6132,9 +6147,15 @@ struct PlayerView: View {
         }
         .onChange(of:showMetadata){shown in if shown{refreshLoginItem()}}
         .onReceive(NotificationCenter.default.publisher(for:NSApplication.didBecomeActiveNotification)){_ in refreshLoginItem()}
-        .onReceive(NotificationCenter.default.publisher(for:NSApplication.didResignActiveNotification)){_ in maybeAutoPiP()}
+        .onReceive(NotificationCenter.default.publisher(for:NSApplication.didResignActiveNotification)){_ in
+            if musicFullscreen{NSCursor.setHiddenUntilMouseMoves(false);musicControlsHover=false;musicArtworkHover=false;musicLyricsHover=false}
+            maybeAutoPiP()
+        }
         .onReceive(NotificationCenter.default.publisher(for:NSWindow.didResignKeyNotification)){note in
-            if let window=note.object as? NSWindow,window === playerHostWindow{maybeAutoPiP()}
+            if let window=note.object as? NSWindow,window === playerHostWindow{
+                if musicFullscreen{NSCursor.setHiddenUntilMouseMoves(false)}
+                maybeAutoPiP()
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for:NSWindow.willCloseNotification)){note in
             if let window=note.object as? NSWindow,window === playerHostWindow{
@@ -6146,6 +6167,7 @@ struct PlayerView: View {
         .onReceive(NotificationCenter.default.publisher(for:NSWindow.didBecomeKeyNotification)){note in
             if let window=note.object as? NSWindow,window === playerHostWindow{
                 if pipActive && pipAutomatic{pipController.close()}
+                if musicFullscreen{wakeMusicControls()}
                 applyAlwaysOnTop(window)
             }
         }
