@@ -80,6 +80,14 @@ sealed class MainWindow:Window {
   if(prefs.SlideshowAutoStart&&prefs.LastSession is Entry photo&&photo.Kind=="Photos"&&photo.Uri.IsFile&&File.Exists(photo.Uri.LocalPath)){SetPlaybackList(new[]{photo},photo);explicitPlaybackList=false;Enqueue(new[]{photo});Play(photo);StartSlideshow();return;}
   if(!prefs.ReopenLastFile||prefs.LastSession is not Entry item||!item.Uri.IsFile||!File.Exists(item.Uri.LocalPath)||item.Kind=="Playlists"||(item.Kind=="IPTV / Streams"&&!SourceAccepted(item)))return;var pos=prefs.RestoreLastPosition?prefs.LastSessionPosition:0;SetPlaybackList(new[]{item},item);explicitPlaybackList=false;Enqueue(new[]{item});Play(item);pendingResume=pos>0&&item.Kind!="Photos"?pos:null;SaveSession();}
  void SaveProgress(){SaveSession();if(Environment.GetEnvironmentVariable("CI")=="true"||current?.Kind!="Videos"||!current.Uri.IsFile||player.Length<=15000)return;var t=player.Time/1000.0;var len=player.Length/1000.0;if(Library.Resumable(t,len))prefs.Resume[current.Location]=t;else if(t>=len-8)prefs.Resume.Remove(current.Location);if(prefs.Resume.Count>500)prefs.Resume=prefs.Resume.Where(x=>prefs.History.Any(e=>e.Location==x.Key)).ToDictionary(x=>x.Key,x=>x.Value);prefs.Save();}
+ static ImageSource LoadWindowIcon(){
+  // The WPF decoder may reject an embedded ICO. Never make app startup depend on it.
+  try{var bitmap=BitmapFrame.Create(new Uri("pack://application:,,,/OpenMediaPlayer.ico"),BitmapCreateOptions.None,BitmapCacheOption.OnLoad);bitmap.Freeze();return bitmap;}catch{}
+  var drawing=new DrawingGroup();
+  drawing.Children.Add(new GeometryDrawing(new SolidColorBrush(Color.FromRgb(65,45,103)),null,new RectangleGeometry(new Rect(0,0,64,64),13,13)));
+  drawing.Children.Add(new GeometryDrawing(Brushes.White,null,Geometry.Parse("M 24,15 L 48,32 24,49 Z")));
+  var fallback=new DrawingImage(drawing);fallback.Freeze();return fallback;
+ }
  void ApplyTheme(){
   (Color bg,Color pane,Color a,Color fg)=prefs.Theme switch {
    "Midnight Blue"=>(Color.FromRgb(16,27,45),Color.FromRgb(36,52,76),Color.FromRgb(107,165,237),Colors.White),
@@ -98,7 +106,7 @@ sealed class MainWindow:Window {
  readonly DispatcherTimer ticker=new(){Interval=TimeSpan.FromMilliseconds(250)};
  public MainWindow(string[] args){
   I18n.Set(prefs.UiLanguage);status.Text=I18n.T("Ready to play");
-  Topmost=prefs.AlwaysOnTop;Title=I18n.T("Open Media Player · Windows Preview");Icon=BitmapFrame.Create(new Uri("pack://application:,,,/OpenMediaPlayer.ico"));Width=1120;Height=760;MinWidth=900;MinHeight=600;Background=surface;Foreground=ink;ApplyTheme();history.AddRange(prefs.History);queue.AddRange(prefs.StreamSources.SelectMany(x=>x.Entries).DistinctBy(x=>x.Location));WindowStartupLocation=WindowStartupLocation.CenterScreen;AllowDrop=true;
+  Topmost=prefs.AlwaysOnTop;Title=I18n.T("Open Media Player · Windows Preview");Icon=LoadWindowIcon();Width=1120;Height=760;MinWidth=900;MinHeight=600;Background=surface;Foreground=ink;ApplyTheme();history.AddRange(prefs.History);queue.AddRange(prefs.StreamSources.SelectMany(x=>x.Entries).DistinctBy(x=>x.Location));WindowStartupLocation=WindowStartupLocation.CenterScreen;AllowDrop=true;
   player=new MediaPlayer(engine);video.MediaPlayer=player;player.Volume=80;
   player.EndReached+=(_,_)=>{long generation=Interlocked.Read(ref playbackGeneration);Dispatcher.BeginInvoke(new Action(()=>{if(generation==Interlocked.Read(ref playbackGeneration)&&!closing&&!userPausedPlayback&&(observedPlayback||player.State==VLCState.Ended))HandlePlaybackEnd();}));};
   var root=new Grid{ClipToBounds=true};windowRoot=root;root.RowDefinitions.Add(new RowDefinition{Height=new GridLength(56)});root.RowDefinitions.Add(new RowDefinition{Height=new GridLength(1,GridUnitType.Star)});root.RowDefinitions.Add(new RowDefinition{Height=new GridLength(120)});root.RowDefinitions.Add(new RowDefinition{Height=new GridLength(26)});Content=root;
