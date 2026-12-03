@@ -28,11 +28,33 @@ struct MediaEntry: Identifiable, Equatable, Codable {
     var kind: MediaKind { kindOverride ?? MediaKind.classify(url) ?? .video }
     var name: String { title.flatMap{$0.isEmpty ? nil : $0} ?? (url.lastPathComponent.isEmpty ? (url.host ?? "Media") : url.lastPathComponent) }
 }
+struct OMPSavedPlaylist: Codable, Identifiable, Equatable {
+    var id=UUID()
+    var name:String
+    var entries:[MediaEntry]=[]
+}
+enum OMPPlaylistTools {
+    static func unique(_ entries:[MediaEntry])->[MediaEntry]{
+        var seen=Set<String>()
+        return entries.filter{seen.insert($0.id).inserted}
+    }
+    static func export(_ entries:[MediaEntry])->String{
+        func clean(_ value:String)->String{value.components(separatedBy:.newlines).joined(separator:" ").replacingOccurrences(of:"\"",with:"'")}
+        var lines=["#EXTM3U"]
+        for item in entries {
+            let group=item.group.map{" group-title=\""+clean($0)+"\""} ?? ""
+            lines.append("#EXTINF:-1"+group+","+clean(item.name))
+            lines.append(item.url.absoluteString)
+        }
+        return lines.joined(separator:"\n")+"\n"
+    }
+}
 struct OMPStreamSource: Codable, Identifiable {
     let url:URL
     var entries:[MediaEntry]
+    var customName:String?=nil
     var id:String{url.absoluteString}
-    var name:String{url.isFileURL ? url.lastPathComponent : (url.host ?? "IPTV / HLS")+(url.lastPathComponent.isEmpty ? "":" / "+url.lastPathComponent)}
+    var name:String{customName ?? (url.isFileURL ? url.lastPathComponent : (url.host ?? "IPTV / HLS")+(url.lastPathComponent.isEmpty ? "":" / "+url.lastPathComponent))}
 }
 enum OMPRepeatMode:Int,CaseIterable {
     case off=0,all,one
@@ -40,9 +62,9 @@ enum OMPRepeatMode:Int,CaseIterable {
     var label:String{switch self{case .off:return "Repeat off";case .all:return "Repeat all";case .one:return "Repeat one"}}
 }
 enum LibraryTools {
-    static func nextEntry(_ entries:[MediaEntry],current:MediaEntry,repeatMode:OMPRepeatMode,automatic:Bool)->MediaEntry?{
+    static func nextEntry(_ entries:[MediaEntry],current:MediaEntry,repeatMode:OMPRepeatMode,automatic:Bool,mixed:Bool=false)->MediaEntry?{
         if automatic && repeatMode == .one{return current}
-        let list=entries.filter{$0.kind==current.kind}
+        let list=entries.filter{mixed || $0.kind==current.kind}
         guard let index=list.firstIndex(where:{$0.id==current.id}) else{return list.first}
         if index+1<list.count{return list[index+1]}
         return repeatMode == .all ? list.first:nil
@@ -50,9 +72,9 @@ enum LibraryTools {
     static func nearEnd(_ time:Double,_ length:Double)->Bool{
         time.isFinite && length.isFinite && length>0 && time>0 && time>=length-min(0.65,length*0.15)
     }
-    static func shuffleCandidates(_ entries:[MediaEntry],current:MediaEntry)->[MediaEntry] {
+    static func shuffleCandidates(_ entries:[MediaEntry],current:MediaEntry,mixed:Bool=false)->[MediaEntry] {
         var seen=Set<String>()
-        return entries.filter { $0.kind == current.kind && $0.id != current.id && seen.insert($0.id).inserted }
+        return entries.filter { (mixed || $0.kind == current.kind) && $0.id != current.id && seen.insert($0.id).inserted }
     }
     static func normalized(_ text:String)->String {
         text.folding(options:[.caseInsensitive,.diacriticInsensitive,.widthInsensitive],locale:Locale(identifier:"en_US_POSIX")).replacingOccurrences(of:"đ",with:"d")

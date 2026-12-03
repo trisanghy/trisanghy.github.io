@@ -424,6 +424,49 @@ final class PlayerState: ObservableObject {
         guard let data=UserDefaults.standard.data(forKey:"media.streamSources.v1"),let sources=try? JSONDecoder().decode([OMPStreamSource].self,from:data) else{return []}
         return sources
     }()
+    @Published private(set) var savedPlaylists:[OMPSavedPlaylist]={
+        guard let data=UserDefaults.standard.data(forKey:"media.savedPlaylists.v1"),let rows=try? JSONDecoder().decode([OMPSavedPlaylist].self,from:data) else{return []}
+        return rows
+    }(){didSet{
+        libraryRevision &+= 1
+        if let data=try? JSONEncoder().encode(savedPlaylists){UserDefaults.standard.set(data,forKey:"media.savedPlaylists.v1")}
+    }}
+    @discardableResult func createSavedPlaylist(_ name:String,entries:[MediaEntry]=[])->UUID{
+        let list=OMPSavedPlaylist(name:name,entries:OMPPlaylistTools.unique(entries.filter{$0.kind != .playlists}))
+        savedPlaylists.append(list);return list.id
+    }
+    func renameSavedPlaylist(_ id:UUID,_ name:String){if let i=savedPlaylists.firstIndex(where:{$0.id==id}){savedPlaylists[i].name=name}}
+    func deleteSavedPlaylist(_ id:UUID){savedPlaylists.removeAll{$0.id==id}}
+    func appendSavedPlaylist(_ id:UUID,_ entries:[MediaEntry]){
+        guard let i=savedPlaylists.firstIndex(where:{$0.id==id}) else{return}
+        savedPlaylists[i].entries=OMPPlaylistTools.unique(savedPlaylists[i].entries+entries.filter{$0.kind != .playlists})
+    }
+    func removeSavedEntry(_ id:UUID,_ item:MediaEntry){
+        if let i=savedPlaylists.firstIndex(where:{$0.id==id}){savedPlaylists[i].entries.removeAll{$0.id==item.id}}
+    }
+    func moveSavedEntry(_ id:UUID,_ item:MediaEntry,_ delta:Int){
+        guard let i=savedPlaylists.firstIndex(where:{$0.id==id}),let from=savedPlaylists[i].entries.firstIndex(where:{$0.id==item.id}),savedPlaylists[i].entries.indices.contains(from+delta) else{return}
+        var rows=savedPlaylists[i].entries;rows.swapAt(from,from+delta);savedPlaylists[i].entries=rows
+    }
+    func renameSource(_ id:String,_ name:String){
+        guard let i=streamSources.firstIndex(where:{$0.id==id}) else{return}
+        streamSources[i].customName=name;persistSources()
+    }
+    func removeSourceEntry(_ sourceID:String,_ item:MediaEntry){
+        guard let i=streamSources.firstIndex(where:{$0.id==sourceID}) else{return}
+        streamSources[i].entries.removeAll{$0.id==item.id}
+        removeOrphanedStreams(Set([item.id]));persistSources()
+    }
+    func moveSourceEntry(_ sourceID:String,_ item:MediaEntry,_ delta:Int){
+        guard let i=streamSources.firstIndex(where:{$0.id==sourceID}),let from=streamSources[i].entries.firstIndex(where:{$0.id==item.id}),streamSources[i].entries.indices.contains(from+delta) else{return}
+        var rows=streamSources[i].entries;rows.swapAt(from,from+delta);streamSources[i].entries=rows;persistSources()
+    }
+    func exportPlaylist(_ entries:[MediaEntry]){
+        let panel=NSSavePanel();panel.nameFieldStringValue="playlist.m3u8";panel.allowedContentTypes=[UTType(filenameExtension:"m3u8") ?? .plainText]
+        guard panel.runModal() == .OK,let url=panel.url else{return}
+        do{try OMPPlaylistTools.export(entries).write(to:url,atomically:true,encoding:.utf8)}
+        catch{status=error.localizedDescription}
+    }
     @Published private(set) var importingStream=false
     private func sourceAccepted(_ item:MediaEntry)->Bool{streamSources.contains{source in source.entries.contains{$0.id==item.id}}}
     private func consentToSource()->Bool{
@@ -436,8 +479,9 @@ final class PlayerState: ObservableObject {
     }
     private func storeSource(_ url:URL,entries:[MediaEntry]){
         let old=Set(streamSources.first(where:{$0.id==url.absoluteString})?.entries.map(\.id) ?? [])
+        let name=streamSources.first(where:{$0.id==url.absoluteString})?.customName
         streamSources.removeAll{$0.id==url.absoluteString}
-        streamSources.append(OMPStreamSource(url:url,entries:entries))
+        streamSources.append(OMPStreamSource(url:url,entries:entries,customName:name))
         removeOrphanedStreams(old)
         let replacement=Dictionary(entries.map{($0.id,$0)},uniquingKeysWith:{first,_ in first})
         items=items.map{replacement[$0.id] ?? $0}
@@ -640,6 +684,7 @@ final class PlayerState: ObservableObject {
     @Published private var metadataOverrides = UserDefaults.standard.dictionary(forKey:"media.metadataOverrides") as? [String:[String]] ?? [:] {didSet{libraryRevision &+= 1}}
     @Published private var playbackList:[MediaEntry]=[]
     private var explicitPlaybackList=false
+    private var mixedPlaylist=false
     private var playedBack:[MediaEntry]=[]
     private var playedForward:[MediaEntry]=[]
     private let systemControls=PlayerSystemControls()
@@ -903,15 +948,16 @@ final class PlayerState: ObservableObject {
         if favorites.contains(item.id){favorites.remove(item.id)}else{favorites.insert(item.id)}
         UserDefaults.standard.set(Array(favorites),forKey:"media.favorites")
     }
-    private func setPlaybackList(_ source:[MediaEntry],for item:MediaEntry) {
+    private func setPlaybackList(_ source:[MediaEntry],for item:MediaEntry,mixed:Bool=false) {
         var seen=Set<String>()
         explicitPlaybackList=true
-        playbackList=source.filter{$0.kind==item.kind && seen.insert($0.id).inserted}
+        mixedPlaylist=mixed
+        playbackList=source.filter{(mixed || $0.kind==item.kind) && seen.insert($0.id).inserted}
         if !playbackList.contains(where:{$0.id==item.id}){playbackList.insert(item,at:0)}
         playedBack=[];playedForward=[]
     }
     var musicPlaybackList:[MediaEntry] {
-        if let current,current.kind == .music{return navigationList(current)}
+        if let current,current.kind == .music{return navigationList(current).filter{$0.kind == .music}}
         return playbackList.filter{$0.kind == .music}
     }
     func inPlaybackList(_ item:MediaEntry)->Bool{playbackList.contains{$0.id==item.id} || items.contains{$0.id==item.id} || (!explicitPlaybackList && current.map{navigationList($0).contains{$0.id==item.id}} == true)}
@@ -943,6 +989,7 @@ final class PlayerState: ObservableObject {
         if current?.id==item.id{stop()}
         do{
             try FileManager.default.trashItem(at:item.url,resultingItemURL:nil)
+            for id in savedPlaylists.map(\.id){removeSavedEntry(id,item)}
             removeFromPlaybackList(item);library.removeAll{$0.id==item.id};history.removeAll{$0.id==item.id};savedHistory.removeAll{$0.id==item.id}
             favorites.remove(item.id);metadataOverrides.removeValue(forKey:item.id);resumePositions.removeValue(forKey:item.id)
             UserDefaults.standard.set(Array(favorites),forKey:"media.favorites");UserDefaults.standard.set(metadataOverrides,forKey:"media.metadataOverrides");UserDefaults.standard.set(resumePositions,forKey:"media.resumePositions")
@@ -1068,21 +1115,21 @@ final class PlayerState: ObservableObject {
     func syncSystemControls(){
         if ProcessInfo.processInfo.environment["CI"] != "true" {systemControls.update(self)}
     }
-    func select(_ item: MediaEntry,context:[MediaEntry]? = nil) {
+    func select(_ item: MediaEntry,context:[MediaEntry]? = nil,mixed:Bool=false) {
         if item.kind == .playlists && item.url.isFileURL { add([item.url]); return }
-        setPlaybackList(context ?? (library+items),for:item)
+        setPlaybackList(context ?? (library+items),for:item,mixed:mixed)
         enqueue([item]); load(item)
     }
-    func addURL(_ text:String,playFirst:Bool=true){
+    func addURL(_ text:String,playFirst:Bool=true,forcePlaylist:Bool=false){
         guard let url=URL(string:text.trimmingCharacters(in:.whitespacesAndNewlines)),LibraryTools.networkURL(url) else{status="Enter a valid HTTP(S), RTSP or RTMP URL";return}
-        importStream(url,playFirst:playFirst)
+        importStream(url,playFirst:playFirst,forcePlaylist:forcePlaylist)
     }
     func refreshStreamSource(_ source:OMPStreamSource){
         if source.url.isFileURL{add([source.url],playFirst:false)}else{importStream(source.url,playFirst:false)}
     }
-    private func importStream(_ url:URL,playFirst:Bool){
+    private func importStream(_ url:URL,playFirst:Bool,forcePlaylist:Bool=false){
         guard !importingStream,consentToSource() else{return}
-        if ["m3u","m3u8"].contains(url.pathExtension.lowercased()),["http","https"].contains(url.scheme?.lowercased() ?? ""){
+        if (forcePlaylist || ["m3u","m3u8"].contains(url.pathExtension.lowercased())),["http","https"].contains(url.scheme?.lowercased() ?? ""){
             remoteTask?.cancel();importingStream=true;status="Reading playlist…"
             remoteTask=Task { @MainActor [weak self] in
                 guard let self else{return}
@@ -1409,7 +1456,7 @@ final class PlayerState: ObservableObject {
         seek(lyrics[index].seconds-lyricOffset)
     }
     private func navigationList(_ item:MediaEntry)->[MediaEntry] {
-        if explicitPlaybackList{return playbackList.filter{$0.kind==item.kind}}
+        if explicitPlaybackList{return playbackList.filter{mixedPlaylist || $0.kind==item.kind}}
         var seen=Set<String>()
         let candidates=(library+items).filter{$0.kind==item.kind && seen.insert($0.id).inserted}
         return candidates.contains(where:{$0.id==item.id}) ? candidates : [item]+candidates
@@ -1420,13 +1467,13 @@ final class PlayerState: ObservableObject {
         let list=navigationList(current)
         if automatic && repeatMode == .one{load(current);pendingResume=nil;return}
         if shuffle {
-            let candidates=LibraryTools.shuffleCandidates(list,current:current)
+            let candidates=LibraryTools.shuffleCandidates(list,current:current,mixed:mixedPlaylist)
             let forward=playedForward.popLast()
-            if let target=(forward?.kind==current.kind ? forward:nil) ?? candidates.randomElement(){playedBack.append(current);enqueue([target]);if automatic{load(target)}else{transitionTrack(target)}}
+            if let target=(mixedPlaylist || forward?.kind==current.kind ? forward:nil) ?? candidates.randomElement(){playedBack.append(current);enqueue([target]);if automatic{load(target)}else{transitionTrack(target)}}
             else if repeatMode == .all{load(current)}
             return
         }
-        if let target=LibraryTools.nextEntry(list,current:current,repeatMode:repeatMode,automatic:automatic){
+        if let target=LibraryTools.nextEntry(list,current:current,repeatMode:repeatMode,automatic:automatic,mixed:mixedPlaylist){
             enqueue([target]);if automatic{load(target)}else{transitionTrack(target)}
         }
     }
@@ -1856,6 +1903,50 @@ struct PlayerView: View {
     @OMPState private var showURL = false
     @OMPState private var showStreamSources=false
     @OMPState private var sourceURL=""
+    @OMPState private var savedListID:UUID?
+    @OMPState private var sourceID=""
+    @OMPState private var channelGroup=""
+    @OMPState private var channelFavorites=false
+    @OMPState private var listEditor=""
+    @OMPState private var showListEditor=false
+    @OMPState private var listName=""
+    @OMPState private var confirmListDelete=false
+    private var isIPTVManager:Bool{section=="streams"}
+    private var isListManager:Bool{section=="playlists" || isIPTVManager}
+    private var selectedSaved:OMPSavedPlaylist?{state.savedPlaylists.first{$0.id==savedListID}}
+    private var selectedSource:OMPStreamSource?{state.streamSources.first{$0.id==sourceID}}
+    private var managementBase:[MediaEntry]{
+        if isIPTVManager{
+            let rows=selectedSource?.entries ?? OMPPlaylistTools.unique(state.streamSources.flatMap(\.entries))
+            return rows.filter{$0.kind == .streams && state.isVisibleInLibrary($0)}
+        }
+        if let selectedSaved{return selectedSaved.entries.filter{state.isVisibleInLibrary($0)}}
+        if let selectedSource{return selectedSource.entries.filter{state.isVisibleInLibrary($0)}}
+        return OMPPlaylistTools.unique(state.savedPlaylists.flatMap(\.entries)+state.streamSources.flatMap(\.entries)).filter{state.isVisibleInLibrary($0)}
+    }
+    private var managementRows:[MediaEntry]{
+        managementBase.filter{item in
+            (channelGroup.isEmpty || item.group==channelGroup) &&
+            (!channelFavorites || state.favorites.contains(item.id)) &&
+            (query.isEmpty || LibraryTools.matches(state.mediaDisplay(item)+" "+(item.group ?? "")+" "+item.url.absoluteString,query))
+        }
+    }
+    private func managePlay(_ item:MediaEntry){
+        state.select(item,context:managementRows,mixed:!isIPTVManager)
+        expandedPlayer=true;section="queue";mediaFilter="all";folderFilter="";clearMediaSelection()
+    }
+    private func beginListEditor(_ mode:String){
+        listEditor=mode;listName=mode=="rename" ? selectedSaved?.name ?? selectedSource?.name ?? "":""
+        showListEditor=true
+    }
+    private func chooseSavedFiles(){
+        guard let id=savedListID else{return}
+        let panel=NSOpenPanel();panel.allowsMultipleSelection=true;panel.canChooseDirectories=false
+        if panel.runModal() == .OK{
+            let rows=panel.urls.filter{MediaKind.classify($0) != nil && MediaKind.classify($0) != .playlists}.map{LibraryTools.localEntry($0)}.filter{$0.kind != .streams}
+            state.appendSavedPlaylist(id,rows)
+        }
+    }
     @OMPState private var showMetadata = false
     @OMPState private var showFolders=false
     @OMPState private var defaultPrompt = false
@@ -1981,7 +2072,7 @@ struct PlayerView: View {
         case "queue":entries=state.items
         case "recent":entries=state.history
         case "favorites":entries=(state.library+state.items).filter{state.favorites.contains($0.id)}
-        case "playlists","streams":entries=(state.library+state.items).filter{$0.kind.rawValue==section}
+        case "playlists","streams":return managementRows
         default:entries=state.library+state.items
         }
         var seen=Set<String>()
@@ -2034,6 +2125,7 @@ struct PlayerView: View {
     }
     private var sections:[String] { ["home","queue","recent","favorites"]+MediaKind.allCases.map(\.rawValue) }
     private func changeSection(_ value:String) {
+        if value != section{savedListID=nil;sourceID="";channelGroup="";channelFavorites=false}
         section=value
         expandedPlayer=value=="queue" && state.current != nil
         mediaFilter=["video","music","photos"].contains(value) ? value:"all"
@@ -2056,11 +2148,11 @@ struct PlayerView: View {
     private func playSelected() {
         if let item=visible.first(where:{$0.id==keyboardItemID}) ?? visible.first {
             keyboardItemID=item.id
-            if browsing{openMediaSelection(item)}else{state.select(item,context:visible)}
+            if isListManager{managePlay(item)}else if browsing{openMediaSelection(item)}else{state.select(item,context:visible)}
         }else if state.current != nil { state.toggle() }
     }
     private func routeKey(_ event:NSEvent)->Bool {
-        guard !showURL,!showStreamSources,!showMetadata,!showFolders,!showSubtitles,!showEditMetadata,!showEditMedia,!showLyricTypography,!defaultPrompt,!showDefaultResult else{return false}
+        guard !showURL,!showStreamSources,!showListEditor,!confirmListDelete,!showMetadata,!showFolders,!showSubtitles,!showEditMetadata,!showEditMedia,!showLyricTypography,!defaultPrompt,!showDefaultResult else{return false}
         let modifiers=event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         guard !modifiers.contains(.command),!modifiers.contains(.control),!modifiers.contains(.shift) else{return false}
         if videoFullscreen{wakeFullscreen()}
@@ -2172,11 +2264,14 @@ struct PlayerView: View {
         guard item.kind == .music else{return}
         manualLyricTask?.cancel();lyricResults=[];lyricSelectedID=nil;lyricSearching=false;lyricSearchMessage="";editingSong=item;manualTitle=state.songDisplay(item);manualArtist=state.songArtist(item);showEditMetadata=true
     }
-    @ViewBuilder private func songMenu(_ item:MediaEntry)->some View{
-        Button(I18n.text("Play")){openMediaSelection(item)}
+    @ViewBuilder private func songMenu(_ item:MediaEntry,play:(()->Void)?=nil)->some View{
+        Button(I18n.text("Play")){if let play{play()}else{openMediaSelection(item)}}
         Button(I18n.text("Favorites")){state.toggleFavorite(item)}
         Divider()
         Button(I18n.text("Add to playlist")){state.addToPlaybackList(item)}
+        if item.kind != .playlists && !state.savedPlaylists.isEmpty{
+            Menu(I18n.text("Add to saved playlist")){ForEach(state.savedPlaylists){list in Button(list.name){state.appendSavedPlaylist(list.id,[item])}}}
+        }
         if item.kind == .music{
             Button(I18n.text("Edit song information")){openSongEditor(item)}
         }else{
@@ -2389,6 +2484,117 @@ struct PlayerView: View {
             icon(state.favorites.contains(item.id) ? "heart.fill":"heart","Favorites"){state.toggleFavorite(item)}.opacity(hoveredItemID==item.id || state.favorites.contains(item.id) ? 1:0).allowsHitTesting(hoveredItemID==item.id || state.favorites.contains(item.id))
         }.onHover{inside in if inside{if !OMPScrollActivity.busy{hoveredItemID=item.id}}else if hoveredItemID==item.id{hoveredItemID=nil}}.padding(5).frame(maxWidth:.infinity).background(selectedMedia.contains(item.id) || keyboardItemID==item.id ? accent.opacity(0.2):panel,in:RoundedRectangle(cornerRadius:8)).clipped().id(item.id).contextMenu{songMenu(item)}
     }
+    private func managedRow(_ item:MediaEntry)->some View{
+        HStack(spacing:7){
+            Button{managePlay(item)}label:{
+                HStack(spacing:10){
+                    Image(systemName:item.kind.icon).foregroundStyle(accent).frame(width:34,height:34).background(Color.primary.opacity(0.055),in:RoundedRectangle(cornerRadius:8))
+                    VStack(alignment:.leading,spacing:3){
+                        Text(state.mediaDisplay(item)).font(.system(size:13,weight:.medium)).lineLimit(1)
+                        Text(item.group ?? (item.url.isFileURL ? item.url.deletingLastPathComponent().lastPathComponent:item.url.host ?? "")).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    Spacer(minLength:0)
+                    if state.current?.id==item.id{Image(systemName:"speaker.wave.2.fill").foregroundStyle(accent)}
+                }.contentShape(Rectangle())
+            }.buttonStyle(OMPPressFadeStyle())
+            icon(state.favorites.contains(item.id) ? "heart.fill":"heart","Favorites"){state.toggleFavorite(item)}
+            if selectedSaved != nil || selectedSource != nil{
+                icon("chevron.up","Move up"){if let id=savedListID{state.moveSavedEntry(id,item,-1)}else{state.moveSourceEntry(sourceID,item,-1)}}
+                icon("chevron.down","Move down"){if let id=savedListID{state.moveSavedEntry(id,item,1)}else{state.moveSourceEntry(sourceID,item,1)}}
+            }
+        }.padding(.horizontal,8).padding(.vertical,2)
+        .background(state.current?.id==item.id ? accent.opacity(0.12):Color.primary.opacity(keyboardItemID==item.id ? 0.10:0.035),in:RoundedRectangle(cornerRadius:8))
+        .contextMenu{
+            songMenu(item,play:{managePlay(item)})
+            if !item.url.isFileURL{Button(I18n.text("Copy stream URL")){NSPasteboard.general.clearContents();NSPasteboard.general.setString(item.url.absoluteString,forType:.string)}}
+            if let id=savedListID{Button(I18n.text("Remove from saved playlist")){state.removeSavedEntry(id,item)}}
+            else if selectedSource != nil{Button(I18n.text("Remove channel from source")){state.removeSourceEntry(sourceID,item)}}
+        }.id(item.id)
+    }
+    private var listManager:some View{
+        VStack(alignment:.leading,spacing:10){
+            HStack{
+                Text(I18n.text(isIPTVManager ? "IPTV / Streams":"Playlists")).font(.title2.bold())
+                Spacer()
+                if state.importingStream{ProgressView().controlSize(.small)}
+                if !isIPTVManager{Button{beginListEditor("new")}label:{Label(I18n.text("New playlist"),systemImage:"plus")}}
+                Button{showStreamSources=true}label:{Label(I18n.text("Manage IPTV sources"),systemImage:"list.bullet.rectangle")}
+            }
+            ScrollView(.horizontal,showsIndicators:false){
+                HStack(spacing:8){
+                    Menu{
+                        Button(I18n.text(isIPTVManager ? "All channels":"All saved playlists")){savedListID=nil;sourceID="";channelGroup=""}
+                        if !isIPTVManager{
+                            ForEach(state.savedPlaylists){list in Button(list.name){savedListID=list.id;sourceID="";channelGroup=""}}
+                        }
+                        ForEach(state.streamSources){source in Button(source.name){savedListID=nil;sourceID=source.id;channelGroup=""}}
+                    }label:{Label(selectedSaved?.name ?? selectedSource?.name ?? I18n.text(isIPTVManager ? "All channels":"All saved playlists"),systemImage:"list.bullet").lineLimit(1)}.frame(maxWidth:190)
+                    Button{beginListEditor("rename")}label:{Image(systemName:"pencil")}.help(I18n.text("Rename playlist")).disabled(selectedSaved==nil && selectedSource==nil)
+                    Button{if let source=selectedSource{state.refreshStreamSource(source)}}label:{Image(systemName:"arrow.clockwise")}.help(I18n.text("Refresh source")).disabled(selectedSource==nil || state.importingStream)
+                    Button{
+                        if let source=selectedSource{state.removeStreamSource(source);sourceID=""}else{confirmListDelete=true}
+                    }label:{Image(systemName:"trash")}.disabled((selectedSource==nil && selectedSaved==nil) || state.importingStream)
+                    Divider().frame(height:22)
+                    Menu{
+                        Button(I18n.text("Import M3U file")){state.chooseStreamFiles()}
+                        Button(I18n.text("Import playlist URL")){beginListEditor("url")}
+                        ForEach(state.library.filter{$0.kind == .playlists && state.isVisibleInLibrary($0)}){item in Button(state.mediaDisplay(item)){state.add([item.url],playFirst:false);sourceID=item.url.absoluteString;savedListID=nil;channelGroup=""}}
+                    }label:{Label(I18n.text("Import playlist"),systemImage:"square.and.arrow.down")}.disabled(state.importingStream)
+                    if isIPTVManager{Button{beginListEditor("channel")}label:{Label(I18n.text("Add URL"),systemImage:"plus")}.disabled(state.importingStream)}
+                    else{Button(action:chooseSavedFiles){Label(I18n.text("Add files"),systemImage:"plus")}.disabled(selectedSaved==nil)}
+                    Button{state.exportPlaylist(managementRows.map{item in var row=item;row.title=state.mediaDisplay(item);return row})}label:{Label(I18n.text("Export M3U"),systemImage:"square.and.arrow.up")}.disabled(managementRows.isEmpty)
+                    if isIPTVManager && !managementRows.isEmpty{Button{beginListEditor("save")}label:{Label(I18n.text("Save as playlist"),systemImage:"plus.rectangle")}}
+                }
+            }
+            HStack{
+                let groups=Array(Set(managementBase.compactMap(\.group).filter{!$0.isEmpty})).sorted()
+                Picker(I18n.text("Channel group"),selection:$channelGroup){
+                    Text(I18n.text("All groups")).tag("")
+                    ForEach(groups,id:\.self){Text($0).tag($0)}
+                }.labelsHidden().frame(width:160)
+                Button{channelFavorites.toggle()}label:{Label(I18n.text("Favorites"),systemImage:channelFavorites ? "heart.fill":"heart")}.foregroundStyle(channelFavorites ? accent:Color.primary)
+                Spacer()
+                Text(I18n.text("{0} items",String(managementRows.count))).font(.caption).foregroundStyle(.secondary)
+                Button{if let first=managementRows.first{managePlay(first)}}label:{Label(I18n.text("Play"),systemImage:"play.fill")}.disabled(managementRows.isEmpty)
+            }
+            Divider()
+            if managementRows.isEmpty{
+                VStack(spacing:12){
+                    Image(systemName:isIPTVManager ? "tv":"list.bullet.rectangle").font(.system(size:32)).foregroundStyle(.secondary)
+                    Text(I18n.text("No media found")).foregroundStyle(.secondary)
+                    Button(I18n.text("Import M3U file")){state.chooseStreamFiles()}.disabled(state.importingStream)
+                    if !isIPTVManager{Button(I18n.text("New playlist")){beginListEditor("new")}}
+                    if isIPTVManager{Button(I18n.text("Add URL")){beginListEditor("channel")}}
+                    let found=state.library.filter{$0.kind == .playlists && state.isVisibleInLibrary($0)}
+                    if !found.isEmpty{
+                        Menu(I18n.text("Import library playlist")){ForEach(found){item in Button(state.mediaDisplay(item)){state.add([item.url],playFirst:false);sourceID=item.url.absoluteString;savedListID=nil}}}
+                    }
+                }.frame(maxWidth:.infinity,maxHeight:.infinity)
+            }else{
+                ScrollViewReader{proxy in
+                    ScrollView{LazyVStack(spacing:4){ForEach(managementRows){item in managedRow(item)}}.ompThinScrollIndicator()}
+                    .onChange(of:keyboardItemID){id in if let id{proxy.scrollTo(id,anchor:.center)}}
+                    .transaction{tx in tx.animation=nil;tx.disablesAnimations=true}
+                }
+            }
+        }.padding(14).frame(maxWidth:.infinity,maxHeight:.infinity).background(dark)
+    }
+    private var listEditorSheet:some View{
+        VStack(alignment:.leading,spacing:12){
+            Text(I18n.text(listEditor=="url" ? "Import playlist URL":listEditor=="channel" ? "Add URL":listEditor=="rename" ? "Rename playlist":"New playlist")).font(.headline)
+            TextField(listEditor=="url" || listEditor=="channel" ? "https://…":I18n.text("Name"),text:$listName).textFieldStyle(.roundedBorder)
+            HStack{Button(I18n.text("Cancel")){showListEditor=false};Spacer();Button(I18n.text("Save")){
+                let value=listName.trimmingCharacters(in:.whitespacesAndNewlines)
+                switch listEditor{
+                case "url","channel":state.addURL(value,playFirst:false,forcePlaylist:listEditor=="url")
+                case "rename":if let id=savedListID{state.renameSavedPlaylist(id,value)}else if !sourceID.isEmpty{state.renameSource(sourceID,value)}
+                case "save":savedListID=state.createSavedPlaylist(value,entries:managementRows);sourceID=""
+                default:savedListID=state.createSavedPlaylist(value);sourceID=""
+                }
+                showListEditor=false
+            }.buttonStyle(.borderedProminent).disabled(listName.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)}
+        }.padding(22).frame(width:440)
+    }
     private var homePanel:some View {
         VStack(spacing:10){
             mediaToolbar
@@ -2597,7 +2803,7 @@ struct PlayerView: View {
                         let available=geometry.size.height
                         ZStack{
                             if state.current != nil{displayPanel.opacity(browsing ? 0:1).allowsHitTesting(!browsing)}
-                            if browsing{homePanel.transition(.opacity)}
+                            if browsing{if isListManager{listManager}else{homePanel.transition(.opacity)}}
                         }.frame(width:geometry.size.width,height:available).clipped()
                             .animation(reduceMotion ? nil:.easeInOut(duration:0.22),value:browsing)
                     }
@@ -2637,6 +2843,11 @@ struct PlayerView: View {
             Button(I18n.text("OK"),role:.cancel) {}
         } message: { Text(I18n.message(defaultResult)) }
         .sheet(isPresented:$showLyricTypography){lyricTypographyPanel}
+        .sheet(isPresented:$showListEditor){listEditorSheet}
+        .alert(I18n.text("Delete saved playlist"),isPresented:$confirmListDelete){
+            Button(I18n.text("Cancel"),role:.cancel){}
+            Button(I18n.text("Delete saved playlist"),role:.destructive){if let id=savedListID{state.deleteSavedPlaylist(id);savedListID=nil}}
+        }message:{Text(I18n.text("Original files will not be deleted."))}
         .sheet(isPresented:$showEditMedia){
             VStack(alignment:.leading,spacing:12){
                 Text(I18n.text("Edit media information")).font(.headline)
