@@ -586,6 +586,47 @@ final class PlayerState: ObservableObject {
     func cycleRepeat(){repeatMode=repeatMode.next}
     @Published var shuffle = false
     @Published var photo: NSImage?
+    @Published private(set) var slideshowRunning=false
+    @Published private(set) var slideshowIndex=0
+    @Published private(set) var slideshowCount=0
+    private var slideshowTimer:Timer?
+    private var slideshowRows:[MediaEntry]=[]
+    private var slideshowInterval=5.0
+    private var slideshowLoop=true
+    var availableSlideshowPhotos:Int{
+        guard let current,current.kind == .photos else{return 0}
+        return LibraryTools.slideshowPhotos(navigationList(current),current:current).count
+    }
+    func startSlideshow(interval:Double,random:Bool,loop:Bool){
+        guard let current,current.kind == .photos else{return}
+        stopSlideshow()
+        var rows=LibraryTools.slideshowPhotos(navigationList(current),current:current)
+        guard rows.count>1 else{return}
+        if random{rows=[current]+rows.filter{$0.id != current.id}.shuffled()}
+        slideshowRows=rows
+        slideshowIndex=rows.firstIndex(where:{$0.id==current.id}) ?? 0
+        slideshowCount=rows.count;slideshowInterval=max(1,min(60,interval));slideshowLoop=loop
+        slideshowRunning=true;armSlideshow()
+    }
+    private func armSlideshow(){
+        slideshowTimer?.invalidate()
+        let timer=Timer(timeInterval:slideshowInterval,repeats:false){[weak self] _ in self?.stepSlideshow(1)}
+        slideshowTimer=timer;RunLoop.main.add(timer,forMode:.common)
+    }
+    func stopSlideshow(){
+        slideshowTimer?.invalidate();slideshowTimer=nil
+        slideshowRunning=false;slideshowRows=[];slideshowCount=0;slideshowIndex=0
+    }
+    private func stepSlideshow(_ delta:Int){
+        guard slideshowRunning,!slideshowRows.isEmpty,current?.kind == .photos else{stopSlideshow();return}
+        var i=slideshowIndex+delta
+        if !slideshowRows.indices.contains(i){
+            guard slideshowLoop else{stopSlideshow();return}
+            i=(i+slideshowRows.count)%slideshowRows.count
+        }
+        slideshowIndex=i
+        load(slideshowRows[i]);armSlideshow()
+    }
     @Published var cover: NSImage?
     @Published var lyrics: [TimedLyric] = []
     @Published var plainLyrics = ""
@@ -754,7 +795,7 @@ final class PlayerState: ObservableObject {
         timer=playbackTimer;RunLoop.main.add(playbackTimer,forMode:.common)
         if ProcessInfo.processInfo.environment["CI"] != "true" {systemControls.bind(self);syncSystemControls()}
     }
-    deinit { warmupTask?.cancel();libraryMetadataTask?.cancel();trackTimer?.invalidate();seekFadeTimer?.invalidate();timer?.invalidate();scanTimer?.invalidate(); enrichmentTask?.cancel(); subtitleTask?.cancel(); player.stop(); frameOutput.detach(player); tempSubtitles.forEach{try? FileManager.default.removeItem(at:$0)} }
+    deinit { slideshowTimer?.invalidate();warmupTask?.cancel();libraryMetadataTask?.cancel();trackTimer?.invalidate();seekFadeTimer?.invalidate();timer?.invalidate();scanTimer?.invalidate(); enrichmentTask?.cancel(); subtitleTask?.cancel(); player.stop(); frameOutput.detach(player); tempSubtitles.forEach{try? FileManager.default.removeItem(at:$0)} }
     private func refresh() {
         defer { syncSystemControls() }
         guard current != nil, photo == nil else { return }
@@ -783,7 +824,7 @@ final class PlayerState: ObservableObject {
             videoOutputDeadline = nil
             if !useFrameOutput {
                 videoOutputRetryPosition = elapsed
-                cancelSeekFade();player.stop()
+                cancelSeekFade();observedPlayback=false;lastPlayingPosition=0;lastPlayingLength=0;player.stop()
                 player.drawable = nil
                 useFrameOutput = frameOutput.attach(player)
                 if useFrameOutput {
@@ -822,8 +863,8 @@ final class PlayerState: ObservableObject {
             lastPlayingPosition=actual
             if length>0{lastPlayingLength=length}
         }
-        let ended = !endHandled && !pendingVideo && observedPlayback &&
-            (state == .ended || (state == .stopped && LibraryTools.nearEnd(lastPlayingPosition,lastPlayingLength)))
+        let finiteLocal=(current?.url.isFileURL == true) && (current?.kind == .video || current?.kind == .music) && lastPlayingLength>0
+        let ended=LibraryTools.playbackEnded(observed:observedPlayback,pending:pendingVideo,handled:endHandled,ended:state == .ended,stopped:state == .stopped,localFinite:finiteLocal,lastTime:lastPlayingPosition,lastLength:lastPlayingLength)
         previousState = state
         if !smokeRecorded, ProcessInfo.processInfo.environment["CI"] == "true",
            let output = ProcessInfo.processInfo.environment["MEDIA_SMOKE_REPORT"],
@@ -852,7 +893,7 @@ final class PlayerState: ObservableObject {
         resumePositions.removeValue(forKey:item.id)
         UserDefaults.standard.set(resumePositions,forKey:"media.resumePositions")
         pendingResume=nil
-        if repeatMode == .one{load(item);pendingResume=nil;return}
+        if repeatMode == .one{restartFromBeginning(item);return}
         next(automatic:true)
     }
     func openFiles() {
@@ -1120,6 +1161,7 @@ final class PlayerState: ObservableObject {
     }
     func select(_ item: MediaEntry,context:[MediaEntry]? = nil,mixed:Bool=false) {
         if item.kind == .playlists && item.url.isFileURL { add([item.url]); return }
+        stopSlideshow()
         setPlaybackList(context ?? (library+items),for:item,mixed:mixed)
         enqueue([item]); load(item)
     }
@@ -1158,11 +1200,21 @@ final class PlayerState: ObservableObject {
         }
     }
     func load(_ item: MediaEntry) {cancelTrackTransition();loadNow(item)}
-    private func loadNow(_ item:MediaEntry){
+    private func restartFromBeginning(_ item:MediaEntry){
+        cancelTrackTransition()
+        loadNow(item,restartFromBeginning:true)
+    }
+    private func loadNow(_ item:MediaEntry,restartFromBeginning:Bool=false){
+        if item.kind != .photos{stopSlideshow()}
         if item.kind == .playlists && item.url.isFileURL{add([item.url]);return}
         if item.kind == .streams && !sourceAccepted(item){if item.url.isFileURL{add([item.url])}else{addURL(item.url.absoluteString)};return}
-        cancelSeekFade();saveProgress();autoSubtitleAttempted=false
-        pendingResume = restoreLastPosition && item.kind == .video && item.url.isFileURL ? resumePositions[item.id] : nil
+        cancelSeekFade()
+        if !restartFromBeginning{saveProgress()}else{
+            resumePositions.removeValue(forKey:item.id)
+            UserDefaults.standard.set(resumePositions,forKey:"media.resumePositions")
+        }
+        autoSubtitleAttempted=false
+        pendingResume = !restartFromBeginning && restoreLastPosition && item.kind == .video && item.url.isFileURL ? resumePositions[item.id] : nil
         enrichmentTask?.cancel(); subtitleTask?.cancel()
         loadingSongInfo=item.kind == .music
         cover=(item.kind == .music ? OMPSongArt.load(item.id):nil) ?? OMPMediaThumbnail.cached(item.id);lyrics=[];plainLyrics="";lyricOffset=0;subtitleChoices=[];localSubtitles=[];selectedSubtitle="";metadataStatus="";artist=savedSong(item.id).flatMap{$0.count>1 ? $0[1]:nil} ?? "";trackTitle=savedSong(item.id)?.first ?? EnrichmentTools.cleanTitle(item.url)
@@ -1462,9 +1514,9 @@ final class PlayerState: ObservableObject {
     }
     func toggle() {
         guard current != nil else { openFiles(); return }
-        guard current?.kind != .photos else { return }
+        guard current?.kind != .photos else { if slideshowRunning{stopSlideshow()};return }
         cancelTrackTransition()
-        if endHandled,let current{load(current);pendingResume=nil;return}
+        if endHandled,let current{restartFromBeginning(current);return}
         if player.isPlaying { player.pause() }
         else if pendingVideo { startVideoIfReady() }
         else { player.play(); player.rate = speed }
@@ -1492,30 +1544,31 @@ final class PlayerState: ObservableObject {
         let candidates=(library+items).filter{$0.kind==item.kind && seen.insert($0.id).inserted}
         return candidates.contains(where:{$0.id==item.id}) ? candidates : [item]+candidates
     }
-    func next(){next(automatic:false)}
+    func next(){if slideshowRunning{stepSlideshow(1)}else{next(automatic:false)}}
     private func next(automatic:Bool) {
         guard let current else{if let first=explicitPlaybackList ? playbackList.first:(playbackList.first ?? items.first){transitionTrack(first)};return}
         let list=navigationList(current)
-        if automatic && repeatMode == .one{load(current);pendingResume=nil;return}
+        if automatic && repeatMode == .one{restartFromBeginning(current);return}
         if shuffle {
             let candidates=LibraryTools.shuffleCandidates(list,current:current,mixed:mixedPlaylist)
             let forward=playedForward.popLast()
             if let target=(mixedPlaylist || forward?.kind==current.kind ? forward:nil) ?? candidates.randomElement(){playedBack.append(current);enqueue([target]);if automatic{load(target)}else{transitionTrack(target)}}
-            else if repeatMode == .all{load(current)}
+            else if repeatMode == .all{restartFromBeginning(current)}
             return
         }
         if let target=LibraryTools.nextEntry(list,current:current,repeatMode:repeatMode,automatic:automatic,mixed:mixedPlaylist){
-            enqueue([target]);if automatic{load(target)}else{transitionTrack(target)}
+            enqueue([target]);if automatic{if target.id==current.id{restartFromBeginning(target)}else{load(target)}}else{transitionTrack(target)}
         }
     }
     func previous() {
+        if slideshowRunning{stepSlideshow(-1);return}
         guard let current else{return}
         let list=navigationList(current)
         if shuffle,let prior=playedBack.popLast(){playedForward.append(current);transitionTrack(prior);return}
         if let i=list.firstIndex(where:{$0.id==current.id}),i>0{enqueue([list[i-1]]);transitionTrack(list[i-1])}
         else if repeatMode == .all,let last=list.last{enqueue([last]);transitionTrack(last)}
     }
-    func stop() { cancelTrackTransition();cancelSeekFade();seekTarget=nil;saveProgress();pendingResume=nil;playbackGeneration = UUID(); pendingVideo = false; videoOutputDeadline=nil;videoOutputRetryPosition=nil; enrichmentTask?.cancel();subtitleTask?.cancel();cover=nil;lyrics=[];plainLyrics="";subtitleChoices=[];localSubtitles=[];photo=nil; player.stop(); frameOutput.detach(player); useFrameOutput=false; player.drawable=nativeDrawable; player.media = nil; current = nil; playing = false; elapsed = 0; duration = 0; status = "Ready to play" }
+    func stop() { stopSlideshow();cancelTrackTransition();cancelSeekFade();seekTarget=nil;saveProgress();pendingResume=nil;playbackGeneration = UUID(); pendingVideo = false; videoOutputDeadline=nil;videoOutputRetryPosition=nil; enrichmentTask?.cancel();subtitleTask?.cancel();cover=nil;lyrics=[];plainLyrics="";subtitleChoices=[];localSubtitles=[];photo=nil; player.stop(); frameOutput.detach(player); useFrameOutput=false; player.drawable=nativeDrawable; player.media = nil; current = nil; playing = false; elapsed = 0; duration = 0; status = "Ready to play" }
 }
 
 final class PlayerSystemControls: NSObject {
@@ -2028,6 +2081,46 @@ struct PlayerView: View {
         }
     }
     @OMPState private var showMetadata = false
+    @OMPState private var showSlideshow=false
+    @AppStorage("media.slideshow.interval") private var slideshowSeconds=5.0
+    @AppStorage("media.slideshow.random") private var slideshowRandom=false
+    @AppStorage("media.slideshow.loop") private var slideshowRepeat=true
+    @AppStorage("media.slideshow.fullscreen") private var slideshowFullscreen=false
+    @AppStorage("media.slideshow.fade") private var slideshowFade=true
+    @OMPState private var ownsSlideshowFullscreen=false
+    private func slideshowAction(){
+        if state.slideshowRunning{state.stopSlideshow()}else{showSlideshow=true}
+    }
+    private func startSlideshow(){
+        showSlideshow=false
+        state.startSlideshow(interval:slideshowSeconds,random:slideshowRandom,loop:slideshowRepeat)
+        guard state.slideshowRunning else{return}
+        if slideshowFullscreen,let window=NSApp.keyWindow,!window.styleMask.contains(.fullScreen){
+            ownsSlideshowFullscreen=true
+            DispatchQueue.main.async{window.toggleFullScreen(nil)}
+        }
+    }
+    private var slideshowSheet:some View{
+        VStack(alignment:.leading,spacing:16){
+            Label(I18n.text("Slideshow"),systemImage:"photo.on.rectangle.angled").font(.title2.bold())
+            Text(I18n.text("{0} photos in the current collection",String(state.availableSlideshowPhotos))).foregroundStyle(.secondary)
+            VStack(alignment:.leading,spacing:10){
+                Picker(I18n.text("Time per photo"),selection:$slideshowSeconds){
+                    ForEach([2.0,3,5,8,10,15,30,60],id:\.self){s in Text(I18n.text("{0} seconds",String(Int(s)))).tag(s)}
+                }
+                Divider()
+                Toggle(I18n.text("Shuffle photos"),isOn:$slideshowRandom)
+                Toggle(I18n.text("Loop slideshow"),isOn:$slideshowRepeat)
+                Toggle(I18n.text("Start in fullscreen"),isOn:$slideshowFullscreen)
+                Toggle(I18n.text("Fade between photos"),isOn:$slideshowFade)
+            }.toggleStyle(.switch).padding(14).background(panel,in:RoundedRectangle(cornerRadius:12))
+            HStack{
+                Button(I18n.text("Cancel")){showSlideshow=false}
+                Spacer()
+                Button{startSlideshow()}label:{Label(I18n.text("Start slideshow"),systemImage:"play.fill")}.buttonStyle(.borderedProminent).disabled(state.availableSlideshowPhotos<2)
+            }
+        }.padding(22).frame(width:420)
+    }
     @OMPState private var showFolders=false
     @OMPState private var defaultPrompt = false
     @OMPState private var defaultResult = ""
@@ -2232,7 +2325,7 @@ struct PlayerView: View {
         }else if state.current != nil { state.toggle() }
     }
     private func routeKey(_ event:NSEvent)->Bool {
-        guard !showURL,!showStreamSources,!showListEditor,!confirmListDelete,!showMetadata,!showFolders,!showSubtitles,!showEditMetadata,!showEditMedia,!showLyricTypography,!defaultPrompt,!showDefaultResult else{return false}
+        guard !showSlideshow,!showURL,!showStreamSources,!showListEditor,!confirmListDelete,!showMetadata,!showFolders,!showSubtitles,!showEditMetadata,!showEditMedia,!showLyricTypography,!defaultPrompt,!showDefaultResult else{return false}
         let modifiers=event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         guard !modifiers.contains(.command),!modifiers.contains(.control),!modifiers.contains(.shift) else{return false}
         if videoFullscreen{wakeFullscreen()}
@@ -2245,17 +2338,17 @@ struct PlayerView: View {
             }
         }
         switch event.keyCode {
-        case 53: if videoFullscreen{leaveVideoFullscreen();return true};return false
+        case 53: if state.slideshowRunning{state.stopSlideshow();return true};if videoFullscreen{leaveVideoFullscreen();return true};return false
         case 3: if isVideo && !event.isARepeat{toggleVideoFullscreen();return true};return false
-        case 49: if !event.isARepeat{state.toggle()};return true
+        case 49: if !event.isARepeat{if state.current?.kind == .photos{slideshowAction()}else{state.toggle()}};return true
         case 36,76: if !event.isARepeat{if videoFullscreen{state.toggle()}else{playSelected()}};return true
         case 125: if videoFullscreen{state.volume=max(0,state.volume-0.05)}else{moveItem(1)};return true
         case 126: if videoFullscreen{state.volume=min(1,state.volume+0.05)}else{moveItem(-1)};return true
         case 123:
-            if state.current != nil,state.duration>0{state.seek(state.elapsed-5)}else{moveSection(-1)}
+            if state.current?.kind == .photos && !browsing{state.previous()}else if state.current != nil,state.duration>0{state.seek(state.elapsed-5)}else{moveSection(-1)}
             return true
         case 124:
-            if state.current != nil,state.duration>0{state.seek(state.elapsed+5)}else{moveSection(1)}
+            if state.current?.kind == .photos && !browsing{state.next()}else if state.current != nil,state.duration>0{state.seek(state.elapsed+5)}else{moveSection(1)}
             return true
         default:return false
         }
@@ -2834,7 +2927,22 @@ struct PlayerView: View {
     private var displayPanel: some View {
                     ZStack {
                         dark
-                        if let photo=state.photo { Image(nsImage:photo).resizable().scaledToFit().padding(12) }
+                        if let photo=state.photo {
+                            ZStack{
+                                Image(nsImage:photo).resizable().scaledToFit().padding(12)
+                                    .id(state.current?.id)
+                                    .transition(.opacity)
+                            }.animation(state.slideshowRunning && slideshowFade && !reduceMotion ? .easeInOut(duration:0.25):nil,value:state.current?.id)
+                            VStack{
+                                Spacer()
+                                HStack{
+                                    if state.slideshowRunning{Text("\(state.slideshowIndex+1) / \(state.slideshowCount)").font(.caption.monospacedDigit())}
+                                    Spacer()
+                                    Button(action:slideshowAction){Label(I18n.text(state.slideshowRunning ? "Stop slideshow":"Slideshow"),systemImage:state.slideshowRunning ? "stop.fill":"play.rectangle")}
+                                        .buttonStyle(.borderedProminent).tint(accent)
+                                }.padding(12)
+                            }
+                        }
                         else if state.current?.kind == .music {
                             playingPanel(video:false)
                         }
@@ -2871,7 +2979,7 @@ struct PlayerView: View {
                 HStack(spacing:5){
                     icon("shuffle",state.shuffle ? "Shuffle on":"Shuffle off"){state.shuffle.toggle()}.foregroundStyle(state.shuffle ? accent:Color.secondary)
                     icon("backward.end.fill","Previous",action:state.previous)
-                    Button(action:state.toggle){Image(systemName:state.playing ? "pause.fill":"play.fill").font(.system(size:20,weight:.semibold)).foregroundStyle(.white).frame(width:48,height:48).background(LinearGradient(colors:[accent,accent.opacity(0.55)],startPoint:.top,endPoint:.bottom),in:Circle()).contentShape(Rectangle())}.buttonStyle(OMPPressFadeStyle()).help(I18n.text("Play / Pause"))
+                    Button(action:{if state.current?.kind == .photos{slideshowAction()}else{state.toggle()}}){Image(systemName:state.slideshowRunning ? "stop.fill":state.playing ? "pause.fill":"play.fill").font(.system(size:20,weight:.semibold)).foregroundStyle(.white).frame(width:48,height:48).background(LinearGradient(colors:[accent,accent.opacity(0.55)],startPoint:.top,endPoint:.bottom),in:Circle()).contentShape(Rectangle())}.buttonStyle(OMPPressFadeStyle()).help(I18n.text("Play / Pause"))
                     icon("forward.end.fill","Next",action:state.next)
                     icon(state.repeatMode == .one ? "repeat.1":"repeat",state.repeatMode.label,action:state.cycleRepeat).foregroundStyle(state.repeatMode == .off ? Color.secondary:accent)
                 }
@@ -3139,6 +3247,13 @@ struct PlayerView: View {
             Button(I18n.text("OK"),role:.cancel) {}
         } message: { Text(I18n.message(defaultResult)) }
         .sheet(isPresented:$showLyricTypography){lyricTypographyPanel}
+        .sheet(isPresented:$showSlideshow){slideshowSheet}
+        .onChange(of:state.slideshowRunning){running in
+            if !running && ownsSlideshowFullscreen{
+                ownsSlideshowFullscreen=false
+                if let window=NSApp.keyWindow,window.styleMask.contains(.fullScreen){window.toggleFullScreen(nil)}
+            }
+        }
         .sheet(isPresented:$showListEditor){listEditorSheet}
         .alert(I18n.text("Delete saved playlist"),isPresented:$confirmListDelete){
             Button(I18n.text("Cancel"),role:.cancel){}

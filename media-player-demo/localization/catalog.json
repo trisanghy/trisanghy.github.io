@@ -590,7 +590,17 @@
       "Optional. Keys remain in memory for this session.": "Không bắt buộc. Khóa chỉ lưu trong bộ nhớ phiên này.",
       "SubDL API key": "Khóa API SubDL",
       "This product uses the TMDB API but is not endorsed or certified by TMDB.": "Ứng dụng sử dụng API TMDB nhưng không được TMDB chứng nhận hay bảo trợ.",
-      "Enable online lookup to find subtitles": "Bật tra cứu trực tuyến để tìm phụ đề."
+      "Enable online lookup to find subtitles": "Bật tra cứu trực tuyến để tìm phụ đề.",
+      "Slideshow": "Trình chiếu ảnh",
+      "Stop slideshow": "Dừng trình chiếu",
+      "Start slideshow": "Bắt đầu",
+      "{0} photos in the current collection": "{0} ảnh trong bộ sưu tập hiện tại",
+      "Time per photo": "Thời gian mỗi ảnh",
+      "{0} seconds": "{0} giây",
+      "Shuffle photos": "Xáo trộn ảnh",
+      "Loop slideshow": "Lặp lại trình chiếu",
+      "Start in fullscreen": "Bắt đầu toàn màn hình",
+      "Fade between photos": "Hiệu ứng chuyển ảnh"
     },
     "es": {
       "Ready": "Listo",

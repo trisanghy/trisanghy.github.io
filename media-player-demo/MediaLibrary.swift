@@ -105,6 +105,18 @@ enum LibraryTools {
         if index+1<list.count{return list[index+1]}
         return repeatMode == .all ? list.first:nil
     }
+    // VLC can skip the ended state between polls and reset its clock.
+    // An observed finite local playback that reaches stopped is terminal;
+    // callers must clear observation before their own intentional stops.
+    static func playbackEnded(observed:Bool,pending:Bool,handled:Bool,ended:Bool,stopped:Bool,localFinite:Bool,lastTime:Double,lastLength:Double)->Bool{
+        guard observed,!pending,!handled else{return false}
+        return ended || (stopped && (localFinite || nearEnd(lastTime,lastLength)))
+    }
+    static func slideshowPhotos(_ entries:[MediaEntry],current:MediaEntry)->[MediaEntry]{
+        guard current.kind == .photos else{return []}
+        let photos=OMPPlaylistTools.unique(entries.filter{$0.kind == .photos})
+        return photos.contains(where:{$0.id==current.id}) ? photos:[current]+photos
+    }
     static func nearEnd(_ time:Double,_ length:Double)->Bool{
         time.isFinite && length.isFinite && length>0 && time>0 && time>=length-min(0.65,length*0.15)
     }
