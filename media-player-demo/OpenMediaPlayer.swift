@@ -47,6 +47,9 @@ final class PlayerState: ObservableObject {
     @Published var lyrics: [TimedLyric] = []
     @Published var plainLyrics = ""
     @Published var lyricOffset: Double = 0
+    @Published var lyricSeekEnabled = UserDefaults.standard.object(forKey:"media.lyricSeek") as? Bool ?? true { didSet { UserDefaults.standard.set(lyricSeekEnabled,forKey:"media.lyricSeek") } }
+    @Published private(set) var seekTarget:Double?
+    private var seekDeadline=Date.distantPast
     @Published var subtitleChoices: [SubtitleChoice] = []
     @Published var localSubtitles: [URL] = []
     @Published var subtitleLanguage = UserDefaults.standard.string(forKey:"media.subtitleLanguage") ?? "vi" { didSet { UserDefaults.standard.set(subtitleLanguage,forKey:"media.subtitleLanguage") } }
@@ -120,7 +123,8 @@ final class PlayerState: ObservableObject {
     private func refresh() {
         defer { syncSystemControls() }
         guard current != nil, photo == nil else { return }
-        elapsed = max(0,Double(player.time.intValue) / 1000)
+        let actual=max(0,Double(player.time.intValue) / 1000)
+        if let target=seekTarget {if abs(actual-target)<0.6 || Date()>=seekDeadline{seekTarget=nil;elapsed=actual}else{elapsed=target}}else{elapsed=actual}
         duration = max(0,Double(player.media?.length.intValue ?? 0) / 1000)
         playing = player.isPlaying
         if let resume=pendingResume,playing,duration>0,player.isSeekable {
@@ -256,7 +260,7 @@ final class PlayerState: ObservableObject {
         playedBack=[];playedForward=[]
     }
     func editMetadata(title:String,artist:String) {
-        guard let item=current,item.kind == .music,!title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else{return}
+        guard let item=current,[.music,.video].contains(item.kind),!title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else{return}
         metadataOverrides[item.id]=[title.trimmingCharacters(in:.whitespacesAndNewlines),artist.trimmingCharacters(in:.whitespacesAndNewlines)]
         UserDefaults.standard.set(metadataOverrides,forKey:"media.metadataOverrides")
         onlineMetadata=true;lyrics=[];plainLyrics="";enrich(item,manual:true)
@@ -302,7 +306,7 @@ final class PlayerState: ObservableObject {
         pendingResume = item.kind == .video && item.url.isFileURL ? resumePositions[item.id] : nil
         enrichmentTask?.cancel(); subtitleTask?.cancel()
         cover=nil;lyrics=[];plainLyrics="";lyricOffset=0;subtitleChoices=[];localSubtitles=[];selectedSubtitle="";metadataStatus="";artist="";trackTitle=""
-        playbackGeneration = UUID(); pendingVideo = false
+        seekTarget=nil;playbackGeneration = UUID(); pendingVideo = false
         softwareDecode = ProcessInfo.processInfo.environment["MEDIA_SMOKE_REPORT"] != nil
         videoOutputDeadline = nil; videoOutputRetryPosition = nil; outputFailureReported=false
         player.stop()
@@ -397,6 +401,7 @@ final class PlayerState: ObservableObject {
                 }
             }
             if item.kind == .video {
+                if !manual,let local=EnrichmentTools.sidecars(item.url,extensions:["lrc"]).first,let text=try? String(contentsOf:local,encoding:.utf8){self.lyrics=EnrichmentTools.lrc(text)}
                 self.localSubtitles=EnrichmentTools.sidecars(item.url,extensions:["srt","ass","ssa","vtt","sub"])
                 if !self.localSubtitles.isEmpty { self.metadataStatus="Local subtitles found" }
                 if self.onlineMetadata, !self.tmdbKey.isEmpty,self.cover==nil {
@@ -413,7 +418,7 @@ final class PlayerState: ObservableObject {
                     }
                 }
                 if self.onlineMetadata,!self.subtitleKey.isEmpty,!Task.isCancelled,self.current?.id==id { self.searchSubtitles() }
-                return
+                if !manual && self.metadataOverrides[id]==nil{return}
             }
             if !manual,let local=EnrichmentTools.sidecars(item.url,extensions:["lrc"]).first,let text=try? String(contentsOf:local,encoding:.utf8) {
                 self.lyrics=EnrichmentTools.lrc(text)
@@ -510,9 +515,16 @@ final class PlayerState: ObservableObject {
         else if pendingVideo { startVideoIfReady() }
         else { player.play(); player.rate = speed }
     }
+    var canSeek:Bool {duration>0 && player.isSeekable}
     func seek(_ seconds: Double) {
-        guard duration > 0, seconds.isFinite, player.isSeekable else { return }
-        player.position = Float(min(1,max(0,seconds/duration)))
+        guard canSeek,seconds.isFinite else{return}
+        let target=max(0,min(duration,seconds))
+        seekTarget=target;seekDeadline=Date().addingTimeInterval(2);elapsed=target
+        player.position=Float(target/duration)
+    }
+    func seekLyric(_ index:Int){
+        guard lyricSeekEnabled,lyrics.indices.contains(index) else{return}
+        seek(lyrics[index].seconds-lyricOffset)
     }
     private func navigationList(_ item:MediaEntry)->[MediaEntry] {
         if playbackList.contains(where:{$0.id==item.id}),playbackList.count>1{return playbackList}
@@ -538,7 +550,7 @@ final class PlayerState: ObservableObject {
         if let i=list.firstIndex(where:{$0.id==current.id}),i>0{enqueue([list[i-1]]);load(list[i-1])}
         else if repeatAll,let last=list.last{enqueue([last]);load(last)}
     }
-    func stop() { saveProgress();pendingResume=nil;playbackGeneration = UUID(); pendingVideo = false; videoOutputDeadline=nil;videoOutputRetryPosition=nil; enrichmentTask?.cancel();subtitleTask?.cancel();cover=nil;lyrics=[];plainLyrics="";subtitleChoices=[];localSubtitles=[];photo=nil; player.stop(); frameOutput.detach(player); useFrameOutput=false; player.drawable=nativeDrawable; player.media = nil; current = nil; playing = false; elapsed = 0; duration = 0; status = "Ready to play" }
+    func stop() { seekTarget=nil;saveProgress();pendingResume=nil;playbackGeneration = UUID(); pendingVideo = false; videoOutputDeadline=nil;videoOutputRetryPosition=nil; enrichmentTask?.cancel();subtitleTask?.cancel();cover=nil;lyrics=[];plainLyrics="";subtitleChoices=[];localSubtitles=[];photo=nil; player.stop(); frameOutput.detach(player); useFrameOutput=false; player.drawable=nativeDrawable; player.media = nil; current = nil; playing = false; elapsed = 0; duration = 0; status = "Ready to play" }
 }
 
 final class PlayerSystemControls: NSObject {
@@ -700,6 +712,8 @@ struct PlayerView: View {
     }
     @OMPState private var showSubtitles = false
     @OMPState private var showLyrics = true
+    @OMPState private var expandedLyrics = false
+    @OMPState private var hoveredLyric:Int?
     @OMPState private var showEditMetadata = false
     @OMPState private var manualTitle = ""
     @OMPState private var manualArtist = ""
@@ -708,10 +722,10 @@ struct PlayerView: View {
         switch theme {case "Midnight Blue":return Color(red:0.42,green:0.65,blue:0.93);case "Forest Green":return Color(red:0.55,green:0.78,blue:0.67);case "Pure Black":return .white;case "Light Minimal":return Color(red:0.45,green:0.28,blue:0.75);default:return Color(red:0.72,green:0.55,blue:0.98)}
     }
     private var panel: Color {
-        switch theme {case "Midnight Blue":return Color(red:0.14,green:0.2,blue:0.3);case "Forest Green":return Color(red:0.14,green:0.24,blue:0.2);case "Pure Black":return Color(white:0.11);case "Light Minimal":return .white;default:return Color(red:0.105,green:0.11,blue:0.15)}
+        switch theme {case "Midnight Blue":return Color(red:0.14,green:0.2,blue:0.3);case "Forest Green":return Color(red:0.14,green:0.24,blue:0.2);case "Pure Black":return Color(white:0.11);case "Light Minimal":return .white;default:return Color(red:0.12,green:0.10,blue:0.19)}
     }
     private var dark: Color {
-        switch theme {case "Midnight Blue":return Color(red:0.06,green:0.1,blue:0.18);case "Forest Green":return Color(red:0.07,green:0.14,blue:0.11);case "Pure Black":return .black;case "Light Minimal":return Color(white:0.94);default:return Color(red:0.065,green:0.067,blue:0.09)}
+        switch theme {case "Midnight Blue":return Color(red:0.06,green:0.1,blue:0.18);case "Forest Green":return Color(red:0.07,green:0.14,blue:0.11);case "Pure Black":return .black;case "Light Minimal":return Color(white:0.94);default:return Color(red:0.075,green:0.065,blue:0.13)}
     }
     private var visible: [MediaEntry] {
         let entries: [MediaEntry]
@@ -732,7 +746,7 @@ struct PlayerView: View {
     private func changeSection(_ value:String) {
         withAnimation(reduceMotion ? nil : .easeInOut(duration:0.30)) {
             section=value
-            expandedPlayer=false
+            expandedPlayer=value=="queue" && state.current != nil
             keyboardItemID=nil
         }
     }
@@ -747,6 +761,7 @@ struct PlayerView: View {
         guard !list.isEmpty else{return}
         let index=list.firstIndex(where:{$0.id==keyboardItemID}) ?? list.firstIndex(where:{$0.id==state.current?.id})
         let target=index.map{max(0,min(list.count-1,$0+direction))} ?? (direction>0 ? 0:list.count-1)
+        if expandedPlayer && section != "home"{expandedPlayer=false}
         keyboardItemID=list[target].id
     }
     private func playSelected() {
@@ -812,10 +827,10 @@ struct PlayerView: View {
                             Button(I18n.text("Disable auto-scan / forget folders")){state.clearFolders()}
                         } label:{Label(I18n.text(state.scanning ? "Scanning…" : "Scan library"),systemImage:"folder.badge.plus")}
                         Button { showURL=true } label: { Label(I18n.text("Open URL / M3U"),systemImage:"globe").padding(.horizontal,6).frame(maxWidth:.infinity,minHeight:36,alignment:.leading).contentShape(Rectangle()) }.buttonStyle(.plain)
-                        TextField(I18n.text("Search library"),text:$query).textFieldStyle(.roundedBorder)
+                        
                         Spacer(minLength:0)
                         Text(I18n.text("{0} items · {1} scanned",String(visible.count),String(state.library.count))).font(.caption2).foregroundStyle(.secondary)
-                    }.padding(15).frame(width:260).background(panel)
+                    }.padding(12).frame(width:218).background(LinearGradient(colors:[panel,dark],startPoint:.top,endPoint:.bottom))
     }
 
     private func mediaListRow(_ item: MediaEntry) -> some View {
@@ -847,43 +862,100 @@ struct PlayerView: View {
                         }
         }.padding(12).frame(maxWidth:.infinity,maxHeight:.infinity).background(dark)
     }
-    private var musicPanel: some View {
-                            HStack(spacing:22) {
-                                VStack(spacing:14) {
-                                    if let cover=state.cover{Image(nsImage:cover).resizable().scaledToFit().frame(maxWidth:230,maxHeight:230).cornerRadius(12)}
-                                    else{Image(systemName:"music.note").font(.system(size:64)).foregroundStyle(accent).frame(width:180,height:180)}
-                                    Text(state.trackTitle.isEmpty ? state.current?.name ?? "" : state.trackTitle).font(.title2).multilineTextAlignment(.center)
-                                    Text(state.artist).foregroundStyle(.secondary)
-                                    Button(I18n.text("Edit song information")){manualTitle=state.trackTitle.isEmpty ? state.current?.name ?? "":state.trackTitle;manualArtist=state.artist;showEditMetadata=true}
-                                }.frame(maxWidth:.infinity)
-                                if showLyrics {
-                                    VStack(alignment:.leading,spacing:8) {
-                                        Text(I18n.text("LYRICS")).font(.caption).tracking(2).foregroundStyle(.secondary)
-                                        if !state.lyrics.isEmpty {
-                                            ScrollViewReader { proxy in
-                                                ScrollView { LazyVStack(alignment:.leading,spacing:13) {
-                                                    ForEach(state.lyrics.indices,id:\.self){ i in
-                                                        Text(state.lyrics[i].text).font(.system(size:17,weight:state.activeLyric==i ? .semibold:.regular)).foregroundStyle(state.activeLyric==i ? accent:Color.secondary).id(i)
-                                                    }
-                                                }}
-                                                .onChange(of:state.activeLyric){value in if let value{withAnimation(.easeInOut(duration:0.2)){proxy.scrollTo(value,anchor:.center)}}}
-                                            }
-                                            HStack {Button("− 0.5s"){state.lyricOffset-=0.5}; Text(String(format:"%+.1fs",state.lyricOffset)).font(.caption);Button("+ 0.5s"){state.lyricOffset+=0.5}}
-                                        }else if !state.plainLyrics.isEmpty {ScrollView{Text(state.plainLyrics).frame(maxWidth:.infinity,alignment:.leading)}}
-                                        else{
-                                            VStack(alignment:.leading,spacing:10){
-                                                Text(I18n.text("No lyrics available")).foregroundStyle(.secondary)
-                                                if !state.onlineMetadata {
-                                                    Toggle(I18n.text("Automatically look up media online"),isOn:$state.onlineMetadata)
-                                                        .onChange(of:state.onlineMetadata){enabled in if enabled,let item=state.current{state.enrich(item)}}
-                                                }else{
-                                                    Button(I18n.text("Refresh current media")){if let item=state.current{state.enrich(item)}}
-                                                }
-                                            }
-                                        }
-                                    }.frame(maxWidth:.infinity).padding(14)
-                                }
-                            }.padding(22)
+    private var trackName:String {state.trackTitle.isEmpty ? state.current?.name ?? I18n.text("Ready to play.") : state.trackTitle}
+    private func openSongEditor(){
+        manualTitle=trackName;manualArtist=state.artist;showEditMetadata=true
+    }
+    private func artwork(_ size:CGFloat)->some View {
+        ZStack{
+            RoundedRectangle(cornerRadius:size*0.09).fill(LinearGradient(colors:[accent.opacity(0.85),panel,accent.opacity(0.42)],startPoint:.topLeading,endPoint:.bottomTrailing))
+            if let cover=state.cover{Image(nsImage:cover).resizable().scaledToFill()}
+            else{
+                Circle().fill(accent.opacity(0.23)).frame(width:size*0.85).blur(radius:size*0.09).offset(x:size*0.32,y:size*0.29)
+                Image(systemName:"music.note").font(.system(size:size*0.35,weight:.medium)).foregroundStyle(.white.opacity(0.9))
+            }
+        }.frame(width:size,height:size).clipShape(RoundedRectangle(cornerRadius:size*0.09))
+            .overlay(RoundedRectangle(cornerRadius:size*0.09).strokeBorder(accent.opacity(0.35),lineWidth:1))
+    }
+    private func lyricRow(_ i:Int)->some View {
+        let line=state.lyrics[i]
+        let active=state.activeLyric==i
+        return Button{state.seekLyric(i)}label:{
+            HStack(spacing:10){
+                Image(systemName:active ? "waveform":"play.fill").font(.system(size:11)).opacity(active || hoveredLyric==i ? 1:0)
+                Text(line.text).font(.system(size:active ? 17:15,weight:active ? .semibold:.regular)).fixedSize(horizontal:false,vertical:true)
+                Spacer(minLength:8)
+                Text(time(line.seconds)).font(.system(size:11,design:.monospaced)).foregroundStyle(.secondary)
+            }.padding(.horizontal,10).padding(.vertical,11).frame(maxWidth:.infinity,alignment:.leading)
+                .foregroundStyle(active ? Color.primary:Color.secondary)
+                .background(active ? accent.opacity(0.27):(hoveredLyric==i ? accent.opacity(0.11):Color.clear),in:RoundedRectangle(cornerRadius:10))
+                .overlay(RoundedRectangle(cornerRadius:10).strokeBorder(active ? accent.opacity(0.7):Color.clear,lineWidth:1).allowsHitTesting(false))
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain).disabled(!state.lyricSeekEnabled || !state.canSeek)
+            .onHover{hoveredLyric=$0 ? i:nil}.help(I18n.text("Seek to lyric")+" "+time(line.seconds))
+    }
+    private var lyricsCard:some View {
+        VStack(alignment:.leading,spacing:10){
+            HStack{
+                Label(I18n.text("LYRICS"),systemImage:"text.alignleft").font(.system(size:14,weight:.semibold)).tracking(1).foregroundStyle(accent)
+                Spacer()
+                icon(expandedLyrics ? "arrow.down.right.and.arrow.up.left":"arrow.up.left.and.arrow.down.right","Expand lyrics"){withAnimation(reduceMotion ? nil:.easeInOut(duration:0.22)){expandedLyrics.toggle()}}
+            }
+            Divider()
+            if !state.lyrics.isEmpty {
+                ScrollViewReader{proxy in
+                    ScrollView{LazyVStack(alignment:.leading,spacing:3){ForEach(state.lyrics.indices,id:\.self){i in lyricRow(i).id(i)}}}
+                        .onChange(of:state.activeLyric){i in if let i{withAnimation(reduceMotion ? nil:.easeInOut(duration:0.24)){proxy.scrollTo(i,anchor:.center)}}}
+                }
+            }else if !state.plainLyrics.isEmpty {
+                ScrollView{Text(state.plainLyrics).frame(maxWidth:.infinity,alignment:.leading).foregroundStyle(.secondary)}
+            }else{
+                Spacer(minLength:0)
+                VStack(spacing:12){
+                    Image(systemName:"music.note.list").font(.system(size:31)).foregroundStyle(accent.opacity(0.75))
+                    Text(I18n.text("No lyrics available")).foregroundStyle(.secondary)
+                    Button(action:openSongEditor){Label(I18n.text("Find lyrics"),systemImage:"magnifyingglass").padding(.horizontal,12).padding(.vertical,6)}.buttonStyle(.borderedProminent).tint(accent)
+                    if state.onlineMetadata{Button(I18n.text("Refresh current media")){if let item=state.current{state.enrich(item)}}.buttonStyle(.plain)}
+                }.frame(maxWidth:.infinity)
+                Spacer(minLength:0)
+            }
+            if !state.lyrics.isEmpty {
+                Divider()
+                Toggle(I18n.text("Tap lyrics to seek"),isOn:$state.lyricSeekEnabled).toggleStyle(.switch).font(.caption)
+                HStack{Button("− 0.5s"){state.lyricOffset-=0.5};Text(String(format:"%+.1fs",state.lyricOffset)).font(.caption);Button("+ 0.5s"){state.lyricOffset+=0.5};Spacer()}
+            }
+        }.padding(16).frame(maxWidth:.infinity,maxHeight:.infinity)
+            .background(LinearGradient(colors:[panel,accent.opacity(0.11)],startPoint:.topLeading,endPoint:.bottomTrailing),in:RoundedRectangle(cornerRadius:18))
+            .overlay(RoundedRectangle(cornerRadius:18).strokeBorder(accent.opacity(0.22),lineWidth:1).allowsHitTesting(false))
+    }
+    private var trackActions:some View {
+        HStack(spacing:7){
+            icon(state.current.map{state.favorites.contains($0.id)} == true ? "heart.fill":"heart","Favorites"){if let item=state.current{state.toggleFavorite(item)}}
+            icon("list.bullet","Show media list"){changeSection("queue")}
+            icon("pencil","Edit song information",action:openSongEditor)
+        }
+    }
+    private func playingPanel(video:Bool)->some View {
+        GeometryReader{geo in
+            let compact=geo.size.height<310
+            let showCard=showLyrics && (!video || state.current?.url.isFileURL == true)
+            HStack(spacing:16){
+                VStack(spacing:compact ? 6:12){
+                    if video {
+                        NativeVideo(state:state).background(.black).clipShape(RoundedRectangle(cornerRadius:14)).frame(maxWidth:.infinity,maxHeight:.infinity)
+                    }else{
+                        artwork(max(70,min(260,min(geo.size.height*(compact ? 0.4:0.53),geo.size.width*(showCard ? 0.35:0.55)))))
+                    }
+                    Text(trackName).font(.system(size:compact ? 17:25,weight:.semibold)).lineLimit(2).multilineTextAlignment(.center)
+                    if !state.artist.isEmpty{Text(state.artist).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)}
+                    if !compact{trackActions}
+                    if state.seekTarget != nil{Label(I18n.text("Seeking…"),systemImage:"arrow.triangle.2.circlepath").font(.caption).foregroundStyle(accent)}
+                }.frame(maxWidth:.infinity,maxHeight:.infinity)
+                if showCard {
+                    lyricsCard.frame(width:max(220,geo.size.width*(expandedLyrics ? 0.60:0.46)))
+                }
+            }.padding(compact ? 8:18)
+        }.background(RadialGradient(colors:[accent.opacity(0.18),dark],center:.topLeading,startRadius:0,endRadius:650))
     }
 
     private func mediaTile(_ item:MediaEntry)->some View {
@@ -930,12 +1002,11 @@ struct PlayerView: View {
                         dark
                         if let photo=state.photo { Image(nsImage:photo).resizable().scaledToFit().padding(12) }
                         else if state.current?.kind == .music {
-                            musicPanel
+                            playingPanel(video:false)
                         }
                         else if state.current?.kind == .photos { Text(I18n.text("Unable to open this photo")).foregroundStyle(.secondary) }
-                        else if state.current != nil { NativeVideo(state:state)
-                            if let cover=state.cover,!state.playing{VStack{Image(nsImage:cover).resizable().scaledToFit().frame(maxHeight:180);Text(state.trackTitle).font(.headline)}.padding(12).background(.black.opacity(0.7),in:RoundedRectangle(cornerRadius:12)).allowsHitTesting(false)}
-                        }
+                        else if state.current?.kind == .video {playingPanel(video:true)}
+                        else if state.current != nil {NativeVideo(state:state)}
                         else if section == "home" { homePanel }
                         else {
                             RadialGradient(colors:[accent.opacity(0.12),dark],center:.center,startRadius:20,endRadius:330)
@@ -956,25 +1027,43 @@ struct PlayerView: View {
     }
 
     private var playbackControls: some View {
-                    VStack(spacing:12) {
-                        HStack { Text(time(state.elapsed)).monospacedDigit(); Slider(value:Binding(get:{min(state.elapsed,max(1,state.duration))},set:{state.seek($0)}),in:0...max(1,state.duration)).tint(accent).disabled(state.duration<=0); Text(time(state.duration)).monospacedDigit() }.font(.caption).foregroundStyle(.secondary)
-                        HStack(spacing:12) {
-                            icon("backward.end.fill","Previous",action:state.previous)
-                            Button(action:state.toggle){ Image(systemName:state.playing ? "pause.fill":"play.fill").font(.system(size:21,weight:.semibold)).foregroundStyle(.black).frame(width:48,height:48) .background(accent,in:Circle()).contentShape(Rectangle()) }.buttonStyle(.plain).help(I18n.text("Play / Pause"))
-                            icon("forward.end.fill","Next",action:state.next)
-                            icon("stop.fill","Stop",action:state.stop)
-                            icon("shuffle",state.shuffle ? "Shuffle on":"Shuffle off"){state.shuffle.toggle()}.foregroundStyle(state.shuffle ? accent:Color.secondary)
-                            icon("repeat",state.repeatAll ? "Repeat on":"Repeat off"){state.repeatAll.toggle()}.foregroundStyle(state.repeatAll ? accent:Color.secondary)
-                            Spacer()
-                            if state.current?.kind == .music{icon("text.alignleft","Lyrics"){showLyrics.toggle()}}
-                            if state.current?.kind == .video{icon("captions.bubble","Subtitles"){showSubtitles=true}}
-                            Picker(I18n.text("Speed"),selection:$state.speed){ForEach([Float(0.5),0.75,1,1.25,1.5,2],id:\.self){Text(String(format:"%g×",$0)).tag($0)}}.labelsHidden().frame(width:72)
-                            icon(state.volume==0 ? "speaker.slash":"speaker.wave.2","Mute"){state.volume=state.volume==0 ? 0.8:0}
-                            Slider(value:$state.volume,in:0...1).frame(width:85).tint(accent)
-                            if section != "home" { icon(expandedPlayer ? "rectangle.split.1x2" : "arrow.up.left.and.arrow.down.right",expandedPlayer ? "Show media list":"Expand player"){withAnimation(reduceMotion ? nil : .easeInOut(duration:0.30)){expandedPlayer.toggle()}} }
-                            icon("arrow.up.left.and.arrow.down.right","Fullscreen"){NSApp.keyWindow?.toggleFullScreen(nil)}
-                        }
-                    }.padding(16).background(panel)
+        HStack(spacing:12){
+            HStack(spacing:9){
+                artwork(48)
+                VStack(alignment:.leading,spacing:4){Text(trackName).font(.system(size:12,weight:.semibold)).lineLimit(1);Text(state.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)}
+                if let item=state.current{icon(state.favorites.contains(item.id) ? "heart.fill":"heart","Favorites"){state.toggleFavorite(item)}}
+            }.frame(minWidth:120,idealWidth:180,maxWidth:210,alignment:.leading)
+            VStack(spacing:4){
+                HStack(spacing:5){
+                    icon("shuffle",state.shuffle ? "Shuffle on":"Shuffle off"){state.shuffle.toggle()}.foregroundStyle(state.shuffle ? accent:Color.secondary)
+                    icon("backward.end.fill","Previous",action:state.previous)
+                    Button(action:state.toggle){Image(systemName:state.playing ? "pause.fill":"play.fill").font(.system(size:20,weight:.semibold)).foregroundStyle(.white).frame(width:48,height:48).background(LinearGradient(colors:[accent,accent.opacity(0.55)],startPoint:.top,endPoint:.bottom),in:Circle()).contentShape(Rectangle())}.buttonStyle(.plain).help(I18n.text("Play / Pause"))
+                    icon("forward.end.fill","Next",action:state.next)
+                    icon("repeat",state.repeatAll ? "Repeat on":"Repeat off"){state.repeatAll.toggle()}.foregroundStyle(state.repeatAll ? accent:Color.secondary)
+                }
+                HStack(spacing:6){
+                    Text(time(state.elapsed)).monospacedDigit()
+                    Slider(value:Binding(get:{min(state.elapsed,max(1,state.duration))},set:{state.seek($0)}),in:0...max(1,state.duration)).tint(accent).disabled(!state.canSeek)
+                    Text("-"+time(max(0,state.duration-state.elapsed))).monospacedDigit()
+                }.font(.caption2).foregroundStyle(.secondary)
+            }.frame(maxWidth:.infinity)
+            VStack(spacing:4){
+                HStack(spacing:2){
+                    Menu {
+                        Button(I18n.text("Stop"),action:state.stop)
+                        Button(I18n.text("Lyrics")){showLyrics.toggle()}
+                        Button(I18n.text("Subtitles")){showSubtitles=true}.disabled(state.current?.kind != .video)
+                        Picker(I18n.text("Speed"),selection:$state.speed){ForEach([Float(0.5),0.75,1,1.25,1.5,2],id:\.self){Text(String(format:"%g×",$0)).tag($0)}}
+                        Button(I18n.text("Audio output settings")){if let url=URL(string:"x-apple.systempreferences:com.apple.Sound-Settings.extension"){NSWorkspace.shared.open(url)}}
+                    }label:{Image(systemName:"ellipsis.circle").frame(width:32,height:32)}
+                    if section != "home"{icon(expandedPlayer ? "rectangle.split.1x2":"arrow.up.left.and.arrow.down.right",expandedPlayer ? "Show media list":"Expand player"){withAnimation(reduceMotion ? nil:.easeInOut(duration:0.30)){expandedPlayer.toggle()}}}
+                    icon("arrow.up.left.and.arrow.down.right","Fullscreen"){NSApp.keyWindow?.toggleFullScreen(nil)}
+                }
+                HStack(spacing:3){icon(state.volume==0 ? "speaker.slash":"speaker.wave.2","Mute"){state.volume=state.volume==0 ? 0.8:0};Slider(value:$state.volume,in:0...1).tint(accent)}
+            }.frame(width:128)
+        }.padding(.horizontal,12).padding(.vertical,8)
+            .background(LinearGradient(colors:[panel,accent.opacity(0.10)],startPoint:.topLeading,endPoint:.bottomTrailing),in:RoundedRectangle(cornerRadius:16))
+            .overlay(RoundedRectangle(cornerRadius:16).strokeBorder(accent.opacity(0.22),lineWidth:1).allowsHitTesting(false)).padding(8)
     }
 
     private var metadataSheet: some View {
@@ -1051,7 +1140,9 @@ struct PlayerView: View {
             HStack(spacing: 12) {
                 ZStack { RoundedRectangle(cornerRadius: 12).fill(LinearGradient(colors:[.cyan,accent],startPoint:.topLeading,endPoint:.bottomTrailing)); Image(systemName:"play.fill").font(.title3).foregroundStyle(.white) }.frame(width: 38,height: 38)
                 VStack(alignment:.leading,spacing:3) { Text("Open Media Player").font(.system(size:17,weight:.semibold)); Text(buildLabel).font(.system(size:9,weight:.semibold)).tracking(1.8).foregroundStyle(.secondary) }
-                Spacer()
+                Spacer(minLength:4)
+                HStack{Image(systemName:"magnifyingglass").foregroundStyle(.secondary);TextField(I18n.text("Search library"),text:$query).textFieldStyle(.plain)}.padding(9).background(accent.opacity(0.10),in:RoundedRectangle(cornerRadius:10)).frame(maxWidth:420)
+                Spacer(minLength:4)
                 Picker(I18n.text("Interface language"),selection:$uiLanguage) {
                     ForEach(I18n.catalog.enabled,id:\.self) { code in Text(I18n.catalog.languages[code] ?? code).tag(code) }
                 }.labelsHidden().frame(width:145)
@@ -1067,8 +1158,7 @@ struct PlayerView: View {
                 }
                 GeometryReader { geometry in
                     VStack(spacing:0) {
-                        displayPanel.frame(height:browsing ? max(110,geometry.size.height*0.38) : nil)
-                        playbackControls
+                        displayPanel.frame(height:browsing ? max(130,geometry.size.height*0.52) : nil)
                         if browsing {
                             Divider()
                             mediaListPanel.id(section)
@@ -1077,6 +1167,7 @@ struct PlayerView: View {
                     }.frame(maxWidth:.infinity,maxHeight:.infinity).clipped()
                 }
             }
+            playbackControls
             Divider()
             HStack(spacing:8){Circle().fill(Color.green.opacity(0.8)).frame(width:6,height:6); Text(I18n.message(state.status)).lineLimit(1); Spacer(); Text(state.current?.name ?? I18n.text("VLCKit 3.7.3 · native preview")).lineLimit(1) }.font(.caption).foregroundStyle(.secondary).padding(.horizontal,15).padding(.vertical,9).background(panel)
         }

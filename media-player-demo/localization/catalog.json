@@ -183,7 +183,12 @@
       "Artist": "Artist",
       "Find lyrics": "Find lyrics",
       "Search online using the entered information": "Search online using the entered information",
-      "Show quick playback controls": "Show quick playback controls"
+      "Show quick playback controls": "Show quick playback controls",
+      "Tap lyrics to seek": "Tap lyrics to seek",
+      "Seek to lyric": "Seek to lyric",
+      "Expand lyrics": "Expand lyrics",
+      "Seeking…": "Seeking…",
+      "Audio output settings": "Audio output settings"
     },
     "vi": {
       "Ready to play": "Sẵn sàng phát",
@@ -353,7 +358,12 @@
       "Artist": "Ca sĩ",
       "Find lyrics": "Tìm lời bài hát",
       "Search online using the entered information": "Tìm trực tuyến bằng thông tin đã nhập",
-      "Show quick playback controls": "Hiện ba nút điều khiển nhanh"
+      "Show quick playback controls": "Hiện ba nút điều khiển nhanh",
+      "Tap lyrics to seek": "Chạm dòng lời để tua",
+      "Seek to lyric": "Tua đến dòng lời",
+      "Expand lyrics": "Mở rộng lời bài hát",
+      "Seeking…": "Đang tua…",
+      "Audio output settings": "Cài đặt đầu ra âm thanh"
     },
     "es": {
       "Ready": "Listo",
