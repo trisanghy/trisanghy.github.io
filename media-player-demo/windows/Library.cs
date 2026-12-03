@@ -54,6 +54,54 @@ static class Library {
  }
  public static (string Title,string? Year) TitleYear(Uri u){var s=Regex.Replace(Path.GetFileNameWithoutExtension(u.LocalPath).Replace('.',' ').Replace('_',' '),@"(?i)\b(480p|720p|1080p|2160p|4k|bluray|brrip|web[- ]?dl|webrip|x264|x265|hevc|h264|h265)\b.*$","").Trim();var m=Regex.Match(s,@"\b(19|20)\d{2}\b");return m.Success&&m.Index>0?(s[..m.Index].Trim(' ','(',')','[',']','-'),m.Value):(s,null);}
 }
+static class LyricsLookup {
+ public static string Key(string s)=>Regex.Replace(Library.Normalized(s),@"[^\p{L}\p{N}]+"," ").Trim();
+ public static string Artist(string s)=>Regex.Replace(Key(s),@"\s+idol$","");
+ public static string Clean(string s){
+  s=Regex.Replace(s,@"(?i)\.(mp3|flac|wav|m4a|aac|ogg|opus|wma|alac|ape)$","").Replace('_',' ').Replace('.',' ');
+  s=Regex.Replace(s,@"^\s*\d{1,3}\s*[-._ ]+\s*","");
+  s=Regex.Replace(s,@"(?i)[\(\[][^)\]]*(official|lyrics?|audio|video|mv|hq|hd|kbps|320k|128k)[^)\]]*[\)\]]"," ");
+  s=Regex.Replace(s,@"(?i)\s*(?:[-|]\s*)?\b(official\s*(music\s*video|audio|video|mv)?|lyrics?|lyric\s*video|320\s*kbps|128\s*kbps|high\s*quality|full\s*hd)\b\s*$","");
+  return Regex.Replace(s,@"\s+"," ").Trim(' ','-','_','|');
+ }
+ public static double Similarity(string a,string b){
+  a=new string(a.Take(160).ToArray());b=new string(b.Take(160).ToArray());
+  if(a==b)return a.Length==0?0:1;if(a.Length==0||b.Length==0)return 0;
+  var prev=Enumerable.Range(0,b.Length+1).ToArray();
+  for(int i=0;i<a.Length;i++){var next=new int[b.Length+1];next[0]=i+1;for(int j=0;j<b.Length;j++)next[j+1]=Math.Min(Math.Min(next[j]+1,prev[j+1]+1),prev[j]+(a[i]==b[j]?0:1));prev=next;}
+  return 1-(double)prev[b.Length]/Math.Max(a.Length,b.Length);
+ }
+ public static string[] Titles(string title,string file,string artist){
+  var result=new List<string>();void Add(string v){var c=Clean(v);if(c.Length>0&&!result.Contains(c))result.Add(c);}
+  foreach(var v in new[]{title,file}){Add(v);foreach(var p in v.Split(" - "))if(Artist(p)!=Artist(artist))Add(p);var k=Key(Clean(v));var a=Artist(artist);if(a.Length>0&&k.EndsWith(" "+a,StringComparison.Ordinal))Add(k[..^(a.Length+1)]);if(a.Length>0&&k.StartsWith(a+" ",StringComparison.Ordinal))Add(k[(a.Length+1)..]);}
+  return result.Take(6).ToArray();
+ }
+ public static double Duration(JsonElement r)=>r.TryGetProperty("duration",out var d)&&d.TryGetDouble(out var n)?n:0;
+ public static double? Score(string[] titles,string artist,double duration,JsonElement row){
+  var name=Key(Clean(row.Text("trackName")));var a=Artist(artist);var ars=Similarity(a,Artist(row.Text("artistName")));
+  double ts=titles.Select(t=>{var k=Key(t);var raw=Similarity(k,name);return name.Length>=7&&(" "+k+" ").Contains(" "+name+" ",StringComparison.Ordinal)?Math.Max(raw,.91):raw;}).DefaultIfEmpty(0).Max();
+  var actual=Duration(row);bool known=double.IsFinite(duration)&&duration>0&&actual>0;var diff=known?Math.Abs(actual-duration):0;
+  bool synced=row.Text("syncedLyrics").Length>0,plain=row.Text("plainLyrics").Length>0;
+  if((row.TryGetProperty("instrumental",out var instrumental)&&instrumental.ValueKind==JsonValueKind.True)||(!synced&&!plain))return null;
+  if(ts<(a.Length==0?.99:.82)||(a.Length==0?(!known||diff>4):ars<.78)||known&&diff>Math.Max(12,duration*.08))return null;
+  return ts*60+ars*30+(known?Math.Max(0,10-diff):0)+(synced?.5:0);
+ }
+ public static async Task<JsonElement?> Find(string title,string file,string artist,string album,double duration,CancellationToken token){
+  var titles=Titles(title,file,artist);if(titles.Length==0)return null;
+  if(artist.Length>0){var p=new List<(string,string)>{("track_name",titles[0]),("artist_name",artist)};if(album.Length>0)p.Add(("album_name",album));if(double.IsFinite(duration)&&duration>=1&&duration<=3600)p.Add(("duration",Math.Round(duration).ToString(System.Globalization.CultureInfo.InvariantCulture)));try{using var data=await Providers.Json(Providers.Query("https://lrclib.net/api/get",p.ToArray()),token);if(Score(titles,artist,duration,data.RootElement)!=null)return data.RootElement.Clone();}catch when(!token.IsCancellationRequested){}}
+  var queries=new List<string>();void Add(params (string,string)[] p){var q=Providers.Query("https://lrclib.net/api/search",p);if(!queries.Contains(q))queries.Add(q);}
+  var words=Key(titles[0]).Split(' ',StringSplitOptions.RemoveEmptyEntries);
+  if(artist.Length>0&&words.Length>0&&!token.IsCancellationRequested){
+   var q="recording:("+string.Join(" AND ",words.Select(w=>w+"~1"))+") AND artist:("+Artist(artist)+")";
+   try{using var data=await Providers.Json(Providers.Query("https://musicbrainz.org/ws/2/recording",("query",q),("fmt","json"),("limit","5")),token);foreach(var r in data.RootElement.GetProperty("recordings").EnumerateArray().Take(3)){var t=r.Text("title");if(Similarity(Key(t),Key(titles[0]))<.82)continue;var a=r.TryGetProperty("artist-credit",out var c)?string.Join(" ",c.EnumerateArray().Select(x=>x.Text("name"))):"";if(Similarity(Artist(a),Artist(artist))>=.78)Add(("track_name",t),("artist_name",a));}}catch when(!token.IsCancellationRequested){}
+  }
+  foreach(var t in titles.Take(3)){if(artist.Length>0){Add(("track_name",t),("artist_name",artist));Add(("track_name",Key(t)),("artist_name",Artist(artist)));}Add(("q",t));}
+  if(artist.Length>0)Add(("q",Artist(artist)));
+  JsonElement? best=null;double bestScore=double.NegativeInfinity;
+  foreach(var q in queries.Take(10)){token.ThrowIfCancellationRequested();try{using var data=await Providers.Json(q,token);foreach(var row in data.RootElement.EnumerateArray()){var score=Score(titles,artist,duration,row);if(score is double v&&v>bestScore){bestScore=v;best=row.Clone();}}if(bestScore>=98)return best;}catch when(!token.IsCancellationRequested){}}
+  return best;
+ }
+}
 sealed class Preferences {
  public string UiLanguage{get;set;}="en"; public string Theme{get;set;}="Graphite Purple"; public bool AutoRefresh{get;set;}=true; public Dictionary<string,double> Resume{get;set;}=new(); public List<Entry> History{get;set;}=new(); public bool DefaultPromptShown{get;set;} public List<string>? Folders{get;set;} public HashSet<string> Favorites{get;set;}=new();public bool Online{get;set;} public string Language{get;set;}="vi";
  static string FileName=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"OpenMediaPlayer","settings.json");
