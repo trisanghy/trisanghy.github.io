@@ -9,6 +9,7 @@ import CryptoKit
 import ImageIO
 import ServiceManagement
 import QuartzCore
+import IOKit.pwr_mgt
 
 // Explicitly name SwiftUI's existing property-wrapper type instead of invoking
 // the newer @State macro (its plugin is missing in some standalone CLT SDKs).
@@ -657,7 +658,113 @@ private struct OMPLayoutTestWindow: NSViewRepresentable {
     func updateNSView(_ nsView:ResizeView,context:Context){}
 }
 
+enum OMPSleepAction: String, CaseIterable {
+    case stop, display, shutdown
+}
+final class OMPDisplayAssertion {
+    private var id: IOPMAssertionID = 0
+    var active: Bool { id != 0 }
+    func update(_ enabled: Bool) {
+        if enabled && !active {
+            var token: IOPMAssertionID = 0
+            if IOPMAssertionCreateWithName(kIOPMAssertionTypeNoDisplaySleep as CFString, IOPMAssertionLevel(kIOPMAssertionLevelOn), "Open Media Player visual playback" as CFString, &token) == kIOReturnSuccess { id = token }
+        } else if !enabled && active {
+            if IOPMAssertionRelease(id) == kIOReturnSuccess { id = 0 }
+        }
+    }
+    deinit { if active { IOPMAssertionRelease(id) } }
+}
 final class PlayerState: ObservableObject {
+    private let displayAssertion = OMPDisplayAssertion()
+    @Published private(set) var displayAssertionActive = false
+    @Published private(set) var systemDisplayAssertion: Bool?
+    @Published var keepDisplayAwake = UserDefaults.standard.object(forKey:"media.keepDisplayAwake") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(keepDisplayAwake,forKey:"media.keepDisplayAwake");updateDisplayPower() }
+    }
+    @Published var keepDisplayAwakeForMusic = UserDefaults.standard.bool(forKey:"media.keepDisplayAwakeForMusic") {
+        didSet { UserDefaults.standard.set(keepDisplayAwakeForMusic,forKey:"media.keepDisplayAwakeForMusic");updateDisplayPower() }
+    }
+    @Published private(set) var sleepDeadline: Date?
+    @Published private(set) var sleepRemaining = 0
+    @Published private(set) var sleepAction: OMPSleepAction = .stop
+    @Published private(set) var sleepResult = ""
+    private var sleepTimer: Timer?
+    private var assertionProbeRunning = false
+    private var lastAssertionAttempt = Date.distantPast
+    private func updateDisplayPower(forceRelease: Bool = false) {
+        let kind = current?.kind
+        let visual = !casting && ((kind == .video || kind == .streams) && (playing || player.isPlaying || pendingVideo) && !userPausedPlayback || kind == .photos && slideshowRunning)
+        let music = keepDisplayAwakeForMusic && (kind == .music && (playing || player.isPlaying) && !userPausedPlayback || kind == .photos && photoMusicPlaying)
+        let desired = !forceRelease && keepDisplayAwake && (visual || music) && ProcessInfo.processInfo.environment["CI"] != "true"
+        if desired != displayAssertion.active {
+            if !desired || Date().timeIntervalSince(lastAssertionAttempt) >= 3 {
+                lastAssertionAttempt = Date();displayAssertion.update(desired)
+            }
+        }
+        if displayAssertionActive != displayAssertion.active {displayAssertionActive = displayAssertion.active;systemDisplayAssertion = nil}
+    }
+    func refreshSystemDisplayAssertion() {
+        guard !assertionProbeRunning else{return}
+        assertionProbeRunning = true
+        let pid = ProcessInfo.processInfo.processIdentifier
+        DispatchQueue.global(qos:.utility).async { [weak self] in
+            let process = Process(), pipe = Pipe()
+            process.executableURL = URL(fileURLWithPath:"/usr/bin/pmset")
+            process.arguments = ["-g","assertions"];process.standardOutput = pipe;process.standardError = FileHandle.nullDevice
+            var active: Bool?
+            do {
+                try process.run()
+                let data = pipe.fileHandleForReading.readDataToEndOfFile()
+                process.waitUntilExit()
+                if process.terminationStatus == 0,let output = String(data:data,encoding:.utf8) {
+                    active = output.split(separator:"\n").contains { line in
+                        line.trimmingCharacters(in:.whitespaces).hasPrefix("pid \(pid)(") &&
+                        (line.contains("PreventUserIdleDisplaySleep") || line.contains("NoDisplaySleep"))
+                    }
+                }
+            } catch {}
+            let result = active
+            DispatchQueue.main.async { [weak self] in self?.assertionProbeRunning = false;self?.systemDisplayAssertion = result }
+        }
+    }
+    func startSleepTimer(minutes: Int, action: OMPSleepAction) {
+        guard (1...720).contains(minutes) else{return}
+        cancelSleepTimer()
+        sleepAction = action;sleepResult = "";sleepDeadline = Date().addingTimeInterval(Double(minutes)*60);sleepRemaining = minutes*60
+        let timer = Timer(timeInterval:1,repeats:true){[weak self] _ in self?.tickSleepTimer()}
+        sleepTimer = timer;RunLoop.main.add(timer,forMode:.common)
+    }
+    func cancelSleepTimer() {
+        sleepTimer?.invalidate();sleepTimer = nil;sleepDeadline = nil;sleepRemaining = 0
+    }
+    private func tickSleepTimer() {
+        guard let deadline = sleepDeadline else{return}
+        let seconds = max(0,Int(ceil(deadline.timeIntervalSinceNow)))
+        if sleepRemaining != seconds {sleepRemaining = seconds}
+        guard seconds == 0 else{return}
+        let action = sleepAction
+        cancelSleepTimer()
+        saveProgress();stop();updateDisplayPower(forceRelease:true)
+        sleepResult = "Sleep timer finished"
+        guard action != .stop else{return}
+        let process = Process()
+        switch action {
+        case .stop: return
+        case .display:
+            process.executableURL = URL(fileURLWithPath:"/usr/bin/pmset");process.arguments = ["displaysleepnow"]
+        case .shutdown:
+            process.executableURL = URL(fileURLWithPath:"/usr/bin/osascript")
+            process.arguments = ["-e","tell application \"System Events\" to shut down"]
+        }
+        process.standardOutput = FileHandle.nullDevice;process.standardError = FileHandle.nullDevice
+        process.terminationHandler = { [weak self] task in
+            let ok = task.terminationStatus == 0
+            DispatchQueue.main.async { self?.sleepResult = ok ? "Power request sent" : "Power request failed; playback stopped" }
+        }
+        do {try process.run()} catch {sleepResult = "Power request failed; playback stopped"}
+    }
+    func prepareForTermination() {cancelSleepTimer();updateDisplayPower(forceRelease:true);saveProgress()}
+
     // VLC's VideoToolbox decoder is a distinct module; avcodec-hw=none
     // on an individual media does not by itself exclude that module.
     let player: VLCMediaPlayer = ProcessInfo.processInfo.environment["MEDIA_SMOKE_FILE"] != nil
@@ -1458,9 +1565,9 @@ final class PlayerState: ObservableObject {
         timer=playbackTimer;RunLoop.main.add(playbackTimer,forMode:.common)
         if ProcessInfo.processInfo.environment["CI"] != "true" {systemControls.bind(self);syncSystemControls()}
     }
-    deinit { castScanTimer?.invalidate();castPhotoPlayer.stop();castDiscovery.stop();if let url=castPhotoURL{try? FileManager.default.removeItem(at:url)};endObserver.invalidate();slideshowTimer?.invalidate();warmupTask?.cancel();libraryMetadataTask?.cancel();trackTimer?.invalidate();seekFadeTimer?.invalidate();timer?.invalidate();scanTimer?.invalidate(); enrichmentTask?.cancel(); subtitleTask?.cancel(); player.stop(); frameOutput.detach(player); tempSubtitles.forEach{try? FileManager.default.removeItem(at:$0)} }
+    deinit { sleepTimer?.invalidate();castScanTimer?.invalidate();castPhotoPlayer.stop();castDiscovery.stop();if let url=castPhotoURL{try? FileManager.default.removeItem(at:url)};endObserver.invalidate();slideshowTimer?.invalidate();warmupTask?.cancel();libraryMetadataTask?.cancel();trackTimer?.invalidate();seekFadeTimer?.invalidate();timer?.invalidate();scanTimer?.invalidate(); enrichmentTask?.cancel(); subtitleTask?.cancel(); player.stop(); frameOutput.detach(player); tempSubtitles.forEach{try? FileManager.default.removeItem(at:$0)} }
     private func refresh() {
-        defer { syncSystemControls() }
+        defer { syncSystemControls();updateDisplayPower() }
         guard current != nil else{return}
         if current?.kind == .photos{
             refreshPhotoMusic()
@@ -2335,7 +2442,7 @@ final class PlayerState: ObservableObject {
         if let i=list.firstIndex(where:{$0.id==current.id}),i>0{enqueue([list[i-1]]);transitionTrack(list[i-1])}
         else if repeatMode == .all,let last=list.last{enqueue([last]);transitionTrack(last)}
     }
-    func stop() { disconnectCast(resumeLocal:false);resetEndDetection();stopSlideshow();clearPhotoMusic();cancelTrackTransition();cancelSeekFade();seekTarget=nil;saveProgress();pendingResume=nil;playbackGeneration = UUID(); pendingVideo = false; videoOutputDeadline=nil;videoOutputRetryPosition=nil; enrichmentTask?.cancel();subtitleTask?.cancel();cover=nil;lyrics=[];plainLyrics="";subtitleChoices=[];localSubtitles=[];photo=nil; player.stop(); frameOutput.detach(player); useFrameOutput=false; player.drawable=nativeDrawable; player.media = nil; current = nil; playing = false; elapsed = 0; duration = 0; status = "Ready to play" }
+    func stop() { disconnectCast(resumeLocal:false);resetEndDetection();stopSlideshow();clearPhotoMusic();cancelTrackTransition();cancelSeekFade();seekTarget=nil;saveProgress();pendingResume=nil;playbackGeneration = UUID(); pendingVideo = false; videoOutputDeadline=nil;videoOutputRetryPosition=nil; enrichmentTask?.cancel();subtitleTask?.cancel();cover=nil;lyrics=[];plainLyrics="";subtitleChoices=[];localSubtitles=[];photo=nil; player.stop(); frameOutput.detach(player); useFrameOutput=false; player.drawable=nativeDrawable; player.media = nil; current = nil; playing = false; elapsed = 0; duration = 0; status = "Ready to play";updateDisplayPower(forceRelease:true) }
 }
 
 final class PlayerSystemControls: NSObject {
@@ -3193,6 +3300,71 @@ struct PlayerView: View {
                 .transaction{tx in tx.animation=nil;tx.disablesAnimations=true}
             }
     }
+    @OMPState private var showSleepTimer = false
+    @OMPState private var sleepMinutes = 30
+    @OMPState private var selectedSleepAction: OMPSleepAction = .stop
+    private func sleepLabel(_ en:String,_ vi:String)->String{uiLanguage == "vi" ? vi:I18n.text(en)}
+    private func sleepActionLabel(_ action:OMPSleepAction)->String {
+        switch action {
+        case .stop:return sleepLabel("Stop playback","Dừng phát")
+        case .display:return sleepLabel("Turn off display","Tắt màn hình")
+        case .shutdown:return sleepLabel("Shut down Mac","Tắt máy Mac")
+        }
+    }
+    private func sleepTimerButton(location:Int=0)->some View {
+        let active = state.sleepDeadline != nil
+        let remaining = state.sleepRemaining
+        return Button {
+            if location == 1 {wakeFullscreen()} else if location == 2 {wakePhotoControls()}
+            if !active {selectedSleepAction = .stop}
+            showSleepTimer.toggle()
+            if showSleepTimer {state.refreshSystemDisplayAssertion()}
+        } label: {
+            ZStack(alignment:.topTrailing){
+                transportSymbol("timer")
+                if active {Circle().fill(accent).frame(width:6,height:6).offset(x:-3,y:3)}
+            }.foregroundStyle(active ? accent:Color.primary)
+        }.buttonStyle(OMPPressFadeStyle())
+            .help(active ? sleepLabel("Sleep timer","Hẹn giờ tắt")+" · "+time(Double(remaining)):sleepLabel("Sleep timer","Hẹn giờ tắt"))
+            .accessibilityLabel(sleepLabel("Sleep timer","Hẹn giờ tắt"))
+            .popover(isPresented:Binding(get:{showSleepTimer && (location == 1 ? videoFullscreen:location == 2 ? photoFullscreen:!contentFullscreen)},set:{if !$0{showSleepTimer=false}}),arrowEdge:.bottom){
+                VStack(alignment:.leading,spacing:12){
+                    HStack{Label(sleepLabel("Sleep timer","Hẹn giờ tắt"),systemImage:"timer").font(.headline);Spacer()}
+                    if state.sleepDeadline != nil {
+                        Text(time(Double(state.sleepRemaining))).font(.system(size:30,weight:.semibold,design:.monospaced)).foregroundStyle(accent)
+                        Text(sleepActionLabel(state.sleepAction)).font(.caption)
+                        Button(sleepLabel("Cancel timer","Hủy hẹn giờ")){state.cancelSleepTimer()}
+                    }else{
+                        HStack(spacing:5){ForEach([15,30,60,90],id:\.self){minutes in
+                            Button("\(minutes)m"){sleepMinutes=minutes}.buttonStyle(.bordered).tint(sleepMinutes == minutes ? accent:Color.secondary)
+                        }}
+                        Stepper(value:$sleepMinutes,in:1...720){Text("\(sleepMinutes) "+sleepLabel("minutes","phút"))}
+                        Picker(sleepLabel("When time ends","Khi hết giờ"),selection:$selectedSleepAction){
+                            ForEach(OMPSleepAction.allCases,id:\.self){action in Text(sleepActionLabel(action)).tag(action)}
+                        }.pickerStyle(.radioGroup)
+                        if selectedSleepAction == .shutdown {
+                            Text(sleepLabel("macOS may ask for permission or require saving open documents.","macOS có thể yêu cầu cấp quyền hoặc lưu tài liệu đang mở.")).font(.caption).foregroundStyle(.secondary)
+                        }
+                        Button(selectedSleepAction == .shutdown ? sleepLabel("Schedule shutdown","Hẹn giờ tắt máy"):sleepLabel("Start timer","Bắt đầu hẹn giờ")){
+                            state.startSleepTimer(minutes:sleepMinutes,action:selectedSleepAction)
+                        }.buttonStyle(.borderedProminent).tint(accent)
+                    }
+                    Divider()
+                    Toggle(sleepLabel("Keep display awake while playing","Giữ màn hình sáng khi phát"),isOn:$state.keepDisplayAwake)
+                    Toggle(sleepLabel("Also while playing music","Kể cả khi nghe nhạc"),isOn:$state.keepDisplayAwakeForMusic).disabled(!state.keepDisplayAwake)
+                    HStack(spacing:6){
+                        Circle().fill(state.displayAssertionActive || state.systemDisplayAssertion == true ? Color.green:Color.secondary).frame(width:8,height:8)
+                        Text(state.displayAssertionActive || state.systemDisplayAssertion == true ? sleepLabel("App is keeping display awake","Ứng dụng đang giữ màn hình sáng"):state.systemDisplayAssertion == nil ? sleepLabel("Checking display status","Đang kiểm tra màn hình"):sleepLabel("App is not keeping display awake","Ứng dụng không giữ màn hình sáng")).font(.caption)
+                        Spacer()
+                        Button{state.refreshSystemDisplayAssertion()}label:{Image(systemName:"arrow.clockwise")}.buttonStyle(.borderless)
+                    }
+                    if !state.sleepResult.isEmpty {
+                        Text(state.sleepResult == "Sleep timer finished" ? sleepLabel("Sleep timer finished","Đã hết giờ") : state.sleepResult == "Power request sent" ? sleepLabel("Power request sent","Đã gửi yêu cầu nguồn") : sleepLabel("Power request failed; playback stopped","Không thực hiện được yêu cầu nguồn; đã dừng phát")).font(.caption).foregroundStyle(.secondary)
+                    }
+                }.padding(14).frame(width:310)
+                .onAppear{state.refreshSystemDisplayAssertion()}
+            }
+    }
     @OMPState private var showTransportCC=false
     @OMPState private var showTransportOptions=false
     private func transportPopoverRow(_ label:String,action:@escaping()->Void)->some View{
@@ -3373,6 +3545,7 @@ struct PlayerView: View {
                 transportIcon(state.volume==0 ? "speaker.slash":"speaker.wave.2","Mute"){state.volume=state.volume==0 ? 0.8:0}
                 Slider(value:$state.volume,in:0...1).frame(width:90).tint(accent)
                 castButton(fullscreen:true)
+                sleepTimerButton(location:1)
                 videoSizingMenu(fullscreen:true)
                 if state.current?.kind == .video{subtitleCCMenu(fullscreen:true)}
                 transportIcon("arrow.down.right.and.arrow.up.left","Exit video fullscreen",action:leaveVideoFullscreen)
@@ -3409,12 +3582,12 @@ struct PlayerView: View {
     private func maybeAutoPiP(){
         guard autoPiP,isVideo,state.playing,!state.casting,!pipActive,!contentFullscreen,Date().timeIntervalSince(pipClosedAt)>1.5,
               let window=playerHostWindow,window.attachedSheet==nil,NSApp.modalWindow==nil,
-              !showCastPicker,!showTransportCC,!showTransportOptions,!showVideoSizing,!showMetadata,!showSubtitles,!showURL,!showFolders,!showStreamSources,!showSavedFilePicker,!showListEditor else{return}
+              !showSleepTimer,!showCastPicker,!showTransportCC,!showTransportOptions,!showVideoSizing,!showMetadata,!showSubtitles,!showURL,!showFolders,!showStreamSources,!showSavedFilePicker,!showListEditor else{return}
         // A menu or sheet can temporarily resign key without switching apps.
         DispatchQueue.main.asyncAfter(deadline:.now()+0.25){
             guard autoPiP,isVideo,state.playing,!state.casting,!pipActive,!contentFullscreen,Date().timeIntervalSince(pipClosedAt)>1.5,
                   window.attachedSheet==nil,NSApp.modalWindow==nil,
-                  !showCastPicker,!showTransportCC,!showTransportOptions,!showVideoSizing,!showMetadata,!showSubtitles,!showURL,!showFolders,!showStreamSources,!showSavedFilePicker,!showListEditor,
+                  !showSleepTimer,!showCastPicker,!showTransportCC,!showTransportOptions,!showVideoSizing,!showMetadata,!showSubtitles,!showURL,!showFolders,!showStreamSources,!showSavedFilePicker,!showListEditor,
                   !NSApp.isActive || (!window.isKeyWindow && NSApp.keyWindow != nil && NSApp.keyWindow?.sheetParent==nil) else{return}
             enterPiP(automatic:true)
         }
@@ -3727,7 +3900,7 @@ struct PlayerView: View {
         }
     }
     private var viewportModalOpen:Bool{
-        showCastPicker || showVideoSizing || showTransportCC || showTransportOptions || showSlideshow || showPhotoMusicPicker || showSavedFilePicker || showMetadata || showSubtitles || showFolders || showURL || showStreamSources || showListEditor
+        showSleepTimer || showCastPicker || showVideoSizing || showTransportCC || showTransportOptions || showSlideshow || showPhotoMusicPicker || showSavedFilePicker || showMetadata || showSubtitles || showFolders || showURL || showStreamSources || showListEditor
     }
     private func resetMediaViewport(){rotationSession.reset();mediaViewport=OMPViewportTransform()}
     private func handleViewportGesture(_ event:NSEvent,size:CGSize,anchor:CGPoint,photo:Bool)->Bool{
@@ -3812,7 +3985,7 @@ struct PlayerView: View {
             while !Task.isCancelled{
                 let point=NSEvent.mouseLocation
                 if point != fullscreenIdle.mouse{fullscreenIdle.mouse=point;wakeFullscreen()}
-                if fullscreenHover || showSubtitles || showVideoSizing || showTransportCC || showCastPicker{wakeFullscreen()}
+                if fullscreenHover || showSubtitles || showVideoSizing || showTransportCC || showCastPicker || showSleepTimer{wakeFullscreen()}
                 else if fullscreenControls && ProcessInfo.processInfo.systemUptime-fullscreenIdle.last>=2.5{
                     fullscreenControls=false
                     if videoFullscreenWindow?.isKeyWindow == true{NSCursor.setHiddenUntilMouseMoves(true)}
@@ -4187,6 +4360,7 @@ struct PlayerView: View {
             if !mediaViewport.isDefault{transportIcon("arrow.counterclockwise","Reset view",action:resetMediaViewport)}
             photoMusicMenu
             castButton(photos:true)
+            sleepTimerButton(location:2)
             Slider(value:$state.volume,in:0...1).frame(width:85).tint(accent)
             transportIcon("arrow.down.right.and.arrow.up.left","Exit fullscreen",action:leavePhotoFullscreen)
         }.foregroundStyle(.white)
@@ -4210,7 +4384,7 @@ struct PlayerView: View {
             while !Task.isCancelled{
                 let point=NSEvent.mouseLocation
                 if point != photoControlsIdle.mouse{photoControlsIdle.mouse=point;wakePhotoControls()}
-                if photoControlsHover || showSlideshow || showPhotoMusicPicker || showCastPicker{wakePhotoControls()}
+                if photoControlsHover || showSlideshow || showPhotoMusicPicker || showCastPicker || showSleepTimer{wakePhotoControls()}
                 else if photoControlsVisible && !LibraryTools.photoControlsVisible(now:ProcessInfo.processInfo.systemUptime,lastActivity:photoControlsIdle.last,hovering:false,dialogOpen:false){
                     photoControlsVisible=false;photoControlsHover=false
                     if photoFullscreenWindow?.isKeyWindow == true{NSCursor.setHiddenUntilMouseMoves(true)}
@@ -4554,8 +4728,8 @@ struct PlayerView: View {
             if event.keyCode==53{showIPTVFolders=false;return true}
             return false
         }
-        if showVideoSizing || showTransportCC || showTransportOptions{
-            if event.keyCode==53{showVideoSizing=false;showTransportCC=false;showTransportOptions=false;return true}
+        if showSleepTimer || showVideoSizing || showTransportCC || showTransportOptions{
+            if event.keyCode==53{showSleepTimer=false;showVideoSizing=false;showTransportCC=false;showTransportOptions=false;return true}
             return false
         }
         if showSavedFilePicker{
@@ -5295,6 +5469,7 @@ struct PlayerView: View {
                         transportIcon(pipActive ? "pip.exit":"pip.enter","Picture in picture",action:togglePiP).foregroundStyle(pipActive ? accent:Color.primary)
                     }
                     if state.current != nil{castButton()}
+                    sleepTimerButton()
                     transportIcon("ellipsis.circle","Options"){showTransportOptions.toggle()}
                         .popover(isPresented:$showTransportOptions,arrowEdge:.bottom){
                             VStack(alignment:.leading,spacing:5){
@@ -5330,7 +5505,7 @@ struct PlayerView: View {
                     transportIcon("arrow.up.left.and.arrow.down.right",isVideo ? "Video fullscreen":"Fullscreen"){if isVideo{toggleVideoFullscreen()}else if state.current?.kind == .photos{togglePhotoFullscreen()}else{NSApp.keyWindow?.toggleFullScreen(nil)}}
                 }
                 HStack(spacing:3){transportIcon(state.volume==0 ? "speaker.slash":"speaker.wave.2","Mute"){state.volume=state.volume==0 ? 0.8:0};Slider(value:$state.volume,in:0...1).tint(accent)}
-            }.frame(width:state.current?.kind == .photos ? 241:(isVideo ? 262:148))
+            }.frame(width:state.current?.kind == .photos ? 267:(isVideo ? 288:174))
         }.padding(.horizontal,12).padding(.vertical,8).ompLayoutProbe("transportContent")
             .background(panel.opacity(0.87),in:RoundedRectangle(cornerRadius:14))
             .overlay(RoundedRectangle(cornerRadius:14).strokeBorder(Color.primary.opacity(0.075),lineWidth:1).allowsHitTesting(false)).padding(8)
@@ -5895,7 +6070,7 @@ struct PlayerView: View {
 @main struct OpenMediaPlayerApp: App {
     @StateObject private var player = PlayerState()
     var body: some Scene {
-        WindowGroup(I18n.text("Open Media Player · Preview")) { PlayerView(state:player).onReceive(NotificationCenter.default.publisher(for:NSApplication.willTerminateNotification)){_ in player.saveProgress()}.onOpenURL { url in if url.isFileURL { player.add([url]) } }.task {
+        WindowGroup(I18n.text("Open Media Player · Preview")) { PlayerView(state:player).onReceive(NotificationCenter.default.publisher(for:NSApplication.willTerminateNotification)){_ in player.prepareForTermination()}.onOpenURL { url in if url.isFileURL { player.add([url]) } }.task {
             if ProcessInfo.processInfo.environment["CI"] == "true",let folder=ProcessInfo.processInfo.environment["OMP_LIBRARY_FIXTURE"]{
                 player.library=LibraryTools.scan([URL(fileURLWithPath:folder,isDirectory:true)])
             }
