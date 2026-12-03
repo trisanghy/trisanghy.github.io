@@ -662,12 +662,15 @@ enum OMPSleepAction: String, CaseIterable {
     case stop, display, shutdown
 }
 final class OMPDisplayAssertion {
+    private let type: CFString
+    private let name: CFString
+    init(type: CFString = kIOPMAssertionTypeNoDisplaySleep as CFString, name: CFString = "Open Media Player visual playback" as CFString) {self.type=type;self.name=name}
     private var id: IOPMAssertionID = 0
     var active: Bool { id != 0 }
     func update(_ enabled: Bool) {
         if enabled && !active {
             var token: IOPMAssertionID = 0
-            if IOPMAssertionCreateWithName(kIOPMAssertionTypeNoDisplaySleep as CFString, IOPMAssertionLevel(kIOPMAssertionLevelOn), "Open Media Player visual playback" as CFString, &token) == kIOReturnSuccess { id = token }
+            if IOPMAssertionCreateWithName(type, IOPMAssertionLevel(kIOPMAssertionLevelOn), name, &token) == kIOReturnSuccess { id = token }
         } else if !enabled && active {
             if IOPMAssertionRelease(id) == kIOReturnSuccess { id = 0 }
         }
@@ -676,6 +679,8 @@ final class OMPDisplayAssertion {
 }
 final class PlayerState: ObservableObject {
     private let displayAssertion = OMPDisplayAssertion()
+    // A timer must run even when the display is allowed to sleep. Never prevent explicit sleep.
+    private let sleepTimerAssertion = OMPDisplayAssertion(type:kIOPMAssertionTypePreventUserIdleSystemSleep as CFString,name:"Open Media Player sleep timer" as CFString)
     @Published private(set) var displayAssertionActive = false
     @Published private(set) var systemDisplayAssertion: Bool?
     @Published var keepDisplayAwake = UserDefaults.standard.object(forKey:"media.keepDisplayAwake") as? Bool ?? true {
@@ -701,7 +706,7 @@ final class PlayerState: ObservableObject {
                 lastAssertionAttempt = Date();displayAssertion.update(desired)
             }
         }
-        if displayAssertionActive != displayAssertion.active {displayAssertionActive = displayAssertion.active;systemDisplayAssertion = nil}
+        if displayAssertionActive != displayAssertion.active {displayAssertionActive = displayAssertion.active;systemDisplayAssertion = nil;refreshSystemDisplayAssertion()}
     }
     func refreshSystemDisplayAssertion() {
         guard !assertionProbeRunning else{return}
@@ -731,11 +736,12 @@ final class PlayerState: ObservableObject {
         guard (1...720).contains(minutes) else{return}
         cancelSleepTimer()
         sleepAction = action;sleepResult = "";sleepDeadline = Date().addingTimeInterval(Double(minutes)*60);sleepRemaining = minutes*60
+        if ProcessInfo.processInfo.environment["CI"] != "true" {sleepTimerAssertion.update(true)}
         let timer = Timer(timeInterval:1,repeats:true){[weak self] _ in self?.tickSleepTimer()}
         sleepTimer = timer;RunLoop.main.add(timer,forMode:.common)
     }
     func cancelSleepTimer() {
-        sleepTimer?.invalidate();sleepTimer = nil;sleepDeadline = nil;sleepRemaining = 0
+        sleepTimer?.invalidate();sleepTimer = nil;sleepDeadline = nil;sleepRemaining = 0;sleepTimerAssertion.update(false)
     }
     private func tickSleepTimer() {
         guard let deadline = sleepDeadline else{return}
@@ -3363,6 +3369,9 @@ struct PlayerView: View {
                     }
                 }.padding(14).frame(width:310)
                 .onAppear{state.refreshSystemDisplayAssertion()}
+                .onChange(of:state.playing){_ in state.refreshSystemDisplayAssertion()}
+                .onChange(of:state.slideshowRunning){_ in state.refreshSystemDisplayAssertion()}
+                .onChange(of:state.keepDisplayAwake){_ in state.refreshSystemDisplayAssertion()}
             }
     }
     @OMPState private var showTransportCC=false
