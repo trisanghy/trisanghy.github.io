@@ -5,6 +5,9 @@ import Foundation
     try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
     defer{try? FileManager.default.removeItem(at:root)}
     for name in ["a.mkv","b.mp3","c.jpg","channels.m3u","ignore.txt"]{try Data().write(to:root.appendingPathComponent(name))}
+    let external=OMPExternalOpen.files([root.appendingPathComponent("b.mp3"),root.appendingPathComponent("c.jpg"),root.appendingPathComponent("b.mp3"),root.appendingPathComponent("ignore.txt"),root.appendingPathComponent("missing.mkv"),root,URL(string:"https://example.com/a.mp4")!])
+    precondition(external.map(\.lastPathComponent)==["b.mp3","c.jpg"])
+    precondition(OMPExternalOpen.files([root.appendingPathComponent("channels.m3u")]).count==1)
     let scanned=LibraryTools.scan([root,root])
     precondition(scanned.count==4)
     precondition(Set(scanned.map{$0.kind.rawValue})==Set(["video","music","photos","playlists"]))
