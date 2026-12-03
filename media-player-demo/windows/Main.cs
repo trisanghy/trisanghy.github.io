@@ -416,6 +416,64 @@ sealed class MainWindow:Window {
   var cast=IconButton("cast","Cast / AirPlay",ShowCastDevices);castControl=cast;row.Children.Add(cast);var timer=IconButton("timer","Sleep timer",ShowSleepTimer);sleepButtons.Add(timer);row.Children.Add(timer);row.Children.Add(more);var full=IconButton("full","Fullscreen",FullScreen);row.Children.Add(full);var browse=IconButton("rectangle","Show media list",()=>{if(section=="Home")ChangeSection("Now playing");else{expandedPlayer=!expandedPlayer;ResizeBrowser(true);}});browseControl=browse;row.Children.Insert(row.Children.Count-1,browse);fullControl=full;right.Children.Add(row);var vr=new DockPanel();var mute=IconButton("volume","Mute",()=>volume.Value=volume.Value==0?80:0);DockPanel.SetDock(mute,Dock.Left);vr.Children.Add(mute);volume.Width=Double.NaN;volume.Margin=new Thickness(4);StyleMacSlider(volume);muteControl=mute;volume.ValueChanged+=(_,_)=>ApplyVolume();vr.Children.Add(volume);right.Children.Add(vr);return container;
  }
 
+ // Windows equivalents of macOS display assertions and the player sleep timer.
+ [DllImport("kernel32.dll")]static extern uint SetThreadExecutionState(uint flags);
+ [DllImport("user32.dll",SetLastError=true)]static extern IntPtr SendMessageTimeout(IntPtr hwnd,uint msg,UIntPtr wParam,IntPtr lParam,uint flags,uint timeout,out UIntPtr result);
+ const uint PowerContinuous=0x80000000,PowerSystem=1,PowerDisplay=2;
+ uint requestedPower;
+ bool powerRequestActive;
+ DateTime? sleepDeadline;
+ string sleepAction="stop";
+ readonly List<Button> sleepButtons=new();
+ void ReleasePowerRequest(){SetThreadExecutionState(PowerContinuous);requestedPower=0;powerRequestActive=false;}
+ void UpdateSleepAndPower(){
+  bool playingVideo=currentMode=="video"&&player.IsPlaying;
+  bool playingPhoto=currentMode=="photo"&&slideshowTimer.IsEnabled;
+  bool playingMusic=currentMode=="music"&&player.IsPlaying||currentMode=="photo"&&backgroundPlayer?.IsPlaying==true;
+  bool display=prefs.KeepDisplayAwake&&(playingVideo||playingPhoto||prefs.KeepDisplayAwakeForMusic&&playingMusic);
+  uint flags=(display?PowerDisplay:0u)|(sleepDeadline!=null?PowerSystem:0u);
+  if(flags!=requestedPower){var result=SetThreadExecutionState(PowerContinuous|flags);if(result!=0){requestedPower=flags;powerRequestActive=display;}}
+  if(sleepDeadline is DateTime deadline&&DateTime.UtcNow>=deadline){
+   string action=sleepAction;sleepDeadline=null;Stop();ReleasePowerRequest();
+   if(action=="display")try{SendMessageTimeout(new IntPtr(0xffff),0x0112,new UIntPtr(0xF170),new IntPtr(2),2,1000,out _);}catch(Exception ex){status.Text=ex.Message;}
+   if(action=="shutdown")try{Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"shutdown.exe"),"/s /t 0"){UseShellExecute=false,CreateNoWindow=true});}catch(Exception ex){status.Text=ex.Message;}
+  }
+  foreach(var button in sleepButtons){
+   bool active=sleepDeadline!=null;
+   if(!Equals(button.Tag,active)){button.Tag=active;button.Content=Glyph("timer",active?accent:ink);}
+   button.ToolTip=I18n.T("Sleep timer")+(sleepDeadline is DateTime end?" · "+Time((long)Math.Max(0,(end-DateTime.UtcNow).TotalMilliseconds)):"");
+  }
+ }
+ void ShowSleepTimer(){
+  var content=new StackPanel{Width=300};
+  if(sleepDeadline is DateTime deadline){
+   var countdown=new TextBlock{FontSize=30,Foreground=accent,FontWeight=FontWeights.SemiBold,Margin=new Thickness(0,0,0,8)};
+   content.Children.Add(countdown);
+   content.Children.Add(new TextBlock{Text=I18n.T(sleepAction=="display"?"Turn off display":sleepAction=="shutdown"?"Shut down Windows":"Stop playback")});
+   content.Children.Add(B("Cancel timer",()=>{sleepDeadline=null;UpdateSleepAndPower();if(Window.GetWindow(content) is Window w)w.Close();}));
+   var timer=new DispatcherTimer{Interval=TimeSpan.FromSeconds(1)};
+   void Tick(){countdown.Text=Time((long)Math.Max(0,(deadline-DateTime.UtcNow).TotalMilliseconds));}
+   timer.Tick+=(_,_)=>Tick();Tick();timer.Start();try{Dialog("Sleep timer",content);}finally{timer.Stop();}return;
+  }
+  var duration=new TextBox{Text="30",Width=80,Margin=new Thickness(4),HorizontalAlignment=HorizontalAlignment.Left,Foreground=ink,Background=panel};
+  var presets=new WrapPanel();foreach(int value in new[]{15,30,60,90}){int minutes=value;presets.Children.Add(B(value+"m",()=>duration.Text=minutes.ToString()));}
+  content.Children.Add(presets);content.Children.Add(new TextBlock{Text=I18n.T("minutes")+" (1–720)"});content.Children.Add(duration);
+  content.Children.Add(new TextBlock{Text=I18n.T("When time ends"),Margin=new Thickness(0,8,0,4)});
+  var stop=new RadioButton{Content=I18n.T("Stop playback"),IsChecked=true,Foreground=ink,Margin=new Thickness(4)};
+  var display=new RadioButton{Content=I18n.T("Turn off display"),Foreground=ink,Margin=new Thickness(4)};
+  var shutdown=new RadioButton{Content=I18n.T("Shut down Windows"),Foreground=ink,Margin=new Thickness(4)};
+  content.Children.Add(stop);content.Children.Add(display);content.Children.Add(shutdown);content.Children.Add(new Separator{Margin=new Thickness(0,10,0,10)});
+  var keep=new CheckBox{Content=I18n.T("Keep display awake while playing"),Foreground=ink,IsChecked=prefs.KeepDisplayAwake,Margin=new Thickness(4)};
+  var music=new CheckBox{Content=I18n.T("Also while playing music"),Foreground=ink,IsChecked=prefs.KeepDisplayAwakeForMusic,IsEnabled=prefs.KeepDisplayAwake,Margin=new Thickness(4)};
+  keep.Checked+=(_,_)=>music.IsEnabled=true;keep.Unchecked+=(_,_)=>music.IsEnabled=false;content.Children.Add(keep);content.Children.Add(music);
+  content.Children.Add(new TextBlock{Text=I18n.T(powerRequestActive?"Player is keeping display awake":"Player is not keeping display awake"),Foreground=mutedInk,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(4)});
+  if(!Dialog("Sleep timer",content))return;
+  prefs.KeepDisplayAwake=keep.IsChecked==true;prefs.KeepDisplayAwakeForMusic=music.IsChecked==true;prefs.Save();
+  if(!int.TryParse(duration.Text,out int minutesValue)||minutesValue<1||minutesValue>720){MessageBox.Show(this,I18n.T("Enter a number from 1 to 720"));return;}
+  if(shutdown.IsChecked==true&&MessageBox.Show(this,I18n.T("Shut down Windows when the timer ends? Save open documents first."),I18n.T("Schedule shutdown"),MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
+  sleepAction=shutdown.IsChecked==true?"shutdown":display.IsChecked==true?"display":"stop";
+  sleepDeadline=DateTime.UtcNow.AddMinutes(minutesValue);UpdateSleepAndPower();
+ }
  TextBlock? elapsedClock;
  Button? castControl,browseControl,fullControl,muteControl,favoriteControl;
  void UpdateTransportGlyphs(){
