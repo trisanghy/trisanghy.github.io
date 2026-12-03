@@ -1,6 +1,42 @@
 [
   {
     "kind": "build",
+    "version": "CI 47048961713",
+    "date": "2026-12-03T06:21:38.305467+00:00",
+    "sha": "fd1d078549460203e65a138f60bb65232a5defdb",
+    "title": "Build native và bằng chứng giao diện",
+    "status": "Build success · công bố skipped",
+    "changes": [
+      "Bản ghi bất biến theo workflow run và attempt."
+    ],
+    "tests": [
+      "Native job: success; bước công bố: skipped."
+    ],
+    "gaps": [
+      "Ảnh cửa sổ chính không thay thế QA từng chức năng hoặc kiểm thử trên máy người dùng."
+    ],
+    "images": [
+      {
+        "path": "screenshots/47048961713-1/home-real.png",
+        "sha256": "72350e534385d834c8ca27532c9377c9fb7c799ee7e98b13c6b0ca75bea3b35c",
+        "caption": "Cửa sổ chính · WindowServer · macOS Apple Silicon CI · fd1d07854946 · 2026-12-03T06:21:14Z"
+      },
+      {
+        "path": "screenshots/47048961713-1/settings-real.png",
+        "sha256": "939ab7f8655267a4df365bf5d63531e109292655550232454a93c470dadfa6f2",
+        "caption": "Cài đặt · WKWebView snapshot · macOS Apple Silicon CI · fd1d07854946"
+      }
+    ],
+    "imageNote": "Đã chụp giao diện thật đúng revision bằng WindowServer; chưa kiểm chứng từng chức năng.",
+    "ci": "https://github.com/trisanghy/open-iptv-pro/actions/runs/47048961713",
+    "dmg": "https://raw.githubusercontent.com/trisanghy/open-iptv-pro/experiment/swift-native-macos/docs/swift-changelog/artifacts/47048961713-1/OpenIPTVPro-SwiftLab-mac-arm64.dmg",
+    "dmgSha256": "66e069046d7f7c1f9d2cafa3dda2acf6946495b37dc6a84b409d153323c43466",
+    "checksum": "https://raw.githubusercontent.com/trisanghy/open-iptv-pro/experiment/swift-native-macos/docs/swift-changelog/artifacts/47048961713-1/SHA256SUMS-SWIFT.txt",
+    "qa": "https://raw.githubusercontent.com/trisanghy/open-iptv-pro/experiment/swift-native-macos/docs/swift-changelog/artifacts/47048961713-1/QA20-ROUNDS.tsv",
+    "complete": true
+  },
+  {
+    "kind": "build",
     "version": "CI 46919692584",
     "date": "2026-12-02T16:06:14.034413+00:00",
     "sha": "b99954cac97b65af15b726c03035867f91289f9d",
