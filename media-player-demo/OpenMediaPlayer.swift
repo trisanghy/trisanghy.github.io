@@ -1524,7 +1524,22 @@ private struct OMPPressFadeStyle: ButtonStyle {
     }
 }
 // Equatable boundary prevents playback-clock updates from re-laying out lyrics.
+private struct OMPLyricTypography:Equatable {
+    var size:Double=16
+    var spacing:Double=9
+    var bold=false
+    var centered=false
+    var family="system"
+    var font:Font{
+        let design:Font.Design
+        switch family{case "serif":design = .serif;case "rounded":design = .rounded;case "mono":design = .monospaced;default:design = .default}
+        return .system(size:CGFloat(size),weight:bold ? .bold:.medium,design:design)
+    }
+    var alignment:Alignment{centered ? .center:.leading}
+    var textAlignment:TextAlignment{centered ? .center:.leading}
+}
 private struct OMPTimedLyricsView: View, Equatable {
+    let typography:OMPLyricTypography
     let songID:String
     let lines:[TimedLyric]
     let active:Int?
@@ -1536,7 +1551,7 @@ private struct OMPTimedLyricsView: View, Equatable {
     private var reduceMotion:Bool{systemReduceMotion || !effectsEnabled}
     @OMPState private var hover:Int?
     static func ==(lhs:Self,rhs:Self)->Bool {
-        lhs.songID==rhs.songID && lhs.lines==rhs.lines && lhs.active==rhs.active && lhs.canSeek==rhs.canSeek && lhs.accent==rhs.accent
+        lhs.songID==rhs.songID && lhs.lines==rhs.lines && lhs.active==rhs.active && lhs.canSeek==rhs.canSeek && lhs.accent==rhs.accent && lhs.typography==rhs.typography
     }
     var body:some View {
         GeometryReader{geo in
@@ -1549,10 +1564,12 @@ private struct OMPTimedLyricsView: View, Equatable {
                             let selected=active==i
                             Button{seek(i)}label:{
                                 Text(lines[i].text)
-                                    .font(.system(size:16,weight:.medium))
+                                    .font(typography.font)
+                                    .multilineTextAlignment(typography.textAlignment)
+                                    .lineSpacing(CGFloat(typography.spacing))
                                     .fixedSize(horizontal:false,vertical:true)
-                                    .padding(.horizontal,10).padding(.vertical,11)
-                                    .frame(maxWidth:.infinity,alignment:.leading)
+                                    .padding(.horizontal,10).padding(.vertical,CGFloat(5+typography.spacing*2/3))
+                                    .frame(maxWidth:.infinity,alignment:typography.alignment)
                                     .foregroundStyle(selected ? Color.primary:Color.secondary)
                                     .background(selected ? accent.opacity(0.27):(hover==i ? accent.opacity(0.11):Color.clear),in:RoundedRectangle(cornerRadius:10))
                                     .overlay(RoundedRectangle(cornerRadius:10).strokeBorder(selected ? accent.opacity(0.7):Color.clear,lineWidth:1).allowsHitTesting(false))
@@ -1569,6 +1586,7 @@ private struct OMPTimedLyricsView: View, Equatable {
                     var tx=Transaction(animation:nil);tx.disablesAnimations=true
                     withTransaction(tx){if let active{proxy.scrollTo(active,anchor:.center)}else if !lines.isEmpty{proxy.scrollTo(0,anchor:.top)}}
                 }
+                .onChange(of:typography){_ in if let active{proxy.scrollTo(active,anchor:.center)}}
                 .onChange(of:active){i in
                     guard let i else{return}
                     withAnimation(reduceMotion ? nil:.timingCurve(0.25,0.1,0.25,1,duration:0.62)){proxy.scrollTo(i,anchor:.center)}
@@ -1773,6 +1791,36 @@ struct PlayerView: View {
     }
     @OMPState private var showSubtitles = false
     @OMPState private var showLyrics = true
+    @AppStorage("media.lyricFontSize") private var lyricFontSize=16.0
+    @AppStorage("media.lyricLineSpacing") private var lyricLineSpacing=9.0
+    @AppStorage("media.lyricBold") private var lyricBold=false
+    @AppStorage("media.lyricCentered") private var lyricCentered=false
+    @AppStorage("media.lyricFontFamily") private var lyricFontFamily="system"
+    @OMPState private var showLyricTypography=false
+    private var lyricTypography:OMPLyricTypography{
+        OMPLyricTypography(size:min(36,max(12,lyricFontSize)),spacing:min(24,max(0,lyricLineSpacing)),bold:lyricBold,centered:lyricCentered,family:lyricFontFamily)
+    }
+    private var lyricTypographyPanel:some View{
+        VStack(alignment:.leading,spacing:13){
+            Text(I18n.text("Lyrics typography")).font(.headline)
+            Picker(I18n.text("Font style"),selection:$lyricFontFamily){
+                Text(I18n.text("System font")).tag("system")
+                Text(I18n.text("Serif font")).tag("serif")
+                Text(I18n.text("Rounded font")).tag("rounded")
+                Text(I18n.text("Monospaced font")).tag("mono")
+            }
+            HStack{Text(I18n.text("Font size"));Slider(value:$lyricFontSize,in:12...36,step:1);Text(String(Int(lyricFontSize))).monospacedDigit().frame(width:30)}
+            HStack{Text(I18n.text("Line spacing"));Slider(value:$lyricLineSpacing,in:0...24,step:1);Text(String(Int(lyricLineSpacing))).monospacedDigit().frame(width:30)}
+            Toggle(I18n.text("Bold lyrics"),isOn:$lyricBold)
+            Toggle(I18n.text("Center lyrics"),isOn:$lyricCentered)
+            Text(I18n.text("Lyrics preview")+"\n"+I18n.text("Lyrics preview"))
+                .font(lyricTypography.font).lineSpacing(CGFloat(lyricTypography.spacing))
+                .multilineTextAlignment(lyricTypography.textAlignment)
+                .frame(maxWidth:.infinity,alignment:lyricTypography.alignment)
+                .padding(10).background(Color.secondary.opacity(0.1),in:RoundedRectangle(cornerRadius:8))
+            HStack{Button(I18n.text("Reset typography")){lyricFontSize=16;lyricLineSpacing=9;lyricBold=false;lyricCentered=false;lyricFontFamily="system"};Spacer();Button(I18n.text("Done")){showLyricTypography=false}.buttonStyle(.borderedProminent)}
+        }.padding(20).frame(width:340)
+    }
     @OMPState private var expandedLyrics = false
     @OMPState private var showEditMetadata = false
     @OMPState private var editingSong:MediaEntry?
@@ -1882,7 +1930,7 @@ struct PlayerView: View {
         }else if state.current != nil { state.toggle() }
     }
     private func routeKey(_ event:NSEvent)->Bool {
-        guard !showURL,!showMetadata,!showFolders,!showSubtitles,!showEditMetadata,!defaultPrompt,!showDefaultResult else{return false}
+        guard !showURL,!showMetadata,!showFolders,!showSubtitles,!showEditMetadata,!showLyricTypography,!defaultPrompt,!showDefaultResult else{return false}
         let modifiers=event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         guard !modifiers.contains(.command),!modifiers.contains(.control),!modifiers.contains(.shift) else{return false}
         if videoFullscreen{wakeFullscreen()}
@@ -2064,18 +2112,19 @@ struct PlayerView: View {
         VStack(alignment:.leading,spacing:10){
             HStack{
                 Spacer()
-                Menu{Button(I18n.text("Find lyrics"),action:openSongEditor);Button("− 0.5s"){state.lyricOffset-=0.5};Button("+ 0.5s"){state.lyricOffset+=0.5}}label:{Image(systemName:"ellipsis").frame(width:24,height:28)}
+                Menu{Button(I18n.text("Find lyrics"),action:openSongEditor);Button(I18n.text("Lyrics typography")){showLyricTypography=true};Button("− 0.5s"){state.lyricOffset-=0.5};Button("+ 0.5s"){state.lyricOffset+=0.5}}label:{Image(systemName:"ellipsis").frame(width:24,height:28)}
                 icon(expandedLyrics ? "rectangle.compress.vertical":"text.alignleft","Expand lyrics"){expandedLyrics.toggle()}
             }
             if !state.lyrics.isEmpty {
-                OMPTimedLyricsView(songID:state.current?.id ?? "",lines:state.lyrics,active:state.activeLyric,canSeek:state.canSeek,accent:accent,seek:state.seekLyric).equatable()
+                OMPTimedLyricsView(typography:lyricTypography,songID:state.current?.id ?? "",lines:state.lyrics,active:state.activeLyric,canSeek:state.canSeek,accent:accent,seek:state.seekLyric).equatable()
             }else if !state.plainLyrics.isEmpty {
                 ScrollView{
                     Text(state.plainLyrics)
-                        .font(.system(size:16,weight:.medium))
-                        .lineSpacing(9)
+                        .font(lyricTypography.font)
+                        .lineSpacing(CGFloat(lyricTypography.spacing))
+                        .multilineTextAlignment(lyricTypography.textAlignment)
                         .fixedSize(horizontal:false,vertical:true)
-                        .frame(maxWidth:.infinity,alignment:.leading)
+                        .frame(maxWidth:.infinity,alignment:lyricTypography.alignment)
                         .foregroundStyle(.secondary)
                         .padding(.horizontal,8).padding(.vertical,12)
                 }
@@ -2440,6 +2489,7 @@ struct PlayerView: View {
         .alert(I18n.text("Default media player"),isPresented:$showDefaultResult) {
             Button(I18n.text("OK"),role:.cancel) {}
         } message: { Text(I18n.message(defaultResult)) }
+        .sheet(isPresented:$showLyricTypography){lyricTypographyPanel}
         .sheet(isPresented:$showEditMetadata) {
             VStack(alignment:.leading,spacing:12) {
                 Text(I18n.text("Edit song information")).font(.headline)

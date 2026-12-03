@@ -37,3 +37,5 @@ Do not count implementation as verified parity. Each change must update both pla
 | End of playback and repeat | common-run-loop EOF polling with observed playback and near-end stopped fallback, once per playback; repeat off/all/one persisted | native EndReached with generation guard and polling fallback; same repeat modes | single local open uses category navigation; manual next ignores repeat-one; policy regression tests added; native EOF verification pending |
 
 | Manual lyrics selection | title-only LRCLIB search, all artists/versions, duration and timing display, explicit apply; chosen lyrics persist separately from tags | same search and persistent selection, direct empty-state search | cross-recording timing defaults to plain unless selected; auto lookup remains strict; native UI validation pending |
+
+| Lyrics typography | ellipsis menu, live preview, font size 12–36, spacing 0–24, weight, alignment, font design, reset; persisted | equivalent controls in lyric menu, persisted; rounded uses Segoe UI fallback | applies to plain and timed lyrics without re-fetching; native validation pending |

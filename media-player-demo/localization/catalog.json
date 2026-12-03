@@ -243,7 +243,19 @@
       "Plain lyrics": "Plain lyrics",
       "Use synced timestamps": "Use synced timestamps",
       "Other recordings may need lyric timing adjustments.": "Other recordings may need lyric timing adjustments.",
-      "Use lyrics": "Use lyrics"
+      "Use lyrics": "Use lyrics",
+      "Lyrics typography": "Lyrics typography",
+      "Font style": "Font style",
+      "System font": "System font",
+      "Serif font": "Serif font",
+      "Rounded font": "Rounded font",
+      "Monospaced font": "Monospaced font",
+      "Font size": "Font size",
+      "Line spacing": "Line spacing",
+      "Bold lyrics": "Bold lyrics",
+      "Center lyrics": "Center lyrics",
+      "Lyrics preview": "Lyrics preview",
+      "Reset typography": "Reset typography"
     },
     "vi": {
       "Ready to play": "Sẵn sàng phát",
@@ -473,7 +485,19 @@
       "Plain lyrics": "Lời văn bản",
       "Use synced timestamps": "Dùng thời gian đồng bộ",
       "Other recordings may need lyric timing adjustments.": "Bản thu khác có thể cần chỉnh thời gian lời bài hát.",
-      "Use lyrics": "Sử dụng lời bài hát"
+      "Use lyrics": "Sử dụng lời bài hát",
+      "Lyrics typography": "Tùy chỉnh chữ lời bài hát",
+      "Font style": "Kiểu chữ",
+      "System font": "Chữ hệ thống",
+      "Serif font": "Chữ có chân",
+      "Rounded font": "Chữ bo tròn",
+      "Monospaced font": "Chữ cách đều",
+      "Font size": "Cỡ chữ",
+      "Line spacing": "Giãn dòng",
+      "Bold lyrics": "Chữ đậm",
+      "Center lyrics": "Căn giữa",
+      "Lyrics preview": "Xem trước lời bài hát",
+      "Reset typography": "Khôi phục mặc định"
     },
     "es": {
       "Ready": "Listo",

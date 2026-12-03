@@ -159,6 +159,11 @@ record ManualLyric(string Id,string Title,string Artist,string Album,double Dura
 }
 record SelectedLyric(ManualLyric Result,bool Timed);
 sealed class Preferences {
+ public double LyricFontSize{get;set;}=16;
+ public double LyricLineSpacing{get;set;}=9;
+ public bool LyricBold{get;set;}
+ public bool LyricCentered{get;set;}
+ public string LyricFontFamily{get;set;}="system";
  public Dictionary<string,SelectedLyric> SelectedLyrics{get;set;}=new();
  public RepeatMode RepeatMode{get;set;}=RepeatMode.Off; public string UiLanguage{get;set;}="en"; public string Theme{get;set;}="Graphite Purple"; public bool AutoRefresh{get;set;}=true; public bool ReopenLastFile{get;set;} public bool RestoreLastPosition{get;set;}=true; public Entry? LastSession{get;set;} public double LastSessionPosition{get;set;} public Dictionary<string,double> Resume{get;set;}=new(); public List<Entry> History{get;set;}=new(); public bool DefaultPromptShown{get;set;} public List<string>? Folders{get;set;} public List<string> HiddenFolders{get;set;}=new(); public HashSet<string> Favorites{get;set;}=new();public bool LyricSeek{get;set;}=true; public bool QuickControls{get;set;} public Dictionary<string,string[]> MetadataOverrides{get;set;}=new(); public Dictionary<string,string[]> ResolvedSongs{get;set;}=new(); public bool Online{get;set;} public string Language{get;set;}="vi";
  static string FileName=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"OpenMediaPlayer","settings.json");
