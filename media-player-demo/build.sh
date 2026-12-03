@@ -68,7 +68,7 @@ df -h .
 echo "LOCAL COMPILE: Objective-C frame renderer"
 xcrun clang -fobjc-arc -O2 -c FrameOutput.m -o dist/FrameOutput.o
 echo "LOCAL COMPILE: Swift application executable"
-xcrun swiftc -swift-version 5 -O -parse-as-library -import-objc-header FrameOutput.h dist/FrameOutput.o -framework QuartzCore -F "$APP/Contents/Frameworks" -framework VLCKit -Xlinker -rpath -Xlinker @executable_path/../Frameworks MediaLibrary.swift MediaEnrichment.swift Localization.swift OpenMediaPlayer.swift -o "$APP/Contents/MacOS/OpenMediaPlayer"
+xcrun swiftc -swift-version 5 -O -parse-as-library -import-objc-header FrameOutput.h dist/FrameOutput.o -framework QuartzCore -framework IOKit -F "$APP/Contents/Frameworks" -framework VLCKit -Xlinker -rpath -Xlinker @executable_path/../Frameworks MediaLibrary.swift MediaEnrichment.swift Localization.swift OpenMediaPlayer.swift -o "$APP/Contents/MacOS/OpenMediaPlayer"
 cp THIRD_PARTY.md "$APP/Contents/Resources/"
 cp localization/catalog.json "$APP/Contents/Resources/catalog.json"
 cp build-latest-mac.sh "$APP/Contents/Resources/omp-updater.sh"
@@ -92,6 +92,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <key>CFBundleIconFile</key><string>OpenMediaPlayer.icns</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>NSHighResolutionCapable</key><true/>
+<key>NSAppleEventsUsageDescription</key><string>Request a normal Mac shutdown only when you explicitly schedule it in the sleep timer.</string>
 <key>NSLocalNetworkUsageDescription</key><string>Find and play media on Cast devices on your local network.</string>
 <key>NSBonjourServices</key><array><string>_googlecast._tcp</string></array>
 <key>CFBundleDocumentTypes</key><array>
