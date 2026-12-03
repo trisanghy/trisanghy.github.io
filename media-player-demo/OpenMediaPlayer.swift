@@ -2291,6 +2291,10 @@ final class PlayerState: ObservableObject {
         if repeatMode == .all,list.count>1{return direction<0 ? list.last:list.first}
         return nil
     }
+    func musicSwipeWarmupCandidates()->[MediaEntry]{
+        guard let current,current.kind == .music,!shuffle else{return []}
+        return [-1,1].compactMap{swipeNeighbor($0)}.filter{$0.kind == .music && $0.url.isFileURL}
+    }
     func pauseSlideshowForSwipe(){if slideshowRunning{slideshowTimer?.invalidate();slideshowTimer=nil}}
     func resumeSlideshowAfterSwipe(){if slideshowRunning{armSlideshow()}}
     func commitMediaSwipe(_ item:MediaEntry,direction:Int){
@@ -4827,6 +4831,15 @@ struct PlayerView: View {
                 }
             }.padding(compact ? 8:18)
         }.background(RadialGradient(colors:[panel.opacity(0.72),dark],center:.topLeading,startRadius:0,endRadius:700))
+        .task(id:state.current?.id){
+            guard !video else{return}
+            try? await Task.sleep(nanoseconds:250_000_000)
+            guard !Task.isCancelled else{return}
+            for item in state.musicSwipeWarmupCandidates(){
+                guard !Task.isCancelled else{return}
+                _ = await OMPMediaThumbnail.prepare(item)
+            }
+        }
     }
 
     private func filterButton(_ key:String,_ label:String,_ glyph:String)->some View{
@@ -5753,8 +5766,8 @@ struct PlayerView: View {
         .onChange(of:query){_ in clearMediaSelection()}
         .onChange(of:state.scanning){scanning in if !scanning{fileFacts.sizes.removeAll();fileFacts.dates.removeAll();fileFacts.visibleKey=""}}
         .onChange(of:state.onlineMetadata){enabled in if enabled{state.scheduleLibraryMetadata()}}
-        .onChange(of:horizontalMediaSwipe){enabled in if !enabled{cancelMediaSwipe()}}
-        .onChange(of:trackpadGestures){enabled in if !enabled{cancelMediaSwipe()}}
+        .onChange(of:horizontalMediaSwipe){enabled in if !enabled{completePendingMusicSwipe();cancelMediaSwipe()}}
+        .onChange(of:trackpadGestures){enabled in if !enabled{completePendingMusicSwipe();cancelMediaSwipe()}}
         .onChange(of:state.current?.id){id in if (swipeSession.active && !swipeSession.settling) || (swipeSession.pendingMusic != nil && state.current?.id != swipeSession.pendingOrigin){cancelMediaSwipe()};resetMediaViewport();if !isVideo && pipActive{pipController.close()};if !isVideo && videoFullscreen{leaveVideoFullscreen()};if state.current?.kind != .photos && photoFullscreen{leavePhotoFullscreen()};if id != nil && !browsing{expandedPlayer=true}}
         .onReceive(NotificationCenter.default.publisher(for:NSWindow.didExitFullScreenNotification)){notification in
             if videoFullscreen,let window=notification.object as? NSWindow,window === videoFullscreenWindow{
