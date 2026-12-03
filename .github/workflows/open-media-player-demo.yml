@@ -174,6 +174,13 @@ jobs:
           ffmpeg -hide_banner -loglevel error -y -f lavfi -i "testsrc2=size=640x360:rate=25" -f lavfi -i "sine=frequency=440:sample_rate=48000" -t 30 -c:v mpeg4 -g 25 -q:v 4 -c:a aac $env:MEDIA_SMOKE_FILE
           @("[00:00.00] Synthetic test opening","[00:05.00] First checkpoint","[00:12.00] Selected lyric checkpoint","[00:18.00] Final checkpoint") | Set-Content -Encoding utf8 "$env:RUNNER_TEMP/fixture.lrc"
           if ($LASTEXITCODE -ne 0) { throw "Fixture generation failed" }
+          $env:OMP_LIBRARY_FIXTURE = "$env:RUNNER_TEMP/library-fixture"
+          New-Item -ItemType Directory -Force $env:OMP_LIBRARY_FIXTURE | Out-Null
+          Copy-Item $env:MEDIA_SMOKE_FILE "$env:OMP_LIBRARY_FIXTURE/Sample video.mkv"
+          ffmpeg -hide_banner -loglevel error -y -f lavfi -i "sine=frequency=220" -t 2 "$env:OMP_LIBRARY_FIXTURE/Sample music.wav"
+          if ($LASTEXITCODE -ne 0) { throw "Audio library fixture failed" }
+          ffmpeg -hide_banner -loglevel error -y -f lavfi -i "testsrc2=size=320x180:rate=1" -frames:v 1 -threads 1 "$env:OMP_LIBRARY_FIXTURE/Sample image.png"
+          if ($LASTEXITCODE -ne 0) { throw "Image library fixture failed" }
           $p = Start-Process "$env:RUNNER_TEMP/omp-win/OpenMediaPlayer.exe" -PassThru
           try {
             for ($i=0; $i -lt 45; $i++) { if (Test-Path $env:MEDIA_SMOKE_REPORT) { break }; if ($p.HasExited) { throw "Application exited" }; Start-Sleep -Seconds 1 }

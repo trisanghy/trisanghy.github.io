@@ -109,7 +109,9 @@ sealed class MainWindow:Window {
   Loaded+=(_,_)=>{if(Environment.GetEnvironmentVariable("CI")!="true"){if(prefs.Folders==null){prefs.Folders=DefaultFolders();prefs.Save();}_=Scan();if(args.Length>0)_=AddFiles(args.Where(File.Exists).ToArray());if(!prefs.DefaultPromptShown&&!IsTemporaryPreview()){prefs.DefaultPromptShown=true;prefs.Save();AskDefault();}}else if(Environment.GetEnvironmentVariable("MEDIA_SMOKE_FILE") is string fixture){
    if(Environment.GetEnvironmentVariable("OMP_LAYOUT_REPORT") is string layoutPath){
     Width=MinWidth;Height=MinHeight;
-    Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle,new Action(()=>{try{
+    if(Environment.GetEnvironmentVariable("OMP_LIBRARY_FIXTURE") is string folder){library.AddRange(Library.Scan(new[]{folder}));Render();}
+    Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle,new Action(async ()=>{try{
+      await Task.Delay(1200);
       root.UpdateLayout();
       var rects=new Dictionary<string,double[]>();
       void Probe(string name,FrameworkElement el){var p=el.TranslatePoint(new Point(0,0),root);rects[name]=new[]{p.X,p.Y,el.ActualWidth,el.ActualHeight};}
@@ -245,7 +247,7 @@ sealed class MainWindow:Window {
   var fallback=new TextBlock{Text=item.Kind=="Music"?"♫":item.Kind=="Photos"?"▧":"▶",FontSize=gridMedia?28:20,Foreground=accent,VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Center};visual.Children.Add(fallback);
   var thumb=new WImage{Stretch=Stretch.UniformToFill};visual.Children.Add(thumb);
   var stamp=new TextBlock{FontSize=10,Foreground=Brushes.White,HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Bottom,Background=new SolidColorBrush(Color.FromArgb(180,0,0,0)),Padding=new Thickness(3),Visibility=Visibility.Collapsed};visual.Children.Add(stamp);
-  var check=new TextBlock{Text="□",Foreground=Brushes.White,FontSize=19,HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Top,Margin=new Thickness(4)};visual.Children.Add(check);
+  var check=new TextBlock{Text="□",Foreground=Brushes.White,FontSize=19,HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Top,Margin=new Thickness(4)};visual.Children.Add(check);check.Cursor=System.Windows.Input.Cursors.Hand;check.PreviewMouseLeftButtonDown+=(_,e)=>{tile.IsSelected=!tile.IsSelected;e.Handled=true;};
   void Selected(){check.Text=tile.IsSelected?"☑":"□";card.BorderBrush=tile.IsSelected?accent:Brushes.Transparent;card.BorderThickness=new Thickness(tile.IsSelected?2:0);}
   tile.Selected+=(_,_)=>Selected();tile.Unselected+=(_,_)=>Selected();box.Children.Add(visual);
   var labels=new StackPanel{Margin=new Thickness(4,5,4,2)};labels.Children.Add(new TextBlock{Text=item.Name,FontSize=12,FontWeight=FontWeights.SemiBold,Foreground=ink,TextTrimming=TextTrimming.CharacterEllipsis});labels.Children.Add(new TextBlock{Text=(item.Uri.IsFile?Path.GetExtension(item.Uri.LocalPath).TrimStart('.').ToUpperInvariant():item.Kind)+" • "+SizeLabel(Facts(item).size),FontSize=11,Foreground=ink,Opacity=.7,TextTrimming=TextTrimming.CharacterEllipsis});box.Children.Add(labels);

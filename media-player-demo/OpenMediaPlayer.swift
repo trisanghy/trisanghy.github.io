@@ -862,6 +862,7 @@ struct PlayerView: View {
             selectionAnchor=item.id
         }
     }
+    private func openNativeFiles(){let before=state.current?.id;state.openFiles();if state.current?.id != before && state.current != nil{expandedPlayer=true;section="queue";mediaFilter="all";folderFilter="";clearMediaSelection()}}
     private func openMediaSelection(_ single:MediaEntry? = nil){
         let list=visible
         let chosen=single.map{[$0]} ?? list.filter{selectedMedia.contains($0.id)}
@@ -1166,7 +1167,7 @@ struct PlayerView: View {
                 Label(I18n.text("{0} selected",String(chosen.count))+" ("+ByteCountFormatter.string(fromByteCount:chosen.reduce(Int64(0)){$0+mediaFileSize($1)},countStyle:.file)+")",systemImage:"square.stack").font(.caption).lineLimit(1)
                 Spacer()
                 Button(I18n.text("Cancel")){clearMediaSelection()}.disabled(chosen.isEmpty)
-                Button{if chosen.isEmpty{state.openFiles()}else{openMediaSelection()}}label:{Label(I18n.text("Open file"),systemImage:"folder")}.buttonStyle(.borderedProminent).tint(accent)
+                Button{if chosen.isEmpty{openNativeFiles()}else{openMediaSelection()}}label:{Label(I18n.text("Open file"),systemImage:"folder")}.buttonStyle(.borderedProminent).tint(accent)
             }.padding(10).background(panel,in:RoundedRectangle(cornerRadius:12))
         }.padding(12).frame(maxWidth:.infinity,maxHeight:.infinity).background(RadialGradient(colors:[accent.opacity(0.17),dark],center:.topLeading,startRadius:0,endRadius:700))
     }
@@ -1319,10 +1320,10 @@ struct PlayerView: View {
             Spacer(minLength:0)
             if compact {
                 Menu { Picker(I18n.text("Interface language"),selection:$uiLanguage){ForEach(I18n.catalog.enabled,id:\.self){code in Text(I18n.catalog.languages[code] ?? code).tag(code)}};Button(I18n.text("Metadata settings")){showMetadata=true} }label:{Image(systemName:"ellipsis.circle").frame(width:28,height:28)}
-                icon("plus","Open media",action:state.openFiles)
+                icon("plus","Open media",action:openNativeFiles)
             }else{
                 Picker(I18n.text("Interface language"),selection:$uiLanguage){ForEach(I18n.catalog.enabled,id:\.self){code in Text(I18n.catalog.languages[code] ?? code).tag(code)}}.labelsHidden().frame(width:116)
-                Button{state.openFiles()}label:{Label(I18n.text("Open media"),systemImage:"plus")}.controlSize(.large)
+                Button{openNativeFiles()}label:{Label(I18n.text("Open media"),systemImage:"plus")}.controlSize(.large)
                 icon("gearshape","Metadata settings"){showMetadata=true}
             }
             icon("sidebar.left","Toggle library"){sidebar.toggle()}
@@ -1408,6 +1409,9 @@ struct PlayerView: View {
     @StateObject private var player = PlayerState()
     var body: some Scene {
         WindowGroup(I18n.text("Open Media Player · Preview")) { PlayerView(state:player).onOpenURL { url in if url.isFileURL { player.add([url]) } }.task {
+            if ProcessInfo.processInfo.environment["CI"] == "true",let folder=ProcessInfo.processInfo.environment["OMP_LIBRARY_FIXTURE"]{
+                player.library=LibraryTools.scan([URL(fileURLWithPath:folder,isDirectory:true)])
+            }
             if ProcessInfo.processInfo.environment["CI"] == "true",
                let path = ProcessInfo.processInfo.environment["MEDIA_SMOKE_FILE"], player.current == nil {
                 player.add([URL(fileURLWithPath:path)])

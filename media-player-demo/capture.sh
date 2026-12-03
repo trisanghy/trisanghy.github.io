@@ -42,12 +42,25 @@ capture(){
 }
 if [[ "$MODE" == home ]]; then
   rm -f dist/home-real.png
-  CI=true "$APP/Contents/MacOS/OpenMediaPlayer" >dist/launch.log 2>&1 &
+  mkdir -p dist/library-fixture
+  python3 - <<'PY'
+import struct,zlib,wave
+from pathlib import Path
+root=Path("dist/library-fixture")
+def chunk(tag,data): return struct.pack(">I",len(data))+tag+data+struct.pack(">I",zlib.crc32(tag+data)&0xffffffff)
+for name,colors in [("Sunset", (130,45,170)),("Mountain",(40,110,160)),("Garden",(35,125,80))]:
+    w,h=320,180
+    raw=b"".join(b"\0"+bytes(min(255,c+(x+y)//7) for x in range(w) for c in colors) for y in range(h))
+    (root/(name+".png")).write_bytes(b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",w,h,8,2,0,0,0))+chunk(b"IDAT",zlib.compress(raw))+chunk(b"IEND",b""))
+for name in ("Piano","Ambient"):
+    with wave.open(str(root/(name+".wav")),"wb") as f: f.setparams((1,2,8000,0,"NONE","not compressed")); f.writeframes(b"\0\0"*8000)
+PY
+  CI=true OMP_LIBRARY_FIXTURE="$PWD/dist/library-fixture" "$APP/Contents/MacOS/OpenMediaPlayer" >dist/launch.log 2>&1 &
   PID=$!
   capture dist/home-real.png
   cleanup; PID=""
   rm -f dist/layout-small.json dist/home-small-real.png
-  CI=true OMP_LAYOUT_REPORT="$PWD/dist/layout-small.json" "$APP/Contents/MacOS/OpenMediaPlayer" >dist/layout-small.log 2>&1 &
+  CI=true OMP_LIBRARY_FIXTURE="$PWD/dist/library-fixture" OMP_LAYOUT_REPORT="$PWD/dist/layout-small.json" "$APP/Contents/MacOS/OpenMediaPlayer" >dist/layout-small.log 2>&1 &
   PID=$!
   for n in $(seq 1 15); do
     if test -s dist/layout-small.json && python3 -c 'import json,sys;r=json.load(open(sys.argv[1]));assert 820<=r["viewport"][2]<=880 and 540<=r["viewport"][3]<=600' dist/layout-small.json 2>/dev/null; then break; fi
