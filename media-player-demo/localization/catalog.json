@@ -255,7 +255,9 @@
       "Bold lyrics": "Bold lyrics",
       "Center lyrics": "Center lyrics",
       "Lyrics preview": "Lyrics preview",
-      "Reset typography": "Reset typography"
+      "Reset typography": "Reset typography",
+      "Edit media information": "Edit media information",
+      "Display name only; original file is unchanged.": "Display name only; original file is unchanged."
     },
     "vi": {
       "Ready to play": "Sẵn sàng phát",
@@ -497,7 +499,9 @@
       "Bold lyrics": "Chữ đậm",
       "Center lyrics": "Căn giữa",
       "Lyrics preview": "Xem trước lời bài hát",
-      "Reset typography": "Khôi phục mặc định"
+      "Reset typography": "Khôi phục mặc định",
+      "Edit media information": "Sửa thông tin tệp",
+      "Display name only; original file is unchanged.": "Chỉ đổi tên hiển thị; tệp gốc không thay đổi."
     },
     "es": {
       "Ready": "Listo",

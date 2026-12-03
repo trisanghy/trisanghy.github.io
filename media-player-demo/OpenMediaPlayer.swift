@@ -859,10 +859,9 @@ final class PlayerState: ObservableObject {
         if let current,current.kind == .music{return navigationList(current)}
         return playbackList.filter{$0.kind == .music}
     }
-    func inPlaybackList(_ item:MediaEntry)->Bool{musicPlaybackList.contains{$0.id==item.id} || items.contains{$0.id==item.id}}
+    func inPlaybackList(_ item:MediaEntry)->Bool{playbackList.contains{$0.id==item.id} || items.contains{$0.id==item.id} || (!explicitPlaybackList && current.map{navigationList($0).contains{$0.id==item.id}} == true)}
     func addToPlaybackList(_ item:MediaEntry){
-        guard item.kind == .music else{return}
-        if !explicitPlaybackList,let current,current.kind == .music{playbackList=navigationList(current)}
+        if !explicitPlaybackList,let current{playbackList=navigationList(current)}
         explicitPlaybackList=true
         if !playbackList.contains(where:{$0.id==item.id}){playbackList.append(item)}
         enqueue([item]);status="Added to playlist"
@@ -870,7 +869,7 @@ final class PlayerState: ObservableObject {
     func playFromList(_ item:MediaEntry){addToPlaybackList(item);transitionTrack(item)}
     func removeFromPlaybackList(_ item:MediaEntry){
         cancelTrackTransition()
-        if !explicitPlaybackList,let current,current.kind == .music{playbackList=navigationList(current)}
+        if !explicitPlaybackList,let current{playbackList=navigationList(current)}
         explicitPlaybackList=true
         playbackList.removeAll{$0.id==item.id};items.removeAll{$0.id==item.id}
         playedBack.removeAll{$0.id==item.id};playedForward.removeAll{$0.id==item.id}
@@ -881,7 +880,7 @@ final class PlayerState: ObservableObject {
         NSWorkspace.shared.activateFileViewerSelecting([item.url])
     }
     func trashSong(_ item:MediaEntry){
-        guard item.kind == .music,item.url.isFileURL else{return}
+        guard item.url.isFileURL,FileManager.default.fileExists(atPath:item.url.path) else{return}
         let alert=NSAlert();alert.messageText=I18n.text("Delete file from device");alert.informativeText=item.url.path+"\n\n"+I18n.text("Move this file to the Trash?");alert.alertStyle = .warning
         alert.addButton(withTitle:I18n.text("Move to Trash"));alert.addButton(withTitle:I18n.text("Cancel"))
         guard alert.runModal() == .alertFirstButtonReturn else{return}
@@ -967,6 +966,20 @@ final class PlayerState: ObservableObject {
     func songDisplay(_ item:MediaEntry)->String{
         if current?.id==item.id,!trackTitle.isEmpty{return trackTitle}
         return savedSong(item.id)?.first ?? EnrichmentTools.songTitle(item.name)
+    }
+    func mediaDisplay(_ item:MediaEntry)->String{
+        if item.kind == .music{return songDisplay(item)}
+        return metadataOverrides[item.id]?.first ?? item.name
+    }
+    func editMediaInformation(_ item:MediaEntry,title:String){
+        let name=title.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !name.isEmpty,item.kind != .music else{return}
+        metadataOverrides[item.id]=[name,savedSong(item.id).flatMap{$0.count>1 ? $0[1]:nil} ?? ""]
+        UserDefaults.standard.set(metadataOverrides,forKey:"media.metadataOverrides")
+        if current?.id==item.id{
+            enrichmentTask?.cancel()
+            trackTitle=name
+        }
     }
     func songArtist(_ item:MediaEntry)->String{
         if current?.id==item.id,!artist.isEmpty{return artist}
@@ -1873,6 +1886,9 @@ struct PlayerView: View {
     @OMPState private var expandedLyrics = false
     @OMPState private var showEditMetadata = false
     @OMPState private var editingSong:MediaEntry?
+    @OMPState private var editingMedia:MediaEntry?
+    @OMPState private var showEditMedia=false
+    @OMPState private var mediaDisplayTitle=""
     @OMPState private var showingTrackList=false
     @OMPState private var manualTitle = ""
     @OMPState private var manualArtist = ""
@@ -1907,12 +1923,12 @@ struct PlayerView: View {
         let filtered=entries.filter{item in
             seen.insert(item.id).inserted && state.isVisibleInLibrary(item) && (mediaFilter=="all" || item.kind.rawValue==mediaFilter) &&
             (folderFilter.isEmpty || (item.url.isFileURL && item.url.standardizedFileURL.path.hasPrefix(folderFilter.hasSuffix("/") ? folderFilter:folderFilter+"/"))) &&
-            (query.isEmpty || LibraryTools.matches(item.name+" "+(item.kind == .music ? state.songDisplay(item)+" "+state.songArtist(item):"")+" "+(item.group ?? "")+" "+item.url.deletingLastPathComponent().path,query))
+            (query.isEmpty || LibraryTools.matches(item.name+" "+state.mediaDisplay(item)+" "+(item.kind == .music ? state.songArtist(item):"")+" "+(item.group ?? "")+" "+item.url.deletingLastPathComponent().path,query))
         }
         let sorted:[MediaEntry]
         if mediaSort=="Date modified" {sorted=filtered.sorted{mediaFileDate($0)>mediaFileDate($1)}}
         else if mediaSort=="Size" {sorted=filtered.sorted{mediaFileSize($0)>mediaFileSize($1)}}
-        else{sorted=filtered.sorted{$0.name.localizedStandardCompare($1.name) == .orderedAscending}}
+        else{sorted=filtered.sorted{state.mediaDisplay($0).localizedStandardCompare(state.mediaDisplay($1)) == .orderedAscending}}
         fileFacts.visibleKey=key;fileFacts.visible=sorted
         return sorted
     }
@@ -1979,7 +1995,7 @@ struct PlayerView: View {
         }else if state.current != nil { state.toggle() }
     }
     private func routeKey(_ event:NSEvent)->Bool {
-        guard !showURL,!showMetadata,!showFolders,!showSubtitles,!showEditMetadata,!showLyricTypography,!defaultPrompt,!showDefaultResult else{return false}
+        guard !showURL,!showMetadata,!showFolders,!showSubtitles,!showEditMetadata,!showEditMedia,!showLyricTypography,!defaultPrompt,!showDefaultResult else{return false}
         let modifiers=event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         guard !modifiers.contains(.command),!modifiers.contains(.control),!modifiers.contains(.shift) else{return false}
         if videoFullscreen{wakeFullscreen()}
@@ -2056,7 +2072,7 @@ struct PlayerView: View {
     private func mediaListRow(_ item: MediaEntry) -> some View {
         HStack(spacing:0) {
                                         Button { keyboardItemID=item.id;state.select(item,context:visible) } label: {
-                                            HStack { Image(systemName:item.kind.icon); VStack(alignment:.leading){Text(item.kind == .music ? state.songDisplay(item):item.name).lineLimit(1);if let group=item.group{Text(group).font(.caption2).foregroundStyle(.secondary).lineLimit(1)}}; Spacer(minLength:0) }
+                                            HStack { Image(systemName:item.kind.icon); VStack(alignment:.leading){Text(state.mediaDisplay(item)).lineLimit(1);if let group=item.group{Text(group).font(.caption2).foregroundStyle(.secondary).lineLimit(1)}}; Spacer(minLength:0) }
                                                 .font(.system(size:12)).padding(.horizontal,7)
                                                 .frame(maxWidth:.infinity,minHeight:36,alignment:.leading).contentShape(Rectangle())
                                         }.buttonStyle(OMPPressFadeStyle()).help(item.name)
@@ -2064,7 +2080,7 @@ struct PlayerView: View {
                                     }
                                     .background(keyboardItemID==item.id ? accent.opacity(0.28):(state.current?.id==item.id ? accent.opacity(0.18):(hoveredItemID==item.id ? accent.opacity(0.08):Color.clear)),in:RoundedRectangle(cornerRadius:7))
                                     .overlay(RoundedRectangle(cornerRadius:7).strokeBorder(keyboardItemID==item.id ? accent.opacity(0.8):Color.clear,lineWidth:1).allowsHitTesting(false))
-                                    .onHover{inside in if inside{if !OMPScrollActivity.busy{hoveredItemID=item.id}}else if hoveredItemID==item.id{hoveredItemID=nil}}.id(item.id)
+                                    .onHover{inside in if inside{if !OMPScrollActivity.busy{hoveredItemID=item.id}}else if hoveredItemID==item.id{hoveredItemID=nil}}.id(item.id).contextMenu{songMenu(item)}
     }
     private var mediaListPanel: some View {
         VStack(alignment:.leading,spacing:8) {
@@ -2103,8 +2119,17 @@ struct PlayerView: View {
         manualLyricTask?.cancel();lyricResults=[];lyricSelectedID=nil;lyricSearching=false;lyricSearchMessage="";editingSong=item;manualTitle=state.songDisplay(item);manualArtist=state.songArtist(item);showEditMetadata=true
     }
     @ViewBuilder private func songMenu(_ item:MediaEntry)->some View{
+        Button(I18n.text("Play")){openMediaSelection(item)}
+        Button(I18n.text("Favorites")){state.toggleFavorite(item)}
+        Divider()
         Button(I18n.text("Add to playlist")){state.addToPlaybackList(item)}
-        Button(I18n.text("Edit song information")){openSongEditor(item)}
+        if item.kind == .music{
+            Button(I18n.text("Edit song information")){openSongEditor(item)}
+        }else{
+            Button(I18n.text("Edit media information")){
+                editingMedia=item;mediaDisplayTitle=state.mediaDisplay(item);showEditMedia=true
+            }
+        }
         Button(I18n.text("Remove from playlist")){state.removeFromPlaybackList(item)}.disabled(!state.inPlaybackList(item))
         Button(I18n.text("Open file location")){state.revealSong(item)}.disabled(!item.url.isFileURL)
         Divider()
@@ -2285,7 +2310,7 @@ struct PlayerView: View {
             Button{openMediaSelection(item)}label:{
                 VStack(alignment:.leading,spacing:6){
                     OMPMediaThumbnail(item:item,accent:accent,online:state.onlineMetadata,revision:state.artworkRevision(item.id)).frame(width:max(1,width-12),height:112).clipShape(RoundedRectangle(cornerRadius:9))
-                    Text(item.kind == .music ? state.songDisplay(item):item.name).font(.system(size:12,weight:.medium)).lineLimit(1).truncationMode(.tail)
+                    Text(state.mediaDisplay(item)).font(.system(size:12,weight:.medium)).lineLimit(1).truncationMode(.tail)
                     Text(item.url.pathExtension.uppercased()+" • "+ByteCountFormatter.string(fromByteCount:mediaFileSize(item),countStyle:.file)).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                 }.padding(6).frame(width:width,height:166,alignment:.topLeading).contentShape(Rectangle()).clipped()
             }.buttonStyle(OMPPressFadeStyle())
@@ -2294,19 +2319,19 @@ struct PlayerView: View {
             .background(LinearGradient(colors:[panel,accent.opacity(selected ? 0.20:0.07)],startPoint:.top,endPoint:.bottomTrailing),in:RoundedRectangle(cornerRadius:12))
             .overlay(RoundedRectangle(cornerRadius:12).strokeBorder(selected || keyboardItemID==item.id ? accent:accent.opacity(0.15),lineWidth:selected ? 2:1).allowsHitTesting(false))
             .clipped().onHover{inside in if inside{if !OMPScrollActivity.busy{hoveredItemID=item.id}}else if hoveredItemID==item.id{hoveredItemID=nil}}.help(item.name).id(item.id)
-            .contextMenu{if item.kind == .music{songMenu(item)}else{Button(I18n.text("Play")){openMediaSelection(item)};Button(I18n.text("Favorites")){state.toggleFavorite(item)};Button(I18n.text("Open file location")){state.revealSong(item)}.disabled(!item.url.isFileURL)}}
+            .contextMenu{songMenu(item)}
     }
     private func browserRow(_ item:MediaEntry)->some View {
         HStack(spacing:6){
             Button{openMediaSelection(item)}label:{
                 HStack(spacing:10){
                     OMPMediaThumbnail(item:item,accent:accent,online:state.onlineMetadata,revision:state.artworkRevision(item.id)).frame(width:84,height:48).clipShape(RoundedRectangle(cornerRadius:6))
-                    VStack(alignment:.leading){Text(item.kind == .music ? state.songDisplay(item):item.name).lineLimit(1);Text(item.url.pathExtension.uppercased()+" • "+ByteCountFormatter.string(fromByteCount:mediaFileSize(item),countStyle:.file)).font(.caption).foregroundStyle(.secondary)}
+                    VStack(alignment:.leading){Text(state.mediaDisplay(item)).lineLimit(1);Text(item.url.pathExtension.uppercased()+" • "+ByteCountFormatter.string(fromByteCount:mediaFileSize(item),countStyle:.file)).font(.caption).foregroundStyle(.secondary)}
                     Spacer(minLength:0)
                 }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle()).clipped()
             }.buttonStyle(OMPPressFadeStyle())
             icon(state.favorites.contains(item.id) ? "heart.fill":"heart","Favorites"){state.toggleFavorite(item)}.opacity(hoveredItemID==item.id || state.favorites.contains(item.id) ? 1:0).allowsHitTesting(hoveredItemID==item.id || state.favorites.contains(item.id))
-        }.onHover{inside in if inside{if !OMPScrollActivity.busy{hoveredItemID=item.id}}else if hoveredItemID==item.id{hoveredItemID=nil}}.padding(5).frame(maxWidth:.infinity).background(selectedMedia.contains(item.id) || keyboardItemID==item.id ? accent.opacity(0.2):panel,in:RoundedRectangle(cornerRadius:8)).clipped().id(item.id).contextMenu{if item.kind == .music{songMenu(item)}else{Button(I18n.text("Open file location")){state.revealSong(item)}.disabled(!item.url.isFileURL)}}
+        }.onHover{inside in if inside{if !OMPScrollActivity.busy{hoveredItemID=item.id}}else if hoveredItemID==item.id{hoveredItemID=nil}}.padding(5).frame(maxWidth:.infinity).background(selectedMedia.contains(item.id) || keyboardItemID==item.id ? accent.opacity(0.2):panel,in:RoundedRectangle(cornerRadius:8)).clipped().id(item.id).contextMenu{songMenu(item)}
     }
     private var homePanel:some View {
         VStack(spacing:10){
@@ -2556,6 +2581,22 @@ struct PlayerView: View {
             Button(I18n.text("OK"),role:.cancel) {}
         } message: { Text(I18n.message(defaultResult)) }
         .sheet(isPresented:$showLyricTypography){lyricTypographyPanel}
+        .sheet(isPresented:$showEditMedia){
+            VStack(alignment:.leading,spacing:12){
+                Text(I18n.text("Edit media information")).font(.headline)
+                TextField(I18n.text("Name"),text:$mediaDisplayTitle).textFieldStyle(.roundedBorder)
+                if let item=editingMedia{Text(item.url.isFileURL ? item.url.path:item.url.absoluteString).font(.caption).foregroundStyle(.secondary).lineLimit(2).textSelection(.enabled)}
+                Text(I18n.text("Display name only; original file is unchanged.")).font(.caption).foregroundStyle(.secondary)
+                HStack{
+                    Button(I18n.text("Cancel")){showEditMedia=false}
+                    Spacer()
+                    Button(I18n.text("Save")){
+                        if let item=editingMedia{state.editMediaInformation(item,title:mediaDisplayTitle)}
+                        showEditMedia=false
+                    }.buttonStyle(.borderedProminent).disabled(mediaDisplayTitle.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+                }
+            }.padding(22).frame(width:440)
+        }
         .sheet(isPresented:$showEditMetadata) {
             VStack(alignment:.leading,spacing:12) {
                 Text(I18n.text("Edit song information")).font(.headline)
