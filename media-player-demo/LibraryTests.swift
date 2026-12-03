@@ -24,6 +24,15 @@ import Foundation
     let mixed=scanned+[music2,music2]
     precondition(LibraryTools.shuffleCandidates(mixed,current:music).map{$0.id} == [music2.id])
     precondition(LibraryTools.shuffleCandidates(scanned,current:music).isEmpty)
-    print("Library: 12 regression checks passed")
+    let blocked=root.appendingPathComponent("excluded",isDirectory:true)
+    let nested=blocked.appendingPathComponent("deep",isDirectory:true)
+    let sibling=root.appendingPathComponent("excluded-other",isDirectory:true)
+    for dir in [nested,sibling]{try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true);try Data().write(to:dir.appendingPathComponent("song.mp3"))}
+    precondition(LibraryTools.scan([root]).count==6)
+    let filtered=LibraryTools.scan([root,nested],excluding:[blocked.standardizedFileURL.path])
+    precondition(filtered.count==5 && !filtered.contains{$0.url.path.hasPrefix(blocked.path+"/")})
+    precondition(filtered.contains{$0.url.path.hasPrefix(sibling.path+"/")})
+    precondition(LibraryTools.scan([root],excluding:[root.standardizedFileURL.path]).isEmpty)
+    print("Library: recursive exclusion regression checks passed")
  }
 }

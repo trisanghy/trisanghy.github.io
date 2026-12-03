@@ -190,7 +190,8 @@ final class PlayerState: ObservableObject {
         startupRestored=true
         guard reopenLastFile,current==nil,let data=UserDefaults.standard.data(forKey:"media.lastSession"),let item=try? JSONDecoder().decode(MediaEntry.self,from:data),item.url.isFileURL,FileManager.default.fileExists(atPath:item.url.path) else{return}
         let pos=restoreLastPosition ? UserDefaults.standard.double(forKey:"media.lastSessionPosition"):0
-        setPlaybackList([item],for:item);enqueue([item]);load(item);pendingResume=pos>0 && item.kind != .photos ? pos:nil
+        setPlaybackList([item],for:item);explicitPlaybackList=false;enqueue([item]);load(item);pendingResume=pos>0 && item.kind != .photos ? pos:nil
+        saveSession()
     }
     func saveSession(){
         guard ProcessInfo.processInfo.environment["CI"] != "true",let item=current,item.url.isFileURL,let data=try? JSONEncoder().encode(item) else{return}

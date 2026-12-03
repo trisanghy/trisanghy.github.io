@@ -41,6 +41,12 @@ static class Program {
    var candidates=Library.ShuffleCandidates(Library.Scan(new[]{root}).Concat(new[]{another,another}),song);
    if(candidates.Count!=1||candidates[0].Location!=another.Location||Library.ShuffleCandidates(Library.Scan(new[]{root}),song).Count!=0)throw new Exception("Shuffle category isolation");
    if(LyricsLookup.Repair("Ä‘á»«ng BuÃ´ng Tay Anh")!="đừng Buông Tay Anh"||LyricsLookup.Repair("Chưa Bao Giờ")!="Chưa Bao Giờ")throw new Exception("Metadata encoding");
+   var blocked=Path.Combine(root,"excluded");var nested=Path.Combine(blocked,"deep");var sibling=Path.Combine(root,"excluded-other");
+   foreach(var dir in new[]{nested,sibling}){Directory.CreateDirectory(dir);File.WriteAllText(Path.Combine(dir,"song.mp3"),"");}
+   if(Library.Scan(new[]{root}).Count!=6)throw new Exception("Recursive scan");
+   var filtered=Library.Scan(new[]{root,nested},new[]{blocked});
+   if(filtered.Count!=5||filtered.Any(e=>e.Uri.LocalPath.StartsWith(blocked+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase))||!filtered.Any(e=>e.Uri.LocalPath.StartsWith(sibling+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase)))throw new Exception("Recursive exclusion");
+   if(Library.Scan(new[]{root},new[]{root}).Count!=0)throw new Exception("Hidden root");
    Console.WriteLine("Windows library regression PASS");
   }finally{Directory.Delete(root,true);}
  }
@@ -56,7 +62,7 @@ sealed class MainWindow:Window {
  readonly WrapPanel homeTiles=new(){Margin=new Thickness(16)};readonly StackPanel home=new(){Margin=new Thickness(16)};readonly DispatcherTimer scanTicker=new(){Interval=TimeSpan.FromMinutes(1)};
  double? pendingResume;DateTime lastSaved=DateTime.MinValue;
  void SaveSession(){if(Environment.GetEnvironmentVariable("CI")=="true"||current==null||!current.Uri.IsFile)return;var time=Math.Max(0,player.Time/1000.0);prefs.LastSession=current;prefs.LastSessionPosition=pendingResume??(player.Length>0&&player.Time>=player.Length-500?0:time);prefs.Save();}
- void RestoreSession(){if(!prefs.ReopenLastFile||prefs.LastSession is not Entry item||!item.Uri.IsFile||!File.Exists(item.Uri.LocalPath))return;var pos=prefs.RestoreLastPosition?prefs.LastSessionPosition:0;SetPlaybackList(new[]{item},item);Enqueue(new[]{item});Play(item);pendingResume=pos>0&&item.Kind!="Photos"?pos:null;}
+ void RestoreSession(){if(!prefs.ReopenLastFile||prefs.LastSession is not Entry item||!item.Uri.IsFile||!File.Exists(item.Uri.LocalPath))return;var pos=prefs.RestoreLastPosition?prefs.LastSessionPosition:0;SetPlaybackList(new[]{item},item);explicitPlaybackList=false;Enqueue(new[]{item});Play(item);pendingResume=pos>0&&item.Kind!="Photos"?pos:null;SaveSession();}
  void SaveProgress(){SaveSession();if(Environment.GetEnvironmentVariable("CI")=="true"||current?.Kind!="Videos"||!current.Uri.IsFile||player.Length<=15000)return;var t=player.Time/1000.0;var len=player.Length/1000.0;if(Library.Resumable(t,len))prefs.Resume[current.Location]=t;else if(t>=len-8)prefs.Resume.Remove(current.Location);if(prefs.Resume.Count>500)prefs.Resume=prefs.Resume.Where(x=>prefs.History.Any(e=>e.Location==x.Key)).ToDictionary(x=>x.Key,x=>x.Value);prefs.Save();}
  void ApplyTheme(){
   (Color bg,Color pane,Color a,Color fg)=prefs.Theme switch {
