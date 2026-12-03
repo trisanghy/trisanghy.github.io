@@ -3327,7 +3327,6 @@ private struct OMPTimedLyricsView: View, Equatable {
                                     .frame(maxWidth:.infinity,alignment:typography.alignment)
                                     .foregroundStyle(selected ? Color.primary:Color.secondary)
                                     .background(selected ? Color.primary.opacity(0.10):(hover==i ? Color.primary.opacity(0.045):Color.clear),in:RoundedRectangle(cornerRadius:8))
-                                    .overlay(alignment:.leading){if selected{Capsule().fill(accent).frame(width:2).padding(.vertical,5).allowsHitTesting(false)}}
                                     .animation(reduceMotion ? nil:.easeInOut(duration:0.22),value:selected)
                                     .contentShape(Rectangle())
                             }.buttonStyle(OMPPressFadeStyle()).disabled(!canSeek)
