@@ -405,19 +405,7 @@ struct PlayerView: View {
         Button(action: action) { Image(systemName: name).font(.system(size: 17, weight: .medium)).frame(width: 32,height: 32) }
             .buttonStyle(.plain).help(label).accessibilityLabel(label)
     }
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                ZStack { RoundedRectangle(cornerRadius: 12).fill(LinearGradient(colors:[.cyan,accent],startPoint:.topLeading,endPoint:.bottomTrailing)); Image(systemName:"play.fill").font(.title3).foregroundStyle(.white) }.frame(width: 38,height: 38)
-                VStack(alignment:.leading,spacing:3) { Text("Open Media Player").font(.system(size:17,weight:.semibold)); Text("LIBVLC PREVIEW  ·  0.4").font(.system(size:9,weight:.semibold)).tracking(1.8).foregroundStyle(.secondary) }
-                Spacer()
-                Button { state.openFiles() } label: { Label("Open media",systemImage:"plus").padding(.horizontal,5) }.controlSize(.large)
-                icon("gearshape","Metadata settings"){showMetadata=true}
-                icon("sidebar.left","Toggle library"){ sidebar.toggle() }
-            }.padding(16).background(panel)
-            Divider()
-            HStack(spacing: 0) {
-                if sidebar {
+    private var librarySidebar: some View {
                     VStack(alignment:.leading,spacing:10) {
                         Text("LIBRARY").font(.system(size:10,weight:.semibold)).tracking(1.6).foregroundStyle(.secondary).padding(.top,14)
                         nav("queue","Now playing","play.rectangle")
@@ -444,13 +432,9 @@ struct PlayerView: View {
                         }}
                         Text("\(visible.count) items · \(state.library.count) scanned").font(.caption2).foregroundStyle(.secondary)
                     }.padding(15).frame(width:260).background(panel)
-                    Divider()
-                }
-                VStack(spacing:0) {
-                    ZStack {
-                        dark
-                        if let photo=state.photo { Image(nsImage:photo).resizable().scaledToFit().padding(12) }
-                        else if state.current?.kind == .music {
+    }
+
+    private var musicPanel: some View {
                             HStack(spacing:22) {
                                 VStack(spacing:14) {
                                     if let cover=state.cover{Image(nsImage:cover).resizable().scaledToFit().frame(maxWidth:230,maxHeight:230).cornerRadius(12)}
@@ -476,6 +460,14 @@ struct PlayerView: View {
                                     }.frame(maxWidth:.infinity).padding(14)
                                 }
                             }.padding(22)
+    }
+
+    private var displayPanel: some View {
+                    ZStack {
+                        dark
+                        if let photo=state.photo { Image(nsImage:photo).resizable().scaledToFit().padding(12) }
+                        else if state.current?.kind == .music {
+                            musicPanel
                         }
                         else if state.current?.kind == .photos { Text("Unable to open this photo").foregroundStyle(.secondary) }
                         else if state.current != nil { NativeVideo(player:state.player)
@@ -497,6 +489,9 @@ struct PlayerView: View {
                         for provider in providers { _ = provider.loadObject(ofClass: URL.self) { value,_ in if let value { DispatchQueue.main.async { state.add([value]) } } } }
                         return !providers.isEmpty
                     }
+    }
+
+    private var playbackControls: some View {
                     VStack(spacing:12) {
                         HStack { Text(time(state.elapsed)).monospacedDigit(); Slider(value:Binding(get:{min(state.elapsed,max(1,state.duration))},set:{state.seek($0)}),in:0...max(1,state.duration)).tint(accent).disabled(state.duration<=0); Text(time(state.duration)).monospacedDigit() }.font(.caption).foregroundStyle(.secondary)
                         HStack(spacing:12) {
@@ -515,13 +510,9 @@ struct PlayerView: View {
                             icon("arrow.up.left.and.arrow.down.right","Fullscreen"){NSApp.keyWindow?.toggleFullScreen(nil)}
                         }
                     }.padding(16).background(panel)
-                }
-            }
-            Divider()
-            HStack(spacing:8){Circle().fill(Color.green.opacity(0.8)).frame(width:6,height:6); Text(state.status).lineLimit(1); Spacer(); Text(state.current?.name ?? "VLCKit 3.7.3 · native preview").lineLimit(1) }.font(.caption).foregroundStyle(.secondary).padding(.horizontal,15).padding(.vertical,9).background(panel)
-        }
-        .background(dark).preferredColorScheme(.dark).frame(minWidth:820,minHeight:540)
-        .sheet(isPresented:$showMetadata) {
+    }
+
+    private var metadataSheet: some View {
             VStack(alignment:.leading,spacing:14) {
                 Text("Artwork, lyrics & subtitles").font(.headline)
                 Toggle("Automatically look up media online",isOn:$state.onlineMetadata)
@@ -533,8 +524,9 @@ struct PlayerView: View {
                 HStack{Button("Refresh current media"){if let item=state.current,item.url.isFileURL{state.enrich(item)}}
                     Spacer();Button("Done"){showMetadata=false}.buttonStyle(.borderedProminent)}
             }.padding(24).frame(width:500)
-        }
-        .sheet(isPresented:$showSubtitles) {
+    }
+
+    private var subtitleSheet: some View {
             VStack(alignment:.leading,spacing:12) {
                 Text("Subtitles").font(.title2.bold())
                 HStack {
@@ -553,6 +545,38 @@ struct PlayerView: View {
                 }.frame(minHeight:220)
                 HStack{Text(state.selectedSubtitle).font(.caption).lineLimit(1);Spacer();Button("Done"){showSubtitles=false}}
             }.padding(22).frame(minWidth:620,minHeight:400)
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                ZStack { RoundedRectangle(cornerRadius: 12).fill(LinearGradient(colors:[.cyan,accent],startPoint:.topLeading,endPoint:.bottomTrailing)); Image(systemName:"play.fill").font(.title3).foregroundStyle(.white) }.frame(width: 38,height: 38)
+                VStack(alignment:.leading,spacing:3) { Text("Open Media Player").font(.system(size:17,weight:.semibold)); Text("LIBVLC PREVIEW  ·  0.4").font(.system(size:9,weight:.semibold)).tracking(1.8).foregroundStyle(.secondary) }
+                Spacer()
+                Button { state.openFiles() } label: { Label("Open media",systemImage:"plus").padding(.horizontal,5) }.controlSize(.large)
+                icon("gearshape","Metadata settings"){showMetadata=true}
+                icon("sidebar.left","Toggle library"){ sidebar.toggle() }
+            }.padding(16).background(panel)
+            Divider()
+            HStack(spacing: 0) {
+                if sidebar {
+                    librarySidebar
+                    Divider()
+                }
+                VStack(spacing:0) {
+                    displayPanel
+                    playbackControls
+                }
+            }
+            Divider()
+            HStack(spacing:8){Circle().fill(Color.green.opacity(0.8)).frame(width:6,height:6); Text(state.status).lineLimit(1); Spacer(); Text(state.current?.name ?? "VLCKit 3.7.3 · native preview").lineLimit(1) }.font(.caption).foregroundStyle(.secondary).padding(.horizontal,15).padding(.vertical,9).background(panel)
+        }
+        .background(dark).preferredColorScheme(.dark).frame(minWidth:820,minHeight:540)
+        .sheet(isPresented:$showMetadata) {
+            metadataSheet
+        }
+        .sheet(isPresented:$showSubtitles) {
+            subtitleSheet
         }
         .sheet(isPresented:$showURL) { VStack(alignment:.leading,spacing:14) { Text("Open network stream").font(.headline); TextField("https://…",text:$url).textFieldStyle(.roundedBorder); HStack{Spacer();Button("Cancel"){showURL=false};Button("Play"){state.addURL(url);showURL=false}.buttonStyle(.borderedProminent)} }.padding(24).frame(width:440) }
     }

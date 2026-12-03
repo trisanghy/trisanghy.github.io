@@ -95,3 +95,16 @@ jobs:
           name: windows-preview-test-evidence-${{ github.run_id }}
           path: ${{ runner.temp }}/playback-win.json
           if-no-files-found: warn
+  parity-gate:
+    if: always()
+    needs: [preview, windows-preview]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require both platforms to pass
+        env:
+          MAC_RESULT: ${{ needs.preview.result }}
+          WIN_RESULT: ${{ needs.windows-preview.result }}
+        run: |
+          echo "macOS: $MAC_RESULT; Windows: $WIN_RESULT"
+          test "$MAC_RESULT" = success
+          test "$WIN_RESULT" = success
