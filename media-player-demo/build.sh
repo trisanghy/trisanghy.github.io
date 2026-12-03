@@ -18,8 +18,17 @@ FRAMEWORK="$(find "$WORK" -type d -name VLCKit.framework -print -quit)"
 test -n "$FRAMEWORK"
 mkdir -p "$APP/Contents/Frameworks"
 ditto "$FRAMEWORK" "$APP/Contents/Frameworks/VLCKit.framework"
-lipo "$APP/Contents/Frameworks/VLCKit.framework/VLCKit" -verify_arch arm64
-xcrun swiftc -swift-version 5 -O -parse-as-library -F "$APP/Contents/Frameworks" -framework VLCKit -Xlinker -rpath -Xlinker @executable_path/../Frameworks OpenMediaPlayer.swift -o "$APP/Contents/MacOS/OpenMediaPlayer"
+VLCBIN="$APP/Contents/Frameworks/VLCKit.framework/Versions/A/VLCKit"
+lipo "$VLCBIN" -verify_arch arm64
+if [[ "$(lipo -archs "$VLCBIN")" != arm64 ]]; then
+  lipo "$VLCBIN" -thin arm64 -output "$WORK/VLCKit-arm64"
+  chmod +x "$WORK/VLCKit-arm64"
+  mv "$WORK/VLCKit-arm64" "$VLCBIN"
+fi
+rm -rf "$WORK"
+du -sh "$APP"
+df -h .
+xcrun swiftc -swift-version 5 -O -parse-as-library -F "$APP/Contents/Frameworks" -framework VLCKit -Xlinker -rpath -Xlinker @executable_path/../Frameworks MediaLibrary.swift OpenMediaPlayer.swift -o "$APP/Contents/MacOS/OpenMediaPlayer"
 cp THIRD_PARTY.md "$APP/Contents/Resources/"
 cp dist/VLCKIT-ARCHIVE-SHA256.txt "$APP/Contents/Resources/"
 otool -L "$APP/Contents/MacOS/OpenMediaPlayer" | grep VLCKit
@@ -31,8 +40,8 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <key>CFBundleName</key><string>Open Media Player</string>
 <key>CFBundleExecutable</key><string>OpenMediaPlayer</string>
 <key>CFBundleIdentifier</key><string>org.openprojects.mediaplayer.preview</string>
-<key>CFBundleVersion</key><string>2</string>
-<key>CFBundleShortVersionString</key><string>0.2.0</string>
+<key>CFBundleVersion</key><string>3</string>
+<key>CFBundleShortVersionString</key><string>0.3.0</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>NSHighResolutionCapable</key><true/>
@@ -41,5 +50,8 @@ PLIST
 codesign --force --sign - "$APP"
 codesign --verify --strict "$APP"
 file "$APP/Contents/MacOS/OpenMediaPlayer" | grep arm64
-hdiutil create -ov -format UDZO -volname "Open Media Player Preview" -srcfolder "$APP" dist/OpenMediaPlayer-mac-arm64.dmg
+# Explicit disk image size avoids hdiutil's undersized staging volume.
+SIZE_KB=$(du -sk "$APP" | awk '{print $1}')
+SIZE_MB=$((SIZE_KB / 1024 * 2 + 128))
+hdiutil create -ov -size "${SIZE_MB}m" -fs HFS+ -format UDZO -volname "Open Media Player Preview" -srcfolder "$APP" dist/OpenMediaPlayer-mac-arm64.dmg
 (cd dist && shasum -a 256 OpenMediaPlayer-mac-arm64.dmg > SHA256SUMS.txt && shasum -a 256 -c SHA256SUMS.txt)

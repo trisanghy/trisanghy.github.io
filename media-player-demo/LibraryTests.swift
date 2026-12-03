@@ -1,0 +1,22 @@
+import Foundation
+@main struct LibraryTests {
+ static func main() throws {
+    let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
+    defer{try? FileManager.default.removeItem(at:root)}
+    for name in ["a.mkv","b.mp3","c.jpg","channels.m3u","ignore.txt"]{try Data().write(to:root.appendingPathComponent(name))}
+    let scanned=LibraryTools.scan([root,root])
+    precondition(scanned.count==4)
+    precondition(Set(scanned.map{$0.kind.rawValue})==Set(["video","music","photos","playlists"]))
+    let text="#EXTM3U\n#EXTINF:-1 group-title=\"News\",VTV 1\nhttps://example.com/live\n#EXTINF:-1,Duplicate\nhttps://example.com/live\n#EXTINF:0,Local\na.mkv"
+    let items=LibraryTools.parse(text,base:root.appendingPathComponent("channels.m3u"))
+    precondition(items.count==2 && items[0].name=="VTV 1" && items[0].group=="News")
+    precondition(items[1].url.isFileURL)
+    let remote=LibraryTools.parse("#EXTM3U\nfile:///etc/passwd\nhttps://example.com/live\nrelative.ts",base:URL(string:"https://example.com/list.m3u")!)
+    precondition(remote.count==2 && remote.allSatisfy{!$0.url.isFileURL})
+    precondition(LibraryTools.isHLS("#EXTM3U\n#EXT-X-TARGETDURATION:6"))
+    precondition(!LibraryTools.isHLS(text))
+    precondition(LibraryTools.scan([root],limit:1).count==1)
+    print("Library: 8 regression checks passed")
+ }
+}

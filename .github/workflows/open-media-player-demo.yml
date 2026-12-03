@@ -14,6 +14,11 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - name: Test local scanner and M3U parser
+        run: |
+          cd media-player-demo
+          xcrun swiftc -swift-version 5 MediaLibrary.swift LibraryTests.swift -o /tmp/media-library-tests
+          /tmp/media-library-tests
       - name: Build native ARM64 preview (no release)
         run: bash media-player-demo/build.sh
       - name: Prepare synthetic test clip tool
@@ -45,4 +50,6 @@ jobs:
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add -f "$out"
           git commit -m 'archive: Open Media Player preview [skip ci]'
+          git fetch origin experiment/open-media-player-demo
+          git rebase origin/experiment/open-media-player-demo
           git push origin HEAD:experiment/open-media-player-demo

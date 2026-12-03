@@ -1,0 +1,86 @@
+import Foundation
+
+enum MediaKind: String, CaseIterable, Codable {
+    case video, music, photos, playlists, streams
+    var label: String {
+        switch self { case .video: return "Videos"; case .music: return "Music"; case .photos: return "Photos"; case .playlists: return "Playlists"; case .streams: return "IPTV / Streams" }
+    }
+    var icon: String {
+        switch self { case .video: return "film"; case .music: return "music.note"; case .photos: return "photo"; case .playlists: return "list.bullet.rectangle"; case .streams: return "tv" }
+    }
+    static func classify(_ url: URL) -> MediaKind? {
+        if !url.isFileURL { return .streams }
+        switch url.pathExtension.lowercased() {
+        case "mp4","mkv","mov","avi","webm","m4v","ts","mpeg","mpg","wmv","flv","vob","m2ts","3gp","ogv","iso": return .video
+        case "mp3","flac","wav","aac","m4a","ogg","opus","aiff","aif","wma","alac","ape","mka","mid": return .music
+        case "jpg","jpeg","png","heic","heif","gif","tiff","tif","bmp","webp": return .photos
+        case "m3u","m3u8": return .playlists
+        default: return nil
+        }
+    }
+}
+struct MediaEntry: Identifiable, Equatable, Codable {
+    var id: String { url.absoluteString }
+    let url: URL
+    var title: String? = nil
+    var group: String? = nil
+    var kind: MediaKind { MediaKind.classify(url) ?? .video }
+    var name: String { title.flatMap{$0.isEmpty ? nil : $0} ?? (url.lastPathComponent.isEmpty ? (url.host ?? "Media") : url.lastPathComponent) }
+}
+enum LibraryTools {
+    static let maximum = 30000
+    static func scan(_ folders: [URL], limit: Int = maximum) -> [MediaEntry] {
+        var seen = Set<String>(); var result: [MediaEntry] = []
+        let fm = FileManager.default
+        for root in folders {
+            guard let it = fm.enumerator(at: root, includingPropertiesForKeys: [.isRegularFileKey,.isSymbolicLinkKey], options:[.skipsHiddenFiles,.skipsPackageDescendants], errorHandler:{ _,_ in true }) else { continue }
+            for case let url as URL in it {
+                if result.count >= limit { return result }
+                guard let values = try? url.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey]) else { continue }
+                if values.isSymbolicLink == true { it.skipDescendants(); continue }
+                guard values.isRegularFile == true, MediaKind.classify(url) != nil else { continue }
+                let normalized = url.standardizedFileURL
+                if seen.insert(normalized.path).inserted { result.append(MediaEntry(url:normalized)) }
+            }
+        }
+        return result.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+    static func networkURL(_ url: URL) -> Bool {
+        ["http","https","rtsp","rtmp","rtmps"].contains(url.scheme?.lowercased() ?? "") && url.host != nil && url.user == nil && url.password == nil
+    }
+    static func isHLS(_ text: String) -> Bool { text.components(separatedBy:.newlines).contains { $0.trimmingCharacters(in:.whitespaces).uppercased().hasPrefix("#EXT-X-") } }
+    static func parse(_ text: String, base: URL, limit: Int = maximum) -> [MediaEntry] {
+        var result: [MediaEntry] = []; var seen = Set<String>(); var title: String?; var group: String?
+        for line in text.components(separatedBy:.newlines) {
+            let raw = line.trimmingCharacters(in:.whitespacesAndNewlines).trimmingCharacters(in:CharacterSet(charactersIn:"\u{feff}"))
+            if raw.uppercased().hasPrefix("#EXTINF:") {
+                // First comma outside quoted metadata separates the display title.
+                var quoted=false; var comma: String.Index?
+                for i in raw.indices { if raw[i] == "\"" { quoted.toggle() }; if raw[i] == "," && !quoted { comma=i; break } }
+                title = comma.map { String(raw[raw.index(after:$0)...]).trimmingCharacters(in:.whitespaces) }
+                group = nil
+                if let r=raw.range(of:"group-title=\""), let e=raw[r.upperBound...].firstIndex(of:"\"") { group=String(raw[r.upperBound..<e]) }
+                continue
+            }
+            if raw.uppercased().hasPrefix("#EXTGRP:") { group=String(raw.dropFirst(8)); continue }
+            if raw.isEmpty || raw.hasPrefix("#") { continue }
+            defer { title=nil; group=nil }
+            let candidate: URL?
+            if let u=URL(string:raw), u.scheme != nil { candidate=u }
+            else if base.isFileURL { candidate=URL(fileURLWithPath:raw,relativeTo:base.deletingLastPathComponent()).standardizedFileURL }
+            else { candidate=URL(string:raw,relativeTo:base)?.absoluteURL }
+            guard let url=candidate, networkURL(url) || (base.isFileURL && url.isFileURL),
+                  MediaKind.classify(url) != .playlists, seen.insert(url.absoluteString).inserted else { continue }
+            result.append(MediaEntry(url:url,title:title,group:group))
+            if result.count>=limit { break }
+        }
+        return result
+    }
+    static func readLocalPlaylist(_ url: URL) throws -> String {
+        let size = try url.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? 0
+        guard size <= 25*1024*1024 else { throw CocoaError(.fileReadTooLarge) }
+        let data = try Data(contentsOf:url)
+        guard data.count <= 25*1024*1024 else { throw CocoaError(.fileReadTooLarge) }
+        return String(decoding:data,as:UTF8.self)
+    }
+}

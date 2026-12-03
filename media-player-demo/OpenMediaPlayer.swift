@@ -3,16 +3,19 @@ import AppKit
 import VLCKit
 import UniformTypeIdentifiers
 
-struct MediaEntry: Identifiable, Equatable {
-    let id = UUID()
-    let url: URL
-    var name: String { url.lastPathComponent.isEmpty ? (url.host ?? "Media") : url.lastPathComponent }
-}
-
 final class PlayerState: ObservableObject {
     let player = VLCMediaPlayer()
     @Published var items: [MediaEntry] = []
     @Published var history: [MediaEntry] = []
+    @Published var library: [MediaEntry] = []
+    @Published var favorites: Set<String> = Set(UserDefaults.standard.stringArray(forKey:"media.favorites") ?? [])
+    @Published var scanning = false
+    @Published var folderPaths: [String] = UserDefaults.standard.stringArray(forKey:"media.scanFolders") ?? []
+    @Published var repeatAll = false
+    @Published var shuffle = false
+    @Published var photo: NSImage?
+    private var scanGeneration = UUID()
+    private var remoteTask: Task<Void,Never>?
     @Published var current: MediaEntry?
     @Published var playing = false
     @Published var elapsed: Double = 0
@@ -24,11 +27,12 @@ final class PlayerState: ObservableObject {
     private var previousState: VLCMediaPlayerState?
     private var smokeRecorded = false
     init() {
+        if ProcessInfo.processInfo.environment["CI"] != "true", !folderPaths.isEmpty { rescan() }
         timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in self?.refresh() }
     }
     deinit { timer?.invalidate(); player.stop() }
     private func refresh() {
-        guard current != nil else { return }
+        guard current != nil, photo == nil else { return }
         elapsed = max(0,Double(player.time.intValue) / 1000)
         duration = max(0,Double(player.media?.length.intValue ?? 0) / 1000)
         playing = player.isPlaying
@@ -62,21 +66,102 @@ final class PlayerState: ObservableObject {
         if panel.runModal() == .OK { add(panel.urls) }
     }
     func add(_ urls: [URL]) {
-        let added = urls.map { MediaEntry(url: $0) }
-        items.append(contentsOf: added)
-        if let first = added.first { load(first) }
+        var added: [MediaEntry] = []
+        for url in urls {
+            if url.isFileURL && MediaKind.classify(url) == .playlists {
+                do {
+                    let text = try LibraryTools.readLocalPlaylist(url)
+                    if LibraryTools.isHLS(text) { added.append(MediaEntry(url:url,title:url.lastPathComponent)) }
+                    else { added.append(contentsOf:LibraryTools.parse(text,base:url)) }
+                } catch { status = "Cannot read playlist: " + error.localizedDescription }
+            } else { added.append(MediaEntry(url:url)) }
+        }
+        enqueue(added)
+        if let first=added.first { load(first) }
+    }
+    func enqueue(_ added: [MediaEntry]) {
+        var seen=Set(items.map(\.id))
+        items.append(contentsOf:added.filter{seen.insert($0.id).inserted})
+    }
+    func chooseFolders() {
+        let panel=NSOpenPanel(); panel.canChooseFiles=false; panel.canChooseDirectories=true; panel.allowsMultipleSelection=true
+        panel.message="Select folders to scan locally. Files are not uploaded or modified."
+        if panel.runModal()==.OK {
+            folderPaths=Array(Set(folderPaths+panel.urls.map(\.path))).sorted()
+            UserDefaults.standard.set(folderPaths,forKey:"media.scanFolders")
+            rescan()
+        }
+    }
+    func scanMediaFolders() {
+        let fm=FileManager.default
+        let dirs: [FileManager.SearchPathDirectory] = [.moviesDirectory,.musicDirectory,.picturesDirectory]
+        folderPaths=dirs.compactMap{fm.urls(for:$0,in:.userDomainMask).first?.path}.filter{fm.fileExists(atPath:$0)}
+        UserDefaults.standard.set(folderPaths,forKey:"media.scanFolders"); rescan()
+    }
+    func rescan() {
+        let generation=UUID(); scanGeneration=generation; scanning=true
+        let roots=folderPaths.map{URL(fileURLWithPath:$0,isDirectory:true)}
+        DispatchQueue.global(qos:.utility).async { [weak self] in
+            let found=LibraryTools.scan(roots)
+            DispatchQueue.main.async {
+                guard let self, self.scanGeneration==generation else{return}
+                self.library=found;self.scanning=false
+                self.status="Library: \(found.count) items"
+            }
+        }
+    }
+    func clearFolders() {
+        scanGeneration=UUID(); scanning=false; folderPaths=[]; library=[]
+        UserDefaults.standard.removeObject(forKey:"media.scanFolders")
+    }
+    func toggleFavorite(_ item: MediaEntry) {
+        if favorites.contains(item.id){favorites.remove(item.id)}else{favorites.insert(item.id)}
+        UserDefaults.standard.set(Array(favorites),forKey:"media.favorites")
+    }
+    func select(_ item: MediaEntry) {
+        if item.kind == .playlists && item.url.isFileURL { add([item.url]); return }
+        enqueue([item]); load(item)
     }
     func addURL(_ text: String) {
         guard let url = URL(string: text.trimmingCharacters(in: .whitespacesAndNewlines)),
               ["http","https","rtsp","rtmp"].contains(url.scheme?.lowercased() ?? ""), url.host != nil,
               url.user == nil, url.password == nil else { status = "Enter a valid HTTP(S), RTSP or RTMP URL"; return }
-        add([url])
+        if ["m3u","m3u8"].contains(url.pathExtension.lowercased()), ["http","https"].contains(url.scheme?.lowercased() ?? "") {
+            remoteTask?.cancel(); status="Reading playlist…"
+            remoteTask=Task { @MainActor [weak self] in
+                do {
+                    let (bytes,response)=try await URLSession.shared.bytes(from:url)
+                    guard let http=response as? HTTPURLResponse, (200...299).contains(http.statusCode), let base=response.url, LibraryTools.networkURL(base) else { throw URLError(.badServerResponse) }
+                    var data=Data()
+                    for try await byte in bytes {
+                        try Task.checkCancellation()
+                        guard data.count < 25*1024*1024 else {throw CocoaError(.fileReadTooLarge)}
+                        data.append(byte)
+                    }
+                    try Task.checkCancellation()
+                    let text=String(decoding:data,as:UTF8.self)
+                    if LibraryTools.isHLS(text){self?.add([url])}
+                    else {
+                        let entries=LibraryTools.parse(text,base:base)
+                        self?.enqueue(entries)
+                        self?.status="Imported \(entries.count) streams"
+                    }
+                }catch{if !Task.isCancelled{self?.status=error.localizedDescription}}
+            }
+        }else{add([url])}
     }
     func load(_ item: MediaEntry) {
         player.stop()
+        photo=nil
         current = item
         history.removeAll { $0.id == item.id }; history.insert(item, at: 0)
         elapsed = 0; duration = 0; previousState = nil; status = "Opening media…"
+        if item.kind == .photos {
+            photo=NSImage(contentsOf:item.url)
+            playing=false; status=photo == nil ? "Cannot open image" : "Photo"
+            player.media=nil
+            return
+        }
         player.media = VLCMedia(url:item.url)
         player.play()
         player.audio?.volume = Int32(volume * 100)
@@ -84,6 +169,7 @@ final class PlayerState: ObservableObject {
     }
     func toggle() {
         guard current != nil else { openFiles(); return }
+        guard current?.kind != .photos else { return }
         if player.isPlaying { player.pause() }
         else { player.play(); player.rate = speed }
     }
@@ -91,9 +177,14 @@ final class PlayerState: ObservableObject {
         guard duration > 0, seconds.isFinite, player.isSeekable else { return }
         player.position = Float(min(1,max(0,seconds/duration)))
     }
-    func next() { if let current, let i = items.firstIndex(of: current), i+1 < items.count { load(items[i+1]) } }
+    func next() {
+        guard !items.isEmpty else{return}
+        if shuffle,let random=items.filter({$0.id != current?.id}).randomElement(){load(random);return}
+        if let current,let i=items.firstIndex(where:{$0.id==current.id}),i+1<items.count{load(items[i+1])}
+        else if repeatAll,let first=items.first{load(first)}
+    }
     func previous() { if let current, let i = items.firstIndex(of: current), i>0 { load(items[i-1]) } }
-    func stop() { player.stop(); player.media = nil; current = nil; playing = false; elapsed = 0; duration = 0; status = "Ready to play" }
+    func stop() { photo=nil; player.stop(); player.media = nil; current = nil; playing = false; elapsed = 0; duration = 0; status = "Ready to play" }
 }
 
 struct NativeVideo: NSViewRepresentable {
@@ -113,12 +204,30 @@ struct NativeVideo: NSViewRepresentable {
 struct PlayerView: View {
     @ObservedObject var state: PlayerState
     @State private var sidebar = true
-    @State private var recent = false
+    @State private var section = "queue"
+    @State private var query = ""
     @State private var showURL = false
     @State private var url = ""
     private let accent = Color(red: 0.72, green: 0.55, blue: 0.98)
     private let panel = Color(red: 0.105, green: 0.11, blue: 0.15)
     private let dark = Color(red: 0.065, green: 0.067, blue: 0.09)
+    private var visible: [MediaEntry] {
+        let entries: [MediaEntry]
+        switch section {
+        case "queue": entries=state.items
+        case "recent": entries=state.history
+        case "favorites":
+            var seen=Set<String>()
+            entries=(state.library+state.items).filter{state.favorites.contains($0.id)&&seen.insert($0.id).inserted}
+        default:
+            var seen=Set<String>()
+            entries=(state.library+state.items).filter{$0.kind.rawValue==section&&seen.insert($0.id).inserted}
+        }
+        return query.isEmpty ? entries : entries.filter{($0.name+" "+($0.group ?? "")).localizedCaseInsensitiveContains(query)}
+    }
+    func nav(_ value:String,_ label:String,_ symbol:String)->some View {
+        Button { section=value } label: { Label(label,systemImage:symbol).frame(maxWidth:.infinity,alignment:.leading).padding(7).background(section==value ? accent.opacity(0.19):Color.clear,in:RoundedRectangle(cornerRadius:8)) }.buttonStyle(.plain)
+    }
     func time(_ value: Double) -> String {
         let seconds = Int(max(0,min(value.isFinite ? value : 0, 999999)))
         return String(format:"%02d:%02d",seconds/60,seconds%60)
@@ -131,7 +240,7 @@ struct PlayerView: View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 ZStack { RoundedRectangle(cornerRadius: 12).fill(LinearGradient(colors:[.cyan,accent],startPoint:.topLeading,endPoint:.bottomTrailing)); Image(systemName:"play.fill").font(.title3).foregroundStyle(.white) }.frame(width: 38,height: 38)
-                VStack(alignment:.leading,spacing:3) { Text("Open Media Player").font(.system(size:17,weight:.semibold)); Text("LIBVLC PREVIEW  ·  0.2").font(.system(size:9,weight:.semibold)).tracking(1.8).foregroundStyle(.secondary) }
+                VStack(alignment:.leading,spacing:3) { Text("Open Media Player").font(.system(size:17,weight:.semibold)); Text("LIBVLC PREVIEW  ·  0.3").font(.system(size:9,weight:.semibold)).tracking(1.8).foregroundStyle(.secondary) }
                 Spacer()
                 Button { state.openFiles() } label: { Label("Open media",systemImage:"plus").padding(.horizontal,5) }.controlSize(.large)
                 icon("sidebar.left","Toggle library"){ sidebar.toggle() }
@@ -141,26 +250,39 @@ struct PlayerView: View {
                 if sidebar {
                     VStack(alignment:.leading,spacing:10) {
                         Text("LIBRARY").font(.system(size:10,weight:.semibold)).tracking(1.6).foregroundStyle(.secondary).padding(.top,14)
-                        Button { recent=false } label: { Label("Now playing",systemImage:"play.rectangle").frame(maxWidth:.infinity,alignment:.leading).padding(10).background(recent ? Color.clear : accent.opacity(0.17),in:RoundedRectangle(cornerRadius:8)) }.buttonStyle(.plain)
-                        Button { recent=true } label: { Label("Recently played",systemImage:"clock").frame(maxWidth:.infinity,alignment:.leading).padding(10).background(recent ? accent.opacity(0.17) : Color.clear,in:RoundedRectangle(cornerRadius:8)) }.buttonStyle(.plain)
-                        Button { state.openFiles() } label: { Label("Open files",systemImage:"folder").padding(10) }.buttonStyle(.plain)
-                        Button { showURL=true } label: { Label("Open URL",systemImage:"globe").padding(10) }.buttonStyle(.plain)
-                        Text(recent ? "HISTORY" : "PLAYLIST").font(.system(size:10,weight:.semibold)).tracking(1.6).foregroundStyle(.secondary).padding(.top,14)
-                        ScrollView { VStack(alignment:.leading,spacing:5) {
-                            ForEach(recent ? state.history : state.items) { item in
-                                Button { state.load(item) } label: { HStack { Image(systemName:"film"); Text(item.name).lineLimit(1); Spacer() }.font(.system(size:12)).padding(9).background(state.current == item ? accent.opacity(0.18):Color.clear,in:RoundedRectangle(cornerRadius:7)) }.buttonStyle(.plain).help(item.name)
+                        nav("queue","Now playing","play.rectangle")
+                        nav("recent","Recently played","clock")
+                        nav("favorites","Favorites","heart")
+                        ForEach(MediaKind.allCases,id:\.rawValue){kind in nav(kind.rawValue,kind.label,kind.icon)}
+                        Divider()
+                        Menu {
+                            Button("Choose folders…"){state.chooseFolders()}
+                            Button("Scan Movies, Music & Pictures"){state.scanMediaFolders()}
+                            Button("Rescan saved folders"){state.rescan()}.disabled(state.folderPaths.isEmpty||state.scanning)
+                            Button("Forget scanned folders"){state.clearFolders()}
+                        } label:{Label(state.scanning ? "Scanning…" : "Scan library",systemImage:"folder.badge.plus")}
+                        Button { showURL=true } label: { Label("Open URL / M3U",systemImage:"globe").padding(5) }.buttonStyle(.plain)
+                        TextField("Search library",text:$query).textFieldStyle(.roundedBorder)
+                        ScrollView { LazyVStack(alignment:.leading,spacing:5) {
+                            ForEach(visible) { item in
+                                HStack(spacing:5) {
+                                    Button { state.select(item) } label: { HStack { Image(systemName:item.kind.icon); VStack(alignment:.leading){Text(item.name).lineLimit(1);if let group=item.group{Text(group).font(.caption2).foregroundStyle(.secondary).lineLimit(1)}}; Spacer(minLength:0) }.font(.system(size:12)).padding(6) }.buttonStyle(.plain).help(item.name)
+                                    Button{state.toggleFavorite(item)}label:{Image(systemName:state.favorites.contains(item.id) ? "heart.fill":"heart").foregroundStyle(accent)}.buttonStyle(.plain)
+                                }.background(state.current?.id==item.id ? accent.opacity(0.18):Color.clear,in:RoundedRectangle(cornerRadius:7))
                             }
-                            if (recent ? state.history : state.items).isEmpty { Text("No media yet").font(.caption).foregroundStyle(.secondary).padding(8) }
+                            if visible.isEmpty { Text("No media found").font(.caption).foregroundStyle(.secondary).padding(8) }
                         }}
-                        Spacer(minLength:0)
-                        Text("\(state.items.count) items").font(.caption).foregroundStyle(.secondary)
-                    }.padding(15).frame(width:220).background(panel)
+                        Text("\(visible.count) items · \(state.library.count) scanned").font(.caption2).foregroundStyle(.secondary)
+                    }.padding(15).frame(width:260).background(panel)
                     Divider()
                 }
                 VStack(spacing:0) {
                     ZStack {
                         dark
-                        if state.current != nil { NativeVideo(player:state.player) }
+                        if let photo=state.photo { Image(nsImage:photo).resizable().scaledToFit().padding(12) }
+                        else if state.current?.kind == .music { VStack(spacing:18){Image(systemName:"music.note").font(.system(size:64)).foregroundStyle(accent);Text(state.current?.name ?? "").font(.title2)} }
+                        else if state.current?.kind == .photos { Text("Unable to open this photo").foregroundStyle(.secondary) }
+                        else if state.current != nil { NativeVideo(player:state.player) }
                         else {
                             RadialGradient(colors:[accent.opacity(0.12),dark],center:.center,startRadius:20,endRadius:330)
                             VStack(spacing:16) {
@@ -184,6 +306,8 @@ struct PlayerView: View {
                             Button(action:state.toggle){ Image(systemName:state.playing ? "pause.fill":"play.fill").font(.system(size:21,weight:.semibold)).foregroundStyle(.black).frame(width:48,height:48).background(accent,in:Circle()) }.buttonStyle(.plain).help("Play / Pause")
                             icon("forward.end.fill","Next",action:state.next)
                             icon("stop.fill","Stop",action:state.stop)
+                            icon("shuffle",state.shuffle ? "Shuffle on":"Shuffle off"){state.shuffle.toggle()}.foregroundStyle(state.shuffle ? accent:Color.secondary)
+                            icon("repeat",state.repeatAll ? "Repeat on":"Repeat off"){state.repeatAll.toggle()}.foregroundStyle(state.repeatAll ? accent:Color.secondary)
                             Spacer()
                             Picker("Speed",selection:$state.speed){ForEach([Float(0.5),0.75,1,1.25,1.5,2],id:\.self){Text(String(format:"%g×",$0)).tag($0)}}.labelsHidden().frame(width:72)
                             icon(state.volume==0 ? "speaker.slash":"speaker.wave.2","Mute"){state.volume=state.volume==0 ? 0.8:0}
