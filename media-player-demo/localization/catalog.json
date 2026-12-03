@@ -200,7 +200,8 @@
       "Size": "Size",
       "{0} selected": "{0} selected",
       "Computer": "Computer",
-      "Downloads": "Downloads"
+      "Downloads": "Downloads",
+      "Load more": "Load more"
     },
     "vi": {
       "Ready to play": "Sẵn sàng phát",
@@ -387,7 +388,8 @@
       "Size": "Kích thước",
       "{0} selected": "Đã chọn: {0} tệp",
       "Computer": "Máy tính",
-      "Downloads": "Tải về"
+      "Downloads": "Tải về",
+      "Load more": "Tải thêm"
     },
     "es": {
       "Ready": "Listo",
