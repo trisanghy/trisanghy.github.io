@@ -1949,7 +1949,6 @@ struct PlayerView: View {
                     Text(trackName).font(.system(size:compact ? 17:25,weight:.semibold)).lineLimit(2).multilineTextAlignment(.center).animation(nil,value:trackName)
                     Text(state.artist.isEmpty ? " ":state.artist).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                     if video {HStack{Button(I18n.text("Subtitles")){showSubtitles=true};Button(I18n.text("Import subtitles"),action:pickSubtitleFile)}}else{trackActions}
-                    if state.seekTarget != nil{Label(I18n.text("Seeking…"),systemImage:"arrow.triangle.2.circlepath").font(.caption).foregroundStyle(accent)}
                 }.frame(maxWidth:.infinity,maxHeight:.infinity)
                     .opacity(showingTrackList && !video ? 0:1)
                     .allowsHitTesting(!showingTrackList || video)
