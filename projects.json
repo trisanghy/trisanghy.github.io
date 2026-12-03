@@ -45,18 +45,18 @@
       },
       "commits": [
         {
+          "sha": "ade41c029a5963a7d91dbbdff6fc69238d647971",
+          "subject": "docs: restore published v2.0.2 changelog entry [skip ci]",
+          "date": "2026-12-03"
+        },
+        {
+          "sha": "21edca8b4e7413da74359c5e8c42c9c4db27b6c6",
+          "subject": "docs: replace obsolete Electron test guide with native CI evidence and limitations [skip ci]",
+          "date": "2026-12-03"
+        },
+        {
           "sha": "9ae4ac32ea3493be041e1d175af223202062951a",
           "subject": "ci: independently verify immutable v2.0.1 installer downloads without publishing",
-          "date": "2026-12-02"
-        },
-        {
-          "sha": "9ead0c60d14ce155f0f7423e5c6de1391e896d5a",
-          "subject": "docs: align published Stable v2.0.2 links and CI evidence [skip ci]",
-          "date": "2026-12-02"
-        },
-        {
-          "sha": "673d5c2b2cf30c822386c9f9d793c7a59c83030b",
-          "subject": "docs: align published Stable v2.0.2 links and CI evidence [skip ci]",
           "date": "2026-12-02"
         }
       ]
