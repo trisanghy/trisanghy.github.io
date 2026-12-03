@@ -69,9 +69,15 @@ final class PlayerState: ObservableObject {
     private var playbackGeneration = UUID()
     private var pendingVideo = false
     private var softwareDecode = false
+    private var alternateRenderer = false
     private var videoOutputDeadline: Date?
     private var videoOutputRetryPosition: Double?
     init() {
+        if ProcessInfo.processInfo.environment["MEDIA_SMOKE_FILE"] != nil {
+            let logger = VLCConsoleLogger()
+            logger.level = .debug
+            player.libraryInstance.loggers = [logger]
+        }
         if ProcessInfo.processInfo.environment["CI"] != "true" {
             // First launch scans only standard user media folders. An explicit
             // empty saved list means the user disabled scanning; never re-enable it.
@@ -109,11 +115,13 @@ final class PlayerState: ObservableObject {
         } else if let deadline = videoOutputDeadline, Date() >= deadline, playing,
                   let item = current, item.kind == .video, item.url.isFileURL {
             videoOutputDeadline = nil
-            if !softwareDecode {
-                // Retry once, retaining the selected item and the current playback position.
+            if !softwareDecode || !alternateRenderer {
+                // Try CPU decoding first; if that is already active, try the
+                // independent Core Animation OpenGL output supported by VLCVideoView.
+                if softwareDecode { alternateRenderer = true }
                 softwareDecode = true
                 videoOutputRetryPosition = elapsed
-                NSLog("VLC video output unavailable; retrying with software decoding")
+                NSLog("VLC video output unavailable; retrying software decode with renderer %@", alternateRenderer ? "caopengllayer" : "macosx")
                 player.stop()
                 let media = makeMedia(item)
                 player.media = media
@@ -121,12 +129,12 @@ final class PlayerState: ObservableObject {
                 startVideoIfReady()
                 return
             }
-            NSLog("VLC video output unavailable after software decoding; inspect native renderer")
+            NSLog("VLC video output unavailable after both native renderers; inspect decoder and graphics logs")
         }
         let state = player.state
         if ProcessInfo.processInfo.environment["MEDIA_SMOKE_REPORT"] != nil, !smokeRecorded {
             smokeTicks += 1
-            if smokeTicks % 4 == 1 { NSLog("VLC smoke state=%@ time=%f duration=%f playing=%@ video=%@ drawable=%@", String(describing:state),elapsed,duration,String(playing),String(player.hasVideoOut),String(describing:player.drawable)) }
+            if smokeTicks % 4 == 1 { NSLog("VLC smoke state=%@ time=%f duration=%f playing=%@ video=%@ drawable=%@ track=%d tracks=%@ size=%@", String(describing:state),elapsed,duration,String(playing),String(player.hasVideoOut),String(describing:player.drawable),player.currentVideoTrackIndex,String(describing:player.videoTrackIndexes),NSStringFromSize(player.videoSize)) }
         }
         switch state {
         case .playing: status = "Playing · libVLC"
@@ -254,6 +262,7 @@ final class PlayerState: ObservableObject {
         cover=nil;lyrics=[];plainLyrics="";lyricOffset=0;subtitleChoices=[];localSubtitles=[];selectedSubtitle="";metadataStatus="";artist="";trackTitle=""
         playbackGeneration = UUID(); pendingVideo = false
         softwareDecode = ProcessInfo.processInfo.environment["MEDIA_SMOKE_REPORT"] != nil
+        alternateRenderer = false
         videoOutputDeadline = nil; videoOutputRetryPosition = nil
         player.stop()
         tempSubtitles.forEach{try? FileManager.default.removeItem(at:$0)};tempSubtitles=[]
@@ -289,7 +298,7 @@ final class PlayerState: ObservableObject {
         let media = VLCMedia(url:item.url)
         if item.kind != .music {
             // libVLC 3 uses the macosx video output for an AppKit NSView drawable.
-            media.addOption(":vout=macosx")
+            media.addOption(alternateRenderer ? ":vout=caopengllayer" : ":vout=macosx")
             if softwareDecode { media.addOption(":avcodec-hw=none") }
         }
         return media
@@ -462,14 +471,14 @@ final class PlayerState: ObservableObject {
 struct NativeVideo: NSViewRepresentable {
     @ObservedObject var state: PlayerState
     var player: VLCMediaPlayer { state.player }
-    // A plain AppKit view lets libVLC own its native child video view.
-    // Do not recreate or replace the drawable during playback refreshes.
-    func makeNSView(context: Context) -> NSView {
-        let view = NSView(frame: NSRect(x: 0, y: 0, width: 640, height: 360))
+    // VLCVideoView implements both native view and Core Animation layer embedding.
+    // Keep the drawable stable during playback refreshes.
+    func makeNSView(context: Context) -> VLCVideoView {
+        let view = VLCVideoView(frame: NSRect(x: 0, y: 0, width: 640, height: 360))
         player.drawable = view
         return view
     }
-    func updateNSView(_ view: NSView, context: Context) {
+    func updateNSView(_ view: VLCVideoView, context: Context) {
         if (player.drawable as? NSView) !== view { player.drawable = view }
         DispatchQueue.main.async { state.startVideoIfReady() }
     }
