@@ -90,6 +90,14 @@ static class LyricsLookup {
   return result.Take(6).ToArray();
  }
  public static double Duration(JsonElement r)=>r.TryGetProperty("duration",out var d)&&d.TryGetDouble(out var n)?n:0;
+ public static string[]? Canonical(string title,string file,string artist,double duration,JsonElement row){
+  var name=row.Text("trackName").Trim();var performer=row.Text("artistName").Trim();
+  if(name.Length==0||performer.Length==0||!Titles(title,file,artist).Any(t=>Key(t)==Key(name)))return null;
+  var actual=Duration(row);bool known=double.IsFinite(duration)&&duration>0&&actual>0;
+  if(artist.Length==0?(!known||Math.Abs(duration-actual)>4):Similarity(Artist(artist),Artist(performer))<.92)return null;
+  if(known&&Math.Abs(duration-actual)>4)return null;
+  return new[]{name,performer};
+ }
  public static double? Score(string[] titles,string artist,double duration,JsonElement row){
   var name=Key(Clean(row.Text("trackName")));var a=Artist(artist);var ars=Similarity(a,Artist(row.Text("artistName")));
   double ts=titles.Select(t=>{var k=Key(t);var raw=Similarity(k,name);return name.Length>=7&&(" "+k+" ").Contains(" "+name+" ",StringComparison.Ordinal)?Math.Max(raw,.91):raw;}).DefaultIfEmpty(0).Max();
@@ -116,7 +124,7 @@ static class LyricsLookup {
  }
 }
 sealed class Preferences {
- public string UiLanguage{get;set;}="en"; public string Theme{get;set;}="Graphite Purple"; public bool AutoRefresh{get;set;}=true; public bool ReopenLastFile{get;set;} public bool RestoreLastPosition{get;set;}=true; public Entry? LastSession{get;set;} public double LastSessionPosition{get;set;} public Dictionary<string,double> Resume{get;set;}=new(); public List<Entry> History{get;set;}=new(); public bool DefaultPromptShown{get;set;} public List<string>? Folders{get;set;} public List<string> HiddenFolders{get;set;}=new(); public HashSet<string> Favorites{get;set;}=new();public bool LyricSeek{get;set;}=true; public bool QuickControls{get;set;} public Dictionary<string,string[]> MetadataOverrides{get;set;}=new(); public bool Online{get;set;} public string Language{get;set;}="vi";
+ public string UiLanguage{get;set;}="en"; public string Theme{get;set;}="Graphite Purple"; public bool AutoRefresh{get;set;}=true; public bool ReopenLastFile{get;set;} public bool RestoreLastPosition{get;set;}=true; public Entry? LastSession{get;set;} public double LastSessionPosition{get;set;} public Dictionary<string,double> Resume{get;set;}=new(); public List<Entry> History{get;set;}=new(); public bool DefaultPromptShown{get;set;} public List<string>? Folders{get;set;} public List<string> HiddenFolders{get;set;}=new(); public HashSet<string> Favorites{get;set;}=new();public bool LyricSeek{get;set;}=true; public bool QuickControls{get;set;} public Dictionary<string,string[]> MetadataOverrides{get;set;}=new(); public Dictionary<string,string[]> ResolvedSongs{get;set;}=new(); public bool Online{get;set;} public string Language{get;set;}="vi";
  static string FileName=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"OpenMediaPlayer","settings.json");
  public static Preferences Load(){try{return JsonSerializer.Deserialize<Preferences>(File.ReadAllText(FileName))??new();}catch{return new();}}
  public void Save(){try{Directory.CreateDirectory(Path.GetDirectoryName(FileName)!);File.WriteAllText(FileName,JsonSerializer.Serialize(this));}catch{}}

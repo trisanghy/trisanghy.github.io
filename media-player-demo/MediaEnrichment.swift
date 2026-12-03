@@ -87,6 +87,16 @@ enum EnrichmentTools {
         }
         return Array(out.prefix(6))
     }
+    static func canonicalSong(title:String,filename:String,artist:String,duration:Double,row:[String:Any])->[String]? {
+        let name=(row["trackName"] as? String ?? "").trimmingCharacters(in:.whitespacesAndNewlines)
+        let performer=(row["artistName"] as? String ?? "").trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !name.isEmpty,!performer.isEmpty,songTitles(title,filename,artist).contains(where:{songKey($0)==songKey(name)}) else{return nil}
+        let actual=(row["duration"] as? NSNumber)?.doubleValue ?? 0
+        let known=duration.isFinite && duration>0 && actual>0
+        guard artist.isEmpty ? (known && abs(duration-actual)<=4) : similarity(artistKey(artist),artistKey(performer))>=0.92 else{return nil}
+        guard !known || abs(duration-actual)<=4 else{return nil}
+        return [name,performer]
+    }
     static func lyricScore(titles:[String],artist:String,duration:Double,row:[String:Any])->Double? {
         let name=songKey(songTitle(row["trackName"] as? String ?? ""))
         let performer=artistKey(row["artistName"] as? String ?? "")

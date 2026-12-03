@@ -306,6 +306,7 @@ final class PlayerState: ObservableObject {
     @Published var quickControls = UserDefaults.standard.bool(forKey:"media.quickControls") {
         didSet { UserDefaults.standard.set(quickControls,forKey:"media.quickControls");syncSystemControls() }
     }
+    @Published private var resolvedSongs = UserDefaults.standard.dictionary(forKey:"media.resolvedSongs") as? [String:[String]] ?? [:]
     @Published private var metadataOverrides = UserDefaults.standard.dictionary(forKey:"media.metadataOverrides") as? [String:[String]] ?? [:]
     @Published private var playbackList:[MediaEntry]=[]
     private var explicitPlaybackList=false
@@ -558,13 +559,22 @@ final class PlayerState: ObservableObject {
             rescan()
         }catch{status=error.localizedDescription}
     }
+    private func savedSong(_ id:String)->[String]?{metadataOverrides[id] ?? resolvedSongs[id]}
+    private func rememberSong(_ item:MediaEntry,_ pair:[String]){
+        guard metadataOverrides[item.id]==nil,pair.count==2,!pair[0].isEmpty else{return}
+        if resolvedSongs[item.id] != pair {
+            resolvedSongs[item.id]=pair
+            UserDefaults.standard.set(resolvedSongs,forKey:"media.resolvedSongs")
+        }
+        if current?.id==item.id{trackTitle=pair[0];artist=pair[1]}
+    }
     func songDisplay(_ item:MediaEntry)->String{
         if current?.id==item.id,!trackTitle.isEmpty{return trackTitle}
-        return metadataOverrides[item.id]?.first ?? EnrichmentTools.songTitle(item.name)
+        return savedSong(item.id)?.first ?? EnrichmentTools.songTitle(item.name)
     }
     func songArtist(_ item:MediaEntry)->String{
         if current?.id==item.id,!artist.isEmpty{return artist}
-        return metadataOverrides[item.id].flatMap{$0.count>1 ? $0[1]:nil} ?? ""
+        return savedSong(item.id).flatMap{$0.count>1 ? $0[1]:nil} ?? ""
     }
     func editMetadata(_ item:MediaEntry,title:String,artist:String,findLyrics:Bool=false) {
         guard item.kind == .music,!title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else{return}
@@ -617,7 +627,7 @@ final class PlayerState: ObservableObject {
         pendingResume = restoreLastPosition && item.kind == .video && item.url.isFileURL ? resumePositions[item.id] : nil
         enrichmentTask?.cancel(); subtitleTask?.cancel()
         loadingSongInfo=item.kind == .music
-        cover=OMPMediaThumbnail.cached(item.id);lyrics=[];plainLyrics="";lyricOffset=0;subtitleChoices=[];localSubtitles=[];selectedSubtitle="";metadataStatus="";artist=metadataOverrides[item.id].flatMap{$0.count>1 ? $0[1]:nil} ?? "";trackTitle=metadataOverrides[item.id]?.first ?? EnrichmentTools.cleanTitle(item.url)
+        cover=OMPMediaThumbnail.cached(item.id);lyrics=[];plainLyrics="";lyricOffset=0;subtitleChoices=[];localSubtitles=[];selectedSubtitle="";metadataStatus="";artist=savedSong(item.id).flatMap{$0.count>1 ? $0[1]:nil} ?? "";trackTitle=savedSong(item.id)?.first ?? EnrichmentTools.cleanTitle(item.url)
         seekTarget=nil;playbackGeneration = UUID(); pendingVideo = false
         softwareDecode = ProcessInfo.processInfo.environment["MEDIA_SMOKE_REPORT"] != nil
         videoOutputDeadline = nil; videoOutputRetryPosition = nil; outputFailureReported=false
@@ -705,7 +715,7 @@ final class PlayerState: ObservableObject {
             guard !Task.isCancelled,self.current?.id==id else{return}
             // Do not assume filename order: title - artist is equally common. Keep both parts for fuzzy lookup.
             title=EnrichmentTools.repairMetadata(title);performer=EnrichmentTools.repairMetadata(performer);album=EnrichmentTools.repairMetadata(album)
-            if let edited=self.metadataOverrides[id],edited.count==2 {title=edited[0];performer=edited[1]}
+            if let edited=self.savedSong(id),edited.count==2 {title=edited[0];performer=edited[1]}
             self.artist=performer;self.trackTitle=title
             if self.cover==nil {
                 let side=EnrichmentTools.sidecars(item.url,extensions:["jpg","jpeg","png"]).first
@@ -742,6 +752,9 @@ final class PlayerState: ObservableObject {
                 let filename=self.metadataOverrides[id] != nil ? title:item.url.deletingPathExtension().lastPathComponent
                 if let row=await EnrichmentTools.findLyrics(title:title,filename:filename,artist:performer,album:album,duration:duration),
                    self.current?.id==id,!Task.isCancelled {
+                    if self.metadataOverrides[id]==nil,let pair=EnrichmentTools.canonicalSong(title:title,filename:filename,artist:performer,duration:duration,row:row){
+                        title=pair[0];performer=pair[1];self.rememberSong(item,pair)
+                    }
                     let synced=EnrichmentTools.lrc(row["syncedLyrics"] as? String ?? "")
                     let actual=(row["duration"] as? NSNumber)?.doubleValue ?? 0
                     self.plainLyrics=row["plainLyrics"] as? String ?? ""
@@ -1166,7 +1179,7 @@ struct PlayerView: View {
         let filtered=entries.filter{item in
             seen.insert(item.id).inserted && state.isVisibleInLibrary(item) && (mediaFilter=="all" || item.kind.rawValue==mediaFilter) &&
             (folderFilter.isEmpty || (item.url.isFileURL && item.url.standardizedFileURL.path.hasPrefix(folderFilter.hasSuffix("/") ? folderFilter:folderFilter+"/"))) &&
-            (query.isEmpty || LibraryTools.matches(item.name+" "+(item.group ?? "")+" "+item.url.deletingLastPathComponent().path,query))
+            (query.isEmpty || LibraryTools.matches(item.name+" "+(item.kind == .music ? state.songDisplay(item)+" "+state.songArtist(item):"")+" "+(item.group ?? "")+" "+item.url.deletingLastPathComponent().path,query))
         }
         if mediaSort=="Date modified" {return filtered.sorted{mediaFileDate($0)>mediaFileDate($1)}}
         if mediaSort=="Size" {return filtered.sorted{mediaFileSize($0)>mediaFileSize($1)}}
@@ -1301,7 +1314,7 @@ struct PlayerView: View {
     private func mediaListRow(_ item: MediaEntry) -> some View {
         HStack(spacing:0) {
                                         Button { keyboardItemID=item.id;state.select(item,context:visible) } label: {
-                                            HStack { Image(systemName:item.kind.icon); VStack(alignment:.leading){Text(item.name).lineLimit(1);if let group=item.group{Text(group).font(.caption2).foregroundStyle(.secondary).lineLimit(1)}}; Spacer(minLength:0) }
+                                            HStack { Image(systemName:item.kind.icon); VStack(alignment:.leading){Text(item.kind == .music ? state.songDisplay(item):item.name).lineLimit(1);if let group=item.group{Text(group).font(.caption2).foregroundStyle(.secondary).lineLimit(1)}}; Spacer(minLength:0) }
                                                 .font(.system(size:12)).padding(.horizontal,7)
                                                 .frame(maxWidth:.infinity,minHeight:36,alignment:.leading).contentShape(Rectangle())
                                         }.buttonStyle(OMPPressFadeStyle()).help(item.name)
@@ -1481,7 +1494,7 @@ struct PlayerView: View {
             Button{openMediaSelection(item)}label:{
                 VStack(alignment:.leading,spacing:6){
                     OMPMediaThumbnail(item:item,accent:accent,online:state.onlineMetadata).frame(width:max(1,width-12),height:112).clipShape(RoundedRectangle(cornerRadius:9))
-                    Text(item.name).font(.system(size:12,weight:.medium)).lineLimit(1).truncationMode(.tail)
+                    Text(item.kind == .music ? state.songDisplay(item):item.name).font(.system(size:12,weight:.medium)).lineLimit(1).truncationMode(.tail)
                     Text(item.url.pathExtension.uppercased()+" • "+ByteCountFormatter.string(fromByteCount:mediaFileSize(item),countStyle:.file)).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                 }.padding(6).frame(width:width,height:166,alignment:.topLeading).contentShape(Rectangle()).clipped()
             }.buttonStyle(OMPPressFadeStyle())
@@ -1497,7 +1510,7 @@ struct PlayerView: View {
             Button{openMediaSelection(item)}label:{
                 HStack(spacing:10){
                     OMPMediaThumbnail(item:item,accent:accent,online:state.onlineMetadata).frame(width:84,height:48).clipShape(RoundedRectangle(cornerRadius:6))
-                    VStack(alignment:.leading){Text(item.name).lineLimit(1);Text(item.url.pathExtension.uppercased()+" • "+ByteCountFormatter.string(fromByteCount:mediaFileSize(item),countStyle:.file)).font(.caption).foregroundStyle(.secondary)}
+                    VStack(alignment:.leading){Text(item.kind == .music ? state.songDisplay(item):item.name).lineLimit(1);Text(item.url.pathExtension.uppercased()+" • "+ByteCountFormatter.string(fromByteCount:mediaFileSize(item),countStyle:.file)).font(.caption).foregroundStyle(.secondary)}
                     Spacer(minLength:0)
                 }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle()).clipped()
             }.buttonStyle(OMPPressFadeStyle())
