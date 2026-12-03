@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import CoreFoundation
 import VLCKit
 import UniformTypeIdentifiers
 import AVFoundation
@@ -3508,7 +3509,9 @@ struct PlayerView: View {
         var image:NSImage?
         if item.kind == .music{image=state.cover}
         else if item.kind == .video || item.kind == .streams{
-            if state.useFrameOutput,let frame=state.frameOutput.layer?.contents as? CGImage{
+            if state.useFrameOutput,let contents=state.frameOutput.layer?.contents,
+               CFGetTypeID(contents as CFTypeRef)==CGImageGetTypeID(){
+                let frame=contents as! CGImage // CoreFoundation type checked above.
                 image=NSImage(cgImage:frame,size:.zero)
             }else if let host=state.videoHost,host.window != nil,host.bounds.width>0,host.bounds.height>0,
                      let bitmap=host.bitmapImageRepForCachingDisplay(in:host.bounds){
