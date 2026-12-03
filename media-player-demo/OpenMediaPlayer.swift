@@ -27,7 +27,15 @@ final class PlayerState: ObservableObject {
     private var previousState: VLCMediaPlayerState?
     private var smokeRecorded = false
     init() {
-        if ProcessInfo.processInfo.environment["CI"] != "true", !folderPaths.isEmpty { rescan() }
+        if ProcessInfo.processInfo.environment["CI"] != "true" {
+            // First launch scans only standard user media folders. An explicit
+            // empty saved list means the user disabled scanning; never re-enable it.
+            if UserDefaults.standard.object(forKey:"media.scanFolders") == nil {
+                folderPaths = Self.defaultMediaFolders()
+                UserDefaults.standard.set(folderPaths,forKey:"media.scanFolders")
+            }
+            if !folderPaths.isEmpty { rescan() }
+        }
         timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in self?.refresh() }
     }
     deinit { timer?.invalidate(); player.stop() }
@@ -86,16 +94,19 @@ final class PlayerState: ObservableObject {
     func chooseFolders() {
         let panel=NSOpenPanel(); panel.canChooseFiles=false; panel.canChooseDirectories=true; panel.allowsMultipleSelection=true
         panel.message="Select folders to scan locally. Files are not uploaded or modified."
-        if panel.runModal()==.OK {
+        if panel.runModal() == .OK {
             folderPaths=Array(Set(folderPaths+panel.urls.map(\.path))).sorted()
             UserDefaults.standard.set(folderPaths,forKey:"media.scanFolders")
             rescan()
         }
     }
+    private static func defaultMediaFolders() -> [String] {
+        let fm = FileManager.default
+        let dirs: [FileManager.SearchPathDirectory] = [.moviesDirectory,.musicDirectory,.picturesDirectory,.downloadsDirectory]
+        return dirs.compactMap { fm.urls(for:$0,in:.userDomainMask).first?.path }.filter { fm.fileExists(atPath:$0) }
+    }
     func scanMediaFolders() {
-        let fm=FileManager.default
-        let dirs: [FileManager.SearchPathDirectory] = [.moviesDirectory,.musicDirectory,.picturesDirectory]
-        folderPaths=dirs.compactMap{fm.urls(for:$0,in:.userDomainMask).first?.path}.filter{fm.fileExists(atPath:$0)}
+        folderPaths = Array(Set(folderPaths + Self.defaultMediaFolders())).sorted()
         UserDefaults.standard.set(folderPaths,forKey:"media.scanFolders"); rescan()
     }
     func rescan() {
@@ -112,7 +123,7 @@ final class PlayerState: ObservableObject {
     }
     func clearFolders() {
         scanGeneration=UUID(); scanning=false; folderPaths=[]; library=[]
-        UserDefaults.standard.removeObject(forKey:"media.scanFolders")
+        UserDefaults.standard.set([String](),forKey:"media.scanFolders")
     }
     func toggleFavorite(_ item: MediaEntry) {
         if favorites.contains(item.id){favorites.remove(item.id)}else{favorites.insert(item.id)}
@@ -257,9 +268,9 @@ struct PlayerView: View {
                         Divider()
                         Menu {
                             Button("Choose folders…"){state.chooseFolders()}
-                            Button("Scan Movies, Music & Pictures"){state.scanMediaFolders()}
+                            Button("Scan Movies, Music, Pictures & Downloads"){state.scanMediaFolders()}
                             Button("Rescan saved folders"){state.rescan()}.disabled(state.folderPaths.isEmpty||state.scanning)
-                            Button("Forget scanned folders"){state.clearFolders()}
+                            Button("Disable auto-scan / forget folders"){state.clearFolders()}
                         } label:{Label(state.scanning ? "Scanning…" : "Scan library",systemImage:"folder.badge.plus")}
                         Button { showURL=true } label: { Label("Open URL / M3U",systemImage:"globe").padding(5) }.buttonStyle(.plain)
                         TextField("Search library",text:$query).textFieldStyle(.roundedBorder)
