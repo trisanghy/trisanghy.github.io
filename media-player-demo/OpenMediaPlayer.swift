@@ -2388,21 +2388,35 @@ private struct OMPSwipePreview:View{
     var photoBackground:Color = .black
     var photoInset:CGFloat = 0
     var photoRadius:CGFloat = 0
+    var initialImage:NSImage? = nil
+    var musicSize:CGFloat? = nil
+    var musicCompact=false
+    var musicPanel:Color = .black
     @OMPState private var image:NSImage?
     var body:some View{
         GeometryReader{geo in
             ZStack{
-                if item.kind == .photos{photoBackground}else{Color.black}
+                if item.kind == .photos{photoBackground}else if item.kind == .music{Color.clear}else{Color.black}
                 if item.kind == .music{
-                    VStack(spacing:12){
+                    let side=musicSize ?? min(geo.size.width*0.62,geo.size.height*0.57)
+                    VStack(spacing:musicCompact ? 6:12){
+                        ZStack(alignment:.leading){
+                            ZStack{
+                                Circle().fill(LinearGradient(colors:[Color(white:0.19),Color(white:0.055),Color(white:0.15)],startPoint:.topLeading,endPoint:.bottomTrailing))
+                                ForEach(0..<9){i in Circle().strokeBorder(Color.white.opacity(0.045),lineWidth:1).padding(CGFloat(i+2)*side*0.035)}
+                                Circle().fill(musicPanel).frame(width:side*0.24,height:side*0.24)
+                                Circle().fill(Color(white:0.12)).frame(width:side*0.025,height:side*0.025)
+                            }.frame(width:side*0.91,height:side*0.91).offset(x:side*0.20)
                         Group{
-                            if let image{Image(nsImage:image).resizable().scaledToFit()}
+                            if let shown=initialImage ?? image{Image(nsImage:shown).resizable().scaledToFill()}
                             else{OMPMediaThumbnail(item:item,accent:accent,online:false)}
-                        }.frame(width:min(geo.size.width*0.62,geo.size.height*0.57),height:min(geo.size.width*0.62,geo.size.height*0.57)).clipShape(RoundedRectangle(cornerRadius:14))
-                        Text(title).font(.title2.bold()).lineLimit(2)
-                        Text(artist).foregroundStyle(.secondary).lineLimit(1)
-                    }.foregroundStyle(.white).padding(12)
-                }else if let image{
+                        }.frame(width:side,height:side).clipped().clipShape(RoundedRectangle(cornerRadius:side*0.09))
+                        }.frame(width:side*1.12,height:side,alignment:.leading)
+                        Text(title).font(.system(size:musicCompact ? 17:27,weight:.semibold)).lineLimit(2).multilineTextAlignment(.center)
+                        Text(artist.isEmpty ? " ":artist).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                        HStack(spacing:7){ForEach(["heart","list.bullet","pencil"],id:\.self){glyph in Image(systemName:glyph).frame(width:28,height:28)}}.foregroundStyle(.secondary)
+                    }.frame(maxWidth:.infinity,maxHeight:.infinity)
+                }else if let image=initialImage ?? image{
                     Image(nsImage:image).resizable().scaledToFit()
                         .clipShape(RoundedRectangle(cornerRadius:item.kind == .photos ? photoRadius:0))
                         .frame(maxWidth:.infinity,maxHeight:.infinity)
@@ -2415,6 +2429,7 @@ private struct OMPSwipePreview:View{
                 }
             }
         }.task(id:item.id){
+            guard initialImage==nil else{return}
             image=OMPMediaThumbnail.cached(item.id)
             if item.kind == .photos,item.url.isFileURL{
                 let url=item.url
@@ -3432,7 +3447,14 @@ struct PlayerView: View {
     }
     @OMPState private var swipeSession=SwipeSession()
     @OMPState private var swipeFraction:CGFloat=0
-    @OMPState private var swipeFade:Double=1
+    private struct MediaSwipeSnapshot{
+        let item:MediaEntry
+        let title:String
+        let artist:String
+        let image:NSImage?
+    }
+    @OMPState private var swipeOutgoingMedia:MediaSwipeSnapshot?
+    private var swipeHasOutgoing:Bool{swipeOutgoingPhoto != nil || swipeOutgoingMedia != nil}
     private struct PhotoSwipeSnapshot{
         let photo:NSImage
         let companion:NSImage?
@@ -3450,7 +3472,7 @@ struct PlayerView: View {
     private func clearSwipeVisuals(){
         var tx=Transaction();tx.disablesAnimations=true
         swipeSession.token=UUID()
-        withTransaction(tx){swipeFraction=0;swipePreview=nil;swipePreviewDirection=0;swipeFade=1;swipeOutgoingPhoto=nil}
+        withTransaction(tx){swipeFraction=0;swipePreview=nil;swipePreviewDirection=0;swipeOutgoingPhoto=nil;swipeOutgoingMedia=nil}
     }
     private func cancelMediaSwipe(){
         let session=swipeSession
@@ -3463,50 +3485,54 @@ struct PlayerView: View {
         let target=commit ? session.target:nil
         let direction=session.direction
         session.active=false;session.settling=true
-        // The page follows the fingers during the gesture. Release commits
-        // immediately. Only a subtle visual fade remains; never lock input.
         let valid=target != nil && state.current?.id==session.origin
-        if state.current?.kind == .photos,!reduceMotion,(!valid || target?.kind == .photos){
-            finishPhotoSwipe(target:valid ? target:nil,direction:direction)
+        if !reduceMotion{
+            finishSlidingSwipe(target:valid ? target:nil,direction:direction)
             return
         }
-        let fade=valid && !reduceMotion
-        let token=UUID();session.token=token
-        var tx=Transaction();tx.animation=nil;tx.disablesAnimations=true
+        var tx=Transaction(animation:nil);tx.disablesAnimations=true
         withTransaction(tx){
             if let target,valid{state.commitMediaSwipe(target,direction:direction)}
             else{state.resumeSlideshowAfterSwipe()}
-            swipeFraction=0;swipePreview=nil;swipePreviewDirection=0
-            swipeFade=fade ? 0.86:1
         }
         session.settling=false;session.target=nil
-        if fade{
-            // Separate the visual starting value from the animation transaction.
-            DispatchQueue.main.asyncAfter(deadline:.now()+0.016){
-                guard session.token==token else{return}
-                withAnimation(.easeOut(duration:0.12)){swipeFade=1}
+        clearSwipeVisuals()
+    }
+    private func captureOutgoingMedia(_ item:MediaEntry)->MediaSwipeSnapshot{
+        var image:NSImage?
+        if item.kind == .music{image=state.cover}
+        else if item.kind == .video || item.kind == .streams{
+            if state.useFrameOutput,let frame=state.frameOutput.layer?.contents as? CGImage{
+                image=NSImage(cgImage:frame,size:.zero)
+            }else if let host=state.videoHost,host.window != nil,host.bounds.width>0,host.bounds.height>0,
+                     let bitmap=host.bitmapImageRepForCachingDisplay(in:host.bounds){
+                host.cacheDisplay(in:host.bounds,to:bitmap)
+                let captured=NSImage(size:host.bounds.size);captured.addRepresentation(bitmap);image=captured
             }
         }
+        return MediaSwipeSnapshot(item:item,title:item.kind == .music ? trackName:state.mediaDisplay(item),artist:state.artist,image:image ?? OMPMediaThumbnail.cached(item.id))
     }
-    // Space-like slide: commit the photo immediately, then animate only the
-    // two page positions. A fresh gesture cancels the visual remainder.
-    private func finishPhotoSwipe(target:MediaEntry?,direction:Int){
+    // Shared Spaces-like motion for photo, music, local video and IPTV.
+    // The old page is retained as a snapshot while the new media starts.
+    private func finishSlidingSwipe(target:MediaEntry?,direction:Int){
         let session=swipeSession
         let token=UUID();session.token=token
         var tx=Transaction(animation:nil);tx.disablesAnimations=true
+        let old=state.current
         let snapshot:PhotoSwipeSnapshot?=state.photo.map{photo in
             PhotoSwipeSnapshot(photo:photo,companion:state.slideshowRunning ? state.slideshowCompanion:nil,viewport:mediaViewport,inset:state.slideshowRunning || !photoFullscreen ? 12:0,radius:state.slideshowRunning ? CGFloat(slideshowCornerRadius):0,background:state.slideshowRunning ? slideshowBackground:(photoFullscreen ? .black:dark))
         }
-        let commit=target != nil && snapshot != nil
+        let commit=target != nil && old != nil
+        let outgoing:MediaSwipeSnapshot?=commit && snapshot==nil ? old.map{captureOutgoingMedia($0)}:nil
         withTransaction(tx){
             if let target,commit{
                 swipeOutgoingPhoto=snapshot
-                swipePreview=nil
+                swipeOutgoingMedia=outgoing
+                swipePreview=target
                 swipePreviewDirection=direction
                 state.commitMediaSwipe(target,direction:direction)
                 mediaViewport=OMPViewportTransform()
             }else{state.resumeSlideshowAfterSwipe()}
-            swipeFade=1
         }
         session.settling=false;session.target=nil
         let destination:CGFloat=commit ? CGFloat(-direction):0
@@ -3587,28 +3613,39 @@ struct PlayerView: View {
         guard trackpadGestures,!browsing,!viewportModalOpen,!showingTrackList,state.current?.kind == .music else{return false}
         return handleHorizontalMediaSwipe(event,width:width)
     }
-    private func swipePage<Content:View>(@ViewBuilder content:()->Content)->some View{
+    private func swipePage<Content:View>(musicSize:CGFloat?=nil,musicCompact:Bool=false,@ViewBuilder content:()->Content)->some View{
         // Build the view value now, rather than capturing a non-escaping
         // builder in GeometryReader's stored closure.
         let page=content()
         return GeometryReader{geo in
             ZStack{
                 page.frame(width:geo.size.width,height:geo.size.height)
-                    .offset(x:(swipeFraction+(swipeOutgoingPhoto != nil ? CGFloat(swipePreviewDirection):0))*geo.size.width)
+                    .offset(x:(swipeFraction+(swipeHasOutgoing ? CGFloat(swipePreviewDirection):0))*geo.size.width)
+                if swipeHasOutgoing,let item=swipePreview,[MediaKind.video,.streams].contains(item.kind),!state.player.hasVideoOut{
+                    OMPSwipePreview(item:item,accent:accent,title:state.mediaDisplay(item),artist:state.songArtist(item))
+                        .frame(width:geo.size.width,height:geo.size.height)
+                        .offset(x:(CGFloat(swipePreviewDirection)+swipeFraction)*geo.size.width)
+                        .allowsHitTesting(false).accessibilityHidden(true)
+                }
                 if let snapshot=swipeOutgoingPhoto,!reduceMotion{
                     photoSwipeSnapshotPage(snapshot)
                         .frame(width:geo.size.width,height:geo.size.height)
                         .offset(x:swipeFraction*geo.size.width)
                         .allowsHitTesting(false).accessibilityHidden(true)
+                }else if let snapshot=swipeOutgoingMedia,!reduceMotion{
+                    OMPSwipePreview(item:snapshot.item,accent:accent,title:snapshot.title,artist:snapshot.artist,initialImage:snapshot.image,musicSize:musicSize,musicCompact:musicCompact,musicPanel:panel)
+                        .id(snapshot.item.id)
+                        .frame(width:geo.size.width,height:geo.size.height)
+                        .offset(x:swipeFraction*geo.size.width)
+                        .allowsHitTesting(false).accessibilityHidden(true)
                 }else if let item=swipePreview,!reduceMotion{
-                    OMPSwipePreview(item:item,accent:accent,title:state.mediaDisplay(item),artist:state.songArtist(item),photoBackground:state.slideshowRunning ? slideshowBackground:(photoFullscreen ? .black:dark),photoInset:state.slideshowRunning || !photoFullscreen ? 12:0,photoRadius:state.slideshowRunning ? CGFloat(slideshowCornerRadius):0)
+                    OMPSwipePreview(item:item,accent:accent,title:state.mediaDisplay(item),artist:state.songArtist(item),photoBackground:state.slideshowRunning ? slideshowBackground:(photoFullscreen ? .black:dark),photoInset:state.slideshowRunning || !photoFullscreen ? 12:0,photoRadius:state.slideshowRunning ? CGFloat(slideshowCornerRadius):0,musicSize:musicSize,musicCompact:musicCompact,musicPanel:panel)
                         .id(item.id)
                         .frame(width:geo.size.width,height:geo.size.height)
                         .offset(x:(CGFloat(swipePreviewDirection)+swipeFraction)*geo.size.width)
                         .allowsHitTesting(false).accessibilityHidden(true)
                 }
             }.frame(width:geo.size.width,height:geo.size.height).clipped()
-                .opacity(swipeFade)
         }
     }
     private var viewportModalOpen:Bool{
@@ -4685,14 +4722,15 @@ struct PlayerView: View {
         GeometryReader{geo in
             let compact=geo.size.height<310
             let showCard=showLyrics && !video
+            let artSize=max(70,min(320,min(geo.size.height*(compact ? 0.37:0.56),geo.size.width*(showCard ? 0.34:0.52))))
             HStack(spacing:16){
                 ZStack{
-                swipePage{
+                swipePage(musicSize:artSize,musicCompact:compact){
                 VStack(spacing:compact ? 6:12){
                     if video {
                         NativeVideo(state:state).background(.black).clipShape(RoundedRectangle(cornerRadius:14)).frame(maxWidth:.infinity,maxHeight:.infinity)
                     }else{
-                        musicArtwork(max(70,min(320,min(geo.size.height*(compact ? 0.37:0.56),geo.size.width*(showCard ? 0.34:0.52)))))
+                        musicArtwork(artSize)
                     }
                     Text(trackName).font(.system(size:compact ? 17:27,weight:.semibold)).lineLimit(2).multilineTextAlignment(.center).animation(nil,value:trackName)
                     Text(state.artist.isEmpty ? " ":state.artist).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
