@@ -20,11 +20,11 @@ ROOT = OWNER + ".github.io"
 EXCLUDED = frozenset({"iptv-studio", "open-iptv-pro-tizen"})
 KNOWN = {
     "open-clipboard-pro": ("Open Clipboard Pro", "macOS · Windows",
-        "Sao chép trên Mac, dán trên Windows và ngược lại. Đồng bộ clipboard hai chiều qua Wi-Fi/LAN, lịch sử thông minh, ảnh và tệp nhỏ; ghép đôi một lần bằng mã 6 số.",
-        "Copy on Mac, paste on Windows and back again. Two-way LAN clipboard sync, searchable history, images and small files; pair once with a six-digit code.",
+        "Sao chép trên Mac, dán trên Windows hoặc ngược lại. Tìm lại nội dung đã sao chép và chuyển văn bản, ảnh, tệp nhỏ giữa hai máy qua Wi-Fi/LAN. Chỉ cần ghép đôi một lần bằng mã 6 số.",
+        "Copy on your Mac and paste on your PC, or the other way around. Find earlier clipboard entries and share text, images and small files over your local network. Pair your devices once with a six-digit code.",
         "clipboard", "https://github.com/trisanghy/open-clipboard-pro/blob/main/docs/LAN-PAIRING.md"),
     "keep-screen-on-apps-schedule": ("Keep Screen On – Apps Schedule", "macOS · Windows",
-        "Giữ màn hình sáng, lên lịch mở/đóng ứng dụng và ngủ, tắt hoặc khởi động lại máy. Native Swift/Go, không cần Electron.",
+        "Giữ màn hình sáng đến khi bạn hoàn thành công việc. Đặt lịch mở hoặc đóng ứng dụng, cho máy ngủ, tắt máy hay khởi động lại. Viết bằng Swift và Go, không cần Electron.",
         "Keep the screen awake and schedule app launches, closures, sleep, shutdown or restart. Native Swift/Go, no Electron.",
         "clock", None),
     "open-iptv-pro": ("Open IPTV Pro", "Web · macOS · Windows · Mobile",
