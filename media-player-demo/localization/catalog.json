@@ -793,7 +793,12 @@
       "Select this folder": "Chọn thư mục này",
       "Import M3U files in this folder": "Nhập các tệp M3U trong thư mục",
       "You are up to date": "Đang dùng bản mới nhất",
-      "Update to latest": "Cập nhật bản mới nhất"
+      "Update to latest": "Cập nhật bản mới nhất",
+      "Add files from library": "Thêm tệp từ thư viện",
+      "Search library files": "Tìm trong thư viện",
+      "Select all visible files": "Chọn tất cả tệp đang hiện",
+      "{0} files selected": "Đã chọn {0} tệp",
+      "Add selected files": "Thêm tệp đã chọn"
     },
     "es": {
       "Ready": "Listo",

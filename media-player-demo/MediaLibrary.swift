@@ -34,6 +34,12 @@ struct OMPSavedPlaylist: Codable, Identifiable, Equatable {
     var entries:[MediaEntry]=[]
 }
 enum OMPPlaylistTools {
+    static func collectionFiles(_ entries:[MediaEntry],selectedIDs:[String],existingIDs:Set<String>=[])->[MediaEntry]{
+        let candidates=unique(entries.filter{[MediaKind.music,.video,.photos].contains($0.kind) && $0.url.isFileURL && !existingIDs.contains($0.id)})
+        let byID=Dictionary(uniqueKeysWithValues:candidates.map{($0.id,$0)})
+        var seen=Set<String>()
+        return selectedIDs.compactMap{seen.insert($0).inserted ? byID[$0]:nil}
+    }
     static func unique(_ entries:[MediaEntry])->[MediaEntry]{
         var seen=Set<String>()
         return entries.filter{seen.insert($0.id).inserted}

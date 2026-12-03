@@ -79,6 +79,9 @@ import Foundation
     precondition(LibraryTools.backgroundMusicQueue([photoA,music,music2,music],current:music)==[music,music2])
     precondition(LibraryTools.selectedBackgroundMusic([photoA,music,music2,music],ids:[music2.id,photoA.id,music.id,music2.id,"missing"])==[music2,music])
     precondition(LibraryTools.selectedBackgroundMusic([music],ids:[]).isEmpty)
+    precondition(OMPPlaylistTools.collectionFiles([music,photoA,music2,music],selectedIDs:[photoA.id,music.id,music.id,"missing"])==[photoA,music])
+    precondition(OMPPlaylistTools.collectionFiles([music,photoA],selectedIDs:[music.id,photoA.id],existingIDs:[music.id])==[photoA])
+    precondition(OMPPlaylistTools.collectionFiles([music],selectedIDs:[]).isEmpty)
     let portraitFlags=[true,false,false,true,true]
     precondition(LibraryTools.nextPortraitIndex(after:0,count:portraitFlags.count,isPortrait:{portraitFlags[$0]})==3)
     precondition(LibraryTools.nextPortraitIndex(after:0,count:portraitFlags.count,maximumLookahead:2,isPortrait:{portraitFlags[$0]})==nil)

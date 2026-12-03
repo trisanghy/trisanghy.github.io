@@ -392,12 +392,14 @@ private struct OMPPhotoMusicPicker:View{
     let cancel:()->Void
     let importFiles:()->Void
     let play:([MediaEntry])->Void
+    var collectionMode=false
+    @OMPState private var kindFilter="all"
     @OMPState private var query=""
     @OMPState private var selected:[String]=[]
     @OMPState private var favoritesOnly=false
     @FocusState private var searchFocused:Bool
     private var visible:[OMPPhotoMusicChoice]{
-        rows.filter{(!favoritesOnly || $0.favorite) && LibraryTools.matches($0.searchText,query)}
+        rows.filter{(!favoritesOnly || $0.favorite) && (kindFilter=="all" || $0.entry.kind.rawValue==kindFilter) && LibraryTools.matches($0.searchText,query)}
     }
     private func toggle(_ id:String){
         if let index=selected.firstIndex(of:id){selected.remove(at:index)}else{selected.append(id)}
@@ -405,19 +407,25 @@ private struct OMPPhotoMusicPicker:View{
     var body:some View{
         VStack(alignment:.leading,spacing:12){
             HStack{
-                Label(I18n.text("Choose background music…"),systemImage:"music.note.list").font(.title2.bold())
+                Label(I18n.text(collectionMode ? "Add files from library":"Choose background music…"),systemImage:collectionMode ? "folder.badge.plus":"music.note.list").font(.title2.bold())
                 Spacer()
                 Button(action:cancel){Image(systemName:"xmark.circle.fill").foregroundStyle(.secondary)}.buttonStyle(.plain)
             }
             HStack(spacing:8){
                 Image(systemName:"magnifyingglass").foregroundStyle(.secondary)
-                TextField(I18n.text("Search songs or artists"),text:$query).textFieldStyle(.plain).focused($searchFocused)
+                TextField(I18n.text(collectionMode ? "Search library files":"Search songs or artists"),text:$query).textFieldStyle(.plain).focused($searchFocused)
                 if !query.isEmpty{Button{query=""}label:{Image(systemName:"xmark.circle.fill")}.buttonStyle(.plain)}
             }.padding(9).background(Color.secondary.opacity(0.1),in:RoundedRectangle(cornerRadius:8))
+            if collectionMode{
+                Picker("",selection:$kindFilter){
+                    Text(I18n.text("All media")).tag("all")
+                    ForEach([MediaKind.music,.video,.photos],id:\.rawValue){kind in Text(I18n.text(kind.label)).tag(kind.rawValue)}
+                }.pickerStyle(.segmented).labelsHidden()
+            }
             HStack{
                 Toggle(I18n.text("Favorites"),isOn:$favoritesOnly).toggleStyle(.checkbox)
                 Spacer()
-                Button(I18n.text("Select all visible songs")){
+                Button(I18n.text(collectionMode ? "Select all visible files":"Select all visible songs")){
                     var ids=Set(selected)
                     for row in visible where ids.insert(row.id).inserted{selected.append(row.id)}
                 }.disabled(visible.isEmpty)
@@ -427,7 +435,7 @@ private struct OMPPhotoMusicPicker:View{
             if visible.isEmpty{
                 VStack(spacing:8){
                     Image(systemName:"music.note.list").font(.largeTitle).foregroundStyle(.secondary)
-                    Text(I18n.text("No songs found")).foregroundStyle(.secondary)
+                    Text(I18n.text(collectionMode ? "No media found":"No songs found")).foregroundStyle(.secondary)
                 }.frame(maxWidth:.infinity,maxHeight:.infinity)
             }else{
                 ScrollView{
@@ -440,7 +448,7 @@ private struct OMPPhotoMusicPicker:View{
                                     ZStack{
                                         RoundedRectangle(cornerRadius:6).fill(Color.secondary.opacity(0.15))
                                         if let art=OMPMediaThumbnail.cached(row.id){Image(nsImage:art).resizable().scaledToFill()}
-                                        else{Image(systemName:"music.note").foregroundStyle(.secondary)}
+                                        else{Image(systemName:row.entry.kind.icon).foregroundStyle(.secondary)}
                                     }.frame(width:38,height:38).clipShape(RoundedRectangle(cornerRadius:6))
                                     VStack(alignment:.leading,spacing:3){
                                         Text(row.title).font(.system(size:13,weight:.medium)).lineLimit(1)
@@ -460,10 +468,13 @@ private struct OMPPhotoMusicPicker:View{
             HStack{
                 Button(action:importFiles){Label(I18n.text("Choose files…"),systemImage:"folder")}
                 Spacer()
-                Text(I18n.text("{0} songs selected",String(selected.count))).font(.caption).foregroundStyle(.secondary)
+                Text(I18n.text(collectionMode ? "{0} files selected":"{0} songs selected",String(selected.count))).font(.caption).foregroundStyle(.secondary)
                 Button(I18n.text("Cancel"),action:cancel)
-                Button{play(LibraryTools.selectedBackgroundMusic(rows.map(\.entry),ids:selected))}label:{
-                    Label(I18n.text("Play background music"),systemImage:"play.fill")
+                Button{
+                    if collectionMode{play(OMPPlaylistTools.collectionFiles(rows.map(\.entry),selectedIDs:selected))}
+                    else{play(LibraryTools.selectedBackgroundMusic(rows.map(\.entry),ids:selected))}
+                }label:{
+                    Label(I18n.text(collectionMode ? "Add selected files":"Play background music"),systemImage:collectionMode ? "plus":"play.fill")
                 }.buttonStyle(.borderedProminent).tint(accent).disabled(selected.isEmpty)
             }
         }.padding(18)
@@ -2975,12 +2986,12 @@ struct PlayerView: View {
     private func maybeAutoPiP(){
         guard autoPiP,isVideo,state.playing,!pipActive,!contentFullscreen,Date().timeIntervalSince(pipClosedAt)>1.5,
               let window=playerHostWindow,window.attachedSheet==nil,NSApp.modalWindow==nil,
-              !showTransportCC,!showTransportOptions,!showVideoSizing,!showMetadata,!showSubtitles,!showURL,!showFolders,!showStreamSources,!showListEditor else{return}
+              !showTransportCC,!showTransportOptions,!showVideoSizing,!showMetadata,!showSubtitles,!showURL,!showFolders,!showStreamSources,!showSavedFilePicker,!showListEditor else{return}
         // A menu or sheet can temporarily resign key without switching apps.
         DispatchQueue.main.asyncAfter(deadline:.now()+0.25){
             guard autoPiP,isVideo,state.playing,!pipActive,!contentFullscreen,Date().timeIntervalSince(pipClosedAt)>1.5,
                   window.attachedSheet==nil,NSApp.modalWindow==nil,
-                  !showTransportCC,!showTransportOptions,!showVideoSizing,!showMetadata,!showSubtitles,!showURL,!showFolders,!showStreamSources,!showListEditor,
+                  !showTransportCC,!showTransportOptions,!showVideoSizing,!showMetadata,!showSubtitles,!showURL,!showFolders,!showStreamSources,!showSavedFilePicker,!showListEditor,
                   !NSApp.isActive || (!window.isKeyWindow && NSApp.keyWindow != nil && NSApp.keyWindow?.sheetParent==nil) else{return}
             enterPiP(automatic:true)
         }
@@ -3250,11 +3261,30 @@ struct PlayerView: View {
         listEditor=mode;listName=mode=="rename" ? selectedSaved?.name ?? selectedSource?.name ?? "":""
         showListEditor=true
     }
+    @OMPState private var showSavedFilePicker=false
+    @OMPState private var savedFilePickerID:UUID?
+    @OMPState private var savedFilePickerRows:[OMPPhotoMusicChoice]=[]
     private func chooseSavedFiles(){
-        guard let id=savedListID else{return}
+        guard let list=selectedSaved else{return}
+        let existing=Set(list.entries.map(\.id))
+        let candidates=OMPPlaylistTools.unique(state.library+state.items).filter{item in
+            [MediaKind.music,.video,.photos].contains(item.kind) && item.url.isFileURL && !existing.contains(item.id) && state.isVisibleInLibrary(item)
+        }
+        savedFilePickerID=list.id
+        savedFilePickerRows=candidates.map{item in
+            OMPPhotoMusicChoice(entry:item,title:item.kind == .music ? state.songDisplay(item):state.mediaDisplay(item),artist:item.kind == .music ? state.songArtist(item):item.url.deletingLastPathComponent().lastPathComponent,favorite:state.favorites.contains(item.id))
+        }.sorted{$0.title.localizedStandardCompare($1.title) == .orderedAscending}
+        showSavedFilePicker=true
+    }
+    private func closeSavedFilePicker(){showSavedFilePicker=false;savedFilePickerID=nil;savedFilePickerRows=[]}
+    private func addSavedLibraryFiles(_ entries:[MediaEntry]){
+        if let id=savedFilePickerID{state.appendSavedPlaylist(id,entries)}
+        closeSavedFilePicker()
+    }
+    private func importSavedFilesFromFinder(_ id:UUID){
         let panel=NSOpenPanel();panel.allowsMultipleSelection=true;panel.canChooseDirectories=false
         if panel.runModal() == .OK{
-            let rows=panel.urls.filter{MediaKind.classify($0) != nil && MediaKind.classify($0) != .playlists}.map{LibraryTools.localEntry($0)}.filter{$0.kind != .streams}
+            let rows=panel.urls.filter{url in MediaKind.classify(url).map{[MediaKind.music,.video,.photos].contains($0)} ?? false}.map{LibraryTools.localEntry($0)}
             state.appendSavedPlaylist(id,rows)
         }
     }
@@ -3751,11 +3781,15 @@ struct PlayerView: View {
             if event.keyCode==53{showVideoSizing=false;showTransportCC=false;showTransportOptions=false;return true}
             return false
         }
+        if showSavedFilePicker{
+            if event.keyCode==53{closeSavedFilePicker();return true}
+            return false
+        }
         if showPhotoMusicPicker{
             if event.keyCode==53{closePhotoMusicPicker();return true}
             return false
         }
-        guard !showSlideshow,!showURL,!showStreamSources,!showListEditor,!confirmListDelete,!showMetadata,!showFolders,!showSubtitles,!showEditMetadata,!showEditMedia,!showLyricTypography,!defaultPrompt,!showDefaultResult else{return false}
+        guard !showSlideshow,!showURL,!showStreamSources,!showSavedFilePicker,!showListEditor,!confirmListDelete,!showMetadata,!showFolders,!showSubtitles,!showEditMetadata,!showEditMedia,!showLyricTypography,!defaultPrompt,!showDefaultResult else{return false}
         let modifiers=event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         guard !modifiers.contains(.command),!modifiers.contains(.control),!modifiers.contains(.shift) else{return false}
         if videoFullscreen{wakeFullscreen()}
@@ -4874,7 +4908,15 @@ struct PlayerView: View {
             if let bytes=try? JSONSerialization.data(withJSONObject:encoded,options:.prettyPrinted){try? bytes.write(to:URL(fileURLWithPath:path),options:.atomic)}
         }
         .overlay{
-            if showPhotoMusicPicker{
+            if showSavedFilePicker{
+                ZStack{
+                    Color.black.opacity(0.48).contentShape(Rectangle()).onTapGesture{closeSavedFilePicker()}
+                    OMPPhotoMusicPicker(rows:savedFilePickerRows,initialSelection:[],accent:accent,cancel:closeSavedFilePicker,importFiles:{
+                        let id=savedFilePickerID;closeSavedFilePicker()
+                        if let id{DispatchQueue.main.async{importSavedFilesFromFinder(id)}}
+                    },play:addSavedLibraryFiles,collectionMode:true).padding(20)
+                }
+            }else if showPhotoMusicPicker{
                 ZStack{
                     Color.black.opacity(0.48).contentShape(Rectangle()).onTapGesture{closePhotoMusicPicker()}
                     OMPPhotoMusicPicker(rows:photoMusicPickerRows,initialSelection:photoMusicPickerSelection,accent:accent,cancel:closePhotoMusicPicker,importFiles:{
