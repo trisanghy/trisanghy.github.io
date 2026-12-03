@@ -217,6 +217,8 @@ jobs:
             ${{ runner.temp }}/playback-win.json
             ${{ runner.temp }}/layout-win.json
             ${{ runner.temp }}/layout-win.png
+            ${{ runner.temp }}/home-win.png
+            ${{ runner.temp }}/home-win-midnight.png
             ${{ runner.temp }}/windows-crash.log
             ${{ runner.temp }}/windows-stderr.log
             ${{ runner.temp }}/windows-stdout.log
