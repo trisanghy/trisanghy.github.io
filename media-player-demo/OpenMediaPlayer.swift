@@ -339,7 +339,7 @@ final class PlayerState: ObservableObject {
                 }
             }
             guard !Task.isCancelled,self.current?.id==id else{return}
-            if performer.isEmpty,let split=title.range(of:" - "){performer=String(title[..<split.lowerBound]);title=String(title[split.upperBound...])}
+            // Do not assume filename order: title - artist is equally common. Keep both parts for fuzzy lookup.
             self.artist=performer;self.trackTitle=title
             if self.cover==nil {
                 let side=EnrichmentTools.sidecars(item.url,extensions:["jpg","jpeg","png"]).first
@@ -371,15 +371,19 @@ final class PlayerState: ObservableObject {
                 self.lyrics=EnrichmentTools.lrc(text)
             }
             guard self.onlineMetadata,!Task.isCancelled,self.current?.id==id else{return}
-            if self.lyrics.isEmpty,!performer.isEmpty {
-                var params=[("track_name",title),("artist_name",performer)]
-                if !album.isEmpty{params.append(("album_name",album))}
+            if self.lyrics.isEmpty,self.plainLyrics.isEmpty {
                 let duration=(try? await asset.load(.duration))?.seconds ?? 0
-                if duration.isFinite,duration>0{params.append(("duration",String(Int(duration.rounded()))))}
-                if let url=EnrichmentTools.url("https://lrclib.net/api/get",params),
-                   let row=try? await EnrichmentTools.json(url),self.current?.id==id,!Task.isCancelled {
-                    self.lyrics=EnrichmentTools.lrc(row["syncedLyrics"] as? String ?? "")
+                let filename=item.url.deletingPathExtension().lastPathComponent
+                if let row=await EnrichmentTools.findLyrics(title:title,filename:filename,artist:performer,album:album,duration:duration),
+                   self.current?.id==id,!Task.isCancelled {
+                    let synced=EnrichmentTools.lrc(row["syncedLyrics"] as? String ?? "")
+                    let actual=(row["duration"] as? NSNumber)?.doubleValue ?? 0
                     self.plainLyrics=row["plainLyrics"] as? String ?? ""
+                    if duration.isFinite,duration>0,actual>0,abs(duration-actual)<=4 {
+                        self.lyrics=synced
+                    }else if self.plainLyrics.isEmpty{
+                        self.plainLyrics=synced.map{$0.text}.joined(separator:"\n")
+                    }
                 }
             }
             if self.cover==nil,!performer.isEmpty,!Task.isCancelled {
@@ -393,7 +397,7 @@ final class PlayerState: ObservableObject {
                     self.cover=NSImage(data:art)
                 }
             }
-            if self.current?.id==id,!Task.isCancelled{self.metadataStatus=self.lyrics.isEmpty ? "No timed lyrics found":"Timed lyrics ready"}
+            if self.current?.id==id,!Task.isCancelled{self.metadataStatus=self.lyrics.isEmpty ? (self.plainLyrics.isEmpty ? "No timed lyrics found":""):"Timed lyrics ready"}
         }
     }
     func searchSubtitles() {
