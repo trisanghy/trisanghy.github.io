@@ -23,3 +23,5 @@ Do not count implementation as verified parity. Each change must update both pla
 | Button press feedback | menu bar fade recovery 200 ms; plain app buttons fade on press/release; respects Reduce Motion | animated WPF app buttons; Windows taskbar thumbnail uses native OS feedback | visual validation pending |
 
 | Grouped defaults and lossless discovery | up to four macOS UTType requests, no ISO association; file-specific overrides may remain | registers supported extensions, no ISO advertisement, Windows Settings handles consent | expanded classification regression tests; actual decoding and OS defaults require native testing |
+
+| Lyric scroll smoothness | stable non-lazy lyric layout, equatable playback-clock boundary, 620 ms easing, reduced-motion support | compositor-frame-driven pixel scroll, manual wheel cancels active animation | no redundant library rebuild on unchanged scans; visual performance validation pending |

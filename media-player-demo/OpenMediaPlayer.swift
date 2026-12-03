@@ -497,7 +497,7 @@ final class PlayerState: ObservableObject {
             let found=LibraryTools.scan(roots,excluding:excluded)
             DispatchQueue.main.async {
                 guard let self, self.scanGeneration==generation else{return}
-                self.library=found;self.scanning=false
+                if self.library != found{self.library=found};self.scanning=false
                 self.status="Library: \(found.count) items"
             }
         }
@@ -1004,6 +1004,54 @@ private struct OMPPressFadeStyle: ButtonStyle {
             .animation(reduceMotion ? nil : .easeOut(duration:configuration.isPressed ? 0.06:0.18),value:configuration.isPressed)
     }
 }
+// Equatable boundary prevents playback-clock updates from re-laying out lyrics.
+private struct OMPTimedLyricsView: View, Equatable {
+    let songID:String
+    let lines:[TimedLyric]
+    let active:Int?
+    let canSeek:Bool
+    let accent:Color
+    let seek:(Int)->Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @OMPState private var hover:Int?
+    static func ==(lhs:Self,rhs:Self)->Bool {
+        lhs.songID==rhs.songID && lhs.lines==rhs.lines && lhs.active==rhs.active && lhs.canSeek==rhs.canSeek && lhs.accent==rhs.accent
+    }
+    var body:some View {
+        GeometryReader{geo in
+            ScrollViewReader{proxy in
+                ScrollView{
+                    // Lyrics are a short document; stable eager layout avoids
+                    // estimated lazy row heights jumping while scrollTo animates.
+                    VStack(alignment:.leading,spacing:3){
+                        ForEach(lines.indices,id:\.self){i in
+                            let selected=active==i
+                            Button{seek(i)}label:{
+                                Text(lines[i].text)
+                                    .font(.system(size:16,weight:.medium))
+                                    .fixedSize(horizontal:false,vertical:true)
+                                    .padding(.horizontal,10).padding(.vertical,11)
+                                    .frame(maxWidth:.infinity,alignment:.leading)
+                                    .foregroundStyle(selected ? Color.primary:Color.secondary)
+                                    .background(selected ? accent.opacity(0.27):(hover==i ? accent.opacity(0.11):Color.clear),in:RoundedRectangle(cornerRadius:10))
+                                    .overlay(RoundedRectangle(cornerRadius:10).strokeBorder(selected ? accent.opacity(0.7):Color.clear,lineWidth:1).allowsHitTesting(false))
+                                    .contentShape(Rectangle())
+                            }.buttonStyle(OMPPressFadeStyle()).disabled(!canSeek)
+                             .onHover{hover=$0 ? i:nil}.id(i)
+                             .help(I18n.text("Seek to lyric"))
+                        }
+                    }.padding(.vertical,max(0,geo.size.height/2-24))
+                }
+                .onAppear{if let active{proxy.scrollTo(active,anchor:.center)}}
+                .onChange(of:songID){_ in if let active{proxy.scrollTo(active,anchor:.center)}}
+                .onChange(of:active){i in
+                    guard let i else{return}
+                    withAnimation(reduceMotion ? nil:.timingCurve(0.25,0.1,0.25,1,duration:0.62)){proxy.scrollTo(i,anchor:.center)}
+                }
+            }
+        }
+    }
+}
 struct PlayerView: View {
     @ObservedObject var state: PlayerState
     @AppStorage("media.uiLanguage") private var uiLanguage = "en"
@@ -1090,7 +1138,6 @@ struct PlayerView: View {
     @OMPState private var showSubtitles = false
     @OMPState private var showLyrics = true
     @OMPState private var expandedLyrics = false
-    @OMPState private var hoveredLyric:Int?
     @OMPState private var showEditMetadata = false
     @OMPState private var editingSong:MediaEntry?
     @OMPState private var showingTrackList=false
@@ -1331,18 +1378,6 @@ struct PlayerView: View {
         }.frame(width:size,height:size).clipShape(RoundedRectangle(cornerRadius:size*0.09))
             .overlay(RoundedRectangle(cornerRadius:size*0.09).strokeBorder(accent.opacity(0.35),lineWidth:1)).animation(reduceMotion ? nil:.easeInOut(duration:0.3),value:state.cover != nil)
     }
-    private func lyricRow(_ i:Int)->some View {
-        let line=state.lyrics[i]
-        let active=state.activeLyric==i
-        return Button{state.seekLyric(i)}label:{
-            Text(line.text).font(.system(size:16,weight:.medium)).fixedSize(horizontal:false,vertical:true).padding(.horizontal,10).padding(.vertical,11).frame(maxWidth:.infinity,alignment:.leading)
-                .foregroundStyle(active ? Color.primary:Color.secondary)
-                .background(active ? accent.opacity(0.27):(hoveredLyric==i ? accent.opacity(0.11):Color.clear),in:RoundedRectangle(cornerRadius:10))
-                .overlay(RoundedRectangle(cornerRadius:10).strokeBorder(active ? accent.opacity(0.7):Color.clear,lineWidth:1).allowsHitTesting(false))
-                .contentShape(Rectangle())
-        }.buttonStyle(OMPPressFadeStyle()).disabled(!state.canSeek)
-            .animation(reduceMotion ? nil:.easeInOut(duration:0.36),value:active).onHover{hoveredLyric=$0 ? i:nil}.help(I18n.text("Seek to lyric"))
-    }
     private var lyricsCard:some View {
         VStack(alignment:.leading,spacing:10){
             HStack{
@@ -1351,10 +1386,7 @@ struct PlayerView: View {
                 icon(expandedLyrics ? "arrow.down.right.and.arrow.up.left":"arrow.up.left.and.arrow.down.right","Expand lyrics"){withAnimation(reduceMotion ? nil:.easeInOut(duration:0.22)){expandedLyrics.toggle()}}
             }
             if !state.lyrics.isEmpty {
-                ScrollViewReader{proxy in
-                    ScrollView{LazyVStack(alignment:.leading,spacing:3){ForEach(state.lyrics.indices,id:\.self){i in lyricRow(i).id(i)}}}
-                        .onChange(of:state.activeLyric){i in if let i{withAnimation(reduceMotion ? nil:.easeInOut(duration:0.42)){proxy.scrollTo(i,anchor:.center)}}}
-                }
+                OMPTimedLyricsView(songID:state.current?.id ?? "",lines:state.lyrics,active:state.activeLyric,canSeek:state.canSeek,accent:accent,seek:state.seekLyric).equatable()
             }else if !state.plainLyrics.isEmpty {
                 ScrollView{Text(state.plainLyrics).frame(maxWidth:.infinity,alignment:.leading).foregroundStyle(.secondary)}
             }else if state.loadingSongInfo{

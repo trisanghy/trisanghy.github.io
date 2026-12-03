@@ -131,7 +131,7 @@ sealed class MainWindow:Window {
     }catch(Exception ex){Console.Error.WriteLine(ex);} _=AddFiles(new[]{fixture});}));
    }else _=AddFiles(new[]{fixture});
   }};
-  Closed+=(_,_)=>{CancelTrackTransition();CancelSeekFade();SaveProgress();closing=true;ticker.Stop();scanTicker.Stop();enrichment?.Cancel();subtitles?.Cancel();scan?.Cancel();player.Stop();video.MediaPlayer=null;media?.Dispose();player.Dispose();engine.Dispose();foreach(var path in temps)try{File.Delete(path);}catch{}};
+  Closed+=(_,_)=>{CancelLyricScroll();CancelTrackTransition();CancelSeekFade();SaveProgress();closing=true;ticker.Stop();scanTicker.Stop();enrichment?.Cancel();subtitles?.Cancel();scan?.Cancel();player.Stop();video.MediaPlayer=null;media?.Dispose();player.Dispose();engine.Dispose();foreach(var path in temps)try{File.Delete(path);}catch{}};
  }
  void RouteKey(object sender,System.Windows.Input.KeyEventArgs e){
   if(lyricList.IsKeyboardFocusWithin && e.Key==System.Windows.Input.Key.Enter){if(!e.IsRepeat&&lyricList.SelectedItem is ListBoxItem{Tag:int index})SeekLyric(index);e.Handled=true;return;}
@@ -249,6 +249,7 @@ sealed class MainWindow:Window {
   var more=B("⋯",()=>{lyricMenu.PlacementTarget=lyricCard;lyricMenu.IsOpen=true;});DockPanel.SetDock(more,Dock.Right);head.Children.Insert(1,more);
   var stack=new Grid();dock.Children.Add(stack);lyricEmpty.Text=I18n.T("No lyrics available");lyricEmpty.Foreground=ink;lyricEmpty.VerticalAlignment=VerticalAlignment.Center;lyricEmpty.HorizontalAlignment=HorizontalAlignment.Center;lyricEmpty.TextWrapping=TextWrapping.Wrap;stack.Children.Add(lyricEmpty);
   lyricList.Background=Brushes.Transparent;lyricList.Foreground=ink;lyricList.BorderThickness=new Thickness(0);lyricList.HorizontalContentAlignment=HorizontalAlignment.Stretch;ScrollViewer.SetCanContentScroll(lyricList,false);VirtualizingPanel.SetIsVirtualizing(lyricList,false);ScrollViewer.SetHorizontalScrollBarVisibility(lyricList,ScrollBarVisibility.Disabled);
+  lyricList.PreviewMouseWheel+=(_,_)=>CancelLyricScroll();
   lyricList.PreviewMouseLeftButtonUp+=(_,e)=>{if(e.OriginalSource is DependencyObject source&&ItemsControl.ContainerFromElement(lyricList,source) is ListBoxItem{Tag:int i})SeekLyric(i);};stack.Children.Add(lyricList);UpdateLyricsEmpty();
  }
  void UpdateLyricsVisibility(){bool show=lyricsShown&&current?.Kind=="Music";lyricCard.Visibility=show?Visibility.Visible:Visibility.Collapsed;lyricColumn.Width=show?new GridLength(lyricsExpanded?1.6:.95,GridUnitType.Star):new GridLength(0);}
@@ -265,7 +266,7 @@ sealed class MainWindow:Window {
 
  void Mode(string mode){currentMode=mode;video.Visibility=mode=="video"?Visibility.Visible:Visibility.Collapsed;videoSubtitleActions.Visibility=mode=="video"&&current?.Kind=="Videos"?Visibility.Visible:Visibility.Collapsed;musicFaces.Visibility=mode=="music"?Visibility.Visible:Visibility.Collapsed;UpdateLyricsVisibility();ResizeBrowser(false);}
  static List<string> DefaultFolders(){var p=new[]{Environment.GetFolderPath(Environment.SpecialFolder.MyVideos),Environment.GetFolderPath(Environment.SpecialFolder.MyMusic),Environment.GetFolderPath(Environment.SpecialFolder.MyPictures),Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"Downloads")};return p.Where(Directory.Exists).Distinct().ToList();}
- async Task Scan(){fileFacts.Clear();scan?.Cancel();scan=new();var token=scan.Token;var dirs=prefs.Folders?.ToArray()??[];var excluded=prefs.HiddenFolders.ToArray();status.Text=I18n.T("Scanning library…");var found=await Task.Run(()=>Library.Scan(dirs,excluded));if(token.IsCancellationRequested||closing)return;library.Clear();library.AddRange(found);scan?.Cancel();Render();status.Text=I18n.T("Library: {0} items",found.Count);}
+ async Task Scan(){fileFacts.Clear();scan?.Cancel();scan=new();var token=scan.Token;var dirs=prefs.Folders?.ToArray()??[];var excluded=prefs.HiddenFolders.ToArray();status.Text=I18n.T("Scanning library…");var found=await Task.Run(()=>Library.Scan(dirs,excluded));if(token.IsCancellationRequested||closing)return;var changed=!library.SequenceEqual(found);if(changed){library.Clear();library.AddRange(found);}scan?.Cancel();if(changed)Render();status.Text=I18n.T("Library: {0} items",found.Count);}
  bool FolderVisible(string path)=>!prefs.HiddenFolders.Contains(path,StringComparer.OrdinalIgnoreCase);
  bool MediaVisible(Entry item)=>!item.Uri.IsFile||!prefs.HiddenFolders.Any(root=>item.Uri.LocalPath.StartsWith(Path.TrimEndingDirectorySeparator(root)+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase));
  void ManageFolders(){
@@ -361,10 +362,18 @@ sealed class MainWindow:Window {
   }
  }
  static BitmapImage Bitmap(byte[] bytes){using var stream=new MemoryStream(bytes);var b=new BitmapImage();b.BeginInit();b.CacheOption=BitmapCacheOption.OnLoad;b.StreamSource=stream;b.EndInit();b.Freeze();return b;}
- DispatcherTimer? lyricScrollTimer;
- static T? Descendant<T>(DependencyObject root) where T:DependencyObject{for(int i=0;i<VisualTreeHelper.GetChildrenCount(root);i++){var child=VisualTreeHelper.GetChild(root,i);if(child is T found)return found;var nested=Descendant<T>(child);if(nested!=null)return nested;}return null;}
- void AnimateLyric(int index){lyricScrollTimer?.Stop();lyricScrollTimer=null;if(!SystemParameters.ClientAreaAnimation){lyricList.ScrollIntoView(lyricList.SelectedItem);return;}if(lyricList.ItemContainerGenerator.ContainerFromIndex(index) is not ListBoxItem item||Descendant<ScrollViewer>(lyricList) is not ScrollViewer view){lyricList.ScrollIntoView(lyricList.SelectedItem);return;}item.BeginAnimation(UIElement.OpacityProperty,new DoubleAnimation(.65,1,TimeSpan.FromMilliseconds(360)));var from=view.VerticalOffset;var to=Math.Clamp(from+item.TranslatePoint(new Point(0,0),view).Y-(view.ViewportHeight-item.ActualHeight)/2,0,view.ScrollableHeight);var start=Stopwatch.GetTimestamp();var timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(16)};lyricScrollTimer=timer;timer.Tick+=(_,_)=>{var p=Math.Clamp(Stopwatch.GetElapsedTime(start).TotalMilliseconds/420,0,1);view.ScrollToVerticalOffset(from+(to-from)*p*p*(3-2*p));if(p>=1){timer.Stop();if(lyricScrollTimer==timer)lyricScrollTimer=null;}};timer.Start();}
- void SetLyrics(List<Lyric> lines,string plain=""){lyricScrollTimer?.Stop();lyricScrollTimer=null;lyrics=lines;plainLyrics=plain;lastLyric=-1;lyricList.Items.Clear();for(int i=0;i<lines.Count;i++){var line=lines[i];lyricList.Items.Add(new ListBoxItem{Content=new TextBlock{Text=line.Text,FontSize=15,TextWrapping=TextWrapping.Wrap},Tag=i,Padding=new Thickness(12,10,12,10),MinHeight=42,HorizontalContentAlignment=HorizontalAlignment.Stretch,ToolTip=I18n.T("Seek to lyric")});}if(lines.Count==0&&plain.Length>0)lyricList.Items.Add(new ListBoxItem{Content=new TextBlock{Text=plain,TextWrapping=TextWrapping.Wrap},Focusable=false});UpdateLyricsEmpty();}
+ EventHandler? lyricScrollFrame;
+ void CancelLyricScroll(){if(lyricScrollFrame!=null){CompositionTarget.Rendering-=lyricScrollFrame;lyricScrollFrame=null;}}
+ void AnimateLyric(int index){
+  CancelLyricScroll();
+  if(lyricList.ItemContainerGenerator.ContainerFromIndex(index) is not ListBoxItem item||Descendant<ScrollViewer>(lyricList) is not ScrollViewer view){lyricList.ScrollIntoView(lyricList.SelectedItem);return;}
+  var from=view.VerticalOffset;var to=Math.Clamp(from+item.TranslatePoint(new Point(0,0),view).Y-(view.ViewportHeight-item.ActualHeight)/2,0,view.ScrollableHeight);
+  if(!SystemParameters.ClientAreaAnimation||Math.Abs(to-from)<1){view.ScrollToVerticalOffset(to);return;}
+  var start=Stopwatch.GetTimestamp();
+  lyricScrollFrame=(_,_)=>{var p=Math.Clamp(Stopwatch.GetElapsedTime(start).TotalMilliseconds/620,0,1);view.ScrollToVerticalOffset(from+(to-from)*(1-Math.Pow(1-p,3)));if(p>=1)CancelLyricScroll();};
+  CompositionTarget.Rendering+=lyricScrollFrame;
+ }
+ void SetLyrics(List<Lyric> lines,string plain=""){CancelLyricScroll();lyrics=lines;plainLyrics=plain;lastLyric=-1;lyricList.Items.Clear();for(int i=0;i<lines.Count;i++){var line=lines[i];lyricList.Items.Add(new ListBoxItem{Content=new TextBlock{Text=line.Text,FontSize=15,TextWrapping=TextWrapping.Wrap},Tag=i,Padding=new Thickness(12,10,12,10),MinHeight=42,HorizontalContentAlignment=HorizontalAlignment.Stretch,ToolTip=I18n.T("Seek to lyric")});}if(lines.Count==0&&plain.Length>0)lyricList.Items.Add(new ListBoxItem{Content=new TextBlock{Text=plain,TextWrapping=TextWrapping.Wrap},Focusable=false});UpdateLyricsEmpty();}
  void UpdateLyricsEmpty(){bool emptyState=lyrics.Count==0&&plainLyrics.Length==0;lyricEmpty.Visibility=emptyState?Visibility.Visible:Visibility.Collapsed;lyricList.Visibility=emptyState?Visibility.Collapsed:Visibility.Visible;}
  void SeekLyric(int index){if(index<0||index>=lyrics.Count||!player.IsSeekable||player.Length<=0)return;SeekTo(lyrics[index].Seconds-lyricOffset);}
  DispatcherTimer? trackTimer;double trackGain=1,trackFrom=1;int trackPhase;long trackStarted;Entry? pendingTrack;
