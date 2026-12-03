@@ -135,6 +135,11 @@ enum LibraryTools {
     static func photoControlsVisible(now:Double,lastActivity:Double,hovering:Bool,dialogOpen:Bool,timeout:Double=2.5)->Bool{
         hovering || dialogOpen || (now.isFinite && lastActivity.isFinite && now-lastActivity<timeout)
     }
+    static func selectedBackgroundMusic(_ entries:[MediaEntry],ids:[String])->[MediaEntry]{
+        let byID=Dictionary(uniqueKeysWithValues:OMPPlaylistTools.unique(entries.filter{$0.kind == .music}).map{($0.id,$0)})
+        var seen=Set<String>()
+        return ids.compactMap{seen.insert($0).inserted ? byID[$0]:nil}
+    }
     static func backgroundMusicQueue(_ entries:[MediaEntry],current:MediaEntry)->[MediaEntry]{
         guard current.kind == .music else{return []}
         let music=OMPPlaylistTools.unique(entries.filter{$0.kind == .music})

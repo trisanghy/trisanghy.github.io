@@ -633,7 +633,14 @@
       "Slideshow background": "Màu nền trình chiếu",
       "Photo corner radius": "Bo góc ảnh",
       "Color wheel": "Vòng chọn màu",
-      "Brightness": "Độ sáng"
+      "Brightness": "Độ sáng",
+      "Search songs or artists": "Tìm bài hát hoặc ca sĩ",
+      "Select all visible songs": "Chọn tất cả bài đang hiện",
+      "Clear selection": "Bỏ chọn",
+      "No songs found": "Không tìm thấy bài hát",
+      "Choose files…": "Thêm từ tệp…",
+      "{0} songs selected": "Đã chọn {0} bài",
+      "Play background music": "Phát nhạc nền"
     },
     "es": {
       "Ready": "Listo",
