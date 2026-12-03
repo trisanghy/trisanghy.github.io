@@ -3153,8 +3153,8 @@ struct PlayerView: View {
                     Divider()
                     Toggle(I18n.text("Trackpad gestures"),isOn:$trackpadGestures).padding(7)
                     Toggle(I18n.text("Two-finger swipe to change media"),isOn:$horizontalMediaSwipe).padding(7)
-                    transportPopoverRow("Rotate left"){mediaViewport.rotate(-90);mediaViewport.x=0;mediaViewport.y=0;showVideoSizing=false}
-                    transportPopoverRow("Rotate right"){mediaViewport.rotate(90);mediaViewport.x=0;mediaViewport.y=0;showVideoSizing=false}
+                    transportPopoverRow("Rotate left"){rotationSession.reset();mediaViewport.rotate(-90);mediaViewport.x=0;mediaViewport.y=0;showVideoSizing=false}
+                    transportPopoverRow("Rotate right"){rotationSession.reset();mediaViewport.rotate(90);mediaViewport.x=0;mediaViewport.y=0;showVideoSizing=false}
                     transportPopoverRow("Reset view"){resetMediaViewport();showVideoSizing=false}
                     Text(I18n.text("Pinch to zoom, twist to rotate, swipe left or right to change media. When zoomed, scroll to pan.")).font(.caption).foregroundStyle(.secondary).padding(7)
                 }.padding(8).frame(width:220)
@@ -3467,6 +3467,12 @@ struct PlayerView: View {
     @OMPState private var swipePreview:MediaEntry?
     @OMPState private var swipePreviewDirection=0
     @OMPState private var mediaViewport=OMPViewportTransform()
+    private final class RotationSession{
+        var snap=OMPQuarterTurnSnap()
+        var lastEvent=0.0
+        func reset(){snap.reset();lastEvent=0}
+    }
+    @OMPState private var rotationSession=RotationSession()
     @AppStorage("media.trackpadGestures") private var trackpadGestures=true
     @AppStorage("media.horizontalMediaSwipe") private var horizontalMediaSwipe=true
     private func clearSwipeVisuals(){
@@ -3651,7 +3657,7 @@ struct PlayerView: View {
     private var viewportModalOpen:Bool{
         showCastPicker || showVideoSizing || showTransportCC || showTransportOptions || showSlideshow || showPhotoMusicPicker || showSavedFilePicker || showMetadata || showSubtitles || showFolders || showURL || showStreamSources || showListEditor
     }
-    private func resetMediaViewport(){mediaViewport=OMPViewportTransform()}
+    private func resetMediaViewport(){rotationSession.reset();mediaViewport=OMPViewportTransform()}
     private func handleViewportGesture(_ event:NSEvent,size:CGSize,anchor:CGPoint,photo:Bool)->Bool{
         guard trackpadGestures,!browsing,!viewportModalOpen,!pipActive,(!state.casting || photo) else{return false}
         guard !(videoFullscreen && fullscreenHover),!(photoFullscreen && photoControlsHover) else{return false}
@@ -3663,8 +3669,17 @@ struct PlayerView: View {
             if swipeSession.active{cancelMediaSwipe()}
             next.magnify(Double(event.magnification),anchorX:Double(anchor.x),anchorY:Double(anchor.y))
         case .rotate:
-            if swipeSession.active{cancelMediaSwipe()}
-            next.rotateAround(-Double(event.rotation),anchorX:Double(anchor.x),anchorY:Double(anchor.y),width:fitted.0,height:fitted.1,viewportWidth:Double(size.width),viewportHeight:Double(size.height))
+            if swipeSession.active || swipeHasOutgoing{cancelMediaSwipe()}
+            if event.phase.contains(.cancelled){rotationSession.reset();return true}
+            let now=ProcessInfo.processInfo.systemUptime
+            if event.phase.contains(.began) || (event.phase.isEmpty && now-rotationSession.lastEvent>0.35){rotationSession.reset()}
+            rotationSession.lastEvent=now
+            let step=rotationSession.snap.step(current:next.degrees,delta:-Double(event.rotation))
+            if step.delta != 0{
+                next.rotateAround(step.delta,anchorX:Double(anchor.x),anchorY:Double(anchor.y),width:fitted.0,height:fitted.1,viewportWidth:Double(size.width),viewportHeight:Double(size.height))
+            }
+            if step.snapped{NSHapticFeedbackManager.defaultPerformer.perform(.alignment,performanceTime:.now)}
+            if event.phase.contains(.ended){rotationSession.reset()}
         case .smartMagnify:
             if swipeSession.active{cancelMediaSwipe()}
             if next.zoom>1{next.zoom=1;next.x=0;next.y=0}
@@ -5229,8 +5244,8 @@ struct PlayerView: View {
                                     Toggle(I18n.text("Two-finger swipe to change media"),isOn:$horizontalMediaSwipe)
                                 }
                                 if isVideo || state.current?.kind == .photos{
-                                    transportPopoverRow("Rotate left"){mediaViewport.rotate(-90);mediaViewport.x=0;mediaViewport.y=0;showTransportOptions=false}
-                                    transportPopoverRow("Rotate right"){mediaViewport.rotate(90);mediaViewport.x=0;mediaViewport.y=0;showTransportOptions=false}
+                                    transportPopoverRow("Rotate left"){rotationSession.reset();mediaViewport.rotate(-90);mediaViewport.x=0;mediaViewport.y=0;showTransportOptions=false}
+                                    transportPopoverRow("Rotate right"){rotationSession.reset();mediaViewport.rotate(90);mediaViewport.x=0;mediaViewport.y=0;showTransportOptions=false}
                                     transportPopoverRow("Reset view"){resetMediaViewport();showTransportOptions=false}
                                 }
                                 Divider()
