@@ -185,6 +185,11 @@ sealed class Preferences {
  public bool AlwaysOnTop{get;set;}
  public bool DisableEffects{get;set;}
  public Entry? StartupVideo{get;set;}
+ public bool AutoPiP{get;set;}
+ public bool MediaGestures{get;set;}=true;
+ public bool HorizontalSwipe{get;set;}=true;
+ public string SlideshowEffect{get;set;}="slide";
+ public bool SlideshowShuffle{get;set;}
  public bool SlideshowAutoStart{get;set;}
  public bool SlideshowLoop{get;set;}=true;
  public double SlideshowSeconds{get;set;}=5;
