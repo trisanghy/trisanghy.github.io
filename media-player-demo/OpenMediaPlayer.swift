@@ -7,6 +7,7 @@ import MediaPlayer
 import QuickLookThumbnailing
 import CryptoKit
 import ImageIO
+import ServiceManagement
 
 // Explicitly name SwiftUI's existing property-wrapper type instead of invoking
 // the newer @State macro (its plugin is missing in some standalone CLT SDKs).
@@ -2340,6 +2341,7 @@ struct PlayerView: View {
         if videoFullscreen{leaveVideoFullscreen();return}
         expandedPlayer=true;videoFullscreen=true;fullscreenControls=true;fullscreenHover=false;fullscreenIdle.last=ProcessInfo.processInfo.systemUptime
         if let window=NSApp.keyWindow,!window.styleMask.contains(.fullScreen){
+            window.level = .normal
             ownsVideoFullscreen=true;window.toggleFullScreen(nil)
         }
     }
@@ -2347,6 +2349,7 @@ struct PlayerView: View {
         videoFullscreen=false;fullscreenHover=false
         if ownsVideoFullscreen,let window=NSApp.keyWindow,window.styleMask.contains(.fullScreen){window.toggleFullScreen(nil)}
         ownsVideoFullscreen=false
+        applyAlwaysOnTop()
     }
     private var videoPanel:some View{
         ZStack(alignment:.bottom){
@@ -2713,6 +2716,7 @@ struct PlayerView: View {
         guard ownsPhotoWindowFullscreen else{return}
         let request=UUID();photoFullscreenRequest=request
         let snapshot=OMPPhotoWindowSnapshot(window);photoWindowSnapshot=snapshot
+        window.level = .normal
         window.collectionBehavior.remove(.fullScreenAuxiliary)
         window.collectionBehavior.insert(.fullScreenPrimary)
         window.makeKeyAndOrderFront(nil)
@@ -2738,6 +2742,7 @@ struct PlayerView: View {
             }else{photoWindowSnapshot?.restore()}
         }
         ownsPhotoWindowFullscreen=false;photoFullscreenWindow=nil;photoWindowSnapshot=nil
+        applyAlwaysOnTop()
     }
     private func togglePhotoFullscreen(){if photoFullscreen{leavePhotoFullscreen()}else{enterPhotoFullscreen()}}
     private var slideshowSheet:some View{
@@ -3669,6 +3674,7 @@ struct PlayerView: View {
                     }
                     Menu {
                         Button(I18n.text("Stop"),action:state.stop)
+                        Toggle(I18n.text("Always on top"),isOn:$alwaysOnTop)
                         if state.current?.kind == .photos{
                             Button(I18n.text("Pair portrait photos")){slideshowPairPortraits.toggle()}
                         }
@@ -3687,6 +3693,51 @@ struct PlayerView: View {
             .overlay(RoundedRectangle(cornerRadius:14).strokeBorder(Color.primary.opacity(0.075),lineWidth:1).allowsHitTesting(false)).padding(8)
     }
 
+    @AppStorage("media.alwaysOnTop") private var alwaysOnTop=false
+    @OMPState private var loginItemEnabled=false
+    @OMPState private var loginItemApproval=false
+    @OMPState private var loginItemError=""
+    private func refreshLoginItem(){
+        guard #available(macOS 13.0,*),installed else{loginItemEnabled=false;loginItemApproval=false;return}
+        let status=SMAppService.mainApp.status
+        loginItemEnabled = status == .enabled
+        loginItemApproval = status == .requiresApproval
+    }
+    private func setLoginItem(_ enabled:Bool){
+        guard #available(macOS 13.0,*),installed else{return}
+        loginItemError=""
+        do{
+            let service=SMAppService.mainApp
+            if enabled{
+                if service.status == .requiresApproval{SMAppService.openSystemSettingsLoginItems()}
+                else if service.status != .enabled{try service.register()}
+            }else if service.status == .enabled || service.status == .requiresApproval{
+                try service.unregister()
+            }
+        }catch{loginItemError=error.localizedDescription}
+        refreshLoginItem()
+    }
+    private func applyAlwaysOnTop(_ window:NSWindow?=nil){
+        guard let target=window ?? playerHostWindow,!contentFullscreen,!target.styleMask.contains(.fullScreen) else{return}
+        target.level = alwaysOnTop ? .floating:.normal
+    }
+    private var loginAndWindowOptions:some View{
+        VStack(alignment:.leading,spacing:0){
+            settingsToggle("Open at login","Launch Open Media Player after signing in to macOS.",value:Binding(get:{loginItemEnabled},set:setLoginItem))
+                .disabled(!installed)
+            if !installed{
+                Text(I18n.text("Install the app in Applications to enable launch at login. Temporary builds are removed on exit.")).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+            }
+            if loginItemApproval{
+                Button(I18n.text("Approve in Login Items")){
+                    if #available(macOS 13.0,*){SMAppService.openSystemSettingsLoginItems()}
+                }.padding(.bottom,8)
+            }
+            if !loginItemError.isEmpty{Text(loginItemError).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)}
+            Divider()
+            settingsToggle("Always on top","Keep the player above other normal windows.",value:$alwaysOnTop)
+        }
+    }
     @OMPState private var settingsPage="general"
     @OMPState private var advancedProviders=false
     private func settingsNav(_ key:String,_ title:String,_ glyph:String)->some View{
@@ -3779,6 +3830,8 @@ struct PlayerView: View {
         default:
             Text(I18n.text("General")).font(.title2.bold())
             VStack(alignment:.leading,spacing:8){
+                loginAndWindowOptions
+                Divider()
                 settingsToggle("Auto-refresh library every minute",value:$state.autoRefresh)
                 Divider()
                 Picker(I18n.text("Interface language"),selection:$uiLanguage){ForEach(I18n.catalog.enabled,id:\.self){code in Text(I18n.catalog.languages[code] ?? code).tag(code)}}
@@ -3937,7 +3990,15 @@ struct PlayerView: View {
             }
         }
         .background(OMPLayoutTestWindow().allowsHitTesting(false))
-        .background(OMPPhotoWindowReader{window in if playerHostWindow !== window{playerHostWindow=window}}.allowsHitTesting(false))
+        .background(OMPPhotoWindowReader{window in
+            if playerHostWindow !== window{playerHostWindow=window;applyAlwaysOnTop(window)}
+        }.allowsHitTesting(false))
+        .onChange(of:alwaysOnTop){_ in applyAlwaysOnTop()}
+        .onChange(of:showMetadata){shown in if shown{refreshLoginItem()}}
+        .onReceive(NotificationCenter.default.publisher(for:NSApplication.didBecomeActiveNotification)){_ in refreshLoginItem()}
+        .onReceive(NotificationCenter.default.publisher(for:NSWindow.didBecomeKeyNotification)){note in
+            if let window=note.object as? NSWindow,window === playerHostWindow{applyAlwaysOnTop(window)}
+        }
         .frame(minWidth:820,minHeight:540)
         .background(dark).preferredColorScheme(theme == "Light Minimal" ? .light : .dark)
         .background(PlayerKeyboardBridge(handler:routeKey).allowsHitTesting(false))
@@ -3948,6 +4009,7 @@ struct PlayerView: View {
         .onReceive(NotificationCenter.default.publisher(for:NSWindow.didExitFullScreenNotification)){notification in
             if videoFullscreen{videoFullscreen=false;ownsVideoFullscreen=false}
             if photoFullscreen,let window=notification.object as? NSWindow,window === photoFullscreenWindow{photoFullscreen=false;photoControlsVisible=false;photoControlsHover=false;NSCursor.setHiddenUntilMouseMoves(false);ownsPhotoWindowFullscreen=false;ownsSlideshowFullscreen=false;photoFullscreenWindow=nil;photoWindowSnapshot=nil;photoFullscreenRequest=UUID()}
+            if let window=notification.object as? NSWindow,window === playerHostWindow{applyAlwaysOnTop(window)}
         }
         .onChange(of:state.current == nil){empty in if !empty{expandedPlayer=true;section="queue";mediaFilter="all";folderFilter=""}}
         .task {

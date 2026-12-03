@@ -640,7 +640,13 @@
       "No songs found": "Không tìm thấy bài hát",
       "Choose files…": "Thêm từ tệp…",
       "{0} songs selected": "Đã chọn {0} bài",
-      "Play background music": "Phát nhạc nền"
+      "Play background music": "Phát nhạc nền",
+      "Open at login": "Tự mở khi khởi động máy",
+      "Launch Open Media Player after signing in to macOS.": "Tự mở Open Media Player sau khi đăng nhập macOS.",
+      "Install the app in Applications to enable launch at login. Temporary builds are removed on exit.": "Cài ứng dụng vào Applications để tự mở khi khởi động. Bản chạy thử sẽ bị xóa khi thoát.",
+      "Approve in Login Items": "Cho phép trong mục Đăng nhập",
+      "Always on top": "Luôn nổi trên ứng dụng khác",
+      "Keep the player above other normal windows.": "Giữ cửa sổ trình phát trên các cửa sổ thông thường khác."
     },
     "es": {
       "Ready": "Listo",
