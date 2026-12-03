@@ -451,7 +451,10 @@
       "Enable / disable source": "Enable / disable source",
       "Remove selected": "Remove selected",
       "Rename": "Rename",
-      "Import files": "Import files"
+      "Import files": "Import files",
+      "Windows wireless display is Miracast, not AirPlay.": "Windows wireless display is Miracast, not AirPlay.",
+      "Wireless display settings": "Wireless display settings",
+      "Connect": "Connect"
     },
     "vi": {
       "Ready to play": "Sẵn sàng phát",
@@ -889,7 +892,10 @@
       "Enable / disable source": "Bật / tắt nguồn",
       "Remove selected": "Xóa mục đã chọn",
       "Rename": "Đổi tên",
-      "Import files": "Nhập tệp"
+      "Import files": "Nhập tệp",
+      "Windows wireless display is Miracast, not AirPlay.": "Màn hình không dây Windows dùng Miracast, không phải AirPlay.",
+      "Wireless display settings": "Cài đặt màn hình không dây",
+      "Connect": "Kết nối"
     },
     "es": {
       "Ready": "Listo",

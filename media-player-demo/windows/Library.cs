@@ -190,6 +190,7 @@ sealed class Preferences {
  public bool HorizontalSwipe{get;set;}=true;
  public string SlideshowEffect{get;set;}="slide";
  public bool SlideshowShuffle{get;set;}
+ public List<Entry> SlideshowMusic{get;set;}=new();
  public bool SlideshowAutoStart{get;set;}
  public bool SlideshowLoop{get;set;}=true;
  public double SlideshowSeconds{get;set;}=5;

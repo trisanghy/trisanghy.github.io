@@ -198,6 +198,12 @@ jobs:
             Get-Content $env:MEDIA_SMOKE_REPORT
           } finally { if (!$p.HasExited) { Stop-Process -Id $p.Id } }
       - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: OpenMediaPlayer-Windows-x64-preview-${{ github.sha }}
+          path: ${{ runner.temp }}/omp-win/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: windows-preview-test-evidence-${{ github.run_id }}
