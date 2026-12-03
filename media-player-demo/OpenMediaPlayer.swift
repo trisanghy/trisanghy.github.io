@@ -2168,14 +2168,15 @@ struct PlayerView: View {
                     Text(state.artist.isEmpty ? " ":state.artist).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                     if video {HStack{Button(I18n.text("Subtitles")){showSubtitles=true};Button(I18n.text("Import subtitles"),action:pickSubtitleFile)}}else{trackActions}
                 }.frame(maxWidth:.infinity,maxHeight:.infinity)
-                    .opacity(showingTrackList && !video ? 0:1)
+                    .modifier(OMPMusicFlip(angle:showingTrackList && !video ? 180:0,enabled:!reduceMotion && !video,front:true))
                     .allowsHitTesting(!showingTrackList || video)
-                    .accessibilityHidden(showingTrackList && !video)
-                    if !video && showingTrackList{
-                        trackListPanel.transition(reduceMotion ? .identity:.opacity.combined(with:.offset(x:6,y:0)))
+                    if !video{
+                        trackListPanel
+                            .modifier(OMPMusicFlip(angle:showingTrackList ? 180:0,enabled:!reduceMotion,front:false))
+                            .allowsHitTesting(showingTrackList)
                     }
                 }.frame(maxWidth:.infinity,maxHeight:.infinity).clipped()
-                    .animation(reduceMotion ? nil:.easeInOut(duration:0.24),value:showingTrackList)
+                    .animation(reduceMotion ? nil:.timingCurve(0.32,0.05,0.25,1,duration:0.36),value:showingTrackList)
                 if showCard {
                     lyricsCard.frame(width:max(220,geo.size.width*(expandedLyrics ? 0.60:0.46)))
                 }

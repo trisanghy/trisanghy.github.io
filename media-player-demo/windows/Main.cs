@@ -204,12 +204,22 @@ sealed class MainWindow:Window {
   trackListFace.Children.Add(trackList);
  }
  void ToggleTrackList(){
-  showingTrackList=!showingTrackList;
-  if(showingTrackList)RenderTrackList();
-  musicFaces.BeginAnimation(UIElement.OpacityProperty,null);
-  music.Visibility=showingTrackList?Visibility.Collapsed:Visibility.Visible;
-  trackListFace.Visibility=showingTrackList?Visibility.Visible:Visibility.Collapsed;
-  if(SystemParameters.ClientAreaAnimation)musicFaces.BeginAnimation(UIElement.OpacityProperty,new DoubleAnimation(.55,1,TimeSpan.FromMilliseconds(180)){EasingFunction=new QuadraticEase{EasingMode=EasingMode.EaseOut}});
+  if(flippingTrackList)return;
+  bool next=!showingTrackList;
+  if(next)RenderTrackList();
+  void Swap(){showingTrackList=next;music.Visibility=next?Visibility.Collapsed:Visibility.Visible;trackListFace.Visibility=next?Visibility.Visible:Visibility.Collapsed;}
+  if(!SystemParameters.ClientAreaAnimation){Swap();return;}
+  flippingTrackList=true;musicFaces.IsHitTestVisible=false;
+  musicFaces.BeginAnimation(UIElement.OpacityProperty,null);musicFaces.Opacity=1;
+  var scale=new ScaleTransform(1,1);musicFaces.RenderTransformOrigin=new Point(.5,.5);musicFaces.RenderTransform=scale;
+  var close=new DoubleAnimation(1,.02,TimeSpan.FromMilliseconds(155)){EasingFunction=new QuadraticEase{EasingMode=EasingMode.EaseIn}};
+  close.Completed+=(_,_)=>{
+   Swap();
+   var open=new DoubleAnimation(.02,1,TimeSpan.FromMilliseconds(205)){EasingFunction=new QuadraticEase{EasingMode=EasingMode.EaseOut}};
+   open.Completed+=(_,_)=>{scale.BeginAnimation(ScaleTransform.ScaleXProperty,null);scale.ScaleX=1;musicFaces.RenderTransform=Transform.Identity;musicFaces.IsHitTestVisible=true;flippingTrackList=false;};
+   scale.BeginAnimation(ScaleTransform.ScaleXProperty,open);
+  };
+  scale.BeginAnimation(ScaleTransform.ScaleXProperty,close);
  }
  void RenderTrackList(){
   trackList.Items.Clear();var list=NavigationList().Where(e=>e.Kind=="Music");

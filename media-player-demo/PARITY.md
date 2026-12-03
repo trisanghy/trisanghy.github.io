@@ -39,3 +39,5 @@ Do not count implementation as verified parity. Each change must update both pla
 | Manual lyrics selection | title-only LRCLIB search, all artists/versions, duration and timing display, explicit apply; chosen lyrics persist separately from tags | same search and persistent selection, direct empty-state search | cross-recording timing defaults to plain unless selected; auto lookup remains strict; native UI validation pending |
 
 | Lyrics typography | ellipsis menu, live preview, font size 12–36, spacing 0–24, weight, alignment, font design, reset; persisted | equivalent controls in lyric menu, persisted; rounded uses Segoe UI fallback | applies to plain and timed lyrics without re-fetching; native validation pending |
+
+| Music artwork / playlist flip | restore scoped 360 ms 3D Y-axis flip, reduced-motion and effects setting respected | 360 ms horizontal two-phase card flip; respects Windows animation preference | no layout animation on library scrolling or lyrics; native visual verification pending |
