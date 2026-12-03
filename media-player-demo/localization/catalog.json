@@ -629,7 +629,11 @@
       "Play music": "Phát nhạc",
       "Previous song": "Bài trước",
       "Next song": "Bài tiếp theo",
-      "Stop music": "Dừng nhạc"
+      "Stop music": "Dừng nhạc",
+      "Slideshow background": "Màu nền trình chiếu",
+      "Photo corner radius": "Bo góc ảnh",
+      "Color wheel": "Vòng chọn màu",
+      "Brightness": "Độ sáng"
     },
     "es": {
       "Ready": "Listo",

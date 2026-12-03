@@ -45,6 +45,13 @@ import Foundation
     }
     precondition(LibraryTools.slideshowTransitionDuration(1.5,interval:2)==0.9)
     precondition(LibraryTools.slideshowTransitionDuration(0.5,interval:5)==0.5)
+    let wheelCenter=LibraryTools.slideshowWheelSelection(x:0,y:0,radius:50)
+    precondition(wheelCenter.saturation==0)
+    let wheelRight=LibraryTools.slideshowWheelSelection(x:50,y:0,radius:50)
+    precondition(wheelRight.hue==0 && wheelRight.saturation==1)
+    let wheelBottom=LibraryTools.slideshowWheelSelection(x:0,y:50,radius:50)
+    precondition(wheelBottom.hue==0.25 && wheelBottom.saturation==1)
+    precondition(LibraryTools.slideshowWheelSelection(x:100,y:0,radius:50).saturation==1)
     precondition(LibraryTools.portraitPhoto(width:900,height:1600))
     precondition(LibraryTools.portraitPhoto(width:1600,height:900,orientation:6))
     precondition(!LibraryTools.portraitPhoto(width:900,height:1600,orientation:6))

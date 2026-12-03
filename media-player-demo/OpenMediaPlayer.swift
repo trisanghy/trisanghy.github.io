@@ -376,6 +376,63 @@ private struct OMPFolderRow:View{
         }
     }
 }
+private struct OMPSlideshowColorWheel:View{
+    @Binding var hue:Double
+    @Binding var saturation:Double
+    @Binding var brightness:Double
+    @OMPState private var showing=false
+    private var selected:Color{Color(hue:hue,saturation:saturation,brightness:brightness)}
+    private func preset(_ h:Double,_ s:Double,_ b:Double){hue=h;saturation=s;brightness=b}
+    private var wheel:some View{
+        GeometryReader{geo in
+            let radius=min(geo.size.width,geo.size.height)/2
+            let angle=hue*2*Double.pi
+            let distance=Double(radius)*saturation
+            ZStack{
+                Circle().fill(AngularGradient(colors:[.red,.yellow,.green,.cyan,.blue,.purple,.red],center:.center))
+                Circle().fill(RadialGradient(colors:[.white,.white.opacity(0)],center:.center,startRadius:0,endRadius:radius))
+                Circle().fill(Color.black.opacity(1-brightness))
+                Circle().fill(selected).overlay(Circle().strokeBorder(.white,lineWidth:2))
+                    .shadow(color:.black.opacity(0.65),radius:2).frame(width:15,height:15)
+                    .offset(x:CGFloat(cos(angle)*distance),y:CGFloat(sin(angle)*distance))
+            }.contentShape(Circle())
+                .gesture(DragGesture(minimumDistance:0).onChanged{value in
+                    let position=LibraryTools.slideshowWheelSelection(x:Double(value.location.x-geo.size.width/2),y:Double(value.location.y-geo.size.height/2),radius:Double(radius))
+                    hue=position.hue;saturation=position.saturation
+                    if brightness<0.05{brightness=0.8}
+                })
+        }.frame(width:148,height:148)
+        .accessibilityLabel(I18n.text("Color wheel"))
+    }
+    var body:some View{
+        Button{showing.toggle()}label:{
+            HStack(spacing:7){
+                Circle().fill(selected).overlay(Circle().strokeBorder(Color.secondary.opacity(0.55),lineWidth:1)).frame(width:19,height:19)
+                Image(systemName:"chevron.down").font(.caption)
+            }.padding(.horizontal,4)
+        }.buttonStyle(.bordered).accessibilityLabel(I18n.text("Slideshow background"))
+        .popover(isPresented:$showing,arrowEdge:.bottom){
+            VStack(alignment:.center,spacing:12){
+                Text(I18n.text("Slideshow background")).font(.headline)
+                wheel
+                HStack{
+                    Image(systemName:"sun.min")
+                    Slider(value:$brightness,in:0...1).accessibilityLabel(I18n.text("Brightness"))
+                    Image(systemName:"sun.max")
+                }.foregroundStyle(.secondary)
+                HStack(spacing:8){
+                    ForEach([0.0,0.16,0.5,1.0],id:\.self){v in
+                        Button{preset(0,0,v)}label:{
+                            Circle().fill(Color(white:v)).overlay(Circle().strokeBorder(Color.secondary.opacity(0.55),lineWidth:1)).frame(width:24,height:24)
+                        }.buttonStyle(.plain)
+                    }
+                    Spacer()
+                    Button(I18n.text("Done")){showing=false}
+                }
+            }.padding(16).frame(width:220)
+        }
+    }
+}
 private struct OMPPhotoTransitionModifier:AnimatableModifier{
     var angle:Double
     let vertical:Bool
@@ -2402,6 +2459,29 @@ struct PlayerView: View {
         }
     }
     @AppStorage("media.slideshow.pairPortraits") private var slideshowPairPortraits=true
+    @AppStorage("media.slideshow.cornerRadius") private var slideshowCornerRadius=14.0
+    @AppStorage("media.slideshow.background.hue") private var slideshowBackgroundHue=0.0
+    @AppStorage("media.slideshow.background.saturation") private var slideshowBackgroundSaturation=0.0
+    @AppStorage("media.slideshow.background.brightness") private var slideshowBackgroundBrightness=0.0
+    private var slideshowBackground:Color{Color(hue:slideshowBackgroundHue,saturation:slideshowBackgroundSaturation,brightness:slideshowBackgroundBrightness)}
+    private var slideshowAppearanceOptions:some View{
+        VStack(alignment:.leading,spacing:9){
+            HStack{
+                Text(I18n.text("Slideshow background"))
+                Spacer()
+                OMPSlideshowColorWheel(hue:$slideshowBackgroundHue,saturation:$slideshowBackgroundSaturation,brightness:$slideshowBackgroundBrightness)
+            }
+            HStack{
+                Text(I18n.text("Photo corner radius"))
+                Slider(value:$slideshowCornerRadius,in:0...32,step:1)
+                Text(String(Int(slideshowCornerRadius))).monospacedDigit().foregroundStyle(.secondary).frame(width:28,alignment:.trailing)
+            }
+        }
+    }
+    private func slideshowImage(_ image:NSImage)->some View{
+        Image(nsImage:image).resizable().scaledToFit()
+            .clipShape(RoundedRectangle(cornerRadius:state.slideshowRunning ? CGFloat(slideshowCornerRadius):0,style:.continuous))
+    }
     @OMPState private var ownsSlideshowFullscreen=false
     @OMPState private var photoFullscreen=false
     @OMPState private var photoControlsVisible=false
@@ -2543,6 +2623,7 @@ struct PlayerView: View {
         VStack(alignment:.leading,spacing:16){
             Label(I18n.text("Slideshow"),systemImage:"photo.on.rectangle.angled").font(.title2.bold())
             Text(I18n.text("{0} photos in the current collection",String(state.availableSlideshowPhotos))).foregroundStyle(.secondary)
+            ScrollView{
             VStack(alignment:.leading,spacing:10){
                 Picker(I18n.text("Time per photo"),selection:$slideshowSeconds){
                     ForEach([2.0,3,5,8,10,15,30,60],id:\.self){s in Text(I18n.text("{0} seconds",String(Int(s)))).tag(s)}
@@ -2554,11 +2635,14 @@ struct PlayerView: View {
                 Divider()
                 slideshowEffectOptions
                 Divider()
+                slideshowAppearanceOptions
+                Divider()
                 Toggle(I18n.text("Pair portrait photos"),isOn:$slideshowPairPortraits)
                 Text(I18n.text("Show two consecutive portrait photos side by side without cropping.")).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                 Divider()
                 slideshowStartupOptions
             }.toggleStyle(.switch).padding(14).background(panel,in:RoundedRectangle(cornerRadius:12))
+            }.frame(maxHeight:440)
             HStack{
                 Button(I18n.text("Cancel")){showSlideshow=false}
                 Spacer()
@@ -3373,7 +3457,8 @@ struct PlayerView: View {
                     ZStack {
                         dark
                         if let photo=state.photo {
-                            if photoFullscreen{Color.black}
+                            if state.slideshowRunning{slideshowBackground}
+                            else if photoFullscreen{Color.black}
                             ZStack{
                                 Group{
                                     if state.slideshowRunning,let companion=state.slideshowCompanion{
@@ -3381,14 +3466,14 @@ struct PlayerView: View {
                                             let gap:CGFloat=8
                                             let w=max(1,(geo.size.width-gap)/2)
                                             HStack(spacing:gap){
-                                                Image(nsImage:photo).resizable().scaledToFit().frame(width:w,height:geo.size.height,alignment:.trailing)
-                                                Image(nsImage:companion).resizable().scaledToFit().frame(width:w,height:geo.size.height,alignment:.leading)
+                                                slideshowImage(photo).frame(width:w,height:geo.size.height,alignment:.trailing)
+                                                slideshowImage(companion).frame(width:w,height:geo.size.height,alignment:.leading)
                                             }
                                         }
                                     }else{
-                                        Image(nsImage:photo).resizable().scaledToFit().frame(maxWidth:.infinity,maxHeight:.infinity)
+                                        slideshowImage(photo).frame(maxWidth:.infinity,maxHeight:.infinity)
                                     }
-                                }.padding(photoFullscreen ? 0:12).id(state.current?.id).transition(photoTransition)
+                                }.padding(state.slideshowRunning ? 12:(photoFullscreen ? 0:12)).id(state.current?.id).transition(photoTransition)
                             }.animation(photoAnimation,value:state.current?.id).clipped()
                             if photoFullscreen{photoControlOverlay}
                         }
@@ -3532,6 +3617,8 @@ struct PlayerView: View {
                 }
                 Divider()
                 slideshowEffectOptions
+                Divider()
+                slideshowAppearanceOptions
             }.toggleStyle(.switch).padding(14).background(panel,in:RoundedRectangle(cornerRadius:12))
         case "subtitles":
             Text(I18n.text("Subtitles")).font(.title2.bold())

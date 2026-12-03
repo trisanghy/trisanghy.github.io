@@ -123,6 +123,11 @@ enum LibraryTools {
         guard seconds.isFinite,interval.isFinite else{return 0.3}
         return max(0.1,min(1.5,seconds,interval*0.45))
     }
+    static func slideshowWheelSelection(x:Double,y:Double,radius:Double)->(hue:Double,saturation:Double){
+        guard x.isFinite,y.isFinite,radius.isFinite,radius>0 else{return (0,0)}
+        let angle=atan2(y,x)/(2*Double.pi)
+        return (angle<0 ? angle+1:angle,min(1,hypot(x,y)/radius))
+    }
     static func portraitPhoto(width:Double,height:Double,orientation:Int=1)->Bool{
         guard width.isFinite,height.isFinite,width>0,height>0 else{return false}
         return (5...8).contains(orientation) ? width>height:height>width
