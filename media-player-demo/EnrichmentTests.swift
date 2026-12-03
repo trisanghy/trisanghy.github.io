@@ -20,6 +20,17 @@ import Foundation
     precondition(EnrichmentTools.repairMetadata("Chưa Bao Giờ")=="Chưa Bao Giờ")
     let corrupt=String(data:Data("Đừng Buông Tay Anh".utf8),encoding:.windowsCP1252)
     if let corrupt {precondition(EnrichmentTools.repairMetadata(corrupt)=="Đừng Buông Tay Anh")}
+    let song:[String:Any]=["trackName":"Anh Sai Rồi","artistName":"Sơn Tùng M-TP","duration":260,"plainLyrics":"synthetic test","syncedLyrics":"[00:01.00]synthetic test"]
+    let names=EnrichmentTools.songTitles("Anh Sai Roi","Anh Sai Roi","son tung")
+    precondition(EnrichmentTools.artistKey("son tung")==EnrichmentTools.artistKey("Sơn Tùng (M-TP)"))
+    precondition(EnrichmentTools.artistKey("Sơn Tùng MT-P")==EnrichmentTools.artistKey("son tung"))
+    precondition(EnrichmentTools.artistQueries("son tung").contains("Sơn Tùng M-TP"))
+    precondition(EnrichmentTools.lyricScore(titles:names,artist:"son tung",duration:260,row:song) != nil)
+    precondition(EnrichmentTools.lyricScore(titles:names,artist:"son tung",duration:390,row:song) == nil)
+    let fallback=EnrichmentTools.plainFallback(titles:names,artist:"son tung",row:song)
+    precondition(fallback?["plainLyrics"] as? String=="synthetic test" && fallback?["syncedLyrics"]==nil)
+    precondition(EnrichmentTools.plainFallback(titles:names,artist:"Other Artist",row:song)==nil)
+    precondition(EnrichmentTools.plainFallback(titles:["Other Song"],artist:"son tung",row:song)==nil)
     print("Enrichment: regression checks passed")
  }
 }

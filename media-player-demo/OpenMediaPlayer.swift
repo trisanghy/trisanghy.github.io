@@ -20,7 +20,7 @@ private typealias OMPState<Value> = SwiftUI.State<Value>
         let a=EnrichmentTools.artistKey(artist)
         let titles=Set(EnrichmentTools.songTitles(title,filename,artist).map{EnrichmentTools.songKey($0)})
         guard !titles.isEmpty,!a.isEmpty else{return nil}
-        let terms=[title+" "+artist,EnrichmentTools.songKey(title)+" "+a]
+        let terms=Array(EnrichmentTools.artistQueries(artist).prefix(3)).map{title+" "+$0}+[EnrichmentTools.songKey(title)+" "+a]
         for (term,country) in terms.flatMap({term in ["VN","US"].map{(term,$0)}}) {
             guard !Task.isCancelled,let u=EnrichmentTools.url("https://itunes.apple.com/search",[("term",term),("country",country),("entity","song"),("limit","20")]),
                   let data=try? await EnrichmentTools.json(u),let rows=data["results"] as? [[String:Any]] else{continue}
@@ -40,7 +40,7 @@ private typealias OMPState<Value> = SwiftUI.State<Value>
         let a=EnrichmentTools.artistKey(artist)
         let titles=Set(EnrichmentTools.songTitles(title,filename,artist).map{EnrichmentTools.songKey($0)})
         guard !a.isEmpty,!titles.isEmpty else{return nil}
-        for term in [title+" "+artist,EnrichmentTools.songKey(title)+" "+a] {
+        for term in Array(EnrichmentTools.artistQueries(artist).prefix(3)).map({title+" "+$0})+[EnrichmentTools.songKey(title)+" "+a] {
             guard !Task.isCancelled,let u=EnrichmentTools.url("https://api.deezer.com/search",[("q",term),("limit","15")]),
                   let data=try? await EnrichmentTools.json(u),let rows=data["data"] as? [[String:Any]] else{continue}
             for row in rows {
@@ -65,7 +65,7 @@ private typealias OMPState<Value> = SwiftUI.State<Value>
         guard !a.isEmpty,!Task.isCancelled else{return nil}
         let key="artist|"+a
         if let image=cache.object(forKey:key as NSString){return image}
-        for term in [artist,a] {
+        for term in EnrichmentTools.artistQueries(artist).prefix(4) {
             guard let u=EnrichmentTools.url("https://api.deezer.com/search/artist",[("q",term),("limit","15")]),
                   let data=try? await EnrichmentTools.json(u),let rows=data["data"] as? [[String:Any]],!Task.isCancelled else{continue}
             let exact=rows.filter{EnrichmentTools.artistKey($0["name"] as? String ?? "")==a}
@@ -74,7 +74,7 @@ private typealias OMPState<Value> = SwiftUI.State<Value>
         }
         // Wikimedia portrait only for an exact artist title and musician description.
         for lang in ["vi","en"] {
-            guard let u=EnrichmentTools.url("https://"+lang+".wikipedia.org/w/api.php",[("action","query"),("format","json"),("prop","pageimages|pageterms"),("piprop","thumbnail"),("pithumbsize","320"),("wbptterms","description"),("titles",artist)]),
+            guard let u=EnrichmentTools.url("https://"+lang+".wikipedia.org/w/api.php",[("action","query"),("format","json"),("prop","pageimages|pageterms"),("piprop","thumbnail"),("pithumbsize","320"),("wbptterms","description"),("titles",EnrichmentTools.preferredArtist(artist))]),
                   let data=try? await EnrichmentTools.json(u),let query=data["query"] as? [String:Any],let pages=query["pages"] as? [String:Any],!Task.isCancelled else{continue}
             for value in pages.values {
                 guard let page=value as? [String:Any],EnrichmentTools.artistKey(page["title"] as? String ?? "")==a,
@@ -110,7 +110,7 @@ private typealias OMPState<Value> = SwiftUI.State<Value>
         }
         let quoted=clean.replacingOccurrences(of:"\"",with:"")
         var q="recording:\""+quoted+"\""
-        if !artistKey.isEmpty{q+=" AND artist:\""+artist.replacingOccurrences(of:"\"",with:"")+"\""}
+        if !artistKey.isEmpty{q+=" AND artist:\""+EnrichmentTools.preferredArtist(artist).replacingOccurrences(of:"\"",with:"")+"\""}
         guard let url=EnrichmentTools.url("https://musicbrainz.org/ws/2/recording",[("query",q),("fmt","json"),("limit","10")]),
               let data=try? await EnrichmentTools.json(url),let rows=data["recordings"] as? [[String:Any]],!Task.isCancelled else{return nil}
         let candidates=Set(EnrichmentTools.songTitles(title,filename,artist).map{EnrichmentTools.songKey($0)})
@@ -891,6 +891,7 @@ final class PlayerState: ObservableObject {
             // Do not assume filename order: title - artist is equally common. Keep both parts for fuzzy lookup.
             title=EnrichmentTools.repairMetadata(title);performer=EnrichmentTools.repairMetadata(performer);album=EnrichmentTools.repairMetadata(album)
             if let edited=self.savedSong(id),edited.count==2 {title=edited[0];performer=edited[1]}
+            performer=EnrichmentTools.preferredArtist(performer)
             self.artist=performer;self.trackTitle=title
             if self.cover==nil {
                 let side=EnrichmentTools.sidecars(item.url,extensions:["jpg","jpeg","png"]).first

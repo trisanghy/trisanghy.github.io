@@ -61,7 +61,32 @@ enum EnrichmentTools {
         return s.replacingOccurrences(of:#"\s+"#,with:" ",options:.regularExpression).trimmingCharacters(in:CharacterSet(charactersIn:" -_ |"))
     }
     static func artistKey(_ value:String)->String {
-        songKey(value).replacingOccurrences(of:#"\s+idol$"#,with:"",options:.regularExpression)
+        let k=songKey(value).replacingOccurrences(of:#"\s+idol$"#,with:"",options:.regularExpression)
+        // Explicit known aliases only; do not strip suffixes from unrelated artists.
+        if ["son tung","son tung m tp","son tung mtp","son tung mt p","mtp son tung","m tp son tung"].contains(k){return "son tung"}
+        return k
+    }
+    static func artistQueries(_ value:String)->[String] {
+        let raw=repairMetadata(value).trimmingCharacters(in:.whitespacesAndNewlines)
+        var values=[raw]
+        if artistKey(raw)=="son tung"{values += ["Sơn Tùng M-TP","Son Tung M-TP","Sơn Tùng","Son Tung MTP"]}
+        values.append(songKey(raw))
+        var seen=Set<String>()
+        return values.filter{!$0.isEmpty && seen.insert($0).inserted}
+    }
+    static func preferredArtist(_ value:String)->String {
+        artistKey(value)=="son tung" ? "Sơn Tùng M-TP" : repairMetadata(value)
+    }
+    static func plainFallback(titles:[String],artist:String,row:[String:Any])->[String:Any]? {
+        let title=row["trackName"] as? String ?? "", performer=row["artistName"] as? String ?? ""
+        guard !artistKey(artist).isEmpty,artistKey(artist)==artistKey(performer),
+              titles.contains(where:{songKey($0)==songKey(title)}),
+              row["instrumental"] as? Bool != true else{return nil}
+        var plain=row["plainLyrics"] as? String ?? ""
+        if plain.isEmpty {plain=lrc(row["syncedLyrics"] as? String ?? "").map(\.text).joined(separator:"\n")}
+        guard !plain.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else{return nil}
+        // A different recording may share the text but not the timings.
+        return ["trackName":title,"artistName":performer,"plainLyrics":plain,"source":"LRCLIB text only"]
     }
     static func similarity(_ a:String,_ b:String)->Double {
         let x=Array(a.prefix(160)),y=Array(b.prefix(160))
@@ -122,15 +147,23 @@ enum EnrichmentTools {
     static func findLyrics(title:String,filename:String,artist:String,album:String,duration:Double) async -> [String:Any]? {
         let titles=songTitles(title,filename,artist)
         guard !titles.isEmpty else{return nil}
-        if !artist.isEmpty {
-            var params=[("track_name",titles[0]),("artist_name",artist)]
+        let aliases=artistQueries(artist)
+        for alias in aliases.prefix(2) {
+            var params=[("track_name",titles[0]),("artist_name",alias)]
             if !album.isEmpty{params.append(("album_name",album))}
             if duration.isFinite,duration>=1,duration<=3600{params.append(("duration",String(Int(duration.rounded()))))}
             if let u=url("https://lrclib.net/api/get",params),let row=try? await json(u),
                lyricScore(titles:titles,artist:artist,duration:duration,row:row) != nil{return row}
         }
         var queries:[[ (String,String) ]]=[]
+        var plainCandidate:[String:Any]?
         func add(_ q:[(String,String)]){if !queries.contains(where:{$0.map{$0.0+"="+$0.1}==q.map{$0.0+"="+$0.1}}){queries.append(q)}}
+        // Search the combined title/artist first. Some indexed artist fields
+        // use an official stage name even when the local tag is abbreviated.
+        for alias in aliases.prefix(4) {
+            add([("q",titles[0]+" "+alias)])
+            add([("track_name",titles[0]),("artist_name",alias)])
+        }
         // MusicBrainz can recover canonical accented metadata from fuzzy tokens.
         let words=songKey(titles[0]).split(separator:" ").map(String.init)
         if !artist.isEmpty,!words.isEmpty,!Task.isCancelled {
@@ -158,21 +191,23 @@ enum EnrichmentTools {
             guard let u=url("https://lrclib.net/api/search",params),let bytes=try? await request(u),
                   let rows=(try? JSONSerialization.jsonObject(with:bytes)) as? [[String:Any]] else{continue}
             for row in rows {
+                if plainCandidate==nil {plainCandidate=plainFallback(titles:titles,artist:artist,row:row)}
                 guard let score=lyricScore(titles:titles,artist:artist,duration:duration,row:row) else{continue}
                 if best == nil || score>best!.1{best=(row,score)}
             }
             if let b=best,b.1>=98{return b.0}
         }
         if let result=best?.0{return result}
+        if let result=plainCandidate{return result}
         // lyrics.ovh returns text only. Never synthesize LRC timing.
         guard !artist.isEmpty,!Task.isCancelled else{return nil}
-        for name in titles.prefix(3) {
+        for (name,alias) in titles.prefix(2).flatMap({name in aliases.prefix(3).map{(name,$0)}}) {
             var parts=URLComponents();parts.scheme="https";parts.host="api.lyrics.ovh"
             let allowed=CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn:"/;?#%"))
-            guard let ar=artist.addingPercentEncoding(withAllowedCharacters:allowed),let song=name.addingPercentEncoding(withAllowedCharacters:allowed) else{continue}
+            guard let ar=alias.addingPercentEncoding(withAllowedCharacters:allowed),let song=name.addingPercentEncoding(withAllowedCharacters:allowed) else{continue}
             parts.percentEncodedPath="/v1/"+ar+"/"+song
             if let u=parts.url,let row=try? await json(u),let lyrics=row["lyrics"] as? String,!lyrics.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,!Task.isCancelled {
-                return ["trackName":name,"artistName":artist,"plainLyrics":lyrics,"source":"lyrics.ovh"]
+                return ["trackName":name,"artistName":preferredArtist(alias),"plainLyrics":lyrics,"source":"lyrics.ovh"]
             }
         }
         return nil
