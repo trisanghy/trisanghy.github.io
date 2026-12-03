@@ -35,6 +35,116 @@ enum EnrichmentTools {
         s=s.replacingOccurrences(of:#"(?i)\b(480p|720p|1080p|2160p|4k|bluray|brrip|web[- ]?dl|webrip|x264|x265|hevc|h264|h265)\b.*$"#,with:"",options:.regularExpression)
         return s.trimmingCharacters(in:.whitespacesAndNewlines)
     }
+    // Lyrics lookup is separate from movie filename parsing.
+    static func songKey(_ value:String)->String {
+        let folded=value.folding(options:[.diacriticInsensitive,.caseInsensitive],locale:Locale(identifier:"vi"))
+            .lowercased().replacingOccurrences(of:"đ",with:"d")
+        return folded.replacingOccurrences(of:#"[^\p{L}\p{N}]+"#,with:" ",options:.regularExpression)
+            .trimmingCharacters(in:.whitespacesAndNewlines)
+    }
+    static func songTitle(_ value:String)->String {
+        var s=value.replacingOccurrences(of:#"(?i)\.(mp3|flac|wav|m4a|aac|ogg|opus|wma|alac|ape)$"#,with:"",options:.regularExpression)
+        s=s.replacingOccurrences(of:"_",with:" ").replacingOccurrences(of:".",with:" ")
+        s=s.replacingOccurrences(of:#"^\s*\d{1,3}\s*[-._ ]+\s*"#,with:"",options:.regularExpression)
+        s=s.replacingOccurrences(of:#"(?i)[\(\[][^)\]]*(official|lyrics?|audio|video|mv|hq|hd|kbps|320k|128k)[^)\]]*[\)\]]"#,with:" ",options:.regularExpression)
+        s=s.replacingOccurrences(of:#"(?i)\s*(?:[-|]\s*)?\b(official\s*(music\s*video|audio|video|mv)?|lyrics?|lyric\s*video|320\s*kbps|128\s*kbps|high\s*quality|full\s*hd)\b\s*$"#,with:"",options:.regularExpression)
+        return s.replacingOccurrences(of:#"\s+"#,with:" ",options:.regularExpression).trimmingCharacters(in:CharacterSet(charactersIn:" -_ |"))
+    }
+    static func artistKey(_ value:String)->String {
+        songKey(value).replacingOccurrences(of:#"\s+idol$"#,with:"",options:.regularExpression)
+    }
+    static func similarity(_ a:String,_ b:String)->Double {
+        let x=Array(a.prefix(160)),y=Array(b.prefix(160))
+        if x==y{return x.isEmpty ? 0:1}
+        guard !x.isEmpty,!y.isEmpty else{return 0}
+        var prev=Array(0...y.count)
+        for (i,c) in x.enumerated() {
+            var next=[i+1]
+            for (j,d) in y.enumerated(){next.append(min(min(next[j]+1,prev[j+1]+1),prev[j]+(c==d ? 0:1)))}
+            prev=next
+        }
+        return 1-Double(prev[y.count])/Double(max(x.count,y.count))
+    }
+    static func songTitles(_ title:String,_ filename:String,_ artist:String)->[String] {
+        var out:[String]=[]
+        func add(_ v:String){let c=songTitle(v);if !c.isEmpty,!out.contains(c){out.append(c)}}
+        for v in [title,filename] {
+            add(v)
+            for p in v.components(separatedBy:" - ") {if artistKey(p) != artistKey(artist){add(p)}}
+            let c=songTitle(v),k=songKey(c),a=artistKey(artist)
+            if !a.isEmpty,k.hasSuffix(" "+a){add(String(k.dropLast(a.count+1)))}
+            if !a.isEmpty,k.hasPrefix(a+" "){add(String(k.dropFirst(a.count+1)))}
+        }
+        return Array(out.prefix(6))
+    }
+    static func lyricScore(titles:[String],artist:String,duration:Double,row:[String:Any])->Double? {
+        let name=songKey(songTitle(row["trackName"] as? String ?? ""))
+        let performer=artistKey(row["artistName"] as? String ?? "")
+        let a=artistKey(artist)
+        let scores=titles.map{t -> Double in
+            let k=songKey(t)
+            let raw=similarity(k,name)
+            if name.count>=7,(" "+k+" ").contains(" "+name+" "){return max(raw,0.91)}
+            return raw
+        }
+        let ts=scores.max() ?? 0, ars=similarity(a,performer)
+        let actual=(row["duration"] as? NSNumber)?.doubleValue ?? 0
+        let known=duration.isFinite && duration>0 && actual>0
+        let diff=known ? abs(actual-duration):0
+        let synced=!(row["syncedLyrics"] as? String ?? "").isEmpty
+        let plain=!(row["plainLyrics"] as? String ?? "").isEmpty
+        guard row["instrumental"] as? Bool != true, synced || plain else{return nil}
+        guard ts >= (a.isEmpty ? 0.99:0.82), a.isEmpty ? (known && diff<=4) : ars>=0.78 else{return nil}
+        // Unknown or substantially different recording: don't auto-select synced timestamps.
+        guard !known || diff<=max(12,duration*0.08) else{return nil}
+        return ts*60+ars*30+(known ? max(0,10-diff):0)+(synced ? 0.5:0)
+    }
+    static func findLyrics(title:String,filename:String,artist:String,album:String,duration:Double) async -> [String:Any]? {
+        let titles=songTitles(title,filename,artist)
+        guard !titles.isEmpty else{return nil}
+        if !artist.isEmpty {
+            var params=[("track_name",titles[0]),("artist_name",artist)]
+            if !album.isEmpty{params.append(("album_name",album))}
+            if duration.isFinite,duration>=1,duration<=3600{params.append(("duration",String(Int(duration.rounded()))))}
+            if let u=url("https://lrclib.net/api/get",params),let row=try? await json(u),
+               lyricScore(titles:titles,artist:artist,duration:duration,row:row) != nil{return row}
+        }
+        var queries:[[ (String,String) ]]=[]
+        func add(_ q:[(String,String)]){if !queries.contains(where:{$0.map{$0.0+"="+$0.1}==q.map{$0.0+"="+$0.1}}){queries.append(q)}}
+        // MusicBrainz can recover canonical accented metadata from fuzzy tokens.
+        let words=songKey(titles[0]).split(separator:" ").map(String.init)
+        if !artist.isEmpty,!words.isEmpty,!Task.isCancelled {
+            let rec=words.map{$0+"~1"}.joined(separator:" AND ")
+            let ar=artistKey(artist).split(separator:" ").joined(separator:" ")
+            let q="recording:("+rec+") AND artist:("+ar+")"
+            if let u=url("https://musicbrainz.org/ws/2/recording",[("query",q),("fmt","json"),("limit","5")]),
+               let data=try? await json(u),let rows=data["recordings"] as? [[String:Any]] {
+                for r in rows.prefix(3) {
+                    guard let t=r["title"] as? String,similarity(songKey(t),songKey(titles[0]))>=0.82 else{continue}
+                    let credits=r["artist-credit"] as? [[String:Any]] ?? []
+                    let a=credits.compactMap{$0["name"] as? String}.joined(separator:" ")
+                    if similarity(artistKey(a),artistKey(artist))>=0.78{add([("track_name",t),("artist_name",a)])}
+                }
+            }
+        }
+        for t in titles.prefix(3) {
+            if !artist.isEmpty{add([("track_name",t),("artist_name",artist)]);add([("track_name",songKey(t)),("artist_name",artistKey(artist))])}
+            add([("q",t)])
+        }
+        if !artist.isEmpty{add([("q",artistKey(artist))])}
+        var best:([String:Any],Double)?
+        for params in queries.prefix(10) {
+            if Task.isCancelled{return nil}
+            guard let u=url("https://lrclib.net/api/search",params),let bytes=try? await request(u),
+                  let rows=(try? JSONSerialization.jsonObject(with:bytes)) as? [[String:Any]] else{continue}
+            for row in rows {
+                guard let score=lyricScore(titles:titles,artist:artist,duration:duration,row:row) else{continue}
+                if best == nil || score>best!.1{best=(row,score)}
+            }
+            if let b=best,b.1>=98{return b.0}
+        }
+        return best?.0
+    }
     static func titleYear(_ url:URL)->(String,String?) {
         let s=cleanTitle(url)
         guard let r=s.range(of:#"\b(19|20)\d{2}\b"#,options:.regularExpression) else{return(s,nil)}
