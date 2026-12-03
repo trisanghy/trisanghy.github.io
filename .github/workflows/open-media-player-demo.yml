@@ -94,7 +94,7 @@ jobs:
           set -euo pipefail
           test "$GITHUB_REF" = refs/heads/experiment/open-media-player-demo
           git fetch origin experiment/open-media-player-demo
-          if ! git diff --quiet "$GITHUB_SHA" origin/experiment/open-media-player-demo -- 'media-player-demo/*.swift' 'media-player-demo/*.sh' '.github/workflows/open-media-player-demo.yml'; then
+          if ! git diff --quiet "$GITHUB_SHA" origin/experiment/open-media-player-demo -- 'media-player-demo/*.swift' 'media-player-demo/*.m' 'media-player-demo/*.h' 'media-player-demo/*.sh' '.github/workflows/open-media-player-demo.yml'; then
             echo "Superseded source build; preserving artifact but not changing preview pointers."
             exit 0
           fi
@@ -172,7 +172,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: python3 media-player-demo/localization/check.py
   parity-gate:
-    if: always()
+    if: ${{ always() && !cancelled() }}
     needs: [preview, windows-preview, localization-gate]
     runs-on: ubuntu-latest
     steps:

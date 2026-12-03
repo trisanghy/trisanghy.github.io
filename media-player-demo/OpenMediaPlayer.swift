@@ -73,9 +73,13 @@ final class PlayerState: ObservableObject {
     private var playbackGeneration = UUID()
     private var pendingVideo = false
     private var softwareDecode = false
-    private var alternateRenderer = false
+    @Published private(set) var useFrameOutput = false
+    let frameOutput = OMPFrameView(frame:.zero)
+    weak var nativeDrawable: VLCVideoView?
     private var videoOutputDeadline: Date?
     private var videoOutputRetryPosition: Double?
+    private var outputFailureReported = false
+    private var videoOutputReady: Bool { useFrameOutput ? frameOutput.frameCount >= 2 : player.hasVideoOut }
     init() {
         if ProcessInfo.processInfo.environment["MEDIA_SMOKE_FILE"] != nil {
             let logger = VLCConsoleLogger()
@@ -98,7 +102,7 @@ final class PlayerState: ObservableObject {
         }
         timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in self?.refresh() }
     }
-    deinit { timer?.invalidate();scanTimer?.invalidate(); enrichmentTask?.cancel(); subtitleTask?.cancel(); player.stop(); tempSubtitles.forEach{try? FileManager.default.removeItem(at:$0)} }
+    deinit { timer?.invalidate();scanTimer?.invalidate(); enrichmentTask?.cancel(); subtitleTask?.cancel(); player.stop(); frameOutput.detach(player); tempSubtitles.forEach{try? FileManager.default.removeItem(at:$0)} }
     private func refresh() {
         guard current != nil, photo == nil else { return }
         elapsed = max(0,Double(player.time.intValue) / 1000)
@@ -110,7 +114,7 @@ final class PlayerState: ObservableObject {
         }
         if Date().timeIntervalSince(lastSaved)>=5,playing,pendingResume==nil {lastSaved=Date();saveProgress()}
         if pendingVideo { startVideoIfReady() }
-        if player.hasVideoOut {
+        if videoOutputReady {
             videoOutputDeadline = nil
             if let position = videoOutputRetryPosition, playing, player.isSeekable, duration > 0 {
                 videoOutputRetryPosition = nil
@@ -119,21 +123,24 @@ final class PlayerState: ObservableObject {
         } else if let deadline = videoOutputDeadline, Date() >= deadline, playing,
                   let item = current, item.kind == .video, item.url.isFileURL {
             videoOutputDeadline = nil
-            if !softwareDecode || !alternateRenderer {
-                // Try CPU decoding first; if that is already active, try the
-                // independent Core Animation OpenGL output supported by VLCVideoView.
-                if softwareDecode { alternateRenderer = true }
-                softwareDecode = true
+            if !useFrameOutput {
                 videoOutputRetryPosition = elapsed
-                NSLog("VLC video output unavailable; retrying software decode with renderer %@", alternateRenderer ? "caopengllayer" : "macosx")
                 player.stop()
-                let media = makeMedia(item)
-                player.media = media
-                pendingVideo = true
-                startVideoIfReady()
-                return
+                player.drawable = nil
+                useFrameOutput = frameOutput.attach(player)
+                if useFrameOutput {
+                    softwareDecode = true
+                    player.media = makeMedia(item)
+                    pendingVideo = true
+                    startVideoIfReady()
+                    return
+                }
+                player.drawable = nativeDrawable
             }
-            NSLog("VLC video output unavailable after both native renderers; inspect decoder and graphics logs")
+            if !outputFailureReported {
+                outputFailureReported = true
+                NSLog("OMP video output failed: no presented frames after renderer attempts")
+            }
         }
         let state = player.state
         if ProcessInfo.processInfo.environment["MEDIA_SMOKE_REPORT"] != nil, !smokeRecorded {
@@ -153,9 +160,9 @@ final class PlayerState: ObservableObject {
         previousState = state
         if !smokeRecorded, ProcessInfo.processInfo.environment["CI"] == "true",
            let output = ProcessInfo.processInfo.environment["MEDIA_SMOKE_REPORT"],
-           playing, elapsed > 0.2, player.hasVideoOut {
+           playing, elapsed > 0.2, videoOutputReady {
             smokeRecorded = true
-            let report: [String:Any] = ["engine":"VLCKit","playing":true,"videoOutput":true,"elapsed":elapsed,"duration":duration]
+            let report: [String:Any] = ["engine":"VLCKit","playing":true,"videoOutput":true,"elapsed":elapsed,"duration":duration,"renderer":useFrameOutput ? "cpu-frame-output":"native","presentedFrames":frameOutput.frameCount]
             if let data = try? JSONSerialization.data(withJSONObject:report,options:.prettyPrinted) {
                 try? data.write(to:URL(fileURLWithPath:output),options:.atomic)
             }
@@ -266,9 +273,11 @@ final class PlayerState: ObservableObject {
         cover=nil;lyrics=[];plainLyrics="";lyricOffset=0;subtitleChoices=[];localSubtitles=[];selectedSubtitle="";metadataStatus="";artist="";trackTitle=""
         playbackGeneration = UUID(); pendingVideo = false
         softwareDecode = ProcessInfo.processInfo.environment["MEDIA_SMOKE_REPORT"] != nil
-        alternateRenderer = false
-        videoOutputDeadline = nil; videoOutputRetryPosition = nil
+        videoOutputDeadline = nil; videoOutputRetryPosition = nil; outputFailureReported=false
         player.stop()
+        frameOutput.detach(player)
+        useFrameOutput=false
+        player.drawable = nativeDrawable
         tempSubtitles.forEach{try? FileManager.default.removeItem(at:$0)};tempSubtitles=[]
         photo=nil
         current = item
@@ -284,6 +293,11 @@ final class PlayerState: ObservableObject {
             playing=false; status=photo == nil ? "Cannot open image" : "Photo"
             player.media=nil
             return
+        }
+        if item.kind != .music && ProcessInfo.processInfo.environment["MEDIA_SMOKE_REPORT"] != nil {
+            player.drawable = nil
+            useFrameOutput = frameOutput.attach(player)
+            if !useFrameOutput { player.drawable = nativeDrawable }
         }
         player.media = makeMedia(item)
         if item.kind == .music {
@@ -302,7 +316,7 @@ final class PlayerState: ObservableObject {
         let media = VLCMedia(url:item.url)
         if item.kind != .music {
             // libVLC 3 uses the macosx video output for an AppKit NSView drawable.
-            media.addOption(alternateRenderer ? ":vout=caopengllayer" : ":vout=macosx")
+            if !useFrameOutput { media.addOption(":vout=macosx") }
             if softwareDecode { media.addOption(":codec=avcodec"); media.addOption(":avcodec-hw=none") }
         }
         return media
@@ -315,8 +329,9 @@ final class PlayerState: ObservableObject {
         player.rate = speed
     }
     func startVideoIfReady() {
-        guard pendingVideo, current != nil, let view = player.drawable as? NSView,
-              let window = view.window, window.isVisible,
+        guard pendingVideo, current != nil else{return}
+        let view: NSView? = useFrameOutput ? frameOutput : nativeDrawable
+        guard let view, let window = view.window, window.isVisible,
               view.bounds.width > 1, view.bounds.height > 1 else {return}
         beginPlayback()
     }
@@ -473,21 +488,35 @@ final class PlayerState: ObservableObject {
         else if repeatAll,let first=items.first{load(first)}
     }
     func previous() { if let current, let i = items.firstIndex(of: current), i>0 { load(items[i-1]) } }
-    func stop() { saveProgress();pendingResume=nil;playbackGeneration = UUID(); pendingVideo = false; videoOutputDeadline=nil;videoOutputRetryPosition=nil; enrichmentTask?.cancel();subtitleTask?.cancel();cover=nil;lyrics=[];plainLyrics="";subtitleChoices=[];localSubtitles=[];photo=nil; player.stop(); player.media = nil; current = nil; playing = false; elapsed = 0; duration = 0; status = "Ready to play" }
+    func stop() { saveProgress();pendingResume=nil;playbackGeneration = UUID(); pendingVideo = false; videoOutputDeadline=nil;videoOutputRetryPosition=nil; enrichmentTask?.cancel();subtitleTask?.cancel();cover=nil;lyrics=[];plainLyrics="";subtitleChoices=[];localSubtitles=[];photo=nil; player.stop(); frameOutput.detach(player); useFrameOutput=false; player.drawable=nativeDrawable; player.media = nil; current = nil; playing = false; elapsed = 0; duration = 0; status = "Ready to play" }
 }
 
+final class OMPVideoHost: NSView {
+    let native = VLCVideoView(frame:.zero)
+    let frames: OMPFrameView
+    init(frames:OMPFrameView) {
+        self.frames=frames
+        super.init(frame:.zero)
+        for view in [native as NSView,frames as NSView] {
+            view.frame=bounds
+            view.autoresizingMask=[.width,.height]
+            addSubview(view)
+        }
+    }
+    required init?(coder:NSCoder) { fatalError("init(coder:) is not supported") }
+}
 struct NativeVideo: NSViewRepresentable {
     @ObservedObject var state: PlayerState
-    var player: VLCMediaPlayer { state.player }
-    // VLCVideoView implements both native view and Core Animation layer embedding.
-    // Keep the drawable stable during playback refreshes.
-    func makeNSView(context: Context) -> VLCVideoView {
-        let view = VLCVideoView(frame: NSRect(x: 0, y: 0, width: 640, height: 360))
-        player.drawable = view
-        return view
+    func makeNSView(context:Context)->OMPVideoHost {
+        let host=OMPVideoHost(frames:state.frameOutput)
+        state.nativeDrawable=host.native
+        updateNSView(host,context:context)
+        return host
     }
-    func updateNSView(_ view: VLCVideoView, context: Context) {
-        if (player.drawable as? NSView) !== view { player.drawable = view }
+    func updateNSView(_ host:OMPVideoHost,context:Context) {
+        host.native.isHidden=state.useFrameOutput
+        host.frames.isHidden = !state.useFrameOutput
+        if !state.useFrameOutput,(state.player.drawable as? NSView) !== host.native { state.player.drawable=host.native }
         DispatchQueue.main.async { state.startVideoIfReady() }
     }
 }

@@ -54,15 +54,15 @@ CI=true MEDIA_SMOKE_FILE="$PWD/dist/fixture.mkv" MEDIA_SMOKE_REPORT="$PWD/dist/p
 PID=$!
 for n in $(seq 1 60); do
   if test -s dist/playback.json; then
-    python3 -c 'import json,sys;r=json.load(open(sys.argv[1]));assert r["engine"]=="VLCKit" and r["playing"] is True and r["videoOutput"] is True and r["elapsed"]>0.2' dist/playback.json
+    python3 -c 'import json,sys;r=json.load(open(sys.argv[1]));assert r["engine"]=="VLCKit" and r["playing"] is True and r["videoOutput"] is True and r["elapsed"]>0.2 and r["renderer"]=="cpu-frame-output" and r["presentedFrames"]>=2' dist/playback.json
     capture dist/playback-real.png
     cat dist/playback.json
     exit 0
   fi
   if ! kill -0 "$PID" 2>/dev/null; then echo "Application exited without video output evidence." >dist/playback-failure.txt; break; fi
   # A documented failure after the two renderer attempts is sufficient.
-  if grep -q 'VLC video output unavailable after both native renderers' dist/playback.log; then
-    echo "Both VLC native renderer attempts failed." >dist/playback-failure.txt
+  if grep -q 'OMP video output failed: no presented frames after renderer attempts' dist/playback.log; then
+    echo "VLC renderer failed to present video frames." >dist/playback-failure.txt
     break
   fi
   sleep 1

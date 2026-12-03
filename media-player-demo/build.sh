@@ -28,7 +28,8 @@ fi
 rm -rf "$WORK"
 du -sh "$APP"
 df -h .
-xcrun swiftc -swift-version 5 -O -parse-as-library -F "$APP/Contents/Frameworks" -framework VLCKit -Xlinker -rpath -Xlinker @executable_path/../Frameworks MediaLibrary.swift MediaEnrichment.swift Localization.swift OpenMediaPlayer.swift -o "$APP/Contents/MacOS/OpenMediaPlayer"
+xcrun clang -fobjc-arc -O2 -c FrameOutput.m -o dist/FrameOutput.o
+xcrun swiftc -swift-version 5 -O -parse-as-library -import-objc-header FrameOutput.h dist/FrameOutput.o -framework QuartzCore -F "$APP/Contents/Frameworks" -framework VLCKit -Xlinker -rpath -Xlinker @executable_path/../Frameworks MediaLibrary.swift MediaEnrichment.swift Localization.swift OpenMediaPlayer.swift -o "$APP/Contents/MacOS/OpenMediaPlayer"
 cp THIRD_PARTY.md "$APP/Contents/Resources/"
 cp localization/catalog.json "$APP/Contents/Resources/catalog.json"
 cp dist/VLCKIT-ARCHIVE-SHA256.txt "$APP/Contents/Resources/"
