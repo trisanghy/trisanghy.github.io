@@ -112,6 +112,16 @@ enum LibraryTools {
         guard observed,!pending,!handled else{return false}
         return ended || (stopped && (localFinite || nearEnd(lastTime,lastLength)))
     }
+    static func portraitPhoto(width:Double,height:Double,orientation:Int=1)->Bool{
+        guard width.isFinite,height.isFinite,width>0,height>0 else{return false}
+        return (5...8).contains(orientation) ? width>height:height>width
+    }
+    static func slideshowFrameSpan(pairEnabled:Bool,firstPortrait:Bool,nextPortrait:Bool)->Int{
+        pairEnabled && firstPortrait && nextPortrait ? 2:1
+    }
+    static func repeatVideoNearEnd(_ time:Double,_ length:Double)->Bool{
+        time.isFinite && length.isFinite && length>0.5 && time>0 && time>=length-min(0.22,length*0.08)
+    }
     static func slideshowPhotos(_ entries:[MediaEntry],current:MediaEntry)->[MediaEntry]{
         guard current.kind == .photos else{return []}
         let photos=OMPPlaylistTools.unique(entries.filter{$0.kind == .photos})

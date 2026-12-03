@@ -600,7 +600,10 @@
       "Shuffle photos": "Xáo trộn ảnh",
       "Loop slideshow": "Lặp lại trình chiếu",
       "Start in fullscreen": "Bắt đầu toàn màn hình",
-      "Fade between photos": "Hiệu ứng chuyển ảnh"
+      "Fade between photos": "Hiệu ứng chuyển ảnh",
+      "Pair portrait photos": "Ghép 2 ảnh dọc",
+      "Show two consecutive portrait photos side by side without cropping.": "Hiển thị hai ảnh dọc liên tiếp cạnh nhau, không cắt ảnh.",
+      "Exit fullscreen": "Thoát toàn màn hình"
     },
     "es": {
       "Ready": "Listo",

@@ -580,6 +580,7 @@ final class PlayerState: ObservableObject {
         didSet{UserDefaults.standard.set(repeatMode.rawValue,forKey:"media.repeatMode")}
     }
     private var endHandled=false
+    private var repeatRewindDeadline=Date.distantPast
     private var observedPlayback=false
     private var lastPlayingPosition=0.0
     private var lastPlayingLength=0.0
@@ -589,6 +590,10 @@ final class PlayerState: ObservableObject {
     @Published private(set) var slideshowRunning=false
     @Published private(set) var slideshowIndex=0
     @Published private(set) var slideshowCount=0
+    @Published private(set) var slideshowCompanion:NSImage?
+    private var slideshowPairPortraits=false
+    private var slideshowFrameStarts:[Int]=[]
+    private var slideshowFrameSpan=1
     private var slideshowTimer:Timer?
     private var slideshowRows:[MediaEntry]=[]
     private var slideshowInterval=5.0
@@ -597,7 +602,7 @@ final class PlayerState: ObservableObject {
         guard let current,current.kind == .photos else{return 0}
         return LibraryTools.slideshowPhotos(navigationList(current),current:current).count
     }
-    func startSlideshow(interval:Double,random:Bool,loop:Bool){
+    func startSlideshow(interval:Double,random:Bool,loop:Bool,pairPortraits:Bool){
         guard let current,current.kind == .photos else{return}
         stopSlideshow()
         var rows=LibraryTools.slideshowPhotos(navigationList(current),current:current)
@@ -606,7 +611,25 @@ final class PlayerState: ObservableObject {
         slideshowRows=rows
         slideshowIndex=rows.firstIndex(where:{$0.id==current.id}) ?? 0
         slideshowCount=rows.count;slideshowInterval=max(1,min(60,interval));slideshowLoop=loop
-        slideshowRunning=true;armSlideshow()
+        slideshowPairPortraits=pairPortraits;slideshowFrameStarts=[]
+        slideshowRunning=true;prepareSlideshowFrame();armSlideshow()
+    }
+    private func isPortrait(_ entry:MediaEntry)->Bool{
+        guard let source=CGImageSourceCreateWithURL(entry.url as CFURL,nil),
+              let props=CGImageSourceCopyPropertiesAtIndex(source,0,nil) as? [String:Any],
+              let w=props[kCGImagePropertyPixelWidth as String] as? NSNumber,
+              let h=props[kCGImagePropertyPixelHeight as String] as? NSNumber else{return false}
+        let orientation=(props[kCGImagePropertyOrientation as String] as? NSNumber)?.intValue ?? 1
+        return LibraryTools.portraitPhoto(width:w.doubleValue,height:h.doubleValue,orientation:orientation)
+    }
+    private func prepareSlideshowFrame(){
+        slideshowCompanion=nil;slideshowFrameSpan=1
+        let next=slideshowIndex+1
+        guard slideshowPairPortraits,slideshowRows.indices.contains(slideshowIndex),slideshowRows.indices.contains(next),photo != nil else{return}
+        let a=slideshowRows[slideshowIndex],b=slideshowRows[next]
+        guard LibraryTools.slideshowFrameSpan(pairEnabled:true,firstPortrait:isPortrait(a),nextPortrait:isPortrait(b))==2,
+              let companion=NSImage(contentsOf:b.url) else{return}
+        slideshowCompanion=companion;slideshowFrameSpan=2
     }
     private func armSlideshow(){
         slideshowTimer?.invalidate()
@@ -616,16 +639,25 @@ final class PlayerState: ObservableObject {
     func stopSlideshow(){
         slideshowTimer?.invalidate();slideshowTimer=nil
         slideshowRunning=false;slideshowRows=[];slideshowCount=0;slideshowIndex=0
+        slideshowCompanion=nil;slideshowFrameSpan=1;slideshowFrameStarts=[]
     }
     private func stepSlideshow(_ delta:Int){
         guard slideshowRunning,!slideshowRows.isEmpty,current?.kind == .photos else{stopSlideshow();return}
-        var i=slideshowIndex+delta
-        if !slideshowRows.indices.contains(i){
-            guard slideshowLoop else{stopSlideshow();return}
-            i=(i+slideshowRows.count)%slideshowRows.count
+        let count=slideshowRows.count
+        var i:Int
+        if delta<0{
+            if let previous=slideshowFrameStarts.popLast(){i=previous}
+            else if slideshowIndex>0{i=slideshowIndex-1}
+            else if slideshowLoop{i=count-1}
+            else{armSlideshow();return}
+        }else{
+            i=slideshowIndex+slideshowFrameSpan
+            if i>=count{guard slideshowLoop else{stopSlideshow();return};i=0}
+            slideshowFrameStarts.append(slideshowIndex)
+            if slideshowFrameStarts.count>count{slideshowFrameStarts.removeFirst()}
         }
-        slideshowIndex=i
-        load(slideshowRows[i]);armSlideshow()
+        slideshowIndex=i;slideshowCompanion=nil
+        load(slideshowRows[i]);prepareSlideshowFrame();armSlideshow()
     }
     @Published var cover: NSImage?
     @Published var lyrics: [TimedLyric] = []
@@ -862,6 +894,16 @@ final class PlayerState: ObservableObject {
             observedPlayback=true
             lastPlayingPosition=actual
             if length>0{lastPlayingLength=length}
+        }
+        // Rewind a seekable local video just before EOF; terminal-state handling
+        // below remains the fallback if VLC has already ended or stopped.
+        if repeatMode == .one,current?.kind == .video,current?.url.isFileURL == true,
+           running,player.isSeekable,!pendingVideo,pendingResume==nil,seekTarget==nil,
+           Date()>=repeatRewindDeadline,LibraryTools.repeatVideoNearEnd(actual,length){
+            repeatRewindDeadline=Date().addingTimeInterval(0.8)
+            cancelTrackTransition();cancelSeekFade()
+            player.position=0;elapsed=0;lastPlayingPosition=0
+            return
         }
         let finiteLocal=(current?.url.isFileURL == true) && (current?.kind == .video || current?.kind == .music) && lastPlayingLength>0
         let ended=LibraryTools.playbackEnded(observed:observedPlayback,pending:pendingVideo,handled:endHandled,ended:state == .ended,stopped:state == .stopped,localFinite:finiteLocal,lastTime:lastPlayingPosition,lastLength:lastPlayingLength)
@@ -1235,7 +1277,7 @@ final class PlayerState: ObservableObject {
             savedHistory=Array(savedHistory.prefix(200))
             if let data=try? JSONEncoder().encode(savedHistory){UserDefaults.standard.set(data,forKey:"media.history")}
         }
-        elapsed = 0; duration = 0; previousState = nil;endHandled=false;observedPlayback=false;lastPlayingPosition=0;lastPlayingLength=0; status = "Opening media…"
+        elapsed = 0; duration = 0; previousState = nil;endHandled=false;observedPlayback=false;lastPlayingPosition=0;lastPlayingLength=0;repeatRewindDeadline = .distantPast; status = "Opening media…"
         if item.kind == .photos {
             photo=NSImage(contentsOf:item.url)
             playing=false; status=photo == nil ? "Cannot open image" : "Photo"
@@ -1969,7 +2011,7 @@ struct PlayerView: View {
             }
         }
     }
-    private var browsing: Bool { !videoFullscreen && (!expandedPlayer || state.current == nil) }
+    private var browsing: Bool { !contentFullscreen && (!expandedPlayer || state.current == nil) }
     private var sectionTitle: String {
         switch section {case "home":return "Home";case "queue":return "Now playing";case "recent":return "Recently played";case "favorites":return "Favorites";default:return MediaKind(rawValue:section)?.label ?? "Library"}
     }
@@ -2087,19 +2129,45 @@ struct PlayerView: View {
     @AppStorage("media.slideshow.loop") private var slideshowRepeat=true
     @AppStorage("media.slideshow.fullscreen") private var slideshowFullscreen=false
     @AppStorage("media.slideshow.fade") private var slideshowFade=true
+    @AppStorage("media.slideshow.pairPortraits") private var slideshowPairPortraits=false
     @OMPState private var ownsSlideshowFullscreen=false
+    @OMPState private var photoFullscreen=false
+    @OMPState private var ownsPhotoWindowFullscreen=false
+    @OMPState private var photoFullscreenWindow:NSWindow?
+    @OMPState private var slideshowHostWindow:NSWindow?
+    @OMPState private var startSlideshowAfterDismiss=false
+    private var contentFullscreen:Bool{videoFullscreen || photoFullscreen}
     private func slideshowAction(){
-        if state.slideshowRunning{state.stopSlideshow()}else{showSlideshow=true}
-    }
-    private func startSlideshow(){
-        showSlideshow=false
-        state.startSlideshow(interval:slideshowSeconds,random:slideshowRandom,loop:slideshowRepeat)
-        guard state.slideshowRunning else{return}
-        if slideshowFullscreen,let window=NSApp.keyWindow,!window.styleMask.contains(.fullScreen){
-            ownsSlideshowFullscreen=true
-            DispatchQueue.main.async{window.toggleFullScreen(nil)}
+        if state.slideshowRunning{state.stopSlideshow()}else{
+            slideshowHostWindow=NSApp.keyWindow?.sheetParent ?? NSApp.keyWindow ?? NSApp.mainWindow
+            startSlideshowAfterDismiss=false;showSlideshow=true
         }
     }
+    private func startSlideshow(){startSlideshowAfterDismiss=true;showSlideshow=false}
+    private func slideshowSheetDismissed(){
+        let host=slideshowHostWindow
+        slideshowHostWindow=nil
+        guard startSlideshowAfterDismiss else{return}
+        startSlideshowAfterDismiss=false
+        state.startSlideshow(interval:slideshowSeconds,random:slideshowRandom,loop:slideshowRepeat,pairPortraits:slideshowPairPortraits)
+        guard state.slideshowRunning else{return}
+        if slideshowFullscreen && !photoFullscreen{ownsSlideshowFullscreen=true;enterPhotoFullscreen(host)}
+    }
+    private func enterPhotoFullscreen(_ preferredWindow:NSWindow?=nil){
+        guard state.current?.kind == .photos else{return}
+        expandedPlayer=true;photoFullscreen=true
+        let candidate=preferredWindow ?? NSApp.keyWindow ?? NSApp.mainWindow
+        guard let window=candidate?.sheetParent ?? candidate else{return}
+        photoFullscreenWindow=window
+        ownsPhotoWindowFullscreen = !window.styleMask.contains(.fullScreen)
+        if ownsPhotoWindowFullscreen{window.makeKeyAndOrderFront(nil);window.toggleFullScreen(nil)}
+    }
+    private func leavePhotoFullscreen(){
+        photoFullscreen=false;ownsSlideshowFullscreen=false
+        if ownsPhotoWindowFullscreen,let window=photoFullscreenWindow,window.styleMask.contains(.fullScreen){window.toggleFullScreen(nil)}
+        ownsPhotoWindowFullscreen=false;photoFullscreenWindow=nil
+    }
+    private func togglePhotoFullscreen(){if photoFullscreen{leavePhotoFullscreen()}else{enterPhotoFullscreen()}}
     private var slideshowSheet:some View{
         VStack(alignment:.leading,spacing:16){
             Label(I18n.text("Slideshow"),systemImage:"photo.on.rectangle.angled").font(.title2.bold())
@@ -2113,6 +2181,8 @@ struct PlayerView: View {
                 Toggle(I18n.text("Loop slideshow"),isOn:$slideshowRepeat)
                 Toggle(I18n.text("Start in fullscreen"),isOn:$slideshowFullscreen)
                 Toggle(I18n.text("Fade between photos"),isOn:$slideshowFade)
+                Toggle(I18n.text("Pair portrait photos"),isOn:$slideshowPairPortraits)
+                Text(I18n.text("Show two consecutive portrait photos side by side without cropping.")).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             }.toggleStyle(.switch).padding(14).background(panel,in:RoundedRectangle(cornerRadius:12))
             HStack{
                 Button(I18n.text("Cancel")){showSlideshow=false}
@@ -2338,8 +2408,8 @@ struct PlayerView: View {
             }
         }
         switch event.keyCode {
-        case 53: if state.slideshowRunning{state.stopSlideshow();return true};if videoFullscreen{leaveVideoFullscreen();return true};return false
-        case 3: if isVideo && !event.isARepeat{toggleVideoFullscreen();return true};return false
+        case 53: if photoFullscreen{if state.slideshowRunning{state.stopSlideshow()};leavePhotoFullscreen();return true};if state.slideshowRunning{state.stopSlideshow();return true};if videoFullscreen{leaveVideoFullscreen();return true};return false
+        case 3: if !event.isARepeat{if isVideo{toggleVideoFullscreen();return true};if state.current?.kind == .photos{togglePhotoFullscreen();return true}};return false
         case 49: if !event.isARepeat{if state.current?.kind == .photos{slideshowAction()}else{state.toggle()}};return true
         case 36,76: if !event.isARepeat{if videoFullscreen{state.toggle()}else{playSelected()}};return true
         case 125: if videoFullscreen{state.volume=max(0,state.volume-0.05)}else{moveItem(1)};return true
@@ -2928,16 +2998,29 @@ struct PlayerView: View {
                     ZStack {
                         dark
                         if let photo=state.photo {
+                            if photoFullscreen{Color.black}
                             ZStack{
-                                Image(nsImage:photo).resizable().scaledToFit().padding(12)
-                                    .id(state.current?.id)
-                                    .transition(.opacity)
+                                Group{
+                                    if state.slideshowRunning,let companion=state.slideshowCompanion{
+                                        GeometryReader{geo in
+                                            let gap:CGFloat=8
+                                            let w=max(1,(geo.size.width-gap)/2)
+                                            HStack(spacing:gap){
+                                                Image(nsImage:photo).resizable().scaledToFit().frame(width:w,height:geo.size.height,alignment:.trailing)
+                                                Image(nsImage:companion).resizable().scaledToFit().frame(width:w,height:geo.size.height,alignment:.leading)
+                                            }
+                                        }
+                                    }else{
+                                        Image(nsImage:photo).resizable().scaledToFit().frame(maxWidth:.infinity,maxHeight:.infinity)
+                                    }
+                                }.padding(photoFullscreen ? 0:12).id(state.current?.id).transition(.opacity)
                             }.animation(state.slideshowRunning && slideshowFade && !reduceMotion ? .easeInOut(duration:0.25):nil,value:state.current?.id)
                             VStack{
                                 Spacer()
                                 HStack{
-                                    if state.slideshowRunning{Text("\(state.slideshowIndex+1) / \(state.slideshowCount)").font(.caption.monospacedDigit())}
+                                    if state.slideshowRunning{Text(state.slideshowCompanion != nil ? "\(state.slideshowIndex+1)–\(state.slideshowIndex+2) / \(state.slideshowCount)":"\(state.slideshowIndex+1) / \(state.slideshowCount)").font(.caption.monospacedDigit())}
                                     Spacer()
+                                    if photoFullscreen{icon("arrow.down.right.and.arrow.up.left","Exit fullscreen",action:leavePhotoFullscreen)}
                                     Button(action:slideshowAction){Label(I18n.text(state.slideshowRunning ? "Stop slideshow":"Slideshow"),systemImage:state.slideshowRunning ? "stop.fill":"play.rectangle")}
                                         .buttonStyle(.borderedProminent).tint(accent)
                                 }.padding(12)
@@ -2999,7 +3082,7 @@ struct PlayerView: View {
                         Button(I18n.text("Audio output settings")){if let url=URL(string:"x-apple.systempreferences:com.apple.Sound-Settings.extension"){NSWorkspace.shared.open(url)}}
                     }label:{Image(systemName:"ellipsis.circle").frame(width:32,height:32)}
                     if state.current != nil{icon(expandedPlayer ? "rectangle.split.1x2":"rectangle",expandedPlayer ? "Show media list":"Expand player"){expandedPlayer.toggle()}}
-                    icon("arrow.up.left.and.arrow.down.right",isVideo ? "Video fullscreen":"Fullscreen"){if isVideo{toggleVideoFullscreen()}else{NSApp.keyWindow?.toggleFullScreen(nil)}}
+                    icon("arrow.up.left.and.arrow.down.right",isVideo ? "Video fullscreen":"Fullscreen"){if isVideo{toggleVideoFullscreen()}else if state.current?.kind == .photos{togglePhotoFullscreen()}else{NSApp.keyWindow?.toggleFullScreen(nil)}}
                 }
                 HStack(spacing:3){icon(state.volume==0 ? "speaker.slash":"speaker.wave.2","Mute"){state.volume=state.volume==0 ? 0.8:0};Slider(value:$state.volume,in:0...1).tint(accent)}
             }.frame(width:128)
@@ -3196,13 +3279,13 @@ struct PlayerView: View {
         GeometryReader { viewport in
             let width=viewport.size.width
             let height=viewport.size.height
-            let headerHeight:CGFloat=videoFullscreen ? 0:56
-            let transportHeight:CGFloat=videoFullscreen ? 0:106
+            let headerHeight:CGFloat=contentFullscreen ? 0:56
+            let transportHeight:CGFloat=contentFullscreen ? 0:106
             let contentHeight=max(0,height-headerHeight-transportHeight)
             VStack(spacing:0) {
-                header(compact:width<1000).opacity(videoFullscreen ? 0:1).allowsHitTesting(!videoFullscreen).frame(width:width,height:headerHeight).ompLayoutProbe("header").clipped()
+                header(compact:width<1000).opacity(contentFullscreen ? 0:1).allowsHitTesting(!contentFullscreen).frame(width:width,height:headerHeight).ompLayoutProbe("header").clipped()
                 HStack(spacing:0){
-                    if sidebar && !videoFullscreen {librarySidebar;Divider()}
+                    if sidebar && !contentFullscreen {librarySidebar;Divider()}
                     GeometryReader{geometry in
                         let available=geometry.size.height
                         ZStack{
@@ -3212,7 +3295,7 @@ struct PlayerView: View {
                             .animation(reduceMotion ? nil:.easeInOut(duration:0.22),value:browsing)
                     }
                 }.frame(width:width,height:contentHeight).clipped()
-                playbackControls.opacity(videoFullscreen ? 0:1).allowsHitTesting(!videoFullscreen).frame(width:width,height:transportHeight).ompLayoutProbe("transport").clipped()
+                playbackControls.opacity(contentFullscreen ? 0:1).allowsHitTesting(!contentFullscreen).frame(width:width,height:transportHeight).ompLayoutProbe("transport").clipped()
                 
             }.frame(width:width,height:height,alignment:.top).ompLayoutProbe("viewport").coordinateSpace(name:"ompViewport").clipped()
         }
@@ -3233,8 +3316,11 @@ struct PlayerView: View {
         .onChange(of:query){_ in clearMediaSelection()}
         .onChange(of:state.scanning){scanning in if !scanning{fileFacts.sizes.removeAll();fileFacts.dates.removeAll();fileFacts.visibleKey=""}}
         .onChange(of:state.onlineMetadata){enabled in if enabled{state.scheduleLibraryMetadata()}}
-        .onChange(of:state.current?.id){id in if !isVideo && videoFullscreen{leaveVideoFullscreen()};if id != nil && !browsing{expandedPlayer=true}}
-        .onReceive(NotificationCenter.default.publisher(for:NSWindow.didExitFullScreenNotification)){_ in if videoFullscreen{videoFullscreen=false;ownsVideoFullscreen=false}}
+        .onChange(of:state.current?.id){id in if !isVideo && videoFullscreen{leaveVideoFullscreen()};if state.current?.kind != .photos && photoFullscreen{leavePhotoFullscreen()};if id != nil && !browsing{expandedPlayer=true}}
+        .onReceive(NotificationCenter.default.publisher(for:NSWindow.didExitFullScreenNotification)){notification in
+            if videoFullscreen{videoFullscreen=false;ownsVideoFullscreen=false}
+            if photoFullscreen,let window=notification.object as? NSWindow,window === photoFullscreenWindow{photoFullscreen=false;ownsPhotoWindowFullscreen=false;ownsSlideshowFullscreen=false;photoFullscreenWindow=nil}
+        }
         .onChange(of:state.current == nil){empty in if !empty{expandedPlayer=true;section="queue";mediaFilter="all";folderFilter=""}}
         .task {
             if ProcessInfo.processInfo.environment["CI"] != "true", installed, !defaultPromptShown {
@@ -3247,12 +3333,9 @@ struct PlayerView: View {
             Button(I18n.text("OK"),role:.cancel) {}
         } message: { Text(I18n.message(defaultResult)) }
         .sheet(isPresented:$showLyricTypography){lyricTypographyPanel}
-        .sheet(isPresented:$showSlideshow){slideshowSheet}
+        .sheet(isPresented:$showSlideshow,onDismiss:slideshowSheetDismissed){slideshowSheet}
         .onChange(of:state.slideshowRunning){running in
-            if !running && ownsSlideshowFullscreen{
-                ownsSlideshowFullscreen=false
-                if let window=NSApp.keyWindow,window.styleMask.contains(.fullScreen){window.toggleFullScreen(nil)}
-            }
+            if !running && ownsSlideshowFullscreen{leavePhotoFullscreen()}
         }
         .sheet(isPresented:$showListEditor){listEditorSheet}
         .alert(I18n.text("Delete saved playlist"),isPresented:$confirmListDelete){
