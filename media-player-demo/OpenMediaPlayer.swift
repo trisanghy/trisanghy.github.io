@@ -699,7 +699,7 @@ final class PlayerState: ObservableObject {
         if devices != castDevices{castDevices=devices}
         if Date().timeIntervalSince(castScanStarted)>=12{
             castScanning=false
-            if !casting{castStatus=devices.isEmpty ? "No Cast devices found":"Choose a Cast device"}
+            if !casting,castStatus=="Searching for Cast devices"{castStatus=devices.isEmpty ? "No Cast devices found":"Choose a Cast device"}
             castScanTimer?.invalidate();castScanTimer=nil
         }
     }
@@ -711,16 +711,20 @@ final class PlayerState: ObservableObject {
         guard let item=current,item.kind != .playlists else{return}
         guard canCast(to:device) else{castStatus="Unsupported media type on device";return}
         if castDeviceID==device.id{return}
-        let position=elapsed
-        if casting{disconnectCast(resumeLocal:false)}
-        guard castDiscovery.select(device.id) else{castStatus="Cast device unavailable";return}
+        let position=castConnecting ? max(elapsed,castStartPosition):elapsed
+        let switching=casting
+        if switching{disconnectCast(resumeLocal:false)}
+        guard castDiscovery.select(device.id) else{
+            if switching,item.kind != .photos{restoreLocalAfterCast(item,position:position)}
+            castStatus="Cast device unavailable";return
+        }
         castPhotoMode=item.kind == .photos
         if castPhotoMode{
             guard castDiscovery.apply(to:castPhotoPlayer) else{castPhotoMode=false;castDiscovery.clearSelection();castStatus="Cannot start Cast";return}
             castName=device.name;castDeviceID=device.id;castConnecting=true;castConnectionDeadline=Date().addingTimeInterval(25);sendCastPhoto()
         }else{
             cancelTrackTransition();cancelSeekFade();resetEndDetection();player.stop()
-            guard castDiscovery.apply(to:player) else{castDiscovery.clearSelection();castStatus="Cannot start Cast";loadNow(item);return}
+            guard castDiscovery.apply(to:player) else{_ = castDiscovery.clear(player);castDiscovery.clearSelection();restoreLocalAfterCast(item,position:position);castStatus="Cannot start Cast";return}
             castName=device.name;castDeviceID=device.id;castConnecting=true;castStartPosition=position;castConnectionDeadline=Date().addingTimeInterval(25);castStatus="Connecting to Cast device"
             loadNow(item,restartFromBeginning:true)
             if item.url.isFileURL && position>0{castResume=position}
@@ -736,11 +740,14 @@ final class PlayerState: ObservableObject {
         }else{
             resetEndDetection();player.stop();_ = castDiscovery.clear(player)
             if resumeLocal,let item,item.kind != .photos{
-                loadNow(item,restartFromBeginning:true)
-                if item.url.isFileURL && position>0{castResume=position}
+                restoreLocalAfterCast(item,position:position)
             }
         }
         castDiscovery.clearSelection();castStatus="Cast disconnected"
+    }
+    private func restoreLocalAfterCast(_ item:MediaEntry,position:Double){
+        loadNow(item,restartFromBeginning:true)
+        if item.url.isFileURL && position>0{castResume=position}
     }
     private func failCast(_ message:String){
         disconnectCast()
@@ -757,7 +764,8 @@ final class PlayerState: ObservableObject {
         }
     }
     private func sendCastPhoto(){
-        guard casting,castPhotoMode,let photo else{return}
+        guard casting,castPhotoMode else{return}
+        guard let photo else{failCast("Cannot prepare Cast photo");return}
         let canvas=NSImage(size:NSSize(width:1920,height:1080))
         canvas.lockFocus()
         NSColor.black.setFill();NSBezierPath(rect:NSRect(x:0,y:0,width:1920,height:1080)).fill()
@@ -1479,6 +1487,7 @@ final class PlayerState: ObservableObject {
         }
         if casting && !castPhotoMode{
             updateCastConnection(running:running,failed:player.state == .error,photo:false)
+            if !casting{return} // local player was reloaded; do not reuse remote clock state
         }
         if casting{videoOutputDeadline=nil}
         else if videoOutputReady {
