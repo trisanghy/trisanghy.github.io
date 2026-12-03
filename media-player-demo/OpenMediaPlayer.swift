@@ -663,6 +663,9 @@ final class PlayerState: ObservableObject {
         default:cancelSeekFade()
         }
     }
+    @Published var autoFindSubtitles = UserDefaults.standard.object(forKey:"media.autoFindSubtitles") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(autoFindSubtitles,forKey:"media.autoFindSubtitles") }
+    }
     @Published var subtitleChoices: [SubtitleChoice] = []
     @Published var localSubtitles: [URL] = []
     @Published var subtitleLanguage = UserDefaults.standard.string(forKey:"media.subtitleLanguage") ?? "vi" { didSet { UserDefaults.standard.set(subtitleLanguage,forKey:"media.subtitleLanguage") } }
@@ -1287,7 +1290,7 @@ final class PlayerState: ObservableObject {
                         self.cover=NSImage(data:art)
                     }
                 }
-                if self.onlineMetadata,(!self.subtitleKey.isEmpty || !self.subdlKey.isEmpty),!Task.isCancelled,self.current?.id==id { self.searchSubtitles() }
+                if self.onlineMetadata,self.autoFindSubtitles,self.localSubtitles.isEmpty,!Task.isCancelled,self.current?.id==id { self.searchSubtitles() }
                 return
             }
             if let selection=self.selectedLyrics[id]{self.applySelectedLyrics(selection)}
@@ -1326,7 +1329,7 @@ final class PlayerState: ObservableObject {
         }
     }
     func searchSubtitles(query:String = "") {
-        guard let item=current,item.kind == .video,item.url.isFileURL,onlineMetadata,(!subtitleKey.isEmpty || !subdlKey.isEmpty) else{metadataStatus="Enable online lookup and enter OpenSubtitles or SubDL API key";return}
+        guard let item=current,item.kind == .video,item.url.isFileURL,onlineMetadata else{metadataStatus="Enable online lookup to find subtitles";return}
         subtitleTask?.cancel();subtitleChoices=[];metadataStatus="Searching subtitles…"
         let (defaultTitle,defaultYear)=EnrichmentTools.titleYear(item.url)
         let entered=query.trimmingCharacters(in:.whitespacesAndNewlines)
@@ -1389,6 +1392,27 @@ final class PlayerState: ObservableObject {
                     }
                 }
             }
+            // Documented guest API: no registration or credentials, bounded requests.
+            if collected.isEmpty,!Task.isCancelled,!title.isEmpty,
+               let endpoint=EnrichmentTools.url("https://subtitles.website/strapi/api/search/subtitles",[("title",title),("language",lang),("format","srt")]){
+                if let payload=try? await EnrichmentTools.json(endpoint,timeout:12),
+                   let rows=payload["data"] as? [[String:Any]]{
+                    var ids=Set<String>()
+                    let rawFile=item.url.deletingPathExtension().lastPathComponent
+                    let episodePattern = #"(?i)S\d{1,2}E\d{1,3}"#
+                    let episode=rawFile.range(of:episodePattern,options:.regularExpression).map{String(rawFile[$0]).lowercased()}
+                    for row in rows.prefix(100){
+                        guard let doc=row["id"] as? String,doc.range(of:#"^[A-Za-z0-9_-]{1,100}$"#,options:.regularExpression) != nil,ids.insert(doc).inserted,
+                              let film=row["film_title"] as? String,EnrichmentTools.songKey(film)==EnrichmentTools.songKey(title),
+                              let language=row["language"] as? [String:Any],let code=language["code"] as? String,code.lowercased()==lang.lowercased(),
+                              (row["format"] as? String)?.lowercased()=="srt" else{continue}
+                        let release=row["release"] as? String ?? film
+                        if let episode,!release.lowercased().contains(episode){continue}
+                        if let year,let range=release.range(of:#"\b(?:19|20)\d{2}\b"#,options:.regularExpression),String(release[range]) != year{continue}
+                        collected.append(SubtitleChoice(id:-100000-ids.count,name:"[Subtitle Search] "+release,language:code,release:release,downloads:row["downloads"] as? Int ?? 0,hearingImpaired:false,guestDocumentID:doc))
+                    }
+                }
+            }
             guard self.current?.id==item.id,!Task.isCancelled else{return}
             var seen=Set<Int>();self.subtitleChoices=collected.filter{seen.insert($0.id).inserted}
             self.metadataStatus="Found \(self.subtitleChoices.count) subtitle versions"
@@ -1401,14 +1425,21 @@ final class PlayerState: ObservableObject {
         else{metadataStatus="VLC could not attach subtitle (\(code))"}
     }
     func downloadSubtitle(_ choice:SubtitleChoice) {
-        guard let item=current,onlineMetadata,(choice.directURL != nil || !subtitleKey.isEmpty) else{return}
+        guard let item=current,onlineMetadata,(choice.guestDocumentID != nil || choice.directURL != nil || !subtitleKey.isEmpty) else{return}
         subtitleTask?.cancel();metadataStatus="Downloading selected subtitle…"
         let key=subtitleKey,token=subtitleToken
         subtitleTask=Task { @MainActor [weak self] in
             guard let self else{return}
             do {
                 let data:Data
-                if let direct=choice.directURL {
+                if let doc=choice.guestDocumentID {
+                    guard doc.range(of:#"^[A-Za-z0-9_-]{1,100}$"#,options:.regularExpression) != nil,
+                          let endpoint=URL(string:"https://subtitles.website/strapi/api/search/download/"+doc) else{throw URLError(.badURL)}
+                    let response=try await EnrichmentTools.json(endpoint,timeout:12)
+                    guard let path=response["download_url"] as? String,path.hasPrefix("/uploads/"),!path.contains(".."),
+                          let url=URL(string:"https://subtitles.website/strapi"+path),url.host=="subtitles.website",url.scheme=="https" else{throw URLError(.badURL)}
+                    data=try await EnrichmentTools.request(url,timeout:15)
+                }else if let direct=choice.directURL {
                     guard direct.scheme=="https",direct.host=="dl.subdl.com" else{throw URLError(.badURL)}
                     data=try await EnrichmentTools.request(direct)
                 }else{
@@ -2869,27 +2900,114 @@ struct PlayerView: View {
             .overlay(RoundedRectangle(cornerRadius:14).strokeBorder(Color.primary.opacity(0.075),lineWidth:1).allowsHitTesting(false)).padding(8)
     }
 
+    @OMPState private var settingsPage="general"
+    @OMPState private var advancedProviders=false
+    private func settingsNav(_ key:String,_ title:String,_ glyph:String)->some View{
+        Button{settingsPage=key}label:{
+            HStack(spacing:10){
+                Image(systemName:glyph).frame(width:20)
+                Text(I18n.text(title)).lineLimit(1)
+                Spacer(minLength:0)
+            }.padding(.horizontal,10).frame(height:38)
+                .background(settingsPage==key ? accent.opacity(0.19):Color.clear,in:RoundedRectangle(cornerRadius:8))
+                .foregroundStyle(settingsPage==key ? accent:Color.primary).contentShape(Rectangle())
+        }.buttonStyle(.plain)
+    }
+    private func settingsToggle(_ title:String,_ detail:String="",value:Binding<Bool>)->some View{
+        HStack(alignment:.center,spacing:14){
+            VStack(alignment:.leading,spacing:4){
+                Text(I18n.text(title)).font(.system(size:13,weight:.medium))
+                if !detail.isEmpty{Text(I18n.text(detail)).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)}
+            }
+            Spacer(minLength:8)
+            Toggle("",isOn:value).labelsHidden().toggleStyle(.switch).controlSize(.small)
+        }.padding(.vertical,8)
+    }
+    @ViewBuilder private var settingsContent:some View{
+        switch settingsPage{
+        case "appearance":
+            Text(I18n.text("Appearance")).font(.title2.bold())
+            VStack(alignment:.leading,spacing:8){
+                Picker(I18n.text("Theme"),selection:$theme){ForEach(["Graphite Purple","Midnight Blue","Pure Black","Light Minimal","Forest Green"],id:\.self){Text(I18n.text($0)).tag($0)}}
+                Divider()
+                settingsToggle("Enable all effects","Disable animations and audio fades for immediate controls.",value:$state.effectsEnabled)
+            }.padding(14).background(panel,in:RoundedRectangle(cornerRadius:12))
+        case "playback":
+            Text(I18n.text("Playback")).font(.title2.bold())
+            VStack(alignment:.leading,spacing:0){
+                settingsToggle("Reopen last media on startup",value:$state.reopenLastFile)
+                Divider()
+                settingsToggle("Resume last playback position",value:$state.restoreLastPosition)
+                Divider()
+                settingsToggle("Show quick playback controls",value:$state.quickControls)
+            }.padding(14).background(panel,in:RoundedRectangle(cornerRadius:12))
+        case "subtitles":
+            Text(I18n.text("Subtitles")).font(.title2.bold())
+            VStack(alignment:.leading,spacing:8){
+                settingsToggle("Automatically find subtitles","Search by video filename when online lookup is enabled.",value:$state.autoFindSubtitles)
+                Divider()
+                Picker(I18n.text("Language"),selection:$state.subtitleLanguage){
+                    ForEach(["vi","en","zh-cn","ja","ko","th","fr","de","es","ru","id","ms"],id:\.self){code in Text(Locale(identifier:uiLanguage).localizedString(forIdentifier:code) ?? code).tag(code)}
+                }
+                Text(I18n.text("Public subtitle search needs no API key. Guest limits and available languages depend on the provider.")).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+            }.padding(14).background(panel,in:RoundedRectangle(cornerRadius:12))
+            DisclosureGroup(I18n.text("Advanced providers"),isExpanded:$advancedProviders){
+                VStack(alignment:.leading,spacing:8){
+                    SecureField(I18n.text("OpenSubtitles API key"),text:$state.subtitleKey)
+                    SecureField(I18n.text("OpenSubtitles access token (if required)"),text:$state.subtitleToken)
+                    SecureField(I18n.text("SubDL API key"),text:$state.subdlKey)
+                    Text(I18n.text("Optional. Keys remain in memory for this session.")).font(.caption).foregroundStyle(.secondary)
+                }.textFieldStyle(.roundedBorder).padding(.top,8)
+            }.padding(14).background(panel,in:RoundedRectangle(cornerRadius:12))
+        case "metadata":
+            Text(I18n.text("Artwork & lyrics")).font(.title2.bold())
+            VStack(alignment:.leading,spacing:8){
+                settingsToggle("Automatically look up media online",value:$state.onlineMetadata)
+                Text(I18n.text("Only the media title, artist, release year or duration is sent to the selected provider. Local scanning never uploads media. Online lookup is opt-in.")).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                Divider()
+                Button(I18n.text("Refresh current media")){if let item=state.current,item.url.isFileURL{state.enrich(item)}}
+                DisclosureGroup(I18n.text("Advanced providers")){
+                    SecureField(I18n.text("TMDB API read access token"),text:$state.tmdbKey).textFieldStyle(.roundedBorder)
+                    Text(I18n.text("Optional. Keys remain in memory for this session.")).font(.caption).foregroundStyle(.secondary)
+                    Text(I18n.text("This product uses the TMDB API but is not endorsed or certified by TMDB.")).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                }
+            }.padding(14).background(panel,in:RoundedRectangle(cornerRadius:12))
+        default:
+            Text(I18n.text("General")).font(.title2.bold())
+            VStack(alignment:.leading,spacing:8){
+                settingsToggle("Auto-refresh library every minute",value:$state.autoRefresh)
+                Divider()
+                Picker(I18n.text("Interface language"),selection:$uiLanguage){ForEach(I18n.catalog.enabled,id:\.self){code in Text(I18n.catalog.languages[code] ?? code).tag(code)}}
+                Divider()
+                Button(I18n.text("Make default media player…")){showMetadata=false;DispatchQueue.main.asyncAfter(deadline:.now()+0.4){defaultPrompt=true}}
+            }.padding(14).background(panel,in:RoundedRectangle(cornerRadius:12))
+        }
+    }
     private var metadataSheet: some View {
-            VStack(alignment:.leading,spacing:14) {
-                Text(I18n.text("Artwork, lyrics & subtitles")).font(.headline)
-                Toggle(I18n.text("Automatically look up media online"),isOn:$state.onlineMetadata)
-                Toggle(I18n.text("Auto-refresh library every minute"),isOn:$state.autoRefresh)
-                Toggle(I18n.text("Enable all effects"),isOn:$state.effectsEnabled)
-                Text(I18n.text("Disable animations and audio fades for immediate controls.")).font(.caption).foregroundStyle(.secondary)
-                Toggle(I18n.text("Reopen last media on startup"),isOn:$state.reopenLastFile)
-                Toggle(I18n.text("Resume last playback position"),isOn:$state.restoreLastPosition)
-                 Toggle(I18n.text("Show quick playback controls"),isOn:$state.quickControls)
-                Picker(I18n.text("Theme"),selection:$theme) { ForEach(["Graphite Purple","Midnight Blue","Pure Black","Light Minimal","Forest Green"],id:\.self){Text(I18n.text($0)).tag($0)} }
-                Text(I18n.text("Only the media title, artist, release year or duration is sent to the selected provider. Local scanning never uploads media. Online lookup is opt-in.")).font(.caption).foregroundStyle(.secondary)
-                Button(I18n.text("Make default media player…")) { showMetadata = false; DispatchQueue.main.asyncAfter(deadline:.now()+0.4) { defaultPrompt = true } }
-                SecureField(I18n.text("TMDB API read access token"),text:$state.tmdbKey)
-                SecureField(I18n.text("OpenSubtitles API key"),text:$state.subtitleKey)
-                SecureField("SubDL API key",text:$state.subdlKey)
-                SecureField(I18n.text("OpenSubtitles access token (if required)"),text:$state.subtitleToken)
-                Text(I18n.text("Keys remain in memory for this session. MusicBrainz / Cover Art Archive, LRCLIB, TMDB and OpenSubtitles. This product uses the TMDB API but is not endorsed or certified by TMDB.")).font(.caption).foregroundStyle(.secondary)
-                HStack{Button(I18n.text("Refresh current media")){if let item=state.current,item.url.isFileURL{state.enrich(item)}}
-                    Spacer();Button(I18n.text("Done")){showMetadata=false}.buttonStyle(.borderedProminent)}
-            }.padding(24).frame(width:500)
+        VStack(spacing:0){
+            HStack{
+                Image(systemName:"gearshape").font(.title2).foregroundStyle(accent)
+                Text(I18n.text("Settings")).font(.title2.bold())
+                Spacer()
+                Button(I18n.text("Done")){showMetadata=false}.buttonStyle(.borderedProminent)
+            }.padding(18)
+            Divider()
+            HStack(spacing:0){
+                VStack(alignment:.leading,spacing:5){
+                    settingsNav("general","General","slider.horizontal.3")
+                    settingsNav("appearance","Appearance","paintpalette")
+                    settingsNav("playback","Playback","play.circle")
+                    settingsNav("metadata","Artwork & lyrics","music.note")
+                    settingsNav("subtitles","Subtitles","captions.bubble")
+                    Spacer()
+                }.padding(12).frame(width:190).background(panel.opacity(0.55))
+                Divider()
+                ScrollView{
+                    VStack(alignment:.leading,spacing:14){settingsContent;Spacer(minLength:0)}
+                        .padding(22).frame(maxWidth:.infinity,alignment:.leading)
+                }
+            }
+        }.frame(width:720,height:450).background(dark)
     }
 
     private func pickSubtitleFile() {
@@ -2905,7 +3023,7 @@ struct PlayerView: View {
                     Text(Locale(identifier:uiLanguage).localizedString(forIdentifier:code) ?? code).tag(code)
                 }
             }
-            Button(I18n.text("Find versions")){state.searchSubtitles(query:subtitleQuery)}
+            Button(I18n.text("Find versions")){if !state.onlineMetadata{state.onlineMetadata=true};state.searchSubtitles(query:subtitleQuery)}
             Button(I18n.text("Import subtitles"),action:pickSubtitleFile)
             Button(I18n.text("Off")) { state.player.currentVideoSubTitleIndex = -1; state.selectedSubtitle = "" }
         }
@@ -2924,7 +3042,7 @@ struct PlayerView: View {
     private var subtitleSheet: some View {
         VStack(alignment:.leading,spacing:12) {
             Text(I18n.text("Subtitles")).font(.title2.bold())
-            TextField(I18n.text("Search subtitles by title"),text:$subtitleQuery).textFieldStyle(.roundedBorder).onSubmit{state.searchSubtitles(query:subtitleQuery)}
+            TextField(I18n.text("Search subtitles by title"),text:$subtitleQuery).textFieldStyle(.roundedBorder).onSubmit{if !state.onlineMetadata{state.onlineMetadata=true};state.searchSubtitles(query:subtitleQuery)}
             subtitleToolbar
             Text(I18n.message(state.metadataStatus)).font(.caption).foregroundStyle(.secondary)
             if !state.localSubtitles.isEmpty { Text(I18n.text("Local versions")).font(.headline) }
@@ -2938,6 +3056,7 @@ struct PlayerView: View {
                 Button(I18n.text("Done")) { showSubtitles = false }
             }
         }.padding(22).frame(minWidth:620,minHeight:400)
+        .onAppear{subtitleQuery="";if state.onlineMetadata && state.subtitleChoices.isEmpty && state.localSubtitles.isEmpty{state.searchSubtitles()}}
     }
 
     private var buildLabel: String {
@@ -2965,21 +3084,13 @@ struct PlayerView: View {
             icon("sidebar.left","Toggle library"){sidebar.toggle()}
         }.padding(.horizontal,12).ompLayoutProbe("headerContent").frame(maxWidth:.infinity,maxHeight:.infinity).background(panel)
     }
-    private var statusBar:some View {
-        HStack(spacing:8){
-            Circle().fill(Color.green.opacity(0.8)).frame(width:6,height:6)
-            Text(I18n.message(state.status)).lineLimit(1);Spacer(minLength:4)
-            Text(state.current?.name ?? I18n.text("VLCKit 3.7.3 · native preview")).lineLimit(1)
-        }.font(.caption2).foregroundStyle(.secondary).padding(.horizontal,12).frame(maxWidth:.infinity,maxHeight:.infinity).background(panel)
-    }
     var body: some View {
         GeometryReader { viewport in
             let width=viewport.size.width
             let height=viewport.size.height
             let headerHeight:CGFloat=videoFullscreen ? 0:56
             let transportHeight:CGFloat=videoFullscreen ? 0:106
-            let statusHeight:CGFloat=videoFullscreen ? 0:24
-            let contentHeight=max(0,height-headerHeight-transportHeight-statusHeight)
+            let contentHeight=max(0,height-headerHeight-transportHeight)
             VStack(spacing:0) {
                 header(compact:width<1000).opacity(videoFullscreen ? 0:1).allowsHitTesting(!videoFullscreen).frame(width:width,height:headerHeight).ompLayoutProbe("header").clipped()
                 HStack(spacing:0){
@@ -2994,7 +3105,7 @@ struct PlayerView: View {
                     }
                 }.frame(width:width,height:contentHeight).clipped()
                 playbackControls.opacity(videoFullscreen ? 0:1).allowsHitTesting(!videoFullscreen).frame(width:width,height:transportHeight).ompLayoutProbe("transport").clipped()
-                statusBar.opacity(videoFullscreen ? 0:1).frame(width:width,height:statusHeight).ompLayoutProbe("status").clipped()
+                
             }.frame(width:width,height:height,alignment:.top).ompLayoutProbe("viewport").coordinateSpace(name:"ompViewport").clipped()
         }
         .transaction{tx in
@@ -3002,7 +3113,7 @@ struct PlayerView: View {
         }
         .onPreferenceChange(OMPLayoutBounds.self){frames in
             guard let path=ProcessInfo.processInfo.environment["OMP_LAYOUT_REPORT"],let viewport=frames["viewport"],viewport.width>0,viewport.height>0 else{return}
-            let required=["header","headerContent","transport","transportContent","timeline","status"]
+            let required=["header","headerContent","transport","transportContent","timeline"]
             guard required.allSatisfy({frames[$0] != nil}) else{return}
             let encoded=frames.mapValues{r in [Double(r.minX),Double(r.minY),Double(r.width),Double(r.height)]}
             if let bytes=try? JSONSerialization.data(withJSONObject:encoded,options:.prettyPrinted){try? bytes.write(to:URL(fileURLWithPath:path),options:.atomic)}

@@ -578,7 +578,19 @@
       "Created order": "Thứ tự tạo",
       "{0} collections": "{0} bộ sưu tập",
       "Add music, photos and videos to this collection.": "Thêm nhạc, ảnh và video vào bộ sưu tập này.",
-      "Create a collection for music, photos and videos.": "Tạo bộ sưu tập nhạc, ảnh và video theo chủ đề."
+      "Create a collection for music, photos and videos.": "Tạo bộ sưu tập nhạc, ảnh và video theo chủ đề.",
+      "General": "Chung",
+      "Appearance": "Giao diện",
+      "Playback": "Phát nội dung",
+      "Artwork & lyrics": "Ảnh bìa và lời nhạc",
+      "Automatically find subtitles": "Tự tìm phụ đề",
+      "Search by video filename when online lookup is enabled.": "Tìm theo tên tệp video khi bật tra cứu trực tuyến.",
+      "Public subtitle search needs no API key. Guest limits and available languages depend on the provider.": "Nguồn phụ đề công khai không cần API key. Số lượt và ngôn ngữ phụ thuộc nhà cung cấp.",
+      "Advanced providers": "Nguồn nâng cao",
+      "Optional. Keys remain in memory for this session.": "Không bắt buộc. Khóa chỉ lưu trong bộ nhớ phiên này.",
+      "SubDL API key": "Khóa API SubDL",
+      "This product uses the TMDB API but is not endorsed or certified by TMDB.": "Ứng dụng sử dụng API TMDB nhưng không được TMDB chứng nhận hay bảo trợ.",
+      "Enable online lookup to find subtitles": "Bật tra cứu trực tuyến để tìm phụ đề."
     },
     "es": {
       "Ready": "Listo",

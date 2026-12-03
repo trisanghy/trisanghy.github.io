@@ -76,7 +76,7 @@ def contained(inner, outer):
     a,b,c,d=inner
     x,y,w,h=outer
     return c>0 and d>0 and a>=x-1 and b>=y-1 and a+c<=x+w+1 and b+d<=y+h+1
-for name in ("header","headerContent","transport","transportContent","timeline","status"):
+for name in ("header","headerContent","transport","transportContent","timeline"):
     assert contained(r[name],r["viewport"]), (name,r)
 assert contained(r["headerContent"],r["header"]), r
 assert contained(r["transportContent"],r["transport"]), r

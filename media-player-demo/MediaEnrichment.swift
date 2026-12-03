@@ -321,4 +321,5 @@ struct SubtitleChoice: Identifiable {
     let downloads: Int
     let hearingImpaired: Bool
     var directURL: URL? = nil
+    var guestDocumentID: String? = nil
 }
