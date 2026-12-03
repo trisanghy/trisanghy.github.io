@@ -3982,37 +3982,63 @@ struct PlayerView: View {
     }
     private func togglePhotoFullscreen(){if photoFullscreen{leavePhotoFullscreen()}else{enterPhotoFullscreen()}}
     private var slideshowSheet:some View{
-        VStack(alignment:.leading,spacing:16){
-            Label(I18n.text("Slideshow"),systemImage:"photo.on.rectangle.angled").font(.title2.bold())
-            Text(I18n.text("{0} photos in the current collection",String(state.availableSlideshowPhotos))).foregroundStyle(.secondary)
-            ScrollView{
-            VStack(alignment:.leading,spacing:10){
-                settingsControl("Time per photo"){
-                    Picker(I18n.text("Time per photo"),selection:$slideshowSeconds){
-                        ForEach([2.0,3,5,8,10,15,30,60],id:\.self){s in Text(I18n.text("{0} seconds",String(Int(s)))).tag(s)}
-                    }.labelsHidden().pickerStyle(.menu)
+        VStack(alignment:.leading,spacing:14){
+            HStack(spacing:10){
+                Image(systemName:"photo.on.rectangle.angled")
+                    .font(.system(size:19,weight:.medium)).foregroundStyle(accent)
+                    .frame(width:38,height:38)
+                    .background(accent.opacity(0.13),in:RoundedRectangle(cornerRadius:10))
+                VStack(alignment:.leading,spacing:4){
+                    Text(I18n.text("Slideshow")).font(.system(size:18,weight:.semibold))
+                    Text(I18n.text("{0} photos in the current collection",String(state.availableSlideshowPhotos)))
+                        .font(.system(size:12)).foregroundStyle(.secondary)
                 }
-                Divider()
-                Toggle(I18n.text("Shuffle photos"),isOn:$slideshowRandom)
-                Toggle(I18n.text("Loop slideshow"),isOn:$slideshowRepeat)
-                Toggle(I18n.text("Start in fullscreen"),isOn:$slideshowFullscreen)
-                Divider()
-                slideshowEffectOptions
-                Divider()
-                slideshowAppearanceOptions
-                Divider()
-                Toggle(I18n.text("Pair portrait photos"),isOn:$slideshowPairPortraits)
-                Text(I18n.text("Show two consecutive portrait photos side by side without cropping.")).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-                Divider()
-                slideshowStartupOptions
-            }.toggleStyle(.switch).padding(14).background(panel,in:RoundedRectangle(cornerRadius:12))
-            }.frame(maxHeight:440)
-            HStack{
-                Button(I18n.text("Cancel")){showSlideshow=false}
-                Spacer()
-                Button{startSlideshow()}label:{Label(I18n.text("Start slideshow"),systemImage:"play.fill")}.buttonStyle(.borderedProminent).disabled(state.availableSlideshowPhotos<2)
+                Spacer(minLength:0)
             }
-        }.padding(22).frame(width:520)
+            ScrollView{
+                VStack(alignment:.leading,spacing:5){
+                    settingsControl("Time per photo"){
+                        Picker(I18n.text("Time per photo"),selection:$slideshowSeconds){
+                            ForEach([2.0,3,5,8,10,15,30,60],id:\.self){s in Text(I18n.text("{0} seconds",String(Int(s)))).tag(s)}
+                        }.labelsHidden().pickerStyle(.menu)
+                    }
+                    Divider().opacity(0.55)
+                    settingsToggle("Shuffle photos",value:$slideshowRandom)
+                    settingsToggle("Loop slideshow",value:$slideshowRepeat)
+                    settingsToggle("Start in fullscreen",value:$slideshowFullscreen)
+                    Divider().opacity(0.55)
+                    slideshowEffectOptions
+                    Divider().opacity(0.55)
+                    slideshowAppearanceOptions
+                    Divider().opacity(0.55)
+                    settingsToggle("Pair portrait photos","Show two consecutive portrait photos side by side without cropping.",value:$slideshowPairPortraits)
+                    Divider().opacity(0.55)
+                    slideshowStartupOptions
+                }.padding(14).frame(maxWidth:.infinity,alignment:.leading)
+                    .background(panel,in:RoundedRectangle(cornerRadius:12))
+                    .ompThinScrollIndicator()
+            }.frame(maxHeight:440)
+            HStack(spacing:10){
+                Button(I18n.text("Cancel")){showSlideshow=false}
+                    .buttonStyle(.plain)
+                    .padding(.horizontal,14).frame(height:34)
+                    .background(panel,in:RoundedRectangle(cornerRadius:8))
+                    .keyboardShortcut(.cancelAction)
+                Spacer()
+                Button{startSlideshow()}label:{
+                    Label(I18n.text("Start slideshow"),systemImage:"play.fill")
+                        .font(.system(size:13,weight:.semibold))
+                        .padding(.horizontal,16).frame(height:34)
+                        .foregroundStyle(theme == "Light Minimal" ? Color.white:Color.black)
+                        .background(accent,in:RoundedRectangle(cornerRadius:8))
+                        .opacity(state.availableSlideshowPhotos<2 ? 0.4:1)
+                }.buttonStyle(.plain).keyboardShortcut(.defaultAction)
+                    .disabled(state.availableSlideshowPhotos<2)
+            }
+        }.padding(20).frame(width:520)
+            .background(dark)
+            .tint(accent)
+            .preferredColorScheme(theme == "Light Minimal" ? .light:.dark)
     }
     @OMPState private var showFolders=false
     @OMPState private var defaultPrompt = false
