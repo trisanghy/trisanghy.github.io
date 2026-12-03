@@ -1,9 +1,9 @@
-# TriSang — Public Projects Homepage (trisanghy.github.io)
+# TriSang — Trang giới thiệu các dự án mã nguồn mở
 
-Open IPTV Pro: [Rust/Tauri Desktop và Electron Desktop — hai phiên bản chính ngang hàng](https://github.com/trisanghy/open-iptv-pro/blob/main/docs/DESKTOP_EDITIONS.md). Trạng thái và file Stable lấy từ Releases Latest; không gọi bản Preview là Stable.
+Nếu bạn đang tìm Open IPTV Pro, hãy xem [sự khác nhau giữa Rust/Tauri Desktop và Electron Desktop](https://github.com/trisanghy/open-iptv-pro/blob/main/docs/DESKTOP_EDITIONS.md) để chọn phiên bản phù hợp. Cả hai đều là phiên bản chính. Trang Releases Latest cung cấp bộ cài Stable đã phát hành, không bao gồm bản Preview.
 
 
-Trang này là **trang giới thiệu các dự án công khai**, không phải trình phát IPTV. Các địa chỉ chính:
+Đây là nơi mình giới thiệu các dự án công khai, chia sẻ hướng dẫn và liên kết tải ứng dụng. Nếu bạn muốn xem IPTV trực tiếp, hãy mở trình phát theo địa chỉ bên dưới.
 
 - Trang chủ: https://trisanghy.github.io/
 - Trình phát: https://trisanghy.github.io/open-iptv-pro/
@@ -79,9 +79,9 @@ powershell.exe -NoProfile -Command "& ([scriptblock]::Create((Invoke-WebRequest 
 
 [Stable Releases](https://github.com/trisanghy/open-iptv-pro/releases/latest)
 
-**Web:** [Open IPTV Pro](https://trisanghy.github.io/open-iptv-pro/) không cần cài đặt. IPTV Studio và Tizen chưa có bộ cài Stable độc lập; không đưa lại hai repo đã loại khỏi danh mục công khai.
+**Dùng ngay trên trình duyệt:** [Open IPTV Pro](https://trisanghy.github.io/open-iptv-pro/) không yêu cầu cài đặt. IPTV Studio và phiên bản Tizen hiện được phát triển trong Open IPTV Pro, chưa có bộ cài Stable riêng.
 
-## Một nguồn mã duy nhất
+## Website được cập nhật như thế nào?
 
 Nội dung trang chủ, ảnh Web, robots và sitemap do repository
 `trisanghy/open-iptv-pro`, nhánh `web/online` quản lý.
@@ -93,7 +93,7 @@ Workflow chạy khi đẩy lên `main` của repository này, chạy thủ công
 và theo lịch phút 07/37 mỗi giờ. GitHub có thể trì hoãn lịch; không đồng
 bộ tức thì. Không cần PAT, không truy cập dữ liệu IPTV riêng tư.
 
-## Khởi tạo một lần
+## Thiết lập website lần đầu
 
 Repository cần tồn tại tại `trisanghy/trisanghy.github.io`, là repository
 **Public**, nhánh mặc định `main`. Gói `openiptv-user-homepage.zip`
