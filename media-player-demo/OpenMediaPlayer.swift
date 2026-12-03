@@ -672,6 +672,10 @@ final class PlayerState: ObservableObject {
     @Published private(set) var castDevices:[CastDevice]=[]
     @Published private(set) var castScanning=false
     @Published private(set) var castName=""
+    @Published private(set) var castDeviceID=""
+    @Published private(set) var castConnecting=false
+    private var castConnectionDeadline:Date?
+    private var castStartPosition:Double=0
     @Published private(set) var castStatus=""
     @Published private(set) var castPhotoMode=false
     var casting:Bool{!castName.isEmpty}
@@ -682,7 +686,8 @@ final class PlayerState: ObservableObject {
     func scanCastDevices(){
         guard castScanTimer==nil else{return}
         guard castDiscovery.start() else{castStatus="Cast discovery unavailable";return}
-        castScanning=true;castScanStarted=Date();castStatus="Searching for Cast devices"
+        castScanning=true;castScanStarted=Date()
+        if !casting{castStatus="Searching for Cast devices"}
         let timer=Timer(timeInterval:1,repeats:true){[weak self] _ in self?.refreshCastDevices()}
         castScanTimer=timer;RunLoop.main.add(timer,forMode:.common);refreshCastDevices()
     }
@@ -698,29 +703,33 @@ final class PlayerState: ObservableObject {
             castScanTimer?.invalidate();castScanTimer=nil
         }
     }
+    func canCast(to device:CastDevice)->Bool{
+        guard let item=current,item.kind != .playlists else{return false}
+        return device.flags & (item.kind == .music ? 1:2) != 0
+    }
     func connectCast(_ device:CastDevice){
         guard let item=current,item.kind != .playlists else{return}
-        let required=item.kind == .music ? 1:2
-        guard device.flags & required != 0 else{castStatus="Unsupported media type on device";return}
-        if casting{disconnectCast()}
+        guard canCast(to:device) else{castStatus="Unsupported media type on device";return}
+        if castDeviceID==device.id{return}
+        let position=elapsed
+        if casting{disconnectCast(resumeLocal:false)}
         guard castDiscovery.select(device.id) else{castStatus="Cast device unavailable";return}
         castPhotoMode=item.kind == .photos
         if castPhotoMode{
             guard castDiscovery.apply(to:castPhotoPlayer) else{castPhotoMode=false;castDiscovery.clearSelection();castStatus="Cannot start Cast";return}
-            castName=device.name;sendCastPhoto()
+            castName=device.name;castDeviceID=device.id;castConnecting=true;castConnectionDeadline=Date().addingTimeInterval(25);sendCastPhoto()
         }else{
-            let position=elapsed
             cancelTrackTransition();cancelSeekFade();resetEndDetection();player.stop()
             guard castDiscovery.apply(to:player) else{castDiscovery.clearSelection();castStatus="Cannot start Cast";loadNow(item);return}
-            castName=device.name;castStatus="Connecting to Cast device"
+            castName=device.name;castDeviceID=device.id;castConnecting=true;castStartPosition=position;castConnectionDeadline=Date().addingTimeInterval(25);castStatus="Connecting to Cast device"
             loadNow(item,restartFromBeginning:true)
             if item.url.isFileURL && position>0{castResume=position}
         }
     }
     func disconnectCast(resumeLocal:Bool=true){
         guard casting else{return}
-        let wasPhoto=castPhotoMode,position=elapsed,item=current
-        castName="";castPhotoMode=false;castResume=nil
+        let wasPhoto=castPhotoMode,position=castConnecting ? max(elapsed,castStartPosition):elapsed,item=current
+        castName="";castDeviceID="";castConnecting=false;castConnectionDeadline=nil;castStartPosition=0;castPhotoMode=false;castResume=nil
         if wasPhoto{
             castPhotoPlayer.stop();_ = castDiscovery.clear(castPhotoPlayer);castPhotoPlayer.media=nil
             if let url=castPhotoURL{try? FileManager.default.removeItem(at:url)};castPhotoURL=nil
@@ -732,6 +741,20 @@ final class PlayerState: ObservableObject {
             }
         }
         castDiscovery.clearSelection();castStatus="Cast disconnected"
+    }
+    private func failCast(_ message:String){
+        disconnectCast()
+        castStatus=message
+    }
+    private func updateCastConnection(running:Bool,failed:Bool,photo:Bool){
+        guard casting else{return}
+        if failed || (castConnecting && !running && (castConnectionDeadline.map{Date()>=$0} ?? false)){
+            failCast(photo ? "Photo Cast failed":"Cast playback failed");return
+        }
+        if running && castConnecting{
+            castConnecting=false;castConnectionDeadline=nil
+            castStatus=photo ? "Sending photo (experimental)":"Sending media to Cast device"
+        }
     }
     private func sendCastPhoto(){
         guard casting,castPhotoMode,let photo else{return}
@@ -748,16 +771,16 @@ final class PlayerState: ObservableObject {
         }
         canvas.unlockFocus()
         guard let data=canvas.tiffRepresentation,let bitmap=NSBitmapImageRep(data:data),
-              let jpeg=bitmap.representation(using:.jpeg,properties:[.compressionFactor:0.9]) else{castStatus="Cannot prepare Cast photo";return}
+              let jpeg=bitmap.representation(using:.jpeg,properties:[.compressionFactor:0.9]) else{failCast("Cannot prepare Cast photo");return}
         let url=FileManager.default.temporaryDirectory.appendingPathComponent("omp-cast-"+UUID().uuidString+".jpg")
-        do{try jpeg.write(to:url,options:.atomic)}catch{castStatus=error.localizedDescription;return}
+        do{try jpeg.write(to:url,options:.atomic)}catch{failCast(error.localizedDescription);return}
         castPhotoPlayer.stop()
         if let old=castPhotoURL{try? FileManager.default.removeItem(at:old)}
         castPhotoURL=url
         let media=VLCMedia(url:url)
         media.addOption(":image-duration=-1");media.addOption(":image-fps=25/1")
         castPhotoPlayer.media=media;castPhotoPlayer.play()
-        castStatus="Sending photo (experimental)"
+        castConnecting=true;castConnectionDeadline=Date().addingTimeInterval(25);castStatus="Connecting to Cast device"
     }
     private(set) var libraryRevision:UInt64=0
     fileprivate private(set) var indexedFacts:[String:OMPCachedFile]=[:]
@@ -1432,7 +1455,7 @@ final class PlayerState: ObservableObject {
         guard current != nil else{return}
         if current?.kind == .photos{
             refreshPhotoMusic()
-            if castPhotoMode,castPhotoPlayer.state == .error{castStatus="Photo Cast failed"}
+            if castPhotoMode{updateCastConnection(running:castPhotoPlayer.isPlaying,failed:castPhotoPlayer.state == .error,photo:true)}
             return
         }
         let actual=max(0,Double(player.time.intValue) / 1000)
@@ -1455,8 +1478,7 @@ final class PlayerState: ObservableObject {
             if position<length-0.5{commitSeek(position)}
         }
         if casting && !castPhotoMode{
-            if player.state == .error{castStatus="Cast playback failed"}
-            else if running && castStatus != "Sending media to Cast device"{castStatus="Sending media to Cast device"}
+            updateCastConnection(running:running,failed:player.state == .error,photo:false)
         }
         if casting{videoOutputDeadline=nil}
         else if videoOutputReady {
@@ -3186,7 +3208,6 @@ struct PlayerView: View {
     @OMPState private var showCastPicker=false
     private func openAirPlaySettings(audio:Bool){
         showCastPicker=false
-        if state.casting{state.disconnectCast()}
         let pane=audio ? "com.apple.Sound-Settings.extension":"com.apple.Displays-Settings.extension"
         if let url=URL(string:"x-apple.systempreferences:"+pane){NSWorkspace.shared.open(url)}
     }
