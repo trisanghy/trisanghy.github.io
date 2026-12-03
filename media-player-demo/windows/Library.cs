@@ -185,6 +185,10 @@ sealed class Preferences {
  public bool AlwaysOnTop{get;set;}
  public bool DisableEffects{get;set;}
  public Entry? StartupVideo{get;set;}
+ public string SubtitleFont{get;set;}="Segoe UI";
+ public int SubtitleSize{get;set;}=36;
+ public string SubtitleColor{get;set;}="#FFFFFF";
+ public bool SubtitleBackground{get;set;}
  public bool AutoPiP{get;set;}
  public bool MediaGestures{get;set;}=true;
  public bool HorizontalSwipe{get;set;}=true;

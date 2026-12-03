@@ -454,7 +454,17 @@
       "Import files": "Import files",
       "Windows wireless display is Miracast, not AirPlay.": "Windows wireless display is Miracast, not AirPlay.",
       "Wireless display settings": "Wireless display settings",
-      "Connect": "Connect"
+      "Connect": "Connect",
+      "Subtitle style": "Subtitle style",
+      "Subtitle background": "Subtitle background",
+      "Style applies to external SRT subtitles.": "Style applies to external SRT subtitles.",
+      "Download selected version": "Download selected version",
+      "Download the original artifact ZIP, then install it here. GitHub login may be required.": "Download the original artifact ZIP, then install it here. GitHub login may be required.",
+      "No verified Windows previews found": "No verified Windows previews found",
+      "Verifying update…": "Verifying update…",
+      "Open selected version and close this app?": "Open selected version and close this app?",
+      "Font": "Font",
+      "Color": "Color"
     },
     "vi": {
       "Ready to play": "Sẵn sàng phát",
@@ -895,7 +905,17 @@
       "Import files": "Nhập tệp",
       "Windows wireless display is Miracast, not AirPlay.": "Màn hình không dây Windows dùng Miracast, không phải AirPlay.",
       "Wireless display settings": "Cài đặt màn hình không dây",
-      "Connect": "Kết nối"
+      "Connect": "Kết nối",
+      "Subtitle style": "Kiểu phụ đề",
+      "Subtitle background": "Nền phụ đề",
+      "Style applies to external SRT subtitles.": "Kiểu chữ áp dụng cho phụ đề SRT bên ngoài.",
+      "Download selected version": "Tải phiên bản đã chọn",
+      "Download the original artifact ZIP, then install it here. GitHub login may be required.": "Tải ZIP gốc từ GitHub rồi cài tại đây. Có thể cần đăng nhập GitHub.",
+      "No verified Windows previews found": "Chưa tìm thấy bản Windows đã vượt qua kiểm thử",
+      "Verifying update…": "Đang xác minh bản cập nhật…",
+      "Open selected version and close this app?": "Mở phiên bản đã chọn và đóng ứng dụng hiện tại?",
+      "Font": "Phông chữ",
+      "Color": "Màu sắc"
     },
     "es": {
       "Ready": "Listo",

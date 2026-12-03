@@ -2888,55 +2888,69 @@ private struct OMPUpdateSettings:View{
     let installed:Bool
     let beforeUpdate:()->Void
     @OMPState private var confirm=false
+    private var busy:Bool{updater.checking || updater.updating}
+    private var canInstall:Bool{installed && !busy && updater.chosen != nil && updater.selection != updater.currentSHA}
+    private var currentHeader:some View{
+        HStack{
+            VStack(alignment:.leading,spacing:4){
+                Text(I18n.text("Current version")).foregroundStyle(.secondary).font(.caption)
+                Text(updater.currentVersion).font(.title2.bold())
+                Text(String(updater.currentSHA.prefix(8))).font(.caption.monospaced()).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button(I18n.text("Check for updates"),action:updater.check).disabled(busy)
+            if updater.checking{ProgressView().controlSize(.small)}
+        }
+    }
+    @ViewBuilder private var versionPicker:some View{
+        Text(I18n.text("Experimental versions")).font(.headline)
+        if let latest=updater.latest{
+            HStack{
+                Text(I18n.text("Latest version")+": "+latest.version+" · "+String(latest.sha.prefix(8))).font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                if latest.sha==updater.currentSHA{
+                    Text(I18n.text("You are up to date")).font(.caption)
+                }else{
+                    Button(I18n.text("Update to latest")){updater.selection=latest.sha;confirm=true}.disabled(!installed || busy)
+                }
+            }
+        }
+        if !updater.versions.isEmpty{
+            Picker(I18n.text("Choose version"),selection:$updater.selection){
+                ForEach(updater.versions){v in
+                    Text(versionLabel(v)).tag(v.sha)
+                }
+            }.disabled(updater.updating)
+            if let v=updater.chosen{
+                Text(v.date+" · "+v.summary).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+            }
+        }
+    }
+    private func versionLabel(_ v:OMPSourceVersion)->String{
+        let suffix=v.sha==updater.currentSHA ? " · "+I18n.text("Current version"):""
+        return v.version+" · "+String(v.sha.prefix(8))+suffix
+    }
+    @ViewBuilder private var installControls:some View{
+        if !installed{Text(I18n.text("Install the app in Applications before updating.")).font(.caption).foregroundStyle(.secondary)}
+        HStack{
+            if updater.updating{ProgressView().controlSize(.small);Text(I18n.text("Building update…")).font(.caption)}
+            Spacer()
+            Button(I18n.text("Install selected version")){confirm=true}.buttonStyle(.borderedProminent).tint(accent).disabled(!canInstall)
+        }
+        if updater.updating{
+            Text(I18n.text("The current app remains open until the new build is verified. It then restarts automatically.")).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+        }
+        if !updater.error.isEmpty{Text(updater.error).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)}
+        Button(I18n.text("Open update log")){NSWorkspace.shared.open(updater.logURL)}.disabled(!FileManager.default.fileExists(atPath:updater.logURL.path))
+    }
     var body:some View{
         VStack(alignment:.leading,spacing:12){
-            HStack{
-                VStack(alignment:.leading,spacing:4){
-                    Text(I18n.text("Current version")).foregroundStyle(.secondary).font(.caption)
-                    Text(updater.currentVersion).font(.title2.bold())
-                    Text(String(updater.currentSHA.prefix(8))).font(.caption.monospaced()).foregroundStyle(.secondary)
-                }
-                Spacer()
-                Button(I18n.text("Check for updates"),action:updater.check).disabled(updater.checking || updater.updating)
-                if updater.checking{ProgressView().controlSize(.small)}
-            }
+            currentHeader
             Divider()
-            Text(I18n.text("Experimental versions")).font(.headline)
-            if let latest=updater.latest{
-                HStack{
-                    Text(I18n.text("Latest version")+": "+latest.version+" · "+String(latest.sha.prefix(8))).font(.caption).foregroundStyle(.secondary)
-                    Spacer()
-                    if latest.sha==updater.currentSHA{Text(I18n.text("You are up to date")).font(.caption)}
-                    else{Button(I18n.text("Update to latest")){updater.selection=latest.sha;confirm=true}.disabled(!installed || updater.updating || updater.checking)}
-                }
-            }
-            if !updater.versions.isEmpty{
-                Picker(I18n.text("Choose version"),selection:$updater.selection){
-                    ForEach(updater.versions){v in
-                        Text(v.version+" · "+String(v.sha.prefix(8))+(v.sha==updater.currentSHA ? " · "+I18n.text("Current version"):"")).tag(v.sha)
-                    }
-                }.disabled(updater.updating)
-                if let v=updater.chosen{
-                    Text(v.date+" · "+v.summary).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-                }
-            }
-            if !installed{
-                Text(I18n.text("Install the app in Applications before updating.")).font(.caption).foregroundStyle(.secondary)
-            }
-            HStack{
-                if updater.updating{ProgressView().controlSize(.small);Text(I18n.text("Building update…")).font(.caption)}
-                Spacer()
-                Button(I18n.text("Install selected version")){confirm=true}.buttonStyle(.borderedProminent).tint(accent)
-                    .disabled(!installed || updater.checking || updater.updating || updater.chosen==nil || updater.selection==updater.currentSHA)
-            }
-            if updater.updating{
-                Text(I18n.text("The current app remains open until the new build is verified. It then restarts automatically.")).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-            }
-            if !updater.error.isEmpty{Text(updater.error).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)}
-            Button(I18n.text("Open update log")){NSWorkspace.shared.open(updater.logURL)}
-                .disabled(!FileManager.default.fileExists(atPath:updater.logURL.path))
+            versionPicker
+            installControls
         }.padding(14).background(Color.secondary.opacity(0.09),in:RoundedRectangle(cornerRadius:12))
-        .onAppear{if updater.versions.isEmpty && !updater.checking && !updater.updating{updater.check()}}
+        .onAppear{if updater.versions.isEmpty && !busy{updater.check()}}
         .alert(I18n.text("Install selected version"),isPresented:$confirm){
             Button(I18n.text("Cancel"),role:.cancel){}
             Button(I18n.text("Install selected version")){beforeUpdate();updater.install(updater.selection)}
