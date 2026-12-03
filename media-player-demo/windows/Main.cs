@@ -99,7 +99,7 @@ sealed class MainWindow:Window {
   var side=new DockPanel{Background=panel,Margin=new Thickness(0,1,1,0)};grid.Children.Add(side);
   var nav=new StackPanel{Margin=new Thickness(8)};
   foreach(var name in sections){var label=name;var button=B(label,()=>ChangeSection(label));button.HorizontalContentAlignment=HorizontalAlignment.Left;navButtons[label]=button;nav.Children.Add(button);}
-  nav.Children.Add(B("Computer",()=>{ChangeSection("Home");folderFilter=Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);Render();}));nav.Children.Add(B("Downloads",()=>{ChangeSection("Home");folderFilter=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"Downloads");Render();}));nav.Children.Add(B("Choose scan folders",ChooseFolders));nav.Children.Add(B("Rescan",()=>_=Scan()));nav.Children.Add(B("Disable auto-scan",()=>{scan?.Cancel();prefs.Folders=[];prefs.Save();library.Clear();Render();}));
+  nav.Children.Add(B("Computer",()=>{ChangeSection("Home");folderFilter=Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);Render();}));nav.Children.Add(B("Downloads",()=>{ChangeSection("Home");folderFilter=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"Downloads");Render();}));nav.Children.Add(B("Choose scan folders",ChooseFolders));nav.Children.Add(B("Rescan",()=>_=Scan()));nav.Children.Add(B("Disable auto-scan",()=>{scan?.Cancel();warmup?.Cancel();prefs.Folders=[];prefs.Save();library.Clear();fileFacts.Clear();Render();}));
 
   count.Margin=new Thickness(10,4,10,6);count.TextTrimming=TextTrimming.CharacterEllipsis;DockPanel.SetDock(count,Dock.Bottom);side.Children.Add(count);side.Children.Add(new ScrollViewer{Content=nav,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled});
   entries.Background=Brushes.Transparent;entries.Foreground=ink;entries.BorderThickness=new Thickness(0);entries.SelectionMode=SelectionMode.Extended;entries.SelectionChanged+=(_,_)=>{if(!renderingSelection){foreach(var e in entries.Items.OfType<ListBoxItem>()){if(e.Tag is Entry item){if(e.IsSelected)chosenIds.Add(item.Location);else chosenIds.Remove(item.Location);}}UpdateSelection();}};entries.HorizontalContentAlignment=HorizontalAlignment.Stretch;
@@ -117,7 +117,7 @@ sealed class MainWindow:Window {
   Drop+=(_,e)=>{if(e.Data.GetData(System.Windows.DataFormats.FileDrop) is string[] paths)_=AddFiles(paths);};DragOver+=(_,e)=>{e.Effects=DragDropEffects.Copy;e.Handled=true;};
   TaskbarItemInfo=new TaskbarItemInfo();ConfigureQuickControls();
   PreviewKeyDown+=RouteKey;
-  Loaded+=(_,_)=>{if(Environment.GetEnvironmentVariable("CI")!="true"){if(prefs.Folders==null){prefs.Folders=DefaultFolders();prefs.Save();}_=Scan();if(args.Length>0)_=AddFiles(args.Where(File.Exists).ToArray());else RestoreSession();if(!prefs.DefaultPromptShown&&!IsTemporaryPreview()){prefs.DefaultPromptShown=true;prefs.Save();AskDefault();}}else if(Environment.GetEnvironmentVariable("MEDIA_SMOKE_FILE") is string fixture){
+  Loaded+=(_,_)=>{if(Environment.GetEnvironmentVariable("CI")!="true"){if(prefs.Folders==null){prefs.Folders=DefaultFolders();prefs.Save();}_=RestoreLibraryIndex();if(args.Length>0)_=AddFiles(args.Where(File.Exists).ToArray());else RestoreSession();if(!prefs.DefaultPromptShown&&!IsTemporaryPreview()){prefs.DefaultPromptShown=true;prefs.Save();AskDefault();}}else if(Environment.GetEnvironmentVariable("MEDIA_SMOKE_FILE") is string fixture){
    if(Environment.GetEnvironmentVariable("OMP_LAYOUT_REPORT") is string layoutPath){
     Width=MinWidth;Height=MinHeight;
     if(Environment.GetEnvironmentVariable("OMP_LIBRARY_FIXTURE") is string folder){library.AddRange(Library.Scan(new[]{folder}));Render();}
@@ -133,7 +133,7 @@ sealed class MainWindow:Window {
     }catch(Exception ex){Console.Error.WriteLine(ex);} _=AddFiles(new[]{fixture});}));
    }else _=AddFiles(new[]{fixture});
   }};
-  Closed+=(_,_)=>{videoIdleTimer.Stop();CancelLyricScroll();CancelTrackTransition();CancelSeekFade();SaveProgress();closing=true;ticker.Stop();scanTicker.Stop();enrichment?.Cancel();subtitles?.Cancel();scan?.Cancel();player.Stop();video.MediaPlayer=null;media?.Dispose();player.Dispose();engine.Dispose();foreach(var path in temps)try{File.Delete(path);}catch{}};
+  Closed+=(_,_)=>{videoIdleTimer.Stop();CancelLyricScroll();CancelTrackTransition();CancelSeekFade();SaveProgress();closing=true;warmup?.Cancel();ticker.Stop();scanTicker.Stop();enrichment?.Cancel();subtitles?.Cancel();scan?.Cancel();player.Stop();video.MediaPlayer=null;media?.Dispose();player.Dispose();engine.Dispose();foreach(var path in temps)try{File.Delete(path);}catch{}};
  }
  void RouteKey(object sender,System.Windows.Input.KeyEventArgs e){
   if(lyricList.IsKeyboardFocusWithin && e.Key==System.Windows.Input.Key.Enter){if(!e.IsRepeat&&lyricList.SelectedItem is ListBoxItem{Tag:int index})SeekLyric(index);e.Handled=true;return;}
@@ -271,7 +271,10 @@ sealed class MainWindow:Window {
  void Mode(string mode){if(mode!="video"&&videoFocus)ToggleVideoFullscreen();currentMode=mode;video.Visibility=mode=="video"?Visibility.Visible:Visibility.Collapsed;videoSubtitleActions.Visibility=mode=="video"&&!videoFocus?Visibility.Visible:Visibility.Collapsed;musicFaces.Visibility=mode=="music"?Visibility.Visible:Visibility.Collapsed;UpdateLyricsVisibility();ResizeBrowser(false);}
  static List<string> DefaultFolders(){var p=new[]{Environment.GetFolderPath(Environment.SpecialFolder.MyVideos),Environment.GetFolderPath(Environment.SpecialFolder.MyMusic),Environment.GetFolderPath(Environment.SpecialFolder.MyPictures),Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"Downloads")};return p.Where(Directory.Exists).Distinct().ToList();}
  bool metadataScanning;readonly Dictionary<string,DateTime> metadataAttempts=new();
- async Task Scan(){fileFacts.Clear();scan?.Cancel();scan=new();var token=scan.Token;var dirs=prefs.Folders?.ToArray()??[];var excluded=prefs.HiddenFolders.ToArray();status.Text=I18n.T("Scanning library…");var found=await Task.Run(()=>Library.Scan(dirs,excluded));if(token.IsCancellationRequested||closing)return;var changed=!library.SequenceEqual(found);if(changed){library.Clear();library.AddRange(found);}scan?.Cancel();if(changed)Render();status.Text=I18n.T("Library: {0} items",found.Count);_=EnrichLibrary();}
+ CancellationTokenSource? warmup;
+ async Task RestoreLibraryIndex(){var roots=prefs.Folders?.ToArray()??[];var excluded=prefs.HiddenFolders.ToArray();var snap=await Task.Run(()=>LibraryDiskIndex.Load(roots,excluded));if(closing||!roots.SequenceEqual(prefs.Folders??[])||!excluded.SequenceEqual(prefs.HiddenFolders))return;if(snap!=null&&library.Count==0){foreach(var pair in snap.Facts)fileFacts[pair.Key]=(pair.Value.Size,pair.Value.Modified.ToLocalTime());library.AddRange(snap.Entries);Render();WarmLibrary();}await Scan();}
+ async void WarmLibrary(){warmup?.Cancel();warmup=new();var token=warmup.Token;try{foreach(var e in library.Where(x=>x.Kind is "Music" or "Videos" or "Photos").ToArray()){if(closing||token.IsCancellationRequested)return;await MediaThumbnail.Get(e);await Task.Delay(20,token);}}catch(OperationCanceledException){}catch{}}
+ async Task Scan(){scan?.Cancel();scan=new();var token=scan.Token;var dirs=prefs.Folders?.ToArray()??[];var excluded=prefs.HiddenFolders.ToArray();status.Text=I18n.T("Scanning library…");var snapshot=await Task.Run(()=>{var entries=Library.Scan(dirs,excluded);return new LibraryDiskIndex.Snapshot(dirs.OrderBy(x=>x).ToArray(),excluded.OrderBy(x=>x).ToArray(),entries,entries.ToDictionary(e=>e.Location,LibraryDiskIndex.ReadFact));});if(token.IsCancellationRequested||closing)return;var found=snapshot.Entries;var changed=!library.SequenceEqual(found)||fileFacts.Count!=snapshot.Facts.Count||snapshot.Facts.Any(p=>!fileFacts.TryGetValue(p.Key,out var old)||old.size!=p.Value.Size||old.date!=p.Value.Modified.ToLocalTime());if(changed){foreach(var pair in fileFacts)if(!snapshot.Facts.TryGetValue(pair.Key,out var fact)||pair.Value.size!=fact.Size||pair.Value.date!=fact.Modified.ToLocalTime())MediaThumbnail.Invalidate(pair.Key);fileFacts.Clear();foreach(var pair in snapshot.Facts)fileFacts[pair.Key]=(pair.Value.Size,pair.Value.Modified.ToLocalTime());library.Clear();library.AddRange(found);Render();}scan?.Cancel();WarmLibrary();if(changed)_=Task.Run(()=>{LibraryDiskIndex.Save(snapshot);MediaThumbnail.Prune();});status.Text=I18n.T("Library: {0} items",found.Count);_=EnrichLibrary();}
  async Task EnrichLibrary(){
   if(metadataScanning||!prefs.Online||closing||Environment.GetEnvironmentVariable("CI")=="true")return;
   metadataScanning=true;
@@ -552,9 +555,30 @@ sealed class MainWindow:Window {
 }
 
 
+static class LibraryDiskIndex {
+ public record Fact(long Size,DateTime Modified);
+ public record Snapshot(string[] Roots,string[] Excluded,List<Entry> Entries,Dictionary<string,Fact> Facts);
+ static string FileName=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"OpenMediaPlayer","library-index-v1.json");
+ public static Fact ReadFact(Entry e){try{var info=new FileInfo(e.Uri.LocalPath);return new(info.Length,info.LastWriteTimeUtc);}catch{return new(0,DateTime.MinValue);}}
+ public static Snapshot? Load(string[] roots,string[] excluded){try{var p=FileName;if(new FileInfo(p).Length>32*1024*1024)return null;var s=JsonSerializer.Deserialize<Snapshot>(File.ReadAllText(p));return s!=null&&s.Roots.SequenceEqual(roots.OrderBy(x=>x))&&s.Excluded.SequenceEqual(excluded.OrderBy(x=>x))&&s.Entries.Count<=30000?s:null;}catch{return null;}}
+ public static void Save(Snapshot s){try{var p=FileName;Directory.CreateDirectory(Path.GetDirectoryName(p)!);var tmp=p+"."+Guid.NewGuid().ToString("N");try{File.WriteAllText(tmp,JsonSerializer.Serialize(s));File.Move(tmp,p,true);}finally{if(File.Exists(tmp))File.Delete(tmp);}}catch{}}
+}
 static class MediaThumbnail {
- static readonly SemaphoreSlim gate=new(3);
+ static readonly SemaphoreSlim gate=new(2);
  static readonly System.Collections.Concurrent.ConcurrentDictionary<string,(BitmapSource? image,double duration)> cache=new();
+ static readonly System.Collections.Concurrent.ConcurrentQueue<string> order=new();
+ record DiskRecord(LibraryDiskIndex.Fact Facts,double Duration,byte[]? Jpeg,DateTime Created);
+ static string DiskDir=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"OpenMediaPlayer","Thumbnails-v1");
+ static string DiskFile(Entry item)=>Path.Combine(DiskDir,Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(item.Location)))+".json");
+ public static void Invalidate(string id)=>cache.TryRemove(id,out _);
+ public static void Prune(){try{if(!Directory.Exists(DiskDir))return;long bytes=0;foreach(var f in new DirectoryInfo(DiskDir).EnumerateFiles("*.json").OrderByDescending(f=>f.LastWriteTimeUtc)){bytes+=f.Length;if(bytes>512L*1024*1024||f.LastWriteTimeUtc<DateTime.UtcNow.AddDays(-45))try{f.Delete();}catch{}}}catch{}}
+ static (BitmapSource? image,double duration) ReadCached(Entry item){
+  var fact=LibraryDiskIndex.ReadFact(item);var path=DiskFile(item);
+  try{if(File.Exists(path)&&new FileInfo(path).Length<2*1024*1024){var r=JsonSerializer.Deserialize<DiskRecord>(File.ReadAllText(path));if(r!=null&&r.Facts==fact&&r.Created>DateTime.UtcNow.AddDays(r.Jpeg==null?-1:-30)){BitmapSource? art=null;if(r.Jpeg!=null){using var stream=new MemoryStream(r.Jpeg);var image=new BitmapImage();image.BeginInit();image.StreamSource=stream;image.CacheOption=BitmapCacheOption.OnLoad;image.EndInit();image.Freeze();art=image;}if(item.Kind=="Music"&&art==null)art=SongArtwork.Load(item.Location);return(art,r.Duration);}}}catch{}
+  var result=Read(item);if(result.image==null&&item.Kind=="Music")result.image=SongArtwork.Load(item.Location);
+  try{byte[]? bytes=null;if(result.image!=null){var enc=new JpegBitmapEncoder{QualityLevel=72};enc.Frames.Add(BitmapFrame.Create(result.image));using var stream=new MemoryStream();enc.Save(stream);bytes=stream.ToArray();}if(bytes==null||bytes.Length<1024*1024){Directory.CreateDirectory(DiskDir);var tmp=path+"."+Guid.NewGuid().ToString("N");try{File.WriteAllText(tmp,JsonSerializer.Serialize(new DiskRecord(fact,result.duration,bytes,DateTime.UtcNow)));File.Move(tmp,path,true);}finally{if(File.Exists(tmp))File.Delete(tmp);}}}catch{}
+  return result;
+ }
  public static BitmapSource? Cached(Entry item)=>cache.TryGetValue(item.Location,out var found)?found.image:null;
  [StructLayout(LayoutKind.Sequential)] struct NativeSize{public int cx,cy;}
  [ComImport,Guid("bcc18b79-ba16-442f-80c4-8a59c30c463b"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -565,7 +589,7 @@ static class MediaThumbnail {
   if(!item.Uri.IsFile)return(null,0);if(cache.TryGetValue(item.Location,out var found))return found;
   await gate.WaitAsync();try{
    if(cache.TryGetValue(item.Location,out found))return found;
-   found=await Task.Run(()=>Read(item));if(cache.Count>=300)cache.Clear();cache[item.Location]=found;return found;
+   found=await Task.Run(()=>ReadCached(item));cache[item.Location]=found;order.Enqueue(item.Location);while(cache.Count>600&&order.TryDequeue(out var old))cache.TryRemove(old,out _);return found;
   }finally{gate.Release();}
  }
  static (BitmapSource? image,double duration) Read(Entry item){

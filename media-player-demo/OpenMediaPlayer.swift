@@ -208,6 +208,56 @@ private enum OMPLocalThumb {
         return nil
     }
 }
+private struct OMPCachedFile:Codable,Equatable {
+    let size:Int64
+    let modified:Date
+    static func read(_ item:MediaEntry)->Self{
+        let v=try? item.url.resourceValues(forKeys:[.fileSizeKey,.contentModificationDateKey])
+        return Self(size:Int64(v?.fileSize ?? 0),modified:v?.contentModificationDate ?? .distantPast)
+    }
+}
+private struct OMPLibrarySnapshot:Codable,Equatable {
+    let roots:[String]
+    let excluded:[String]
+    let entries:[MediaEntry]
+    let facts:[String:OMPCachedFile]
+    static var file:URL{FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("OpenMediaPlayer/LibraryIndex-v1.json")}
+    static func read(roots:[String],excluded:Set<String>)->Self?{
+        guard let data=try? Data(contentsOf:file),data.count<32*1024*1024,
+              let value=try? JSONDecoder().decode(Self.self,from:data),
+              value.roots==roots.sorted(),value.excluded==excluded.sorted(),value.entries.count<=30000 else{return nil}
+        return value
+    }
+    func save(){guard let data=try? JSONEncoder().encode(self) else{return};try? FileManager.default.createDirectory(at:Self.file.deletingLastPathComponent(),withIntermediateDirectories:true);try? data.write(to:Self.file,options:.atomic)}
+}
+private enum OMPThumbnailDisk {
+    struct Record:Codable{
+        let facts:OMPCachedFile
+        let duration:Double
+        let jpeg:Data?
+        let created:Date
+    }
+    static var directory:URL{FileManager.default.urls(for:.cachesDirectory,in:.userDomainMask)[0].appendingPathComponent("OpenMediaPlayer/Thumbnails-v1",isDirectory:true)}
+    static func file(_ id:String)->URL{directory.appendingPathComponent(SHA256.hash(data:Data(id.utf8)).map{String(format:"%02x",$0)}.joined()+".json")}
+    static func read(_ id:String,facts:OMPCachedFile)->Record?{
+        guard let data=try? Data(contentsOf:file(id)),data.count<2*1024*1024,
+              let record=try? JSONDecoder().decode(Record.self,from:data),record.facts==facts,
+              Date().timeIntervalSince(record.created)<(record.jpeg==nil ? 86400:30*86400) else{return nil}
+        return record
+    }
+    static func save(_ id:String,record:Record){
+        guard let data=try? JSONEncoder().encode(record),data.count<2*1024*1024 else{return}
+        try? FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
+        try? data.write(to:file(id),options:.atomic)
+    }
+    static func prune(){
+        let keys:Set<URLResourceKey>=[.fileSizeKey,.contentModificationDateKey]
+        let rows=(try? FileManager.default.contentsOfDirectory(at:directory,includingPropertiesForKeys:Array(keys),options:[.skipsHiddenFiles])) ?? []
+        let sorted=rows.compactMap{u -> (URL,Int,Date)? in guard let v=try? u.resourceValues(forKeys:keys) else{return nil};return(u,v.fileSize ?? 0,v.contentModificationDate ?? .distantPast)}.sorted{$0.2>$1.2}
+        var bytes=0
+        for (url,size,date) in sorted{bytes+=size;if bytes>512*1024*1024 || Date().timeIntervalSince(date)>45*86400{try? FileManager.default.removeItem(at:url)}}
+    }
+}
 private struct OMPMediaThumbnail:View {
     let item:MediaEntry
     let accent:Color
@@ -216,7 +266,7 @@ private struct OMPMediaThumbnail:View {
     @OMPState private var image:NSImage?
     @OMPState private var duration:Double?
     private static let cache:NSCache<NSString,NSImage>={
-        let c=NSCache<NSString,NSImage>();c.countLimit=600;c.totalCostLimit=64*1024*1024;return c
+        let c=NSCache<NSString,NSImage>();c.countLimit=1200;c.totalCostLimit=128*1024*1024;return c
     }()
     @MainActor private static var activeLoads=0
     @MainActor private static var completedDurations:[String:Double]=[:]
@@ -244,59 +294,65 @@ private struct OMPMediaThumbnail:View {
             }.frame(width:geo.size.width,height:geo.size.height).clipped()
                 .transaction{tx in tx.animation=nil;tx.disablesAnimations=true}
         }.task(id:item.id+"|"+String(revision)){
-            guard item.url.isFileURL else{return}
-            let id=item.id
-            // Immediate cache-only display during a gesture. No decode, file
-            // enumeration, Quick Look or metadata reads until scrolling settles.
-            if let cached=Self.cached(id){image=cached}
-            if let value=Self.completedDurations[id]{duration=value}
-            if image != nil,Self.completedDurations[id] != nil{return}
-            if image==nil,let miss=Self.localMisses[id],ProcessInfo.processInfo.systemUptime-miss<300{return}
-            guard await OMPScrollActivity.idle() else{return}
-            while Self.activeLoads>=2 && !Task.isCancelled{
-                try? await Task.sleep(nanoseconds:60_000_000)
-            }
-            guard await OMPScrollActivity.idle(),!Task.isCancelled else{return}
-            Self.activeLoads+=1;defer{Self.activeLoads-=1}
-            var found=Self.cached(id)
-            var length=Self.completedDurations[id]
-            if item.kind == .music {
-                let url=item.url,cachedURL=OMPSongArt.file(id)
-                if found==nil {
-                    let cg=await Task.detached(priority:.utility){OMPLocalThumb.musicFile(url,cachedURL)}.value
-                    if let cg{found=NSImage(cgImage:cg,size:.zero)}
-                }
-                guard await OMPScrollActivity.idle() else{return}
-                let asset=AVURLAsset(url:url)
-                if found==nil {
-                    let tags=(try? await asset.load(.commonMetadata)) ?? []
-                    for tag in tags where tag.commonKey == .commonKeyArtwork {
-                        guard !Task.isCancelled else{return}
-                        if let data=try? await tag.load(.dataValue),let cg=await Task.detached(priority:.utility,operation:{OMPLocalThumb.fromData(data)}).value{
-                            found=NSImage(cgImage:cg,size:.zero);break
-                        }
-                    }
-                }
-                if length==nil{length=(try? await asset.load(.duration))?.seconds}
-            }else{
-                if found==nil {
-                    let request=QLThumbnailGenerator.Request(fileAt:item.url,size:CGSize(width:320,height:180),scale:1,representationTypes:[.thumbnail,.lowQualityThumbnail])
-                    if let result=try? await QLThumbnailGenerator.shared.generateBestRepresentation(for:request),!Task.isCancelled{found=result.nsImage}
-                }
-                if item.kind == .video,length==nil{length=(try? await AVURLAsset(url:item.url).load(.duration))?.seconds}
-            }
-            guard await OMPScrollActivity.idle(),!Task.isCancelled else{return}
-            // Prefer a newer exact cover already received from the library worker.
-            if let latest=Self.cached(id){found=latest}
-            if Self.completedDurations.count>4000{Self.completedDurations.removeAll()}
-            if Self.localMisses.count>4000{Self.localMisses.removeAll()}
-            let safeLength=(length?.isFinite == true) ? (length ?? 0):0
-            Self.completedDurations[id]=safeLength;duration=safeLength
-            if let found{Self.remember(found,id:id);image=found;Self.localMisses.removeValue(forKey:id)}
-            else{Self.localMisses[id]=ProcessInfo.processInfo.systemUptime}
+            let result=await Self.prepare(item)
+            guard !Task.isCancelled else{return}
+            image=result.0;duration=result.1
         }
     }
+    @MainActor static func invalidate(_ id:String){
+        cache.removeObject(forKey:id as NSString);completedDurations.removeValue(forKey:id);localMisses.removeValue(forKey:id)
+    }
+    @MainActor static func prepare(_ item:MediaEntry,knownFacts:OMPCachedFile?=nil) async -> (NSImage?,Double?) {
+        guard item.url.isFileURL else{return(nil,nil)}
+        let id=item.id
+        if let image=cached(id),let duration=completedDurations[id]{return(image,duration)}
+        if let duration=completedDurations[id],let miss=localMisses[id],ProcessInfo.processInfo.systemUptime-miss<86400{return(nil,duration)}
+        guard await OMPScrollActivity.idle() else{return(nil,nil)}
+        while activeLoads>=2 && !Task.isCancelled{try? await Task.sleep(nanoseconds:60_000_000)}
+        guard await OMPScrollActivity.idle(),!Task.isCancelled else{return(nil,nil)}
+        if let image=cached(id),let duration=completedDurations[id]{return(image,duration)}
+        activeLoads+=1;defer{activeLoads-=1}
+        let facts=await Task.detached(priority:.utility){knownFacts ?? OMPCachedFile.read(item)}.value
+        let disk=await Task.detached(priority:.utility){OMPThumbnailDisk.read(id,facts:facts)}.value
+        var found=cached(id)
+        var length=completedDurations[id]
+        if let disk{
+            length=disk.duration
+            if found==nil,let bytes=disk.jpeg,let cg=await Task.detached(priority:.utility,operation:{OMPLocalThumb.fromData(bytes)}).value{found=NSImage(cgImage:cg,size:.zero)}
+        }else if item.kind == .music {
+            let url=item.url,cachedURL=OMPSongArt.file(id)
+            if found==nil,let cg=await Task.detached(priority:.utility,operation:{OMPLocalThumb.musicFile(url,cachedURL)}).value{found=NSImage(cgImage:cg,size:.zero)}
+            let asset=AVURLAsset(url:url)
+            if found==nil{
+                let tags=(try? await asset.load(.commonMetadata)) ?? []
+                for tag in tags where tag.commonKey == .commonKeyArtwork{
+                    if let data=try? await tag.load(.dataValue),let cg=await Task.detached(priority:.utility,operation:{OMPLocalThumb.fromData(data)}).value{found=NSImage(cgImage:cg,size:.zero);break}
+                }
+            }
+            if length==nil{length=(try? await asset.load(.duration))?.seconds}
+        }else{
+            if found==nil{
+                let request=QLThumbnailGenerator.Request(fileAt:item.url,size:CGSize(width:320,height:180),scale:1,representationTypes:[.thumbnail,.lowQualityThumbnail])
+                if let result=try? await QLThumbnailGenerator.shared.generateBestRepresentation(for:request){found=result.nsImage}
+            }
+            if item.kind == .video,length==nil{length=(try? await AVURLAsset(url:item.url).load(.duration))?.seconds}
+        }
+        guard !Task.isCancelled,await OMPScrollActivity.idle() else{return(nil,nil)}
+        if let latest=cached(id){found=latest}
+        let safeLength=(length?.isFinite == true) ? (length ?? 0):0
+        if completedDurations.count>=30000{completedDurations.removeAll();localMisses.removeAll()}
+        completedDurations[id]=safeLength
+        if let found{remember(found,id:id);localMisses.removeValue(forKey:id)}
+        else{localMisses[id]=ProcessInfo.processInfo.systemUptime}
+        if disk==nil{
+            let bytes=found.flatMap{$0.tiffRepresentation}.flatMap{NSBitmapImageRep(data:$0)}?.representation(using:.jpeg,properties:[.compressionFactor:0.72])
+            let record=OMPThumbnailDisk.Record(facts:facts,duration:safeLength,jpeg:bytes,created:Date())
+            _=await Task.detached(priority:.utility){OMPThumbnailDisk.save(id,record:record)}.value
+        }
+        return(found,safeLength)
+    }
 }
+
 
 private struct OMPFolderRow:View{
     @ObservedObject var state:PlayerState
@@ -361,6 +417,8 @@ final class PlayerState: ObservableObject {
         ? VLCMediaPlayer(options: ["--codec=avcodec", "--avcodec-hw=none"])
         : VLCMediaPlayer()
     private(set) var libraryRevision:UInt64=0
+    private(set) var indexedFacts:[String:OMPCachedFile]=[:]
+    private var warmupTask:Task<Void,Never>?
     @Published var items: [MediaEntry] = [] {didSet{libraryRevision &+= 1}}
     @Published var history: [MediaEntry] = [] {didSet{libraryRevision &+= 1}}
     @Published var library: [MediaEntry] = [] {didSet{libraryRevision &+= 1}}
@@ -570,7 +628,15 @@ final class PlayerState: ObservableObject {
                 folderPaths = Self.defaultMediaFolders()
                 UserDefaults.standard.set(folderPaths,forKey:"media.scanFolders")
             }
-            if !folderPaths.isEmpty { rescan() }
+            if !folderPaths.isEmpty {
+                let roots=folderPaths,excluded=hiddenFolders
+                Task { @MainActor [weak self] in
+                    let cached=await Task.detached(priority:.utility){OMPLibrarySnapshot.read(roots:roots,excluded:excluded)}.value
+                    guard let self,self.folderPaths==roots,self.hiddenFolders==excluded else{return}
+                    if let cached,self.library.isEmpty{self.indexedFacts=cached.facts;self.library=cached.entries;self.warmThumbnails()}
+                    self.rescan()
+                }
+            }
         }
         history=savedHistory
         scanTimer = Timer.scheduledTimer(withTimeInterval:60,repeats:true) { [weak self] _ in
@@ -580,7 +646,7 @@ final class PlayerState: ObservableObject {
         timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in self?.refresh() }
         if ProcessInfo.processInfo.environment["CI"] != "true" {systemControls.bind(self);syncSystemControls()}
     }
-    deinit { libraryMetadataTask?.cancel();trackTimer?.invalidate();seekFadeTimer?.invalidate();timer?.invalidate();scanTimer?.invalidate(); enrichmentTask?.cancel(); subtitleTask?.cancel(); player.stop(); frameOutput.detach(player); tempSubtitles.forEach{try? FileManager.default.removeItem(at:$0)} }
+    deinit { warmupTask?.cancel();libraryMetadataTask?.cancel();trackTimer?.invalidate();seekFadeTimer?.invalidate();timer?.invalidate();scanTimer?.invalidate(); enrichmentTask?.cancel(); subtitleTask?.cancel(); player.stop(); frameOutput.detach(player); tempSubtitles.forEach{try? FileManager.default.removeItem(at:$0)} }
     private func refresh() {
         defer { syncSystemControls() }
         guard current != nil, photo == nil else { return }
@@ -714,17 +780,38 @@ final class PlayerState: ObservableObject {
         let excluded=hiddenFolders
         DispatchQueue.global(qos:.utility).async { [weak self] in
             let found=LibraryTools.scan(roots,excluding:excluded)
+            let facts=Dictionary(uniqueKeysWithValues:found.map{($0.id,OMPCachedFile.read($0))})
+            let snapshot=OMPLibrarySnapshot(roots:roots.map(\.path).sorted(),excluded:excluded.sorted(),entries:found,facts:facts)
             DispatchQueue.main.async {
                 guard let self, self.scanGeneration==generation else{return}
                 Task { @MainActor [weak self] in
                     guard await OMPScrollActivity.idle(),let self,self.scanGeneration==generation else{return}
-                    if self.library != found{self.library=found};self.scanning=false
+                    let changed=self.library != found || self.indexedFacts != facts
+                    if changed{
+                        for (id,old) in self.indexedFacts where facts[id] != old{OMPMediaThumbnail.invalidate(id)}
+                        self.indexedFacts=facts;self.library=found
+                    }
+                    self.scanning=false
+                    self.warmThumbnails()
                     self.status="Library: \(found.count) items";self.scheduleLibraryMetadata()
+                    if changed{_ = await Task.detached(priority:.utility){snapshot.save();OMPThumbnailDisk.prune()}.value}
                 }
             }
         }
     }
+    @MainActor private func warmThumbnails(){
+        warmupTask?.cancel()
+        let entries=library,facts=indexedFacts
+        warmupTask=Task { @MainActor in
+            for item in entries where item.kind == .music || item.kind == .video || item.kind == .photos {
+                guard !Task.isCancelled else{return}
+                _=await OMPMediaThumbnail.prepare(item,knownFacts:facts[item.id])
+                try? await Task.sleep(nanoseconds:15_000_000)
+            }
+        }
+    }
     func clearFolders() {
+        warmupTask?.cancel();indexedFacts=[:]
         libraryMetadataTask?.cancel()
         scanGeneration=UUID(); scanning=false; folderPaths=[]; library=[]
         UserDefaults.standard.set([String](),forKey:"media.scanFolders")
@@ -1676,12 +1763,14 @@ struct PlayerView: View {
     }
     private func mediaFileSize(_ item:MediaEntry)->Int64 {
         guard item.url.isFileURL else{return 0}
+        if let indexed=state.indexedFacts[item.id]{return indexed.size}
         if let cached=fileFacts.sizes[item.id]{return cached}
         let size=Int64((try? item.url.resourceValues(forKeys:[.fileSizeKey]).fileSize) ?? 0)
         fileFacts.sizes[item.id]=size;return size
     }
     private func mediaFileDate(_ item:MediaEntry)->Date {
         guard item.url.isFileURL else{return .distantPast}
+        if let indexed=state.indexedFacts[item.id]{return indexed.modified}
         if let cached=fileFacts.dates[item.id]{return cached}
         let date=(try? item.url.resourceValues(forKeys:[.contentModificationDateKey]).contentModificationDate) ?? .distantPast
         fileFacts.dates[item.id]=date;return date

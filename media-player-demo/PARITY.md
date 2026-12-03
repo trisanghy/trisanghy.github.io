@@ -29,3 +29,5 @@ Do not count implementation as verified parity. Each change must update both pla
 | Animation performance pass | cached library filtering, fewer playback publications, three concurrent thumbnail jobs, opacity transition instead of 3D flip, CI-only layout probes | lightweight opacity transitions, delayed thumbnail work, avoid redundant VLC volume changes | native frame-rate and interaction verification pending |
 
 | Video fullscreen overlay | full video canvas with floating transport, seek, volume, sizing, subtitles and exit; idle hide 2.5s, fade 180ms | native VideoView.Content overlay, same idle hide and controls | based on Rust Lab renderer/index.html and player-ux.css/js at 87b8399; native validation pending |
+
+| Persistent library index | atomic local JSON index keyed by scan roots and hidden folders, file size/date facts, hashed per-file thumbnail records and idle sequential prewarming | same local indexed snapshot and disk thumbnail cache, bounded incremental RAM eviction | invalidation by file size/modification date; 512 MiB thumbnail disk budget and expiration; no cloud DB; native validation pending |
