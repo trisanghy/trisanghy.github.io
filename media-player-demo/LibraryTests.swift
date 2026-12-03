@@ -49,6 +49,10 @@ import Foundation
     precondition(LibraryTools.portraitPhoto(width:1600,height:900,orientation:6))
     precondition(!LibraryTools.portraitPhoto(width:900,height:1600,orientation:6))
     precondition(!LibraryTools.portraitPhoto(width:900,height:900))
+    let portraitFlags=[true,false,false,true,true]
+    precondition(LibraryTools.nextPortraitIndex(after:0,count:portraitFlags.count,isPortrait:{portraitFlags[$0]})==3)
+    precondition(LibraryTools.nextPortraitIndex(after:0,count:portraitFlags.count,maximumLookahead:2,isPortrait:{portraitFlags[$0]})==nil)
+    precondition(LibraryTools.nextPortraitIndex(after:4,count:portraitFlags.count,isPortrait:{portraitFlags[$0]})==nil)
     precondition(LibraryTools.slideshowFrameSpan(pairEnabled:true,firstPortrait:true,nextPortrait:true)==2)
     precondition(LibraryTools.slideshowFrameSpan(pairEnabled:true,firstPortrait:true,nextPortrait:false)==1)
     precondition(LibraryTools.slideshowFrameSpan(pairEnabled:false,firstPortrait:true,nextPortrait:true)==1)

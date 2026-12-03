@@ -408,6 +408,57 @@ private extension View {
         if ProcessInfo.processInfo.environment["OMP_LAYOUT_REPORT"] != nil{background(GeometryReader{geo in Color.clear.preference(key:OMPLayoutBounds.self,value:[name:geo.frame(in:.named("ompViewport"))])})}else{self}
     }
 }
+private final class OMPPhotoWindowAnchor:NSView{
+    var report:((NSWindow)->Void)?
+    override func viewDidMoveToWindow(){
+        super.viewDidMoveToWindow()
+        if let window{DispatchQueue.main.async{[weak self,weak window] in if let window{self?.report?(window)}}}
+    }
+}
+private struct OMPPhotoWindowReader:NSViewRepresentable{
+    var report:(NSWindow)->Void
+    func makeNSView(context:Context)->OMPPhotoWindowAnchor{
+        let view=OMPPhotoWindowAnchor(frame:.zero);view.report=report;return view
+    }
+    func updateNSView(_ view:OMPPhotoWindowAnchor,context:Context){view.report=report}
+}
+private final class OMPPhotoWindowSnapshot{
+    weak var window:NSWindow?
+    let frame:NSRect
+    let style:NSWindow.StyleMask
+    let level:NSWindow.Level
+    let behavior:NSWindow.CollectionBehavior
+    let titleVisibility:NSWindow.TitleVisibility
+    let titlebarTransparent:Bool
+    let movable:Bool
+    let buttonsHidden:[Bool]
+    let presentation:NSApplication.PresentationOptions
+    init(_ window:NSWindow){
+        self.window=window;frame=window.frame;style=window.styleMask;level=window.level;behavior=window.collectionBehavior
+        titleVisibility=window.titleVisibility;titlebarTransparent=window.titlebarAppearsTransparent;movable=window.isMovable
+        buttonsHidden=[NSWindow.ButtonType.closeButton,.miniaturizeButton,.zoomButton].map{window.standardWindowButton($0)?.isHidden ?? false}
+        presentation=NSApp.presentationOptions
+    }
+    func fillScreen(){
+        guard let window,let screen=window.screen ?? NSScreen.main else{return}
+        window.styleMask.insert(.fullSizeContentView)
+        window.titleVisibility = .hidden;window.titlebarAppearsTransparent=true
+        window.isMovable=false
+        for type in [NSWindow.ButtonType.closeButton,.miniaturizeButton,.zoomButton]{window.standardWindowButton(type)?.isHidden=true}
+        NSApp.presentationOptions=[.autoHideDock,.autoHideMenuBar]
+        window.level=NSWindow.Level(rawValue:NSWindow.Level.mainMenu.rawValue+1)
+        window.setFrame(screen.frame,display:true,animate:false)
+        window.makeKeyAndOrderFront(nil)
+    }
+    func restore(){
+        NSApp.presentationOptions=presentation
+        guard let window else{return}
+        window.level=level;window.collectionBehavior=behavior;window.styleMask=style
+        window.titleVisibility=titleVisibility;window.titlebarAppearsTransparent=titlebarTransparent;window.isMovable=movable
+        for (index,type) in [NSWindow.ButtonType.closeButton,.miniaturizeButton,.zoomButton].enumerated(){window.standardWindowButton(type)?.isHidden=buttonsHidden[index]}
+        window.setFrame(frame,display:true,animate:false)
+    }
+}
 private struct OMPLayoutTestWindow: NSViewRepresentable {
     final class ResizeView:NSView {
         private var resized=false
@@ -626,6 +677,7 @@ final class PlayerState: ObservableObject {
     @Published private(set) var slideshowCurrentEffect="fade"
     private var slideshowEffectPreference="fade"
     private var slideshowPairPortraits=false
+    private var slideshowPortraitCache:[String:Bool]=[:]
     private var slideshowFrameStarts:[Int]=[]
     private var slideshowFrameSpan=1
     private var slideshowTimer:Timer?
@@ -653,20 +705,38 @@ final class PlayerState: ObservableObject {
         slideshowRunning=true;prepareSlideshowFrame();armSlideshow()
     }
     private func isPortrait(_ entry:MediaEntry)->Bool{
-        guard let source=CGImageSourceCreateWithURL(entry.url as CFURL,nil),
-              let props=CGImageSourceCopyPropertiesAtIndex(source,0,nil) as? [String:Any],
-              let w=props[kCGImagePropertyPixelWidth as String] as? NSNumber,
-              let h=props[kCGImagePropertyPixelHeight as String] as? NSNumber else{return false}
-        let orientation=(props[kCGImagePropertyOrientation as String] as? NSNumber)?.intValue ?? 1
-        return LibraryTools.portraitPhoto(width:w.doubleValue,height:h.doubleValue,orientation:orientation)
+        if let cached=slideshowPortraitCache[entry.id]{return cached}
+        var portrait=false
+        if let source=CGImageSourceCreateWithURL(entry.url as CFURL,nil),
+           let props=CGImageSourceCopyPropertiesAtIndex(source,0,nil) as? [String:Any],
+           let w=props[kCGImagePropertyPixelWidth as String] as? NSNumber,
+           let h=props[kCGImagePropertyPixelHeight as String] as? NSNumber{
+            let orientation=(props[kCGImagePropertyOrientation as String] as? NSNumber)?.intValue ?? 1
+            portrait=LibraryTools.portraitPhoto(width:w.doubleValue,height:h.doubleValue,orientation:orientation)
+        }else if let image=NSImage(contentsOf:entry.url){
+            portrait=image.size.height>image.size.width
+        }
+        slideshowPortraitCache[entry.id]=portrait
+        return portrait
+    }
+    func setSlideshowPairing(_ enabled:Bool){
+        slideshowPairPortraits=enabled
+        if slideshowRunning{prepareSlideshowFrame()}
     }
     private func prepareSlideshowFrame(){
         slideshowCompanion=nil;slideshowFrameSpan=1
+        guard slideshowPairPortraits,slideshowRows.indices.contains(slideshowIndex),let photo else{return}
+        let a=slideshowRows[slideshowIndex]
+        guard isPortrait(a) || photo.size.height>photo.size.width else{return}
+        // Pull the next available portrait into this frame. Keep every intervening
+        // landscape in the queue; never consume the companion a second time.
         let next=slideshowIndex+1
-        guard slideshowPairPortraits,slideshowRows.indices.contains(slideshowIndex),slideshowRows.indices.contains(next),photo != nil else{return}
-        let a=slideshowRows[slideshowIndex],b=slideshowRows[next]
-        guard LibraryTools.slideshowFrameSpan(pairEnabled:true,firstPortrait:isPortrait(a),nextPortrait:isPortrait(b))==2,
-              let companion=NSImage(contentsOf:b.url) else{return}
+        guard let match=LibraryTools.nextPortraitIndex(after:slideshowIndex,count:slideshowRows.count,isPortrait:{isPortrait(slideshowRows[$0])}),
+              let companion=NSImage(contentsOf:slideshowRows[match].url) else{return}
+        if match != next{
+            let entry=slideshowRows.remove(at:match)
+            slideshowRows.insert(entry,at:next)
+        }
         slideshowCompanion=companion;slideshowFrameSpan=2
     }
     private func armSlideshow(){
@@ -677,7 +747,7 @@ final class PlayerState: ObservableObject {
     func stopSlideshow(){
         slideshowTimer?.invalidate();slideshowTimer=nil
         slideshowRunning=false;slideshowRows=[];slideshowCount=0;slideshowIndex=0
-        slideshowCompanion=nil;slideshowFrameSpan=1;slideshowFrameStarts=[]
+        slideshowCompanion=nil;slideshowFrameSpan=1;slideshowFrameStarts=[];slideshowPortraitCache=[:]
     }
     private func stepSlideshow(_ delta:Int){
         guard slideshowRunning,!slideshowRows.isEmpty,current?.kind == .photos else{stopSlideshow();return}
@@ -2228,17 +2298,20 @@ struct PlayerView: View {
             }.disabled(preferredSlideshowEffect=="none")
         }
     }
-    @AppStorage("media.slideshow.pairPortraits") private var slideshowPairPortraits=false
+    @AppStorage("media.slideshow.pairPortraits") private var slideshowPairPortraits=true
     @OMPState private var ownsSlideshowFullscreen=false
     @OMPState private var photoFullscreen=false
     @OMPState private var ownsPhotoWindowFullscreen=false
     @OMPState private var photoFullscreenWindow:NSWindow?
+    @OMPState private var playerHostWindow:NSWindow?
+    @OMPState private var photoWindowSnapshot:OMPPhotoWindowSnapshot?
+    @OMPState private var photoFullscreenRequest=UUID()
     @OMPState private var slideshowHostWindow:NSWindow?
     @OMPState private var startSlideshowAfterDismiss=false
     private var contentFullscreen:Bool{videoFullscreen || photoFullscreen}
     private func slideshowAction(){
         if state.slideshowRunning{state.stopSlideshow()}else{
-            slideshowHostWindow=NSApp.keyWindow?.sheetParent ?? NSApp.keyWindow ?? NSApp.mainWindow
+            slideshowHostWindow=playerHostWindow ?? NSApp.keyWindow?.sheetParent ?? NSApp.mainWindow ?? NSApp.keyWindow
             startSlideshowAfterDismiss=false;showSlideshow=true
         }
     }
@@ -2253,18 +2326,39 @@ struct PlayerView: View {
         if slideshowFullscreen && !photoFullscreen{ownsSlideshowFullscreen=true;enterPhotoFullscreen(host)}
     }
     private func enterPhotoFullscreen(_ preferredWindow:NSWindow?=nil){
-        guard state.current?.kind == .photos else{return}
-        expandedPlayer=true;photoFullscreen=true
-        let candidate=preferredWindow ?? NSApp.keyWindow ?? NSApp.mainWindow
+        guard state.current?.kind == .photos,!photoFullscreen else{return}
+        let candidate=playerHostWindow ?? preferredWindow ?? NSApp.mainWindow ?? NSApp.keyWindow
         guard let window=candidate?.sheetParent ?? candidate else{return}
+        expandedPlayer=true;photoFullscreen=true
         photoFullscreenWindow=window
         ownsPhotoWindowFullscreen = !window.styleMask.contains(.fullScreen)
-        if ownsPhotoWindowFullscreen{window.makeKeyAndOrderFront(nil);window.toggleFullScreen(nil)}
+        guard ownsPhotoWindowFullscreen else{return}
+        let request=UUID();photoFullscreenRequest=request
+        let snapshot=OMPPhotoWindowSnapshot(window);photoWindowSnapshot=snapshot
+        window.collectionBehavior.remove(.fullScreenAuxiliary)
+        window.collectionBehavior.insert(.fullScreenPrimary)
+        window.makeKeyAndOrderFront(nil)
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.15){
+            guard photoFullscreen,photoFullscreenRequest==request else{return}
+            if !window.styleMask.contains(.fullScreen){
+                if window.attachedSheet==nil{window.toggleFullScreen(nil)}
+            }
+        }
+        // Some window configurations refuse the native fullscreen transition.
+        // Fall back to a screen-sized, chrome-free presentation on the same display.
+        DispatchQueue.main.asyncAfter(deadline:.now()+2.2){
+            guard photoFullscreen,photoFullscreenRequest==request,!window.styleMask.contains(.fullScreen),window.attachedSheet==nil else{return}
+            snapshot.fillScreen()
+        }
     }
     private func leavePhotoFullscreen(){
-        photoFullscreen=false;ownsSlideshowFullscreen=false
-        if ownsPhotoWindowFullscreen,let window=photoFullscreenWindow,window.styleMask.contains(.fullScreen){window.toggleFullScreen(nil)}
-        ownsPhotoWindowFullscreen=false;photoFullscreenWindow=nil
+        photoFullscreen=false;ownsSlideshowFullscreen=false;photoFullscreenRequest=UUID()
+        if ownsPhotoWindowFullscreen,let window=photoFullscreenWindow{
+            if window.styleMask.contains(.fullScreen){
+                window.toggleFullScreen(nil)
+            }else{photoWindowSnapshot?.restore()}
+        }
+        ownsPhotoWindowFullscreen=false;photoFullscreenWindow=nil;photoWindowSnapshot=nil
     }
     private func togglePhotoFullscreen(){if photoFullscreen{leavePhotoFullscreen()}else{enterPhotoFullscreen()}}
     private var slideshowSheet:some View{
@@ -3123,6 +3217,9 @@ struct PlayerView: View {
                                 HStack{
                                     if state.slideshowRunning{Text(state.slideshowCompanion != nil ? "\(state.slideshowIndex+1)–\(state.slideshowIndex+2) / \(state.slideshowCount)":"\(state.slideshowIndex+1) / \(state.slideshowCount)").font(.caption.monospacedDigit())}
                                     Spacer()
+                                    if state.slideshowRunning{
+                                        Button{slideshowPairPortraits.toggle()}label:{Image(systemName:"rectangle.split.2x1").foregroundStyle(slideshowPairPortraits ? accent:Color.secondary)}.buttonStyle(.borderless).help(I18n.text("Pair portrait photos"))
+                                    }
                                     if photoFullscreen{icon("arrow.down.right.and.arrow.up.left","Exit fullscreen",action:leavePhotoFullscreen)}
                                     Button(action:slideshowAction){Label(I18n.text(state.slideshowRunning ? "Stop slideshow":"Slideshow"),systemImage:state.slideshowRunning ? "stop.fill":"play.rectangle")}
                                         .buttonStyle(.borderedProminent).tint(accent)
@@ -3429,6 +3526,7 @@ struct PlayerView: View {
             if let bytes=try? JSONSerialization.data(withJSONObject:encoded,options:.prettyPrinted){try? bytes.write(to:URL(fileURLWithPath:path),options:.atomic)}
         }
         .background(OMPLayoutTestWindow().allowsHitTesting(false))
+        .background(OMPPhotoWindowReader{window in if playerHostWindow !== window{playerHostWindow=window}}.allowsHitTesting(false))
         .frame(minWidth:820,minHeight:540)
         .background(dark).preferredColorScheme(theme == "Light Minimal" ? .light : .dark)
         .background(PlayerKeyboardBridge(handler:routeKey).allowsHitTesting(false))
@@ -3438,7 +3536,7 @@ struct PlayerView: View {
         .onChange(of:state.current?.id){id in if !isVideo && videoFullscreen{leaveVideoFullscreen()};if state.current?.kind != .photos && photoFullscreen{leavePhotoFullscreen()};if id != nil && !browsing{expandedPlayer=true}}
         .onReceive(NotificationCenter.default.publisher(for:NSWindow.didExitFullScreenNotification)){notification in
             if videoFullscreen{videoFullscreen=false;ownsVideoFullscreen=false}
-            if photoFullscreen,let window=notification.object as? NSWindow,window === photoFullscreenWindow{photoFullscreen=false;ownsPhotoWindowFullscreen=false;ownsSlideshowFullscreen=false;photoFullscreenWindow=nil}
+            if photoFullscreen,let window=notification.object as? NSWindow,window === photoFullscreenWindow{photoFullscreen=false;ownsPhotoWindowFullscreen=false;ownsSlideshowFullscreen=false;photoFullscreenWindow=nil;photoWindowSnapshot=nil;photoFullscreenRequest=UUID()}
         }
         .onChange(of:state.current == nil){empty in if !empty{expandedPlayer=true;section="queue";mediaFilter="all";folderFilter=""}}
         .task {
@@ -3449,7 +3547,7 @@ struct PlayerView: View {
                     // Wait for the main window, not an optional settings sheet.
                     for _ in 0..<20{
                         guard !Task.isCancelled,state.slideshowRunning else{return}
-                        if let window=NSApp.mainWindow ?? NSApp.keyWindow,window.isVisible,window.sheetParent==nil,window.attachedSheet==nil{
+                        if let window=playerHostWindow ?? NSApp.mainWindow ?? NSApp.keyWindow,window.isVisible,window.sheetParent==nil,window.attachedSheet==nil{
                             ownsSlideshowFullscreen=true;enterPhotoFullscreen(window);break
                         }
                         try? await Task.sleep(nanoseconds:100_000_000)
@@ -3471,6 +3569,7 @@ struct PlayerView: View {
         .onChange(of:state.slideshowRunning){running in
             if !running && ownsSlideshowFullscreen{leavePhotoFullscreen()}
         }
+        .onChange(of:slideshowPairPortraits){enabled in state.setSlideshowPairing(enabled)}
         .sheet(isPresented:$showListEditor){listEditorSheet}
         .alert(I18n.text("Delete saved playlist"),isPresented:$confirmListDelete){
             Button(I18n.text("Cancel"),role:.cancel){}

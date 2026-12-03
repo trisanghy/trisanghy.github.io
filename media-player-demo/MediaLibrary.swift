@@ -127,6 +127,11 @@ enum LibraryTools {
         guard width.isFinite,height.isFinite,width>0,height>0 else{return false}
         return (5...8).contains(orientation) ? width>height:height>width
     }
+    static func nextPortraitIndex(after index:Int,count:Int,maximumLookahead:Int=64,isPortrait:(Int)->Bool)->Int?{
+        guard index>=0,index<count-1,maximumLookahead>0 else{return nil}
+        let end=min(count,index+1+maximumLookahead)
+        return ((index+1)..<end).first(where:isPortrait)
+    }
     static func slideshowFrameSpan(pairEnabled:Bool,firstPortrait:Bool,nextPortrait:Bool)->Int{
         pairEnabled && firstPortrait && nextPortrait ? 2:1
     }

@@ -602,7 +602,7 @@
       "Start in fullscreen": "Bắt đầu toàn màn hình",
       "Fade between photos": "Hiệu ứng chuyển ảnh",
       "Pair portrait photos": "Ghép 2 ảnh dọc",
-      "Show two consecutive portrait photos side by side without cropping.": "Hiển thị hai ảnh dọc liên tiếp cạnh nhau, không cắt ảnh.",
+      "Show two consecutive portrait photos side by side without cropping.": "Ghép hai ảnh dọc gần nhau, kể cả khi có ảnh ngang xen giữa. Không cắt ảnh.",
       "Exit fullscreen": "Thoát toàn màn hình",
       "Start slideshow when the app opens": "Tự trình chiếu khi mở ứng dụng",
       "Startup collection": "Bộ sưu tập khởi động",
