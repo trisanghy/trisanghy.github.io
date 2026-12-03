@@ -101,7 +101,7 @@ jobs:
           set -euo pipefail
           test "$GITHUB_REF" = refs/heads/experiment/open-media-player-demo
           git fetch origin experiment/open-media-player-demo
-          if ! git diff --quiet "$GITHUB_SHA" origin/experiment/open-media-player-demo -- 'media-player-demo/*.swift' 'media-player-demo/*.m' 'media-player-demo/*.h' 'media-player-demo/*.sh' '.github/workflows/open-media-player-demo.yml'; then
+          if ! git diff --quiet "$GITHUB_SHA" origin/experiment/open-media-player-demo -- media-player-demo .github/workflows/open-media-player-demo.yml ':(exclude)media-player-demo/previews/**' ':(exclude)media-player-demo/previews-local/**' ':(exclude)media-player-demo/dist/**'; then
             echo "Superseded source build; preserving artifact but not changing preview pointers."
             exit 0
           fi
@@ -138,13 +138,21 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Resolve shared source version
+        shell: bash
+        run: |
+          version=$(bash media-player-demo/version.sh "$GITHUB_SHA")
+          echo "OMP_VERSION=$version" >> "$GITHUB_ENV"
+          echo "Windows preview $version ($GITHUB_SHA)"
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
       - name: Build self-contained Windows x64 preview
         shell: pwsh
         run: |
-          dotnet publish media-player-demo/windows/OpenMediaPlayer.Windows.csproj -c Release -r win-x64 --self-contained true -o "$env:RUNNER_TEMP/omp-win"
+          dotnet publish media-player-demo/windows/OpenMediaPlayer.Windows.csproj -c Release -r win-x64 --self-contained true "-p:Version=$env:OMP_VERSION" "-p:InformationalVersion=$env:OMP_VERSION+$env:GITHUB_SHA" "-p:IncludeSourceRevisionInInformationalVersion=false" -o "$env:RUNNER_TEMP/omp-win"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (!(Test-Path "$env:RUNNER_TEMP/omp-win/OpenMediaPlayer.exe")) { throw "Missing executable" }
       - name: Run Windows library regression tests

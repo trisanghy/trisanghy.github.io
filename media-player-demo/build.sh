@@ -4,6 +4,10 @@ cd "$(dirname "$0")"
 test "$(uname -s)" = Darwin
 test "$(uname -m)" = arm64
 mkdir -p dist
+SOURCE_SHA="${GITHUB_SHA:-$(git rev-parse HEAD)}"
+[[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+APP_VERSION="$(/bin/bash ./version.sh "$SOURCE_SHA")"
+echo "Building Open Media Player $APP_VERSION ($SOURCE_SHA)"
 # Fail early with the compiler/SDK information, before downloading VLCKit.
 xcrun swiftc --version
 xcrun --sdk macosx --show-sdk-path
@@ -59,9 +63,7 @@ cp localization/catalog.json "$APP/Contents/Resources/catalog.json"
 cp dist/VLCKIT-ARCHIVE-SHA256.txt "$APP/Contents/Resources/"
 otool -L "$APP/Contents/MacOS/OpenMediaPlayer" | grep VLCKit
 codesign --force --deep --sign - "$APP/Contents/Frameworks/VLCKit.framework"
-SOURCE_SHA="${GITHUB_SHA:-$(git rev-parse HEAD)}"
-[[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
-BUILD_VERSION="9.${GITHUB_RUN_NUMBER:-1}.${GITHUB_RUN_ATTEMPT:-1}"
+BUILD_VERSION="$APP_VERSION"
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -70,7 +72,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <key>CFBundleExecutable</key><string>OpenMediaPlayer</string>
 <key>CFBundleIdentifier</key><string>org.openprojects.mediaplayer.preview</string>
 <key>CFBundleVersion</key><string>$BUILD_VERSION</string>
-<key>CFBundleShortVersionString</key><string>0.9.0</string>
+<key>CFBundleShortVersionString</key><string>$APP_VERSION</string>
 <key>OMPSourceSHA</key><string>$SOURCE_SHA</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>

@@ -10,3 +10,6 @@ Requires a native Apple Silicon Terminal, network access, a compatible macOS SDK
 When developer tools are missing, the launcher asks for sudo authorization at the beginning of setup, then uses noninteractive sudo for Apple's installer. If tools are already installed, no password is needed. macOS may still require its own separate installer confirmation if Software Update cannot install the package.
 
 SwiftUI compatibility: the player explicitly uses the existing `SwiftUI.State<Value>` property-wrapper type through an alias instead of the `@State` macro. A compiler preflight checks this before downloading VLCKit; the goal is compatibility with standalone CLT SDKs without installing full Xcode. The local build prints the compiler and SDK for diagnosis.
+
+## Preview version rule
+Version 0.9.0 is anchored at c9d1d9c. Each subsequent first-parent commit touching project source, docs, build or workflow increments the patch automatically; preview archives and dist-only changes are excluded. Local source builds and Mac/Windows CI use the same Git history. Rebuilding the same commit keeps its version. No automatic Stable publishing.

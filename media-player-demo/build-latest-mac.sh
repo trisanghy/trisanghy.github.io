@@ -2,7 +2,7 @@
 # Build current experimental source, run from a temporary bundle, clean on exit.
 set -euo pipefail
 export LC_ALL=C
-printf '%s\n' 'Open Media Player — LOCAL SOURCE BUILD ONLY / launcher v6 — no CI binaries'
+printf '%s\n' 'Open Media Player — LOCAL SOURCE BUILD ONLY / launcher v7 — automatic patch version'
 export GIT_TERMINAL_PROMPT=0
 unset CI MEDIA_SMOKE_FILE MEDIA_SMOKE_REPORT
 [[ "$(uname -s)" == Darwin && "$(uname -m)" == arm64 ]] || { echo "Requires Apple Silicon macOS (native Terminal, not Rosetta)." >&2; exit 1; }
@@ -79,7 +79,7 @@ echo "Fetching latest experimental source (not a release)..."
 repo=https://github.com/trisanghy/trisanghy.github.io.git
 branch=experiment/open-media-player-demo
 # Do not populate even the repository root until source-only exclusions are installed.
-/usr/bin/git -c protocol.version=2 clone --no-checkout --depth 1 --filter=blob:none --single-branch --no-tags --branch "$branch" "$repo" "$work/source"
+/usr/bin/git -c protocol.version=2 clone --no-checkout --filter=blob:none --single-branch --no-tags --branch "$branch" "$repo" "$work/source"
 /usr/bin/git -C "$work/source" sparse-checkout set --no-cone '/media-player-demo/**' '!/media-player-demo/previews/**' '!/media-player-demo/previews-local/**' '!/media-player-demo/dist/**' '!*.dmg' '!*.zip' '!*.app/**'
 /usr/bin/git -C "$work/source" checkout --detach HEAD
 
