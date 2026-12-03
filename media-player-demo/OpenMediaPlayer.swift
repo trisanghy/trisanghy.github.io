@@ -3263,8 +3263,8 @@ struct PlayerView: View {
     @AppStorage("media.cc.opacity") private var ccOpacity=0
     @AppStorage("media.cc.bold") private var ccBold=false
     private func refreshNotchInset(){
-        guard let window=videoFullscreenWindow ?? playerHostWindow,let screen=window.screen,let content=window.contentView else{notchTop=0;return}
-        if videoFullscreenFallback{
+        guard let window=videoFullscreenWindow ?? musicFullscreenWindow ?? playerHostWindow,let screen=window.screen,let content=window.contentView else{notchTop=0;return}
+        if videoFullscreenFallback || musicFullscreenFallback{
             notchTop=max(0,screen.safeAreaInsets.top);return
         }
         let rect=window.convertToScreen(content.convert(content.bounds,to:nil))
@@ -3321,7 +3321,7 @@ struct PlayerView: View {
         let active = state.sleepDeadline != nil
         let remaining = state.sleepRemaining
         return Button {
-            if location == 1 {wakeFullscreen()} else if location == 2 {wakePhotoControls()}
+            if location == 1 {wakeFullscreen()} else if location == 2 {wakePhotoControls()} else {wakeMusicControls()}
             if !active {selectedSleepAction = .stop}
             showSleepTimer.toggle()
             if showSleepTimer {state.refreshSystemDisplayAssertion()}
@@ -3333,7 +3333,7 @@ struct PlayerView: View {
         }.buttonStyle(OMPPressFadeStyle())
             .help(active ? sleepLabel("Sleep timer","Hẹn giờ tắt")+" · "+time(Double(remaining)):sleepLabel("Sleep timer","Hẹn giờ tắt"))
             .accessibilityLabel(sleepLabel("Sleep timer","Hẹn giờ tắt"))
-            .popover(isPresented:Binding(get:{showSleepTimer && (location == 1 ? videoFullscreen:location == 2 ? photoFullscreen:!contentFullscreen)},set:{if !$0{showSleepTimer=false}}),arrowEdge:.bottom){
+            .popover(isPresented:Binding(get:{showSleepTimer && (location == 1 ? videoFullscreen:location == 2 ? photoFullscreen:(!contentFullscreen || musicFullscreen))},set:{if !$0{showSleepTimer=false}}),arrowEdge:.bottom){
                 VStack(alignment:.leading,spacing:12){
                     HStack{Label(sleepLabel("Sleep timer","Hẹn giờ tắt"),systemImage:"timer").font(.headline);Spacer()}
                     if state.sleepDeadline != nil {
@@ -3467,7 +3467,7 @@ struct PlayerView: View {
     }
     private func castButton(fullscreen:Bool=false,photos:Bool=false)->some View{
         transportIcon("airplay.video","Cast / AirPlay"){
-            wakeFullscreen();wakePhotoControls();showCastPicker.toggle()
+            wakeFullscreen();wakePhotoControls();wakeMusicControls();showCastPicker.toggle()
             if showCastPicker{state.scanCastDevices()}
         }.foregroundStyle(state.casting ? accent:Color.primary)
         .popover(isPresented:Binding(get:{showCastPicker && videoFullscreen==fullscreen && photoFullscreen==photos},set:{if !$0 && videoFullscreen==fullscreen && photoFullscreen==photos{showCastPicker=false}}),arrowEdge:.bottom){
@@ -4409,7 +4409,86 @@ struct PlayerView: View {
     @OMPState private var photoFullscreenRequest=UUID()
     @OMPState private var slideshowHostWindow:NSWindow?
     @OMPState private var startSlideshowAfterDismiss=false
-    private var contentFullscreen:Bool{videoFullscreen || photoFullscreen}
+    @OMPState private var musicFullscreen=false
+    @OMPState private var musicFullscreenWindow:NSWindow?
+    @OMPState private var musicFullscreenSnapshot:OMPPhotoWindowSnapshot?
+    @OMPState private var musicFullscreenRequest=UUID()
+    @OMPState private var musicFullscreenFallback=false
+    @OMPState private var musicControlsVisible=false
+    @OMPState private var musicControlsHover=false
+    @OMPState private var musicArtworkHover=false
+    @OMPState private var musicLyricsHover=false
+    @OMPState private var musicControlsIdle=OMPFullscreenIdle()
+    private var contentFullscreen:Bool{videoFullscreen || photoFullscreen || musicFullscreen}
+    private func wakeMusicControls(){
+        guard musicFullscreen else{return}
+        musicControlsIdle.last=ProcessInfo.processInfo.systemUptime
+        if !musicControlsVisible{musicControlsVisible=true}
+    }
+    private func toggleMusicFullscreen(){
+        guard state.current?.kind == .music else{return}
+        if musicFullscreen{leaveMusicFullscreen();return}
+        let candidate=playerHostWindow ?? NSApp.mainWindow ?? NSApp.keyWindow
+        guard let window=candidate?.sheetParent ?? candidate,window.attachedSheet==nil else{return}
+        showSleepTimer=false;showCastPicker=false;showTransportOptions=false
+        expandedPlayer=true;showingTrackList=false
+        musicFullscreen=true;musicFullscreenWindow=window;musicControlsVisible=false
+        musicControlsHover=false;musicArtworkHover=false;musicLyricsHover=false
+        musicControlsIdle.mouse=NSEvent.mouseLocation
+        musicControlsIdle.last=ProcessInfo.processInfo.systemUptime
+        musicFullscreenFallback = !window.styleMask.contains(.fullScreen)
+        guard musicFullscreenFallback else{refreshNotchInset();return}
+        let request=UUID();musicFullscreenRequest=request
+        let snapshot=OMPPhotoWindowSnapshot(window);musicFullscreenSnapshot=snapshot
+        snapshot.fillScreen(borderless:true)
+        refreshNotchInset()
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.25){
+            guard musicFullscreen,musicFullscreenRequest==request,musicFullscreenWindow === window else{return}
+            if let screen=window.screen,window.frame != screen.frame{snapshot.fillScreen(borderless:true)}
+            refreshNotchInset()
+            musicControlsIdle.mouse=NSEvent.mouseLocation
+        }
+    }
+    private func resetMusicFullscreenState(){
+        musicFullscreen=false;musicControlsVisible=false;musicControlsHover=false;musicArtworkHover=false;musicLyricsHover=false
+        musicFullscreenRequest=UUID()
+        showSleepTimer=false;showCastPicker=false;showTransportOptions=false
+        musicFullscreenWindow=nil;musicFullscreenSnapshot=nil;musicFullscreenFallback=false
+        notchTop=0
+    }
+    private func leaveMusicFullscreen(){
+        let window=musicFullscreenWindow,snapshot=musicFullscreenSnapshot,fallback=musicFullscreenFallback
+        resetMusicFullscreenState()
+        if fallback{snapshot?.restore()}
+        else if let window,window.styleMask.contains(.fullScreen){window.toggleFullScreen(nil)}
+        applyAlwaysOnTop()
+    }
+    private var musicControlOverlay:some View{
+        playbackControls
+            .frame(maxWidth:1120).frame(height:106)
+            .padding(.horizontal,18).padding(.bottom,16)
+            .opacity(musicControlsVisible ? 1:0)
+            .offset(y:musicControlsVisible ? 0:14)
+            .allowsHitTesting(musicControlsVisible)
+            .accessibilityHidden(!musicControlsVisible)
+            .animation(reduceMotion ? nil:.easeInOut(duration:0.23),value:musicControlsVisible)
+            .onHover{inside in musicControlsHover=inside;if inside{wakeMusicControls()}}
+            .task(id:musicFullscreen){
+                guard musicFullscreen else{return}
+                musicControlsIdle.mouse=NSEvent.mouseLocation
+                while !Task.isCancelled{
+                    guard musicFullscreen else{return}
+                    let point=NSEvent.mouseLocation
+                    if point != musicControlsIdle.mouse{
+                        musicControlsIdle.mouse=point
+                        if musicFullscreenWindow?.frame.contains(point) == true && NSApp.isActive{wakeMusicControls()}
+                    }
+                    if musicControlsHover || musicArtworkHover || musicLyricsHover || showSleepTimer || showCastPicker || showTransportOptions || showLyricTypography || showEditMetadata || showingTrackList{wakeMusicControls()}
+                    else if musicControlsVisible && ProcessInfo.processInfo.systemUptime-musicControlsIdle.last>=2.5{musicControlsVisible=false}
+                    try? await Task.sleep(nanoseconds:100_000_000)
+                }
+            }
+    }
     private func slideshowAction(){
         if state.slideshowRunning{state.stopSlideshow()}else{
             slideshowHostWindow=playerHostWindow ?? NSApp.keyWindow?.sheetParent ?? NSApp.mainWindow ?? NSApp.keyWindow
@@ -4753,8 +4832,9 @@ struct PlayerView: View {
         let modifiers=event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         guard !modifiers.contains(.command),!modifiers.contains(.control),!modifiers.contains(.shift) else{return false}
         if videoFullscreen{wakeFullscreen()}
+        if musicFullscreen{wakeMusicControls()}
         if modifiers.contains(.option) {
-            if videoFullscreen{return false}
+            if videoFullscreen || musicFullscreen{return false}
             switch event.keyCode {
             case 123,126: moveSection(-1);return true
             case 124,125: moveSection(1);return true
@@ -4762,13 +4842,13 @@ struct PlayerView: View {
             }
         }
         switch event.keyCode {
-        case 53: if photoFullscreen{if state.slideshowRunning{state.stopSlideshow()};leavePhotoFullscreen();return true};if state.slideshowRunning{state.stopSlideshow();return true};if videoFullscreen{leaveVideoFullscreen();return true};return false
+        case 53: if musicFullscreen{leaveMusicFullscreen();return true};if photoFullscreen{if state.slideshowRunning{state.stopSlideshow()};leavePhotoFullscreen();return true};if state.slideshowRunning{state.stopSlideshow();return true};if videoFullscreen{leaveVideoFullscreen();return true};return false
         case 29,82: if !browsing && (isVideo || state.current?.kind == .photos){resetMediaViewport();return true};return false
-        case 3: if !event.isARepeat{if isVideo{toggleVideoFullscreen();return true};if state.current?.kind == .photos{togglePhotoFullscreen();return true}};return false
+        case 3: if !event.isARepeat{if isVideo{toggleVideoFullscreen();return true};if state.current?.kind == .photos{togglePhotoFullscreen();return true};if state.current?.kind == .music{toggleMusicFullscreen();return true}};return false
         case 49: if !event.isARepeat{if state.current?.kind == .photos{slideshowAction()}else{state.toggle()}};return true
-        case 36,76: if !event.isARepeat{if photoFullscreen{slideshowAction()}else if videoFullscreen{state.toggle()}else{playSelected()}};return true
-        case 125: if videoFullscreen{state.volume=max(0,state.volume-0.05)}else{moveItem(1)};return true
-        case 126: if videoFullscreen{state.volume=min(1,state.volume+0.05)}else{moveItem(-1)};return true
+        case 36,76: if !event.isARepeat{if photoFullscreen{slideshowAction()}else if videoFullscreen || musicFullscreen{state.toggle()}else{playSelected()}};return true
+        case 125: if videoFullscreen || musicFullscreen{state.volume=max(0,state.volume-0.05)}else{moveItem(1)};return true
+        case 126: if videoFullscreen || musicFullscreen{state.volume=min(1,state.volume+0.05)}else{moveItem(-1)};return true
         case 123:
             if state.current?.kind == .photos && !browsing{state.previous()}else if state.current != nil,state.duration>0{state.seek(state.elapsed-5)}else{moveSection(-1)}
             return true
@@ -4940,7 +5020,11 @@ struct PlayerView: View {
                 Menu{Button(I18n.text("Find lyrics"),action:openSongEditor);Button(I18n.text("Lyrics typography")){showLyricTypography=true};Button("− 0.5s"){state.lyricOffset-=0.5};Button("+ 0.5s"){state.lyricOffset+=0.5}}label:{Image(systemName:"ellipsis").frame(width:24,height:28)}
                 icon("textformat.size","Lyrics typography"){showLyricTypography=true}
                 icon(expandedLyrics ? "rectangle.compress.vertical":"text.alignleft","Expand lyrics"){expandedLyrics.toggle()}
-            }
+            }.opacity(!musicFullscreen || musicControlsVisible ? 1:0)
+                .allowsHitTesting(!musicFullscreen || musicControlsVisible)
+                .accessibilityHidden(musicFullscreen && !musicControlsVisible)
+                .animation(reduceMotion ? nil:.easeInOut(duration:0.23),value:musicControlsVisible)
+                .onHover{inside in musicLyricsHover=inside;if inside{wakeMusicControls()}}
             if !state.lyrics.isEmpty {
                 OMPTimedLyricsView(typography:lyricTypography,songID:state.current?.id ?? "",lines:state.lyrics,active:state.activeLyric,canSeek:state.canSeek,accent:accent,seek:state.seekLyric).equatable()
             }else if !state.plainLyrics.isEmpty {
@@ -4982,7 +5066,7 @@ struct PlayerView: View {
         GeometryReader{geo in
             let compact=geo.size.height<310
             let showCard=showLyrics && !video
-            let artSize=max(70,min(320,min(geo.size.height*(compact ? 0.37:0.56),geo.size.width*(showCard ? 0.34:0.52))))
+            let artSize=max(70,min(musicFullscreen ? 620:320,min(geo.size.height*(compact ? 0.37:0.56),geo.size.width*(showCard ? 0.34:0.52))))
             HStack(spacing:16){
                 ZStack{
                 swipePage(musicSize:artSize,musicCompact:compact){
@@ -4994,7 +5078,14 @@ struct PlayerView: View {
                     }
                     Text(trackName).font(.system(size:compact ? 17:27,weight:.semibold)).lineLimit(2).multilineTextAlignment(.center).animation(nil,value:trackName)
                     Text(state.artist.isEmpty ? " ":state.artist).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
-                    if video {HStack{Button(I18n.text("Subtitles")){showSubtitles=true};Button(I18n.text("Import subtitles"),action:pickSubtitleFile)}}else{trackActions}
+                    if video {HStack{Button(I18n.text("Subtitles")){showSubtitles=true};Button(I18n.text("Import subtitles"),action:pickSubtitleFile)}}else{
+                        trackActions
+                            .opacity(!musicFullscreen || musicControlsVisible ? 1:0)
+                            .allowsHitTesting(!musicFullscreen || musicControlsVisible)
+                            .accessibilityHidden(musicFullscreen && !musicControlsVisible)
+                            .animation(reduceMotion ? nil:.easeInOut(duration:0.23),value:musicControlsVisible)
+                            .onHover{inside in musicArtworkHover=inside;if inside{wakeMusicControls()}}
+                    }
                 }.frame(maxWidth:.infinity,maxHeight:.infinity)
                 }
                     .modifier(OMPMusicFlip(angle:showingTrackList && !video ? 180:0,enabled:!reduceMotion && !video,front:true))
@@ -5409,6 +5500,8 @@ struct PlayerView: View {
                         }
                         else if state.current?.kind == .music {
                             playingPanel(video:false)
+                                .padding(.top,musicFullscreen && avoidNotch ? notchTop:0)
+                                .overlay(alignment:.bottom){if musicFullscreen{musicControlOverlay}}
                         }
                         else if state.current?.kind == .photos { Text(I18n.text("Unable to open this photo")).foregroundStyle(.secondary) }
                         else if isVideo {videoPanel}
@@ -5510,8 +5603,8 @@ struct PlayerView: View {
                                 transportPopoverRow("Audio output settings"){showTransportOptions=false;if let url=URL(string:"x-apple.systempreferences:com.apple.Sound-Settings.extension"){NSWorkspace.shared.open(url)}}
                             }.padding(12).frame(width:260)
                         }
-                    if state.current != nil{transportIcon(expandedPlayer ? "rectangle.split.1x2":"rectangle",expandedPlayer ? "Show media list":"Expand player"){expandedPlayer.toggle()}}
-                    transportIcon("arrow.up.left.and.arrow.down.right",isVideo ? "Video fullscreen":"Fullscreen"){if isVideo{toggleVideoFullscreen()}else if state.current?.kind == .photos{togglePhotoFullscreen()}else{NSApp.keyWindow?.toggleFullScreen(nil)}}
+                    if state.current != nil && !musicFullscreen{transportIcon(expandedPlayer ? "rectangle.split.1x2":"rectangle",expandedPlayer ? "Show media list":"Expand player"){expandedPlayer.toggle()}}
+                    transportIcon(musicFullscreen ? "arrow.down.right.and.arrow.up.left":"arrow.up.left.and.arrow.down.right",musicFullscreen ? "Exit fullscreen":isVideo ? "Video fullscreen":"Fullscreen"){if isVideo{toggleVideoFullscreen()}else if state.current?.kind == .photos{togglePhotoFullscreen()}else if state.current?.kind == .music{toggleMusicFullscreen()}else{NSApp.keyWindow?.toggleFullScreen(nil)}}
                 }
                 HStack(spacing:3){transportIcon(state.volume==0 ? "speaker.slash":"speaker.wave.2","Mute"){state.volume=state.volume==0 ? 0.8:0};Slider(value:$state.volume,in:0...1).tint(accent)}
             }.frame(width:state.current?.kind == .photos ? 267:(isVideo ? 288:174))
@@ -5880,11 +5973,11 @@ struct PlayerView: View {
                             .animation(reduceMotion ? nil:.easeInOut(duration:0.22),value:browsing)
                     }
                 }.frame(width:width,height:contentHeight).clipped()
-                playbackControls.opacity(contentFullscreen ? 0:1).allowsHitTesting(!contentFullscreen).frame(width:width,height:transportHeight).ompLayoutProbe("transport").clipped()
+                if !musicFullscreen{playbackControls.opacity(contentFullscreen ? 0:1).allowsHitTesting(!contentFullscreen).frame(width:width,height:transportHeight).ompLayoutProbe("transport").clipped()}
                 
             }.frame(width:width,height:height,alignment:.top).ompLayoutProbe("viewport").coordinateSpace(name:"ompViewport").clipped()
         }
-        .ignoresSafeArea(.container,edges:videoFullscreenFallback ? .all:[])
+        .ignoresSafeArea(.container,edges:(videoFullscreenFallback || musicFullscreenFallback) ? .all:[])
         .transaction{tx in
             if reduceMotion{tx.animation=nil;tx.disablesAnimations=true}
         }
@@ -5924,7 +6017,7 @@ struct PlayerView: View {
         .onReceive(NotificationCenter.default.publisher(for:NSWindow.didEnterFullScreenNotification)){_ in refreshNotchInset()}
         .onReceive(NotificationCenter.default.publisher(for:NSWindow.didChangeScreenNotification)){_ in refreshNotchInset()}
         .onReceive(NotificationCenter.default.publisher(for:NSWindow.didResizeNotification)){note in
-            if let window=note.object as? NSWindow,window === playerHostWindow,videoFullscreen{refreshNotchInset()}
+            if let window=note.object as? NSWindow,window === playerHostWindow,(videoFullscreen || musicFullscreen){refreshNotchInset()}
         }
         .onChange(of:showMetadata){shown in if shown{refreshLoginItem()}}
         .onReceive(NotificationCenter.default.publisher(for:NSApplication.didBecomeActiveNotification)){_ in refreshLoginItem()}
@@ -5936,6 +6029,7 @@ struct PlayerView: View {
             if let window=note.object as? NSWindow,window === playerHostWindow{
                 pipController.close()
                 if videoFullscreenFallback{leaveVideoFullscreen()}
+                if musicFullscreen{leaveMusicFullscreen()}
             }
         }
         .onReceive(NotificationCenter.default.publisher(for:NSWindow.didBecomeKeyNotification)){note in
@@ -5952,12 +6046,13 @@ struct PlayerView: View {
         .onChange(of:state.onlineMetadata){enabled in if enabled{state.scheduleLibraryMetadata()}}
         .onChange(of:horizontalMediaSwipe){enabled in if !enabled{completePendingMusicSwipe();cancelMediaSwipe()}}
         .onChange(of:trackpadGestures){enabled in if !enabled{completePendingMusicSwipe();cancelMediaSwipe()}}
-        .onChange(of:state.current?.id){id in if (swipeSession.active && !swipeSession.settling) || (swipeSession.pendingMusic != nil && state.current?.id != swipeSession.pendingOrigin){cancelMediaSwipe()};resetMediaViewport();if !isVideo && pipActive{pipController.close()};if !isVideo && videoFullscreen{leaveVideoFullscreen()};if state.current?.kind != .photos && photoFullscreen{leavePhotoFullscreen()};if id != nil && !browsing{expandedPlayer=true}}
+        .onChange(of:state.current?.id){id in if (swipeSession.active && !swipeSession.settling) || (swipeSession.pendingMusic != nil && state.current?.id != swipeSession.pendingOrigin){cancelMediaSwipe()};resetMediaViewport();if !isVideo && pipActive{pipController.close()};if !isVideo && videoFullscreen{leaveVideoFullscreen()};if state.current?.kind != .photos && photoFullscreen{leavePhotoFullscreen()};if state.current?.kind != .music && musicFullscreen{leaveMusicFullscreen()};if id != nil && !browsing{expandedPlayer=true}}
         .onReceive(NotificationCenter.default.publisher(for:NSWindow.didExitFullScreenNotification)){notification in
             if videoFullscreen,let window=notification.object as? NSWindow,window === videoFullscreenWindow{
                 videoFullscreen=false;ownsVideoFullscreen=false;videoFullscreenFallback=false;videoFullscreenWindow=nil;videoFullscreenSnapshot=nil;videoFullscreenRequest=UUID();showVideoSizing=false
             }
             if photoFullscreen,let window=notification.object as? NSWindow,window === photoFullscreenWindow{photoFullscreen=false;photoControlsVisible=false;photoControlsHover=false;NSCursor.setHiddenUntilMouseMoves(false);ownsPhotoWindowFullscreen=false;ownsSlideshowFullscreen=false;photoFullscreenWindow=nil;photoWindowSnapshot=nil;photoFullscreenRequest=UUID()}
+            if musicFullscreen,let window=notification.object as? NSWindow,window === musicFullscreenWindow{resetMusicFullscreenState()}
             if let window=notification.object as? NSWindow,window === playerHostWindow{applyAlwaysOnTop(window)}
         }
         .onChange(of:state.current == nil){empty in if !empty{expandedPlayer=true;section="queue";mediaFilter="all";folderFilter=""}}
