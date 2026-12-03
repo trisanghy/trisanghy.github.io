@@ -53,6 +53,7 @@ struct OMPStreamSource: Codable, Identifiable {
     let url:URL
     var entries:[MediaEntry]
     var customName:String?=nil
+    var remoteManifest:Bool?=nil
     var id:String{url.absoluteString}
     var name:String{customName ?? (url.isFileURL ? url.lastPathComponent : (url.host ?? "IPTV / HLS")+(url.lastPathComponent.isEmpty ? "":" / "+url.lastPathComponent))}
 }

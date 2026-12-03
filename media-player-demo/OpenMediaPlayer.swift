@@ -477,11 +477,11 @@ final class PlayerState: ObservableObject {
         alert.addButton(withTitle:I18n.text("Cancel"))
         return alert.runModal() == .alertFirstButtonReturn
     }
-    private func storeSource(_ url:URL,entries:[MediaEntry]){
+    private func storeSource(_ url:URL,entries:[MediaEntry],remoteManifest:Bool?=nil){
         let old=Set(streamSources.first(where:{$0.id==url.absoluteString})?.entries.map(\.id) ?? [])
         let name=streamSources.first(where:{$0.id==url.absoluteString})?.customName
         streamSources.removeAll{$0.id==url.absoluteString}
-        streamSources.append(OMPStreamSource(url:url,entries:entries,customName:name))
+        streamSources.append(OMPStreamSource(url:url,entries:entries,customName:name,remoteManifest:remoteManifest))
         removeOrphanedStreams(old)
         let replacement=Dictionary(entries.map{($0.id,$0)},uniquingKeysWith:{first,_ in first})
         items=items.map{replacement[$0.id] ?? $0}
@@ -962,7 +962,7 @@ final class PlayerState: ObservableObject {
     }
     func inPlaybackList(_ item:MediaEntry)->Bool{playbackList.contains{$0.id==item.id} || items.contains{$0.id==item.id} || (!explicitPlaybackList && current.map{navigationList($0).contains{$0.id==item.id}} == true)}
     func addToPlaybackList(_ item:MediaEntry){
-        if !explicitPlaybackList,let current{playbackList=navigationList(current)}
+        if !explicitPlaybackList,let current{playbackList=navigationList(current);mixedPlaylist=false}
         explicitPlaybackList=true
         if !playbackList.contains(where:{$0.id==item.id}){playbackList.append(item)}
         enqueue([item]);status="Added to playlist"
@@ -970,7 +970,7 @@ final class PlayerState: ObservableObject {
     func playFromList(_ item:MediaEntry){addToPlaybackList(item);transitionTrack(item)}
     func removeFromPlaybackList(_ item:MediaEntry){
         cancelTrackTransition()
-        if !explicitPlaybackList,let current{playbackList=navigationList(current)}
+        if !explicitPlaybackList,let current{playbackList=navigationList(current);mixedPlaylist=false}
         explicitPlaybackList=true
         playbackList.removeAll{$0.id==item.id};items.removeAll{$0.id==item.id}
         playedBack.removeAll{$0.id==item.id};playedForward.removeAll{$0.id==item.id}
@@ -1125,7 +1125,7 @@ final class PlayerState: ObservableObject {
         importStream(url,playFirst:playFirst,forcePlaylist:forcePlaylist)
     }
     func refreshStreamSource(_ source:OMPStreamSource){
-        if source.url.isFileURL{add([source.url],playFirst:false)}else{importStream(source.url,playFirst:false)}
+        if source.url.isFileURL{add([source.url],playFirst:false)}else{importStream(source.url,playFirst:false,forcePlaylist:source.remoteManifest == true || source.entries.contains{$0.url != source.url})}
     }
     private func importStream(_ url:URL,playFirst:Bool,forcePlaylist:Bool=false){
         guard !importingStream,consentToSource() else{return}
@@ -1144,7 +1144,7 @@ final class PlayerState: ObservableObject {
                     let hls=LibraryTools.isHLS(text)
                     let entries=hls ? [MediaEntry(url:url,kindOverride:.streams)]:LibraryTools.parse(text,base:base)
                     guard !entries.isEmpty else{self.status="No media found";return}
-                    self.storeSource(url,entries:entries);self.status="Imported \(entries.count) streams"
+                    self.storeSource(url,entries:entries,remoteManifest:true);self.status="Imported \(entries.count) streams"
                     if playFirst && hls,let first=entries.first{self.setPlaybackList(entries,for:first);self.load(first)}
                 }catch{if !Task.isCancelled{self.status=error.localizedDescription}}
             }
@@ -2588,7 +2588,7 @@ struct PlayerView: View {
                 switch listEditor{
                 case "url","channel":state.addURL(value,playFirst:false,forcePlaylist:listEditor=="url")
                 case "rename":if let id=savedListID{state.renameSavedPlaylist(id,value)}else if !sourceID.isEmpty{state.renameSource(sourceID,value)}
-                case "save":savedListID=state.createSavedPlaylist(value,entries:managementRows);sourceID=""
+                case "save":let rows=managementRows;let id=state.createSavedPlaylist(value,entries:rows);changeSection("playlists");savedListID=id;sourceID=""
                 default:savedListID=state.createSavedPlaylist(value);sourceID=""
                 }
                 showListEditor=false
