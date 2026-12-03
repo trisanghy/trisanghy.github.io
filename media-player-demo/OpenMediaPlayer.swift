@@ -5,7 +5,11 @@ import UniformTypeIdentifiers
 import AVFoundation
 
 final class PlayerState: ObservableObject {
-    let player = VLCMediaPlayer()
+    // VLC's VideoToolbox decoder is a distinct module; avcodec-hw=none
+    // on an individual media does not by itself exclude that module.
+    let player: VLCMediaPlayer = ProcessInfo.processInfo.environment["MEDIA_SMOKE_FILE"] != nil
+        ? VLCMediaPlayer(options: ["--codec=avcodec", "--avcodec-hw=none"])
+        : VLCMediaPlayer()
     @Published var items: [MediaEntry] = []
     @Published var history: [MediaEntry] = []
     @Published var library: [MediaEntry] = []
@@ -299,7 +303,7 @@ final class PlayerState: ObservableObject {
         if item.kind != .music {
             // libVLC 3 uses the macosx video output for an AppKit NSView drawable.
             media.addOption(alternateRenderer ? ":vout=caopengllayer" : ":vout=macosx")
-            if softwareDecode { media.addOption(":avcodec-hw=none") }
+            if softwareDecode { media.addOption(":codec=avcodec"); media.addOption(":avcodec-hw=none") }
         }
         return media
     }
