@@ -617,7 +617,17 @@ struct PlayerView: View {
                                             }
                                             HStack {Button("− 0.5s"){state.lyricOffset-=0.5}; Text(String(format:"%+.1fs",state.lyricOffset)).font(.caption);Button("+ 0.5s"){state.lyricOffset+=0.5}}
                                         }else if !state.plainLyrics.isEmpty {ScrollView{Text(state.plainLyrics).frame(maxWidth:.infinity,alignment:.leading)}}
-                                        else{Text(I18n.text("No lyrics available")).foregroundStyle(.secondary)}
+                                        else{
+                                            VStack(alignment:.leading,spacing:10){
+                                                Text(I18n.text("No lyrics available")).foregroundStyle(.secondary)
+                                                if !state.onlineMetadata {
+                                                    Toggle(I18n.text("Automatically look up media online"),isOn:$state.onlineMetadata)
+                                                        .onChange(of:state.onlineMetadata){enabled in if enabled,let item=state.current{state.enrich(item)}}
+                                                }else{
+                                                    Button(I18n.text("Refresh current media")){if let item=state.current{state.enrich(item)}}
+                                                }
+                                            }
+                                        }
                                     }.frame(maxWidth:.infinity).padding(14)
                                 }
                             }.padding(22)
