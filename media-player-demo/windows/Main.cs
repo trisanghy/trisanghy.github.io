@@ -207,11 +207,17 @@ sealed class MainWindow:Window {
   Activated+=(_,_)=>{if(pipAutomatic&&pipWindow!=null)ClosePiP();};
   Loaded+=(_,_)=>{if(Environment.GetEnvironmentVariable("CI")!="true"){if(prefs.Folders==null){prefs.Folders=DefaultFolders();prefs.Save();}_=RestoreLibraryIndex();if(args.Length>0)_=AddFiles(args.Where(File.Exists).ToArray());else RestoreSession();if(!prefs.DefaultPromptShown&&!IsTemporaryPreview()){prefs.DefaultPromptShown=true;prefs.Save();AskDefault();}}else if(Environment.GetEnvironmentVariable("MEDIA_SMOKE_FILE") is string fixture){
    if(Environment.GetEnvironmentVariable("OMP_LAYOUT_REPORT") is string layoutPath){
-    Width=MinWidth;Height=MinHeight;
     if(Environment.GetEnvironmentVariable("OMP_LIBRARY_FIXTURE") is string folder){library.AddRange(Library.Scan(new[]{folder}));Render();}
     Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle,new Action(async ()=>{try{
       await Task.Delay(1200);
       root.UpdateLayout();
+      void CaptureHome(string filename){
+       var frame=new RenderTargetBitmap((int)Math.Ceiling(root.ActualWidth),(int)Math.Ceiling(root.ActualHeight),96,96,PixelFormats.Pbgra32);frame.Render(root);
+       var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(frame));using var output=File.Create(Path.Combine(Path.GetDirectoryName(layoutPath)!,filename));png.Save(output);
+      }
+      CaptureHome("home-win.png");
+      var originalTheme=prefs.Theme;try{prefs.Theme="Midnight Blue";ApplyTheme();Render();root.UpdateLayout();CaptureHome("home-win-midnight.png");}finally{prefs.Theme=originalTheme;ApplyTheme();Render();}
+      Width=MinWidth;Height=MinHeight;await Task.Delay(250);root.UpdateLayout();
       var rects=new Dictionary<string,double[]>();
       void Probe(string name,FrameworkElement el){var p=el.TranslatePoint(new Point(0,0),root);rects[name]=new[]{p.X,p.Y,el.ActualWidth,el.ActualHeight};}
       Probe("viewport",root);Probe("header",top);Probe("transport",bottom);Probe("timeline",seek);Probe("status",footer);
