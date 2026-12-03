@@ -8,6 +8,10 @@ SOURCE_SHA="${GITHUB_SHA:-$(git rev-parse HEAD)}"
 [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
 APP_VERSION="$(/bin/bash ./version.sh "$SOURCE_SHA")"
 echo "Building Open Media Player $APP_VERSION ($SOURCE_SHA)"
+# Parse first-party Swift sources before extracting dependencies.
+echo "Checking Swift source syntax..."
+xcrun swiftc -frontend -parse -swift-version 5 MediaLibrary.swift MediaEnrichment.swift Localization.swift OpenMediaPlayer.swift
+
 # Fail early with the compiler/SDK information, before downloading VLCKit.
 xcrun swiftc --version
 xcrun --sdk macosx --show-sdk-path

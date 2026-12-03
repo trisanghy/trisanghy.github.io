@@ -4,6 +4,7 @@ set -euo pipefail
 export LC_ALL=C
 printf '%s\n' 'Open Media Player — LOCAL SOURCE BUILD ONLY / launcher v10 — try or install from source'
 mode="${1:-try}"
+echo "Requested mode: $mode"
 [[ "$mode" == try || "$mode" == install ]] || { echo "Usage: build-latest-mac.sh [try|install]" >&2; exit 2; }
 export GIT_TERMINAL_PROMPT=0
 unset CI MEDIA_SMOKE_FILE MEDIA_SMOKE_REPORT

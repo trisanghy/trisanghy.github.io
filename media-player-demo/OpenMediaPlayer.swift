@@ -545,7 +545,7 @@ final class PlayerState: ObservableObject {
         guard item.kind == .music,item.url.isFileURL else{return}
         let alert=NSAlert();alert.messageText=I18n.text("Delete file from device");alert.informativeText=item.url.path+"\n\n"+I18n.text("Move this file to the Trash?");alert.alertStyle = .warning
         alert.addButton(withTitle:I18n.text("Move to Trash"));alert.addButton(withTitle:I18n.text("Cancel"))
-        guard alert.runModal()==.alertFirstButtonReturn else{return}
+        guard alert.runModal() == .alertFirstButtonReturn else{return}
         cancelTrackTransition()
         if current?.id==item.id{stop()}
         do{
