@@ -33,6 +33,8 @@ jobs:
           /tmp/media-library-tests
           xcrun swiftc -swift-version 5 MediaEnrichment.swift EnrichmentTests.swift -o /tmp/media-enrichment-tests
           /tmp/media-enrichment-tests
+      - name: Validate interface translation coverage
+        run: python3 media-player-demo/localization/check.py
       - name: Build native ARM64 preview (no release)
         id: native_build
         run: OMP_SKIP_DMG=1 bash media-player-demo/build.sh
@@ -86,6 +88,7 @@ jobs:
             media-player-demo/dist/SHA256SUMS.txt
             media-player-demo/dist/OpenMediaPlayer-mac-app.zip
             media-player-demo/dist/playback.log
+            media-player-demo/dist/settings-real.png
             media-player-demo/dist/home-real.png
             media-player-demo/dist/home-small-real.png
             media-player-demo/dist/layout-small.json
@@ -111,7 +114,7 @@ jobs:
           out="media-player-demo/previews-local/$GITHUB_SHA"
           mkdir -p "$out"
           cp media-player-demo/dist/APP-SHA256.txt media-player-demo/dist/OpenMediaPlayer-mac-app.zip media-player-demo/dist/VLCKIT-ARCHIVE-SHA256.txt media-player-demo/dist/MAC-PLAYBACK-TEST-STATUS.txt media-player-demo/dist/MAC-DMG-TEST-STATUS.txt media-player-demo/dist/MAC-HOME-TEST-STATUS.txt "$out/"
-          for file in home-real.png home-small-real.png layout-small.json layout-small.log playback-real.png playback-failed.png playback-failure.txt playback.json DMG-VALIDATION.txt SHA256SUMS.txt; do
+          for file in settings-real.png home-real.png home-small-real.png layout-small.json layout-small.log playback-real.png playback-failed.png playback-failure.txt playback.json DMG-VALIDATION.txt SHA256SUMS.txt; do
             if test -s "media-player-demo/dist/$file"; then cp "media-player-demo/dist/$file" "$out/"; fi
           done
           printf '%s\n' "$GITHUB_SHA" > "$out/source-sha.txt"

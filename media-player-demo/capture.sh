@@ -59,6 +59,10 @@ PY
   PID=$!
   capture dist/home-real.png
   cleanup; PID=""
+  CI=true OMP_CAPTURE_SETTINGS=1 OMP_LIBRARY_FIXTURE="$PWD/dist/library-fixture" "$APP/Contents/MacOS/OpenMediaPlayer" >dist/settings.log 2>&1 &
+  PID=$!
+  capture dist/settings-real.png
+  cleanup; PID=""
   rm -f dist/layout-small.json dist/home-small-real.png
   CI=true OMP_LIBRARY_FIXTURE="$PWD/dist/library-fixture" OMP_LAYOUT_REPORT="$PWD/dist/layout-small.json" "$APP/Contents/MacOS/OpenMediaPlayer" >dist/layout-small.log 2>&1 &
   PID=$!

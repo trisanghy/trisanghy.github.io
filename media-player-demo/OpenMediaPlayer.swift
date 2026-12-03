@@ -2967,7 +2967,7 @@ struct PlayerView: View {
             state.appendSavedPlaylist(id,rows)
         }
     }
-    @OMPState private var showMetadata = false
+    @OMPState private var showMetadata = ProcessInfo.processInfo.environment["CI"] == "true" && ProcessInfo.processInfo.environment["OMP_CAPTURE_SETTINGS"] == "1"
     @OMPState private var showSlideshow=false
     @AppStorage("media.slideshow.interval") private var slideshowSeconds=5.0
     @AppStorage("media.slideshow.random") private var slideshowRandom=false
@@ -3007,9 +3007,9 @@ struct PlayerView: View {
     }
     private var slideshowStartupOptions:some View{
         VStack(alignment:.leading,spacing:9){
-            Toggle(I18n.text("Start slideshow when the app opens"),isOn:$slideshowAutoStart)
+            settingsToggle("Start slideshow when the app opens",value:$slideshowAutoStart)
             if slideshowAutoStart{
-                Picker(I18n.text("Startup collection"),selection:$slideshowStartupSource){
+                settingsControl("Startup collection"){Picker(I18n.text("Startup collection"),selection:$slideshowStartupSource){
                     Text(I18n.text("Last slideshow")).tag("last")
                     if slideshowStartupSource != "last",!state.savedPlaylists.contains(where:{$0.id.uuidString==slideshowStartupSource}){
                         Text(I18n.text("Unavailable collection")).tag(slideshowStartupSource)
@@ -3019,19 +3019,19 @@ struct PlayerView: View {
                             Text(list.name).tag(list.id.uuidString)
                         }
                     }
-                }
+                }.labelsHidden().pickerStyle(.menu)}
                 Text(I18n.text("Uses saved slideshow options. If photos are unavailable, normal startup continues.")).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             }
         }
     }
     private var slideshowEffectOptions:some View{
         VStack(alignment:.leading,spacing:8){
-            Picker(I18n.text("Photo transition"),selection:slideshowEffectBinding){
+            settingsControl("Photo transition"){Picker(I18n.text("Photo transition"),selection:slideshowEffectBinding){
                 ForEach(LibraryTools.slideshowEffects,id:\.self){key in Text(I18n.text(slideshowEffectLabels[key] ?? key)).tag(key)}
-            }
-            Picker(I18n.text("Transition duration"),selection:$slideshowEffectDuration){
+            }.labelsHidden().pickerStyle(.menu)}
+            settingsControl("Transition duration"){Picker(I18n.text("Transition duration"),selection:$slideshowEffectDuration){
                 ForEach([0.2,0.35,0.5,0.75,1.0,1.5],id:\.self){s in Text(String(format:"%.2g s",s)).tag(s)}
-            }.disabled(preferredSlideshowEffect=="none")
+            }.labelsHidden().pickerStyle(.menu).disabled(preferredSlideshowEffect=="none")}
         }
     }
     @AppStorage("media.slideshow.pairPortraits") private var slideshowPairPortraits=true
@@ -3049,7 +3049,8 @@ struct PlayerView: View {
             }
             HStack{
                 Text(I18n.text("Photo corner radius"))
-                Slider(value:$slideshowCornerRadius,in:0...32,step:1)
+                Spacer(minLength:8)
+                Slider(value:$slideshowCornerRadius,in:0...32,step:1).frame(maxWidth:165)
                 Text(String(Int(slideshowCornerRadius))).monospacedDigit().foregroundStyle(.secondary).frame(width:28,alignment:.trailing)
             }
         }
@@ -3220,8 +3221,10 @@ struct PlayerView: View {
             Text(I18n.text("{0} photos in the current collection",String(state.availableSlideshowPhotos))).foregroundStyle(.secondary)
             ScrollView{
             VStack(alignment:.leading,spacing:10){
-                Picker(I18n.text("Time per photo"),selection:$slideshowSeconds){
-                    ForEach([2.0,3,5,8,10,15,30,60],id:\.self){s in Text(I18n.text("{0} seconds",String(Int(s)))).tag(s)}
+                settingsControl("Time per photo"){
+                    Picker(I18n.text("Time per photo"),selection:$slideshowSeconds){
+                        ForEach([2.0,3,5,8,10,15,30,60],id:\.self){s in Text(I18n.text("{0} seconds",String(Int(s)))).tag(s)}
+                    }.labelsHidden().pickerStyle(.menu)
                 }
                 Divider()
                 Toggle(I18n.text("Shuffle photos"),isOn:$slideshowRandom)
@@ -4218,9 +4221,9 @@ struct PlayerView: View {
                 Text(I18n.text("Install the app in Applications to enable launch at login. Temporary builds are removed on exit.")).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             }
             if loginItemApproval{
-                Button(I18n.text("Approve in Login Items")){
+                settingsAction{Button(I18n.text("Approve in Login Items")){
                     if #available(macOS 13.0,*){SMAppService.openSystemSettingsLoginItems()}
-                }.padding(.bottom,8)
+                }}.padding(.bottom,8)
             }
             if !loginItemError.isEmpty{Text(loginItemError).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)}
             Divider()
@@ -4250,12 +4253,24 @@ struct PlayerView: View {
             Toggle("",isOn:value).labelsHidden().toggleStyle(.switch).controlSize(.small)
         }.padding(.vertical,8)
     }
+    private func settingsControl<Control:View>(_ title:String,@ViewBuilder control:()->Control)->some View{
+        HStack(alignment:.center,spacing:12){
+            Text(I18n.text(title)).font(.system(size:13,weight:.medium)).fixedSize(horizontal:false,vertical:true)
+            Spacer(minLength:8)
+            control().frame(maxWidth:205,alignment:.trailing)
+        }.frame(maxWidth:.infinity,alignment:.leading).padding(.vertical,4)
+    }
+    private func settingsAction<Control:View>(@ViewBuilder control:()->Control)->some View{
+        HStack{Spacer(minLength:0);control()}.frame(maxWidth:.infinity,alignment:.trailing)
+    }
     @ViewBuilder private var settingsContent:some View{
         switch settingsPage{
         case "appearance":
             Text(I18n.text("Appearance")).font(.title2.bold())
             VStack(alignment:.leading,spacing:8){
-                Picker(I18n.text("Theme"),selection:$theme){ForEach(["Graphite Purple","Midnight Blue","Pure Black","Light Minimal","Forest Green"],id:\.self){Text(I18n.text($0)).tag($0)}}
+                settingsControl("Theme"){
+                    Picker(I18n.text("Theme"),selection:$theme){ForEach(["Graphite Purple","Midnight Blue","Pure Black","Light Minimal","Forest Green"],id:\.self){Text(I18n.text($0)).tag($0)}}.labelsHidden().pickerStyle(.menu)
+                }
                 Divider()
                 settingsToggle("Enable all effects","Disable animations and audio fades for immediate controls.",value:$state.effectsEnabled)
             }.padding(14).background(panel,in:RoundedRectangle(cornerRadius:12))
@@ -4286,10 +4301,10 @@ struct PlayerView: View {
             VStack(alignment:.leading,spacing:10){
                 slideshowStartupOptions
                 Divider()
-                Toggle(I18n.text("Start in fullscreen"),isOn:$slideshowFullscreen)
-                Toggle(I18n.text("Loop slideshow"),isOn:$slideshowRepeat)
-                Toggle(I18n.text("Shuffle photos"),isOn:$slideshowRandom)
-                Toggle(I18n.text("Pair portrait photos"),isOn:$slideshowPairPortraits)
+                settingsToggle("Start in fullscreen",value:$slideshowFullscreen)
+                settingsToggle("Loop slideshow",value:$slideshowRepeat)
+                settingsToggle("Shuffle photos",value:$slideshowRandom)
+                settingsToggle("Pair portrait photos",value:$slideshowPairPortraits)
                 Picker(I18n.text("Time per photo"),selection:$slideshowSeconds){
                     ForEach([2.0,3,5,8,10,15,30,60],id:\.self){s in Text(I18n.text("{0} seconds",String(Int(s)))).tag(s)}
                 }
@@ -4303,16 +4318,18 @@ struct PlayerView: View {
             VStack(alignment:.leading,spacing:8){
                 settingsToggle("Automatically find subtitles","Search by video filename when online lookup is enabled.",value:$state.autoFindSubtitles)
                 Divider()
-                Picker(I18n.text("Language"),selection:$state.subtitleLanguage){
-                    ForEach(["vi","en","zh-cn","ja","ko","th","fr","de","es","ru","id","ms"],id:\.self){code in Text(Locale(identifier:uiLanguage).localizedString(forIdentifier:code) ?? code).tag(code)}
+                settingsControl("Language"){
+                    Picker(I18n.text("Language"),selection:$state.subtitleLanguage){
+                        ForEach(["vi","en","zh-cn","ja","ko","th","fr","de","es","ru","id","ms"],id:\.self){code in Text(Locale(identifier:uiLanguage).localizedString(forIdentifier:code) ?? code).tag(code)}
+                    }.labelsHidden().pickerStyle(.menu)
                 }
                 Text(I18n.text("Public subtitle search needs no API key. Guest limits and available languages depend on the provider.")).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             }.padding(14).background(panel,in:RoundedRectangle(cornerRadius:12))
             DisclosureGroup(I18n.text("Advanced providers"),isExpanded:$advancedProviders){
                 VStack(alignment:.leading,spacing:8){
-                    SecureField(I18n.text("OpenSubtitles API key"),text:$state.subtitleKey)
-                    SecureField(I18n.text("OpenSubtitles access token (if required)"),text:$state.subtitleToken)
-                    SecureField(I18n.text("SubDL API key"),text:$state.subdlKey)
+                    settingsControl("OpenSubtitles API key"){SecureField("",text:$state.subtitleKey).accessibilityLabel(I18n.text("OpenSubtitles API key"))}
+                    settingsControl("OpenSubtitles access token (if required)"){SecureField("",text:$state.subtitleToken).accessibilityLabel(I18n.text("OpenSubtitles access token (if required)"))}
+                    settingsControl("SubDL API key"){SecureField("",text:$state.subdlKey).accessibilityLabel(I18n.text("SubDL API key"))}
                     Text(I18n.text("Optional. Keys remain in memory for this session.")).font(.caption).foregroundStyle(.secondary)
                 }.textFieldStyle(.roundedBorder).padding(.top,8)
             }.padding(14).background(panel,in:RoundedRectangle(cornerRadius:12))
@@ -4322,9 +4339,9 @@ struct PlayerView: View {
                 settingsToggle("Automatically look up media online",value:$state.onlineMetadata)
                 Text(I18n.text("Only the media title, artist, release year or duration is sent to the selected provider. Local scanning never uploads media. Online lookup is opt-in.")).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                 Divider()
-                Button(I18n.text("Refresh current media")){if let item=state.current,item.url.isFileURL{state.enrich(item)}}
+                settingsAction{Button(I18n.text("Refresh current media")){if let item=state.current,item.url.isFileURL{state.enrich(item)}}}
                 DisclosureGroup(I18n.text("Advanced providers")){
-                    SecureField(I18n.text("TMDB API read access token"),text:$state.tmdbKey).textFieldStyle(.roundedBorder)
+                    settingsControl("TMDB API read access token"){SecureField("",text:$state.tmdbKey).accessibilityLabel(I18n.text("TMDB API read access token"))}.textFieldStyle(.roundedBorder)
                     Text(I18n.text("Optional. Keys remain in memory for this session.")).font(.caption).foregroundStyle(.secondary)
                     Text(I18n.text("This product uses the TMDB API but is not endorsed or certified by TMDB.")).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                 }
@@ -4332,13 +4349,15 @@ struct PlayerView: View {
         default:
             Text(I18n.text("General")).font(.title2.bold())
             VStack(alignment:.leading,spacing:8){
+                settingsControl("Interface language"){
+                    Picker(I18n.text("Interface language"),selection:$uiLanguage){ForEach(I18n.catalog.enabled,id:\.self){code in Text(I18n.catalog.languages[code] ?? code).tag(code)}}.labelsHidden().pickerStyle(.menu)
+                }
+                Divider()
                 loginAndWindowOptions
                 Divider()
                 settingsToggle("Auto-refresh library every minute",value:$state.autoRefresh)
                 Divider()
-                Picker(I18n.text("Interface language"),selection:$uiLanguage){ForEach(I18n.catalog.enabled,id:\.self){code in Text(I18n.catalog.languages[code] ?? code).tag(code)}}
-                Divider()
-                Button(I18n.text("Make default media player…")){showMetadata=false;DispatchQueue.main.asyncAfter(deadline:.now()+0.4){defaultPrompt=true}}
+                settingsAction{Button(I18n.text("Make default media player…")){showMetadata=false;DispatchQueue.main.asyncAfter(deadline:.now()+0.4){defaultPrompt=true}}}
             }.padding(14).background(panel,in:RoundedRectangle(cornerRadius:12))
         }
     }
@@ -4441,12 +4460,11 @@ struct PlayerView: View {
                 .padding(8).background(accent.opacity(0.10),in:RoundedRectangle(cornerRadius:10)).frame(minWidth:110,maxWidth:420)
             Spacer(minLength:0)
             if compact {
-                Menu { Picker(I18n.text("Interface language"),selection:$uiLanguage){ForEach(I18n.catalog.enabled,id:\.self){code in Text(I18n.catalog.languages[code] ?? code).tag(code)}};Button(I18n.text("Metadata settings")){showMetadata=true} }label:{Image(systemName:"ellipsis.circle").frame(width:28,height:28)}
+                icon("gearshape","Settings"){showMetadata=true}
                 icon("plus","Open media",action:openNativeFiles)
             }else{
-                Picker(I18n.text("Interface language"),selection:$uiLanguage){ForEach(I18n.catalog.enabled,id:\.self){code in Text(I18n.catalog.languages[code] ?? code).tag(code)}}.labelsHidden().frame(width:116)
                 Button{openNativeFiles()}label:{Label(I18n.text("Open media"),systemImage:"plus")}.controlSize(.large)
-                icon("gearshape","Metadata settings"){showMetadata=true}
+                icon("gearshape","Settings"){showMetadata=true}
             }
             icon("sidebar.left","Toggle library"){sidebar.toggle()}
         }.padding(.horizontal,12).ompLayoutProbe("headerContent").frame(maxWidth:.infinity,maxHeight:.infinity).background(panel)
@@ -4654,7 +4672,7 @@ struct PlayerView: View {
             }.padding(20).frame(width:540,height:390)
         }
         .sheet(isPresented:$showMetadata) {
-            metadataSheet
+            metadataSheet.environment(\.locale,Locale(identifier:uiLanguage))
         }
         .sheet(isPresented:$showSubtitles) {
             subtitleSheet
