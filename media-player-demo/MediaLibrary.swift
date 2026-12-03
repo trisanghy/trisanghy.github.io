@@ -138,10 +138,10 @@ struct OMPHorizontalSwipe{
         guard !fired,dx.isFinite,dy.isFinite else{return 0}
         x+=dx;y+=dy
         if axis==0{
-            if abs(x)>=5 && abs(x)>abs(y)*1.35{axis=1}
-            else if abs(y)>=5 && abs(y)>abs(x)*1.35{axis=2}
+            if abs(x)>=7 && abs(x)>abs(y)*1.4{axis=1}
+            else if abs(y)>=7 && abs(y)>abs(x)*1.4{axis=2}
         }
-        guard axis==1,abs(x)>=32,abs(x)>abs(y)*1.35 else{return 0}
+        guard axis==1,abs(x)>=42,abs(x)>abs(y)*1.4 else{return 0}
         fired=true
         return x<0 ? 1:-1
     }
@@ -150,8 +150,8 @@ struct OMPHorizontalSwipe{
         guard dx.isFinite,dy.isFinite else{return}
         x+=dx;y+=dy
         if axis==0{
-            if abs(x)>=5 && abs(x)>abs(y)*1.35{axis=1}
-            else if abs(y)>=5 && abs(y)>abs(x)*1.35{axis=2}
+            if abs(x)>=7 && abs(x)>abs(y)*1.4{axis=1}
+            else if abs(y)>=7 && abs(y)>abs(x)*1.4{axis=2}
         }
     }
     func progress(width:Double,hasNeighbor:Bool)->Double{
@@ -160,7 +160,7 @@ struct OMPHorizontalSwipe{
         return hasNeighbor ? fraction:fraction*0.16
     }
     func releaseDirection(width:Double)->Int{
-        guard axis==1,width.isFinite,width>0,abs(x)>=max(24,min(48,width*0.12)) else{return 0}
+        guard axis==1,width.isFinite,width>0,abs(x)>=max(40,min(90,width*0.17)) else{return 0}
         return x<0 ? 1:-1
     }
 }
