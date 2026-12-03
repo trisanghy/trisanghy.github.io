@@ -19,6 +19,8 @@ jobs:
           cd media-player-demo
           xcrun swiftc -swift-version 5 MediaLibrary.swift LibraryTests.swift -o /tmp/media-library-tests
           /tmp/media-library-tests
+          xcrun swiftc -swift-version 5 MediaEnrichment.swift EnrichmentTests.swift -o /tmp/media-enrichment-tests
+          /tmp/media-enrichment-tests
       - name: Build native ARM64 preview (no release)
         run: bash media-player-demo/build.sh
       - name: Prepare synthetic test clip tool

@@ -2,6 +2,7 @@ import SwiftUI
 import AppKit
 import VLCKit
 import UniformTypeIdentifiers
+import AVFoundation
 
 final class PlayerState: ObservableObject {
     let player = VLCMediaPlayer()
@@ -14,6 +15,25 @@ final class PlayerState: ObservableObject {
     @Published var repeatAll = false
     @Published var shuffle = false
     @Published var photo: NSImage?
+    @Published var cover: NSImage?
+    @Published var lyrics: [TimedLyric] = []
+    @Published var plainLyrics = ""
+    @Published var lyricOffset: Double = 0
+    @Published var subtitleChoices: [SubtitleChoice] = []
+    @Published var localSubtitles: [URL] = []
+    @Published var subtitleLanguage = UserDefaults.standard.string(forKey:"media.subtitleLanguage") ?? "vi" { didSet { UserDefaults.standard.set(subtitleLanguage,forKey:"media.subtitleLanguage") } }
+    @Published var onlineMetadata = UserDefaults.standard.bool(forKey:"media.onlineMetadata") { didSet { UserDefaults.standard.set(onlineMetadata,forKey:"media.onlineMetadata") } }
+    @Published var tmdbKey = ""
+    @Published var subtitleKey = ""
+    @Published var subtitleToken = ""
+    @Published var metadataStatus = ""
+    @Published var artist = ""
+    @Published var trackTitle = ""
+    @Published var selectedSubtitle = ""
+    private var enrichmentTask: Task<Void,Never>?
+    private var subtitleTask: Task<Void,Never>?
+    private var tempSubtitles: [URL] = []
+    var activeLyric: Int? { EnrichmentTools.activeLine(lyrics,elapsed+lyricOffset) }
     private var scanGeneration = UUID()
     private var remoteTask: Task<Void,Never>?
     @Published var current: MediaEntry?
@@ -38,7 +58,7 @@ final class PlayerState: ObservableObject {
         }
         timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in self?.refresh() }
     }
-    deinit { timer?.invalidate(); player.stop() }
+    deinit { timer?.invalidate(); enrichmentTask?.cancel(); subtitleTask?.cancel(); player.stop(); tempSubtitles.forEach{try? FileManager.default.removeItem(at:$0)} }
     private func refresh() {
         guard current != nil, photo == nil else { return }
         elapsed = max(0,Double(player.time.intValue) / 1000)
@@ -162,7 +182,10 @@ final class PlayerState: ObservableObject {
         }else{add([url])}
     }
     func load(_ item: MediaEntry) {
+        enrichmentTask?.cancel(); subtitleTask?.cancel()
+        cover=nil;lyrics=[];plainLyrics="";lyricOffset=0;subtitleChoices=[];localSubtitles=[];selectedSubtitle="";metadataStatus="";artist="";trackTitle=""
         player.stop()
+        tempSubtitles.forEach{try? FileManager.default.removeItem(at:$0)};tempSubtitles=[]
         photo=nil
         current = item
         history.removeAll { $0.id == item.id }; history.insert(item, at: 0)
@@ -177,6 +200,138 @@ final class PlayerState: ObservableObject {
         player.play()
         player.audio?.volume = Int32(volume * 100)
         player.rate = speed
+        if item.url.isFileURL && [.music,.video].contains(item.kind) { enrich(item) }
+    }
+    func enrich(_ item:MediaEntry) {
+        enrichmentTask?.cancel()
+        let id=item.id
+        enrichmentTask=Task { @MainActor [weak self] in
+            guard let self else{return}
+            let asset=AVURLAsset(url:item.url)
+            let tags=(try? await asset.load(.commonMetadata)) ?? []
+            var title=EnrichmentTools.cleanTitle(item.url), performer="", album=""
+            for tag in tags {
+                switch tag.commonKey {
+                case .commonKeyTitle: if let v=try? await tag.load(.stringValue), !v.isEmpty{title=v}
+                case .commonKeyArtist: performer=(try? await tag.load(.stringValue)) ?? ""
+                case .commonKeyAlbumName: album=(try? await tag.load(.stringValue)) ?? ""
+                case .commonKeyArtwork:
+                    if let data=try? await tag.load(.dataValue),let image=NSImage(data:data),self.current?.id==id{self.cover=image}
+                default: break
+                }
+            }
+            guard !Task.isCancelled,self.current?.id==id else{return}
+            if performer.isEmpty,let split=title.range(of:" - "){performer=String(title[..<split.lowerBound]);title=String(title[split.upperBound...])}
+            self.artist=performer;self.trackTitle=title
+            if self.cover==nil {
+                let side=EnrichmentTools.sidecars(item.url,extensions:["jpg","jpeg","png"]).first
+                let folder=item.url.deletingLastPathComponent()
+                for candidate in [side,folder.appendingPathComponent("cover.jpg"),folder.appendingPathComponent("folder.jpg"),folder.appendingPathComponent("poster.jpg")].compactMap({$0}) {
+                    if let image=NSImage(contentsOf:candidate){self.cover=image;break}
+                }
+            }
+            if item.kind == .video {
+                self.localSubtitles=EnrichmentTools.sidecars(item.url,extensions:["srt","ass","ssa","vtt","sub"])
+                if !self.localSubtitles.isEmpty { self.metadataStatus="Local subtitles found" }
+                if self.onlineMetadata, !self.tmdbKey.isEmpty,self.cover==nil {
+                    let (movie,year)=EnrichmentTools.titleYear(item.url)
+                    var params=[("query",movie),("include_adult","false"),("language","en-US")]
+                    if let year{params.append(("year",year))}
+                    if let url=EnrichmentTools.url("https://api.themoviedb.org/3/search/movie",params),
+                       let data=try? await EnrichmentTools.json(url,headers:["Authorization":"Bearer "+self.tmdbKey]),
+                       let rows=data["results"] as? [[String:Any]],
+                       let match=rows.first(where:{($0["title"] as? String)?.caseInsensitiveCompare(movie) == .orderedSame}),
+                       let path=match["poster_path"] as? String,path.hasPrefix("/"),let imageURL=URL(string:"https://image.tmdb.org/t/p/w500"+path),
+                       let art=try? await EnrichmentTools.request(imageURL,limit:8*1024*1024),self.current?.id==id,!Task.isCancelled {
+                        self.cover=NSImage(data:art)
+                    }
+                }
+                if self.onlineMetadata,!self.subtitleKey.isEmpty,!Task.isCancelled,self.current?.id==id { self.searchSubtitles() }
+                return
+            }
+            if let local=EnrichmentTools.sidecars(item.url,extensions:["lrc"]).first,let text=try? String(contentsOf:local,encoding:.utf8) {
+                self.lyrics=EnrichmentTools.lrc(text)
+            }
+            guard self.onlineMetadata,!Task.isCancelled,self.current?.id==id else{return}
+            if self.lyrics.isEmpty,!performer.isEmpty {
+                var params=[("track_name",title),("artist_name",performer)]
+                if !album.isEmpty{params.append(("album_name",album))}
+                let duration=(try? await asset.load(.duration))?.seconds ?? 0
+                if duration.isFinite,duration>0{params.append(("duration",String(Int(duration.rounded()))))}
+                if let url=EnrichmentTools.url("https://lrclib.net/api/get",params),
+                   let row=try? await EnrichmentTools.json(url),self.current?.id==id,!Task.isCancelled {
+                    self.lyrics=EnrichmentTools.lrc(row["syncedLyrics"] as? String ?? "")
+                    self.plainLyrics=row["plainLyrics"] as? String ?? ""
+                }
+            }
+            if self.cover==nil,!performer.isEmpty,!Task.isCancelled {
+                let q="recording:\""+title.replacingOccurrences(of:"\"",with:"")+"\" AND artist:\""+performer.replacingOccurrences(of:"\"",with:"")+"\""
+                if let url=EnrichmentTools.url("https://musicbrainz.org/ws/2/recording",[("query",q),("fmt","json"),("limit","5")]),
+                   let data=try? await EnrichmentTools.json(url),let rows=data["recordings"] as? [[String:Any]],
+                   let match=rows.first(where:{($0["score"] as? Int ?? 0)>=95}),
+                   let releases=match["releases"] as? [[String:Any]],let release=releases.first?["id"] as? String,
+                   UUID(uuidString:release) != nil,let url=URL(string:"https://coverartarchive.org/release/"+release+"/front-250"),
+                   let art=try? await EnrichmentTools.request(url,limit:8*1024*1024),self.current?.id==id,!Task.isCancelled {
+                    self.cover=NSImage(data:art)
+                }
+            }
+            if self.current?.id==id,!Task.isCancelled{self.metadataStatus=self.lyrics.isEmpty ? "No timed lyrics found":"Timed lyrics ready"}
+        }
+    }
+    func searchSubtitles() {
+        guard let item=current,item.kind == .video,item.url.isFileURL,onlineMetadata,!subtitleKey.isEmpty else{metadataStatus="Enable online lookup and enter OpenSubtitles API key";return}
+        subtitleTask?.cancel();subtitleChoices=[];metadataStatus="Searching subtitles…"
+        let (title,year)=EnrichmentTools.titleYear(item.url)
+        let lang=subtitleLanguage,key=subtitleKey,token=subtitleToken
+        subtitleTask=Task { @MainActor [weak self] in
+            guard let self else{return}
+            do {
+                var params=[("query",title),("languages",lang),("order_by","download_count"),("order_direction","desc")]
+                if let year{params.append(("year",year))}
+                guard let url=EnrichmentTools.url("https://api.opensubtitles.com/api/v1/subtitles",params) else{return}
+                var headers=["Api-Key":key,"Accept":"application/json"]
+                if !token.isEmpty{headers["Authorization"]="Bearer "+token}
+                let data=try await EnrichmentTools.json(url,headers:headers)
+                let rows=data["data"] as? [[String:Any]] ?? []
+                let choices=rows.flatMap { row -> [SubtitleChoice] in
+                    guard let a=row["attributes"] as? [String:Any],let files=a["files"] as? [[String:Any]] else{return[]}
+                    return files.compactMap { f in
+                        guard let id=f["file_id"] as? Int else{return nil}
+                        return SubtitleChoice(id:id,name:f["file_name"] as? String ?? "Subtitle",language:a["language"] as? String ?? lang,release:a["release"] as? String ?? "",downloads:a["download_count"] as? Int ?? 0,hearingImpaired:a["hearing_impaired"] as? Bool ?? false)
+                    }
+                }
+                guard self.current?.id==item.id,!Task.isCancelled else{return}
+                var seen=Set<Int>();self.subtitleChoices=choices.filter{seen.insert($0.id).inserted}
+                self.metadataStatus="Found \(self.subtitleChoices.count) subtitle versions"
+            }catch{if !Task.isCancelled,self.current?.id==item.id{self.metadataStatus="Subtitle search: "+error.localizedDescription}}
+        }
+    }
+    func attachSubtitle(_ url:URL) {
+        guard current?.kind == .video else{return}
+        let code=player.addPlaybackSlave(url,type:.subtitle,enforce:true)
+        if code==0{selectedSubtitle=url.lastPathComponent;metadataStatus="Subtitle loaded"}
+        else{metadataStatus="VLC could not attach subtitle (\(code))"}
+    }
+    func downloadSubtitle(_ choice:SubtitleChoice) {
+        guard let item=current,!subtitleKey.isEmpty,onlineMetadata else{return}
+        subtitleTask?.cancel();metadataStatus="Downloading selected subtitle…"
+        let key=subtitleKey,token=subtitleToken
+        subtitleTask=Task { @MainActor [weak self] in
+            guard let self else{return}
+            do {
+                var headers=["Api-Key":key,"Content-Type":"application/json","Accept":"application/json"]
+                if !token.isEmpty{headers["Authorization"]="Bearer "+token}
+                let body=try JSONSerialization.data(withJSONObject:["file_id":choice.id,"sub_format":"srt"])
+                let row=try await EnrichmentTools.json(URL(string:"https://api.opensubtitles.com/api/v1/download")!,headers:headers,body:body)
+                guard let link=row["link"] as? String,let url=URL(string:link),let host=url.host?.lowercased(),host=="opensubtitles.com" || host.hasSuffix(".opensubtitles.com") else{throw URLError(.badURL)}
+                let data=try await EnrichmentTools.request(url)
+                guard self.current?.id==item.id,!Task.isCancelled else{return}
+                let out=FileManager.default.temporaryDirectory.appendingPathComponent("omp-"+UUID().uuidString+".srt")
+                try data.write(to:out,options:.atomic)
+                self.tempSubtitles.append(out);self.attachSubtitle(out)
+                self.selectedSubtitle=choice.name
+            }catch{if !Task.isCancelled,self.current?.id==item.id{self.metadataStatus="Subtitle download: "+error.localizedDescription}}
+        }
     }
     func toggle() {
         guard current != nil else { openFiles(); return }
@@ -195,7 +350,7 @@ final class PlayerState: ObservableObject {
         else if repeatAll,let first=items.first{load(first)}
     }
     func previous() { if let current, let i = items.firstIndex(of: current), i>0 { load(items[i-1]) } }
-    func stop() { photo=nil; player.stop(); player.media = nil; current = nil; playing = false; elapsed = 0; duration = 0; status = "Ready to play" }
+    func stop() { enrichmentTask?.cancel();subtitleTask?.cancel();cover=nil;lyrics=[];plainLyrics="";subtitleChoices=[];localSubtitles=[];photo=nil; player.stop(); player.media = nil; current = nil; playing = false; elapsed = 0; duration = 0; status = "Ready to play" }
 }
 
 struct NativeVideo: NSViewRepresentable {
@@ -218,6 +373,9 @@ struct PlayerView: View {
     @State private var section = "queue"
     @State private var query = ""
     @State private var showURL = false
+    @State private var showMetadata = false
+    @State private var showSubtitles = false
+    @State private var showLyrics = true
     @State private var url = ""
     private let accent = Color(red: 0.72, green: 0.55, blue: 0.98)
     private let panel = Color(red: 0.105, green: 0.11, blue: 0.15)
@@ -251,9 +409,10 @@ struct PlayerView: View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 ZStack { RoundedRectangle(cornerRadius: 12).fill(LinearGradient(colors:[.cyan,accent],startPoint:.topLeading,endPoint:.bottomTrailing)); Image(systemName:"play.fill").font(.title3).foregroundStyle(.white) }.frame(width: 38,height: 38)
-                VStack(alignment:.leading,spacing:3) { Text("Open Media Player").font(.system(size:17,weight:.semibold)); Text("LIBVLC PREVIEW  ·  0.3").font(.system(size:9,weight:.semibold)).tracking(1.8).foregroundStyle(.secondary) }
+                VStack(alignment:.leading,spacing:3) { Text("Open Media Player").font(.system(size:17,weight:.semibold)); Text("LIBVLC PREVIEW  ·  0.4").font(.system(size:9,weight:.semibold)).tracking(1.8).foregroundStyle(.secondary) }
                 Spacer()
                 Button { state.openFiles() } label: { Label("Open media",systemImage:"plus").padding(.horizontal,5) }.controlSize(.large)
+                icon("gearshape","Metadata settings"){showMetadata=true}
                 icon("sidebar.left","Toggle library"){ sidebar.toggle() }
             }.padding(16).background(panel)
             Divider()
@@ -291,9 +450,37 @@ struct PlayerView: View {
                     ZStack {
                         dark
                         if let photo=state.photo { Image(nsImage:photo).resizable().scaledToFit().padding(12) }
-                        else if state.current?.kind == .music { VStack(spacing:18){Image(systemName:"music.note").font(.system(size:64)).foregroundStyle(accent);Text(state.current?.name ?? "").font(.title2)} }
+                        else if state.current?.kind == .music {
+                            HStack(spacing:22) {
+                                VStack(spacing:14) {
+                                    if let cover=state.cover{Image(nsImage:cover).resizable().scaledToFit().frame(maxWidth:230,maxHeight:230).cornerRadius(12)}
+                                    else{Image(systemName:"music.note").font(.system(size:64)).foregroundStyle(accent).frame(width:180,height:180)}
+                                    Text(state.trackTitle.isEmpty ? state.current?.name ?? "" : state.trackTitle).font(.title2).multilineTextAlignment(.center)
+                                    Text(state.artist).foregroundStyle(.secondary)
+                                }.frame(maxWidth:.infinity)
+                                if showLyrics {
+                                    VStack(alignment:.leading,spacing:8) {
+                                        Text("LYRICS").font(.caption).tracking(2).foregroundStyle(.secondary)
+                                        if !state.lyrics.isEmpty {
+                                            ScrollViewReader { proxy in
+                                                ScrollView { LazyVStack(alignment:.leading,spacing:13) {
+                                                    ForEach(state.lyrics.indices,id:\.self){ i in
+                                                        Text(state.lyrics[i].text).font(.system(size:17,weight:state.activeLyric==i ? .semibold:.regular)).foregroundStyle(state.activeLyric==i ? accent:Color.secondary).id(i)
+                                                    }
+                                                }}
+                                                .onChange(of:state.activeLyric){value in if let value{withAnimation(.easeInOut(duration:0.2)){proxy.scrollTo(value,anchor:.center)}}}
+                                            }
+                                            HStack {Button("− 0.5s"){state.lyricOffset-=0.5}; Text(String(format:"%+.1fs",state.lyricOffset)).font(.caption);Button("+ 0.5s"){state.lyricOffset+=0.5}}
+                                        }else if !state.plainLyrics.isEmpty {ScrollView{Text(state.plainLyrics).frame(maxWidth:.infinity,alignment:.leading)}}
+                                        else{Text("No lyrics available").foregroundStyle(.secondary)}
+                                    }.frame(maxWidth:.infinity).padding(14)
+                                }
+                            }.padding(22)
+                        }
                         else if state.current?.kind == .photos { Text("Unable to open this photo").foregroundStyle(.secondary) }
-                        else if state.current != nil { NativeVideo(player:state.player) }
+                        else if state.current != nil { NativeVideo(player:state.player)
+                            if let cover=state.cover,!state.playing{VStack{Image(nsImage:cover).resizable().scaledToFit().frame(maxHeight:180);Text(state.trackTitle).font(.headline)}.padding(12).background(.black.opacity(0.7),in:RoundedRectangle(cornerRadius:12)).allowsHitTesting(false)}
+                        }
                         else {
                             RadialGradient(colors:[accent.opacity(0.12),dark],center:.center,startRadius:20,endRadius:330)
                             VStack(spacing:16) {
@@ -320,6 +507,8 @@ struct PlayerView: View {
                             icon("shuffle",state.shuffle ? "Shuffle on":"Shuffle off"){state.shuffle.toggle()}.foregroundStyle(state.shuffle ? accent:Color.secondary)
                             icon("repeat",state.repeatAll ? "Repeat on":"Repeat off"){state.repeatAll.toggle()}.foregroundStyle(state.repeatAll ? accent:Color.secondary)
                             Spacer()
+                            if state.current?.kind == .music{icon("text.alignleft","Lyrics"){showLyrics.toggle()}}
+                            if state.current?.kind == .video{icon("captions.bubble","Subtitles"){showSubtitles=true}}
                             Picker("Speed",selection:$state.speed){ForEach([Float(0.5),0.75,1,1.25,1.5,2],id:\.self){Text(String(format:"%g×",$0)).tag($0)}}.labelsHidden().frame(width:72)
                             icon(state.volume==0 ? "speaker.slash":"speaker.wave.2","Mute"){state.volume=state.volume==0 ? 0.8:0}
                             Slider(value:$state.volume,in:0...1).frame(width:85).tint(accent)
@@ -332,6 +521,39 @@ struct PlayerView: View {
             HStack(spacing:8){Circle().fill(Color.green.opacity(0.8)).frame(width:6,height:6); Text(state.status).lineLimit(1); Spacer(); Text(state.current?.name ?? "VLCKit 3.7.3 · native preview").lineLimit(1) }.font(.caption).foregroundStyle(.secondary).padding(.horizontal,15).padding(.vertical,9).background(panel)
         }
         .background(dark).preferredColorScheme(.dark).frame(minWidth:820,minHeight:540)
+        .sheet(isPresented:$showMetadata) {
+            VStack(alignment:.leading,spacing:14) {
+                Text("Artwork, lyrics & subtitles").font(.headline)
+                Toggle("Automatically look up media online",isOn:$state.onlineMetadata)
+                Text("Only the media title, artist, release year or duration is sent to the selected provider. Local scanning never uploads media. Online lookup is opt-in.").font(.caption).foregroundStyle(.secondary)
+                SecureField("TMDB API read access token",text:$state.tmdbKey)
+                SecureField("OpenSubtitles API key",text:$state.subtitleKey)
+                SecureField("OpenSubtitles access token (if required)",text:$state.subtitleToken)
+                Text("Keys remain in memory for this session. MusicBrainz / Cover Art Archive, LRCLIB, TMDB and OpenSubtitles. This product uses the TMDB API but is not endorsed or certified by TMDB.").font(.caption).foregroundStyle(.secondary)
+                HStack{Button("Refresh current media"){if let item=state.current,item.url.isFileURL{state.enrich(item)}}
+                    Spacer();Button("Done"){showMetadata=false}.buttonStyle(.borderedProminent)}
+            }.padding(24).frame(width:500)
+        }
+        .sheet(isPresented:$showSubtitles) {
+            VStack(alignment:.leading,spacing:12) {
+                Text("Subtitles").font(.title2.bold())
+                HStack {
+                    Picker("Language",selection:$state.subtitleLanguage) {
+                        ForEach(["vi","en","zh-cn","ja","ko","th","fr","de","es","ru","id","ms"],id:\.self){code in Text(Locale.current.localizedString(forIdentifier:code) ?? code).tag(code)}
+                    }
+                    Button("Find versions"){state.searchSubtitles()}
+                    Button("Open file…"){let p=NSOpenPanel();p.allowedContentTypes=[UTType(filenameExtension:"srt")!,UTType(filenameExtension:"ass")!,UTType(filenameExtension:"vtt")!];if p.runModal() == .OK,let url=p.url{state.attachSubtitle(url)}}
+                    Button("Off"){state.player.currentVideoSubTitleIndex = -1;state.selectedSubtitle=""}
+                }
+                Text(state.metadataStatus).font(.caption).foregroundStyle(.secondary)
+                if !state.localSubtitles.isEmpty{Text("Local versions").font(.headline)}
+                ForEach(state.localSubtitles,id:\.self){url in Button(url.lastPathComponent){state.attachSubtitle(url)}}
+                List(state.subtitleChoices){choice in
+                    HStack{VStack(alignment:.leading){Text(choice.name).lineLimit(2);Text(choice.language+" · "+choice.release+" · "+String(choice.downloads)+" downloads"+(choice.hearingImpaired ? " · SDH":"")).font(.caption).foregroundStyle(.secondary).lineLimit(2)};Spacer();Button("Use"){state.downloadSubtitle(choice)}}
+                }.frame(minHeight:220)
+                HStack{Text(state.selectedSubtitle).font(.caption).lineLimit(1);Spacer();Button("Done"){showSubtitles=false}}
+            }.padding(22).frame(minWidth:620,minHeight:400)
+        }
         .sheet(isPresented:$showURL) { VStack(alignment:.leading,spacing:14) { Text("Open network stream").font(.headline); TextField("https://…",text:$url).textFieldStyle(.roundedBorder); HStack{Spacer();Button("Cancel"){showURL=false};Button("Play"){state.addURL(url);showURL=false}.buttonStyle(.borderedProminent)} }.padding(24).frame(width:440) }
     }
 }

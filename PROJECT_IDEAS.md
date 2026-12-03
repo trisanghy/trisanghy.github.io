@@ -13,3 +13,5 @@
 - Preview 0.3: local opt-in folder scan with saved paths, startup rescan, category library (video/music/photos/playlists/IPTV), M3U titles/groups, HLS distinction, remote playlist import, photo viewer, search, favorites, shuffle/repeat. No automatic network playback from scanning. Regression tests added; native validation pending.
 
 - Startup scan: first launch automatically indexes standard Movies, Music, Pictures, Downloads folders; future launches rescan saved paths. Explicit opt-out is retained across restarts; no whole-disk scan. Fix Swift compiler whitespace error in folder picker.
+
+- Preview 0.4: embedded/local cover artwork, online MusicBrainz/CAA and TMDB poster lookup (opt-in and TMDB token); local LRC and LRCLIB timed/plain lyrics with playback sync and offset; matching local subtitle files, OpenSubtitles language/version search and selected download, VLC subtitle attachment. Session-only credentials, no embedded key; real provider tests need credentials. TMDB attribution/license review before release. Added timing/title regression tests.
