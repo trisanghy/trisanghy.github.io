@@ -95,16 +95,23 @@ jobs:
           name: windows-preview-test-evidence-${{ github.run_id }}
           path: ${{ runner.temp }}/playback-win.json
           if-no-files-found: warn
+  localization-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 media-player-demo/localization/check.py
   parity-gate:
     if: always()
-    needs: [preview, windows-preview]
+    needs: [preview, windows-preview, localization-gate]
     runs-on: ubuntu-latest
     steps:
       - name: Require both platforms to pass
         env:
           MAC_RESULT: ${{ needs.preview.result }}
           WIN_RESULT: ${{ needs.windows-preview.result }}
+          LOCALE_RESULT: ${{ needs.localization-gate.result }}
         run: |
           echo "macOS: $MAC_RESULT; Windows: $WIN_RESULT"
           test "$MAC_RESULT" = success
           test "$WIN_RESULT" = success
+          test "$LOCALE_RESULT" = success

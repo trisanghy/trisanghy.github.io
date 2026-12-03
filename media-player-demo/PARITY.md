@@ -13,3 +13,5 @@
 Do not count implementation as verified parity. Each change must update both platform sources or document explicit platform-specific reason and tests; both jobs must pass before claiming cross-platform completion. Experimental only.
 
 | Default app first-launch consent + supported OS handler registration | implemented, native test pending | implemented, native test pending |
+
+| Shared offline localization catalog, English default, user choice | implemented English/Vietnamese, six draft catalogs disabled | implemented English/Vietnamese, six draft catalogs disabled; restart to apply |

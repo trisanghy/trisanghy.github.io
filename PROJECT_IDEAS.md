@@ -24,3 +24,5 @@
 - Bản Windows 0.4 mới: local library, M3U/HLS, stream, favorites, photos, lyrics, artwork, subtitle selector. Các khác biệt (tự tìm phụ đề nền, poster UI, format ảnh tùy codec, HTTP playlist, native screenshot) cần khép trước khi xác nhận parity.
 
 - 0.5: ask on first installed launch before changing media associations. macOS uses NSWorkspace supported API for content types; Windows registers per-user capabilities then opens Default Apps settings. Never override Windows UserChoice. Temporary macOS mounted preview does not ask; settings allow retry. File-open handling added. Also repair subtitle UI type-checking and Windows ambiguous MediaPlayer import. Both CI jobs required.
+
+- 0.6 localization: shared catalog.json (offline) for Swift/WPF; English default, saved choice, language selector in header, app-owned labels/status/default prompts localized. Adopt Open IPTV Pro base languages en,vi,es,pt-BR,zh-CN,th,lo,km; incomplete languages are kept as drafts, never selectable until catalog coverage gate passes. Native OS dialogs/error strings and media/provider content retain their original language. Additional languages and full UI screenshot QA pending.

@@ -113,7 +113,7 @@ final class PlayerState: ObservableObject {
     }
     func chooseFolders() {
         let panel=NSOpenPanel(); panel.canChooseFiles=false; panel.canChooseDirectories=true; panel.allowsMultipleSelection=true
-        panel.message="Select folders to scan locally. Files are not uploaded or modified."
+        panel.message=I18n.text("Select folders to scan locally. Files are not uploaded or modified.")
         if panel.runModal() == .OK {
             folderPaths=Array(Set(folderPaths+panel.urls.map(\.path))).sorted()
             UserDefaults.standard.set(folderPaths,forKey:"media.scanFolders")
@@ -369,6 +369,7 @@ struct NativeVideo: NSViewRepresentable {
 
 struct PlayerView: View {
     @ObservedObject var state: PlayerState
+    @AppStorage("media.uiLanguage") private var uiLanguage = "en"
     @State private var sidebar = true
     @State private var section = "queue"
     @State private var query = ""
@@ -421,7 +422,7 @@ struct PlayerView: View {
         return query.isEmpty ? entries : entries.filter{($0.name+" "+($0.group ?? "")).localizedCaseInsensitiveContains(query)}
     }
     func nav(_ value:String,_ label:String,_ symbol:String)->some View {
-        Button { section=value } label: { Label(label,systemImage:symbol).frame(maxWidth:.infinity,alignment:.leading).padding(7).background(section==value ? accent.opacity(0.19):Color.clear,in:RoundedRectangle(cornerRadius:8)) }.buttonStyle(.plain)
+        Button { section=value } label: { Label(I18n.text(label),systemImage:symbol).frame(maxWidth:.infinity,alignment:.leading).padding(7).background(section==value ? accent.opacity(0.19):Color.clear,in:RoundedRectangle(cornerRadius:8)) }.buttonStyle(.plain)
     }
     func time(_ value: Double) -> String {
         let seconds = Int(max(0,min(value.isFinite ? value : 0, 999999)))
@@ -429,24 +430,24 @@ struct PlayerView: View {
     }
     func icon(_ name: String, _ label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) { Image(systemName: name).font(.system(size: 17, weight: .medium)).frame(width: 32,height: 32) }
-            .buttonStyle(.plain).help(label).accessibilityLabel(label)
+            .buttonStyle(.plain).help(I18n.text(label)).accessibilityLabel(I18n.text(label))
     }
     private var librarySidebar: some View {
                     VStack(alignment:.leading,spacing:10) {
-                        Text("LIBRARY").font(.system(size:10,weight:.semibold)).tracking(1.6).foregroundStyle(.secondary).padding(.top,14)
+                        Text(I18n.text("LIBRARY")).font(.system(size:10,weight:.semibold)).tracking(1.6).foregroundStyle(.secondary).padding(.top,14)
                         nav("queue","Now playing","play.rectangle")
                         nav("recent","Recently played","clock")
                         nav("favorites","Favorites","heart")
                         ForEach(MediaKind.allCases,id:\.rawValue){kind in nav(kind.rawValue,kind.label,kind.icon)}
                         Divider()
                         Menu {
-                            Button("Choose folders…"){state.chooseFolders()}
-                            Button("Scan Movies, Music, Pictures & Downloads"){state.scanMediaFolders()}
-                            Button("Rescan saved folders"){state.rescan()}.disabled(state.folderPaths.isEmpty||state.scanning)
-                            Button("Disable auto-scan / forget folders"){state.clearFolders()}
-                        } label:{Label(state.scanning ? "Scanning…" : "Scan library",systemImage:"folder.badge.plus")}
-                        Button { showURL=true } label: { Label("Open URL / M3U",systemImage:"globe").padding(5) }.buttonStyle(.plain)
-                        TextField("Search library",text:$query).textFieldStyle(.roundedBorder)
+                            Button(I18n.text("Choose folders…")){state.chooseFolders()}
+                            Button(I18n.text("Scan Movies, Music, Pictures & Downloads")){state.scanMediaFolders()}
+                            Button(I18n.text("Rescan saved folders")){state.rescan()}.disabled(state.folderPaths.isEmpty||state.scanning)
+                            Button(I18n.text("Disable auto-scan / forget folders")){state.clearFolders()}
+                        } label:{Label(I18n.text(state.scanning ? "Scanning…" : "Scan library"),systemImage:"folder.badge.plus")}
+                        Button { showURL=true } label: { Label(I18n.text("Open URL / M3U"),systemImage:"globe").padding(5) }.buttonStyle(.plain)
+                        TextField(I18n.text("Search library"),text:$query).textFieldStyle(.roundedBorder)
                         ScrollView { LazyVStack(alignment:.leading,spacing:5) {
                             ForEach(visible) { item in
                                 HStack(spacing:5) {
@@ -454,9 +455,9 @@ struct PlayerView: View {
                                     Button{state.toggleFavorite(item)}label:{Image(systemName:state.favorites.contains(item.id) ? "heart.fill":"heart").foregroundStyle(accent)}.buttonStyle(.plain)
                                 }.background(state.current?.id==item.id ? accent.opacity(0.18):Color.clear,in:RoundedRectangle(cornerRadius:7))
                             }
-                            if visible.isEmpty { Text("No media found").font(.caption).foregroundStyle(.secondary).padding(8) }
+                            if visible.isEmpty { Text(I18n.text("No media found")).font(.caption).foregroundStyle(.secondary).padding(8) }
                         }}
-                        Text("\(visible.count) items · \(state.library.count) scanned").font(.caption2).foregroundStyle(.secondary)
+                        Text(I18n.text("{0} items · {1} scanned",String(visible.count),String(state.library.count))).font(.caption2).foregroundStyle(.secondary)
                     }.padding(15).frame(width:260).background(panel)
     }
 
@@ -470,7 +471,7 @@ struct PlayerView: View {
                                 }.frame(maxWidth:.infinity)
                                 if showLyrics {
                                     VStack(alignment:.leading,spacing:8) {
-                                        Text("LYRICS").font(.caption).tracking(2).foregroundStyle(.secondary)
+                                        Text(I18n.text("LYRICS")).font(.caption).tracking(2).foregroundStyle(.secondary)
                                         if !state.lyrics.isEmpty {
                                             ScrollViewReader { proxy in
                                                 ScrollView { LazyVStack(alignment:.leading,spacing:13) {
@@ -482,7 +483,7 @@ struct PlayerView: View {
                                             }
                                             HStack {Button("− 0.5s"){state.lyricOffset-=0.5}; Text(String(format:"%+.1fs",state.lyricOffset)).font(.caption);Button("+ 0.5s"){state.lyricOffset+=0.5}}
                                         }else if !state.plainLyrics.isEmpty {ScrollView{Text(state.plainLyrics).frame(maxWidth:.infinity,alignment:.leading)}}
-                                        else{Text("No lyrics available").foregroundStyle(.secondary)}
+                                        else{Text(I18n.text("No lyrics available")).foregroundStyle(.secondary)}
                                     }.frame(maxWidth:.infinity).padding(14)
                                 }
                             }.padding(22)
@@ -495,7 +496,7 @@ struct PlayerView: View {
                         else if state.current?.kind == .music {
                             musicPanel
                         }
-                        else if state.current?.kind == .photos { Text("Unable to open this photo").foregroundStyle(.secondary) }
+                        else if state.current?.kind == .photos { Text(I18n.text("Unable to open this photo")).foregroundStyle(.secondary) }
                         else if state.current != nil { NativeVideo(player:state.player)
                             if let cover=state.cover,!state.playing{VStack{Image(nsImage:cover).resizable().scaledToFit().frame(maxHeight:180);Text(state.trackTitle).font(.headline)}.padding(12).background(.black.opacity(0.7),in:RoundedRectangle(cornerRadius:12)).allowsHitTesting(false)}
                         }
@@ -503,11 +504,11 @@ struct PlayerView: View {
                             RadialGradient(colors:[accent.opacity(0.12),dark],center:.center,startRadius:20,endRadius:330)
                             VStack(spacing:16) {
                                 ZStack { RoundedRectangle(cornerRadius:24).fill(accent.opacity(0.15)); Image(systemName:"play.fill").font(.system(size:31)).foregroundStyle(accent) }.frame(width:80,height:80)
-                                Text("Ready to play.").font(.system(size:30,weight:.semibold))
-                                Text("Your media, without the clutter.").foregroundStyle(.secondary)
+                                Text(I18n.text("Ready to play.")).font(.system(size:30,weight:.semibold))
+                                Text(I18n.text("Your media, without the clutter.")).foregroundStyle(.secondary)
                                 HStack(spacing:10) {
-                                    Button("Open media"){state.openFiles()}.buttonStyle(.borderedProminent).tint(accent)
-                                    Button("Open URL"){showURL=true}.buttonStyle(.bordered)
+                                    Button(I18n.text("Open media")){state.openFiles()}.buttonStyle(.borderedProminent).tint(accent)
+                                    Button(I18n.text("Open URL")){showURL=true}.buttonStyle(.bordered)
                                 }.controlSize(.large)
                             }
                         }
@@ -522,7 +523,7 @@ struct PlayerView: View {
                         HStack { Text(time(state.elapsed)).monospacedDigit(); Slider(value:Binding(get:{min(state.elapsed,max(1,state.duration))},set:{state.seek($0)}),in:0...max(1,state.duration)).tint(accent).disabled(state.duration<=0); Text(time(state.duration)).monospacedDigit() }.font(.caption).foregroundStyle(.secondary)
                         HStack(spacing:12) {
                             icon("backward.end.fill","Previous",action:state.previous)
-                            Button(action:state.toggle){ Image(systemName:state.playing ? "pause.fill":"play.fill").font(.system(size:21,weight:.semibold)).foregroundStyle(.black).frame(width:48,height:48).background(accent,in:Circle()) }.buttonStyle(.plain).help("Play / Pause")
+                            Button(action:state.toggle){ Image(systemName:state.playing ? "pause.fill":"play.fill").font(.system(size:21,weight:.semibold)).foregroundStyle(.black).frame(width:48,height:48).background(accent,in:Circle()) }.buttonStyle(.plain).help(I18n.text("Play / Pause"))
                             icon("forward.end.fill","Next",action:state.next)
                             icon("stop.fill","Stop",action:state.stop)
                             icon("shuffle",state.shuffle ? "Shuffle on":"Shuffle off"){state.shuffle.toggle()}.foregroundStyle(state.shuffle ? accent:Color.secondary)
@@ -530,7 +531,7 @@ struct PlayerView: View {
                             Spacer()
                             if state.current?.kind == .music{icon("text.alignleft","Lyrics"){showLyrics.toggle()}}
                             if state.current?.kind == .video{icon("captions.bubble","Subtitles"){showSubtitles=true}}
-                            Picker("Speed",selection:$state.speed){ForEach([Float(0.5),0.75,1,1.25,1.5,2],id:\.self){Text(String(format:"%g×",$0)).tag($0)}}.labelsHidden().frame(width:72)
+                            Picker(I18n.text("Speed"),selection:$state.speed){ForEach([Float(0.5),0.75,1,1.25,1.5,2],id:\.self){Text(String(format:"%g×",$0)).tag($0)}}.labelsHidden().frame(width:72)
                             icon(state.volume==0 ? "speaker.slash":"speaker.wave.2","Mute"){state.volume=state.volume==0 ? 0.8:0}
                             Slider(value:$state.volume,in:0...1).frame(width:85).tint(accent)
                             icon("arrow.up.left.and.arrow.down.right","Fullscreen"){NSApp.keyWindow?.toggleFullScreen(nil)}
@@ -540,16 +541,16 @@ struct PlayerView: View {
 
     private var metadataSheet: some View {
             VStack(alignment:.leading,spacing:14) {
-                Text("Artwork, lyrics & subtitles").font(.headline)
-                Toggle("Automatically look up media online",isOn:$state.onlineMetadata)
-                Text("Only the media title, artist, release year or duration is sent to the selected provider. Local scanning never uploads media. Online lookup is opt-in.").font(.caption).foregroundStyle(.secondary)
-                Button("Make default media player…") { showMetadata = false; DispatchQueue.main.asyncAfter(deadline:.now()+0.4) { defaultPrompt = true } }
-                SecureField("TMDB API read access token",text:$state.tmdbKey)
-                SecureField("OpenSubtitles API key",text:$state.subtitleKey)
-                SecureField("OpenSubtitles access token (if required)",text:$state.subtitleToken)
-                Text("Keys remain in memory for this session. MusicBrainz / Cover Art Archive, LRCLIB, TMDB and OpenSubtitles. This product uses the TMDB API but is not endorsed or certified by TMDB.").font(.caption).foregroundStyle(.secondary)
-                HStack{Button("Refresh current media"){if let item=state.current,item.url.isFileURL{state.enrich(item)}}
-                    Spacer();Button("Done"){showMetadata=false}.buttonStyle(.borderedProminent)}
+                Text(I18n.text("Artwork, lyrics & subtitles")).font(.headline)
+                Toggle(I18n.text("Automatically look up media online"),isOn:$state.onlineMetadata)
+                Text(I18n.text("Only the media title, artist, release year or duration is sent to the selected provider. Local scanning never uploads media. Online lookup is opt-in.")).font(.caption).foregroundStyle(.secondary)
+                Button(I18n.text("Make default media player…")) { showMetadata = false; DispatchQueue.main.asyncAfter(deadline:.now()+0.4) { defaultPrompt = true } }
+                SecureField(I18n.text("TMDB API read access token"),text:$state.tmdbKey)
+                SecureField(I18n.text("OpenSubtitles API key"),text:$state.subtitleKey)
+                SecureField(I18n.text("OpenSubtitles access token (if required)"),text:$state.subtitleToken)
+                Text(I18n.text("Keys remain in memory for this session. MusicBrainz / Cover Art Archive, LRCLIB, TMDB and OpenSubtitles. This product uses the TMDB API but is not endorsed or certified by TMDB.")).font(.caption).foregroundStyle(.secondary)
+                HStack{Button(I18n.text("Refresh current media")){if let item=state.current,item.url.isFileURL{state.enrich(item)}}
+                    Spacer();Button(I18n.text("Done")){showMetadata=false}.buttonStyle(.borderedProminent)}
             }.padding(24).frame(width:500)
     }
 
@@ -560,33 +561,33 @@ struct PlayerView: View {
     }
     private var subtitleToolbar: some View {
         HStack {
-            Picker("Language",selection:$state.subtitleLanguage) {
+            Picker(I18n.text("Language"),selection:$state.subtitleLanguage) {
                 ForEach(["vi","en","zh-cn","ja","ko","th","fr","de","es","ru","id","ms"],id:\.self) { code in
-                    Text(Locale.current.localizedString(forIdentifier:code) ?? code).tag(code)
+                    Text(Locale(identifier:uiLanguage).localizedString(forIdentifier:code) ?? code).tag(code)
                 }
             }
-            Button("Find versions",action:state.searchSubtitles)
-            Button("Open file…",action:pickSubtitleFile)
-            Button("Off") { state.player.currentVideoSubTitleIndex = -1; state.selectedSubtitle = "" }
+            Button(I18n.text("Find versions"),action:state.searchSubtitles)
+            Button(I18n.text("Open file…"),action:pickSubtitleFile)
+            Button(I18n.text("Off")) { state.player.currentVideoSubTitleIndex = -1; state.selectedSubtitle = "" }
         }
     }
     private func subtitleRow(_ choice: SubtitleChoice) -> some View {
-        let details = [choice.language,choice.release,"\(choice.downloads) downloads",choice.hearingImpaired ? "SDH":""].filter { !$0.isEmpty }.joined(separator:" · ")
+        let details = [choice.language,choice.release,I18n.text("{0} downloads",String(choice.downloads)),choice.hearingImpaired ? "SDH":""].filter { !$0.isEmpty }.joined(separator:" · ")
         return HStack {
             VStack(alignment:.leading) {
                 Text(choice.name).lineLimit(2)
                 Text(details).font(.caption).foregroundStyle(.secondary).lineLimit(2)
             }
             Spacer()
-            Button("Use") { state.downloadSubtitle(choice) }
+            Button(I18n.text("Use")) { state.downloadSubtitle(choice) }
         }
     }
     private var subtitleSheet: some View {
         VStack(alignment:.leading,spacing:12) {
-            Text("Subtitles").font(.title2.bold())
+            Text(I18n.text("Subtitles")).font(.title2.bold())
             subtitleToolbar
-            Text(state.metadataStatus).font(.caption).foregroundStyle(.secondary)
-            if !state.localSubtitles.isEmpty { Text("Local versions").font(.headline) }
+            Text(I18n.message(state.metadataStatus)).font(.caption).foregroundStyle(.secondary)
+            if !state.localSubtitles.isEmpty { Text(I18n.text("Local versions")).font(.headline) }
             ForEach(state.localSubtitles,id:\.self) { url in
                 Button(url.lastPathComponent) { state.attachSubtitle(url) }
             }
@@ -594,7 +595,7 @@ struct PlayerView: View {
             HStack {
                 Text(state.selectedSubtitle).font(.caption).lineLimit(1)
                 Spacer()
-                Button("Done") { showSubtitles = false }
+                Button(I18n.text("Done")) { showSubtitles = false }
             }
         }.padding(22).frame(minWidth:620,minHeight:400)
     }
@@ -603,9 +604,12 @@ struct PlayerView: View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 ZStack { RoundedRectangle(cornerRadius: 12).fill(LinearGradient(colors:[.cyan,accent],startPoint:.topLeading,endPoint:.bottomTrailing)); Image(systemName:"play.fill").font(.title3).foregroundStyle(.white) }.frame(width: 38,height: 38)
-                VStack(alignment:.leading,spacing:3) { Text("Open Media Player").font(.system(size:17,weight:.semibold)); Text("LIBVLC PREVIEW  ·  0.5").font(.system(size:9,weight:.semibold)).tracking(1.8).foregroundStyle(.secondary) }
+                VStack(alignment:.leading,spacing:3) { Text("Open Media Player").font(.system(size:17,weight:.semibold)); Text(I18n.text("LIBVLC PREVIEW")+"  ·  0.6").font(.system(size:9,weight:.semibold)).tracking(1.8).foregroundStyle(.secondary) }
                 Spacer()
-                Button { state.openFiles() } label: { Label("Open media",systemImage:"plus").padding(.horizontal,5) }.controlSize(.large)
+                Picker(I18n.text("Interface language"),selection:$uiLanguage) {
+                    ForEach(I18n.catalog.enabled,id:\.self) { code in Text(I18n.catalog.languages[code] ?? code).tag(code) }
+                }.labelsHidden().frame(width:145)
+                Button { state.openFiles() } label: { Label(I18n.text("Open media"),systemImage:"plus").padding(.horizontal,5) }.controlSize(.large)
                 icon("gearshape","Metadata settings"){showMetadata=true}
                 icon("sidebar.left","Toggle library"){ sidebar.toggle() }
             }.padding(16).background(panel)
@@ -621,7 +625,7 @@ struct PlayerView: View {
                 }
             }
             Divider()
-            HStack(spacing:8){Circle().fill(Color.green.opacity(0.8)).frame(width:6,height:6); Text(state.status).lineLimit(1); Spacer(); Text(state.current?.name ?? "VLCKit 3.7.3 · native preview").lineLimit(1) }.font(.caption).foregroundStyle(.secondary).padding(.horizontal,15).padding(.vertical,9).background(panel)
+            HStack(spacing:8){Circle().fill(Color.green.opacity(0.8)).frame(width:6,height:6); Text(I18n.message(state.status)).lineLimit(1); Spacer(); Text(state.current?.name ?? I18n.text("VLCKit 3.7.3 · native preview")).lineLimit(1) }.font(.caption).foregroundStyle(.secondary).padding(.horizontal,15).padding(.vertical,9).background(panel)
         }
         .background(dark).preferredColorScheme(.dark).frame(minWidth:820,minHeight:540)
         .task {
@@ -631,31 +635,31 @@ struct PlayerView: View {
             }
         }
         .alert("Make Open Media Player your default?",isPresented:$defaultPrompt) {
-            Button("Set as default") { setDefaultMediaHandler() }
-            Button("Not now",role:.cancel) {}
-        } message: { Text("Use Open Media Player for video, audio, images and M3U playlists. You can change the choice later in Finder.") }
+            Button(I18n.text("Set as default")) { setDefaultMediaHandler() }
+            Button(I18n.text("Not now"),role:.cancel) {}
+        } message: { Text(I18n.text("Use Open Media Player for video, audio, images and M3U playlists. You can change the choice later in Finder.")) }
         .alert("Default media player",isPresented:$showDefaultResult) {
-            Button("OK",role:.cancel) {}
-        } message: { Text(defaultResult) }
+            Button(I18n.text("OK"),role:.cancel) {}
+        } message: { Text(I18n.message(defaultResult)) }
         .sheet(isPresented:$showMetadata) {
             metadataSheet
         }
         .sheet(isPresented:$showSubtitles) {
             subtitleSheet
         }
-        .sheet(isPresented:$showURL) { VStack(alignment:.leading,spacing:14) { Text("Open network stream").font(.headline); TextField("https://…",text:$url).textFieldStyle(.roundedBorder); HStack{Spacer();Button("Cancel"){showURL=false};Button("Play"){state.addURL(url);showURL=false}.buttonStyle(.borderedProminent)} }.padding(24).frame(width:440) }
+        .sheet(isPresented:$showURL) { VStack(alignment:.leading,spacing:14) { Text(I18n.text("Open network stream")).font(.headline); TextField("https://…",text:$url).textFieldStyle(.roundedBorder); HStack{Spacer();Button(I18n.text("Cancel")){showURL=false};Button(I18n.text("Play")){state.addURL(url);showURL=false}.buttonStyle(.borderedProminent)} }.padding(24).frame(width:440) }
     }
 }
 @main struct OpenMediaPlayerApp: App {
     @StateObject private var player = PlayerState()
     var body: some Scene {
-        WindowGroup("Open Media Player · Preview") { PlayerView(state:player).onOpenURL { url in if url.isFileURL { player.add([url]) } }.task {
+        WindowGroup(I18n.text("Open Media Player · Preview")) { PlayerView(state:player).onOpenURL { url in if url.isFileURL { player.add([url]) } }.task {
             if ProcessInfo.processInfo.environment["CI"] == "true",
                let path = ProcessInfo.processInfo.environment["MEDIA_SMOKE_FILE"], player.current == nil {
                 player.add([URL(fileURLWithPath:path)])
             }
         } }
             .defaultSize(width:1060,height:680)
-            .commands { CommandGroup(after:.newItem) { Button("Open Media…"){player.openFiles()}.keyboardShortcut("o"); Button("Play / Pause"){player.toggle()}.keyboardShortcut(.space,modifiers:[]) } }
+            .commands { CommandGroup(after:.newItem) { Button(I18n.text("Open Media…")){player.openFiles()}.keyboardShortcut("o"); Button(I18n.text("Play / Pause")){player.toggle()}.keyboardShortcut(.space,modifiers:[]) } }
     }
 }
