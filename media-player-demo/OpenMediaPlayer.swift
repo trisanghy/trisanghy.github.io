@@ -4126,7 +4126,8 @@ struct PlayerView: View {
     @OMPState private var selectedMedia = Set<String>()
     @OMPState private var selectionAnchor: String?
     @OMPState private var gridView = true
-    @OMPState private var mediaSort = "Name"
+    @AppStorage("media.librarySort.v1") private var mediaSort = "Name"
+    @AppStorage("media.librarySortDescending.v1") private var mediaSortDescending=false
     @OMPState private var keyboardItemID: String?
     @OMPState private var hoveredItemID: String?
     @OMPState private var hoveredNav: String?
@@ -4874,7 +4875,7 @@ struct PlayerView: View {
         switch theme {case "Midnight Blue":return Color(red:0.075,green:0.092,blue:0.13);case "Forest Green":return Color(red:0.07,green:0.14,blue:0.11);case "Pure Black":return .black;case "Light Minimal":return Color(white:0.94);default:return Color(red:0.085,green:0.08,blue:0.10)}
     }
     private var visible: [MediaEntry] {
-        let key=[String(state.libraryRevision),section,mediaFilter,folderFilter,query,mediaSort].map{String($0.count)+":"+$0}.joined(separator:"|")
+        let key=[String(state.libraryRevision),section,mediaFilter,folderFilter,query,mediaSort,mediaSortDescending ? "desc":"asc"].map{String($0.count)+":"+$0}.joined(separator:"|")
         if key==fileFacts.visibleKey{return fileFacts.visible}
         let entries:[MediaEntry]
         switch section {
@@ -4890,10 +4891,18 @@ struct PlayerView: View {
             (folderFilter.isEmpty || (item.url.isFileURL && item.url.standardizedFileURL.path.hasPrefix(folderFilter.hasSuffix("/") ? folderFilter:folderFilter+"/"))) &&
             (query.isEmpty || LibraryTools.matches(item.name+" "+state.mediaDisplay(item)+" "+(item.kind == .music ? state.songArtist(item):"")+" "+(item.group ?? "")+" "+item.url.deletingLastPathComponent().path,query))
         }
-        let sorted:[MediaEntry]
-        if mediaSort=="Date modified" {sorted=filtered.sorted{mediaFileDate($0)>mediaFileDate($1)}}
-        else if mediaSort=="Size" {sorted=filtered.sorted{mediaFileSize($0)>mediaFileSize($1)}}
-        else{sorted=filtered.sorted{state.mediaDisplay($0).localizedStandardCompare(state.mediaDisplay($1)) == .orderedAscending}}
+        let sorted=filtered.sorted{a,b in
+            if mediaSort=="Date modified"{
+                let lhs=mediaFileDate(a),rhs=mediaFileDate(b)
+                if lhs != rhs{return mediaSortDescending ? lhs>rhs:lhs<rhs}
+            }else if mediaSort=="Size"{
+                let lhs=mediaFileSize(a),rhs=mediaFileSize(b)
+                if lhs != rhs{return mediaSortDescending ? lhs>rhs:lhs<rhs}
+            }
+            let order=state.mediaDisplay(a).localizedStandardCompare(state.mediaDisplay(b))
+            if order == .orderedSame{return a.id<b.id}
+            return mediaSortDescending && mediaSort=="Name" ? order == .orderedDescending:order == .orderedAscending
+        }
         fileFacts.visibleKey=key;fileFacts.visible=sorted
         return sorted
     }
@@ -5281,27 +5290,74 @@ struct PlayerView: View {
                 .background(mediaFilter==key ? accent.opacity(0.65):accent.opacity(0.10),in:RoundedRectangle(cornerRadius:9)).contentShape(Rectangle())
         }.buttonStyle(OMPPressFadeStyle())
     }
+    private func selectMediaSort(_ key:String,_ descending:Bool){
+        mediaSort=key;mediaSortDescending=descending
+        fileFacts.visibleKey=""
+        clearMediaSelection()
+    }
+    private func mediaSortOption(_ key:String,_ descending:Bool)->some View{
+        Button{selectMediaSort(key,descending)}label:{
+            HStack{
+                Text(I18n.text(key)+" · "+(key=="Name" ? (descending ? "Z–A":"A–Z"):(descending ? "↓":"↑")))
+                if mediaSort==key && mediaSortDescending==descending{Image(systemName:"checkmark")}
+            }
+        }
+    }
+    private var librarySortMenu:some View{
+        Menu{
+            mediaSortOption("Name",false)
+            mediaSortOption("Name",true)
+            Divider()
+            mediaSortOption("Date modified",true)
+            mediaSortOption("Date modified",false)
+            Divider()
+            mediaSortOption("Size",true)
+            mediaSortOption("Size",false)
+        }label:{
+            Image(systemName:"arrow.up.arrow.down").font(.system(size:16,weight:.medium))
+                .frame(width:34,height:34).contentShape(Rectangle())
+        }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            .help(I18n.text("Sort by")).accessibilityLabel(I18n.text("Sort by"))
+    }
+    private var libraryRefreshButton:some View{
+        Button{state.rescan()}label:{
+            ZStack{
+                if state.scanning{ProgressView().controlSize(.small)}
+                else{Image(systemName:"arrow.clockwise").font(.system(size:16,weight:.medium))}
+            }.frame(width:34,height:34).contentShape(Rectangle())
+        }.buttonStyle(OMPPressFadeStyle()).disabled(state.scanning)
+            .help(I18n.text(state.scanning ? "Scanning library…":"Rescan"))
+            .accessibilityLabel(I18n.text(state.scanning ? "Scanning library…":"Rescan"))
+    }
     private var mediaToolbar:some View{
         VStack(alignment:.leading,spacing:7){
-            ScrollView(.horizontal,showsIndicators:false){
-                HStack(spacing:6){
-                    if section=="streams"{Button{showStreamSources=true}label:{Label(I18n.text("Manage IPTV sources"),systemImage:"list.bullet.rectangle")}.controlSize(.large)}else{
-                    filterButton("all","All media","square.stack")
-                    filterButton("video","Videos","film")
-                    filterButton("music","Music","music.note")
-                    filterButton("photos","Photos","photo")
-                    Divider().frame(height:22)
-                    Menu{
-                        Button(I18n.text("All folders")){folderFilter="";clearMediaSelection()}
-                        ForEach(state.folderPaths.filter{state.folderVisible($0)},id:\.self){path in Button(URL(fileURLWithPath:path).lastPathComponent){folderFilter=path;clearMediaSelection()}}
-                    }label:{Label(I18n.text("Folders"),systemImage:"folder").padding(.horizontal,6)}
-                    Button{showFolders=true}label:{Label(I18n.text("Manage folders"),systemImage:"folder").padding(.horizontal,5)}.controlSize(.large)
+            HStack(spacing:6){
+                ScrollView(.horizontal,showsIndicators:false){
+                    HStack(spacing:6){
+                        if section=="streams"{
+                            Button{showStreamSources=true}label:{Label(I18n.text("Manage IPTV sources"),systemImage:"list.bullet.rectangle")}.controlSize(.large)
+                        }else{
+                            filterButton("all","All media","square.stack")
+                            filterButton("video","Videos","film")
+                            filterButton("music","Music","music.note")
+                            filterButton("photos","Photos","photo")
+                            Divider().frame(height:22)
+                            Menu{
+                                Button(I18n.text("All folders")){folderFilter="";clearMediaSelection()}
+                                ForEach(state.folderPaths.filter{state.folderVisible($0)},id:\.self){path in
+                                    Button(URL(fileURLWithPath:path).lastPathComponent){folderFilter=path;clearMediaSelection()}
+                                }
+                            }label:{Label(I18n.text("Folders"),systemImage:"folder").padding(.horizontal,6)}
+                            Button{showFolders=true}label:{Label(I18n.text("Manage folders"),systemImage:"folder").padding(.horizontal,5)}.controlSize(.large)
+                        }
                     }
-                    Divider().frame(height:22)
-                    icon("square.grid.2x2","Grid view"){gridView=true}.foregroundStyle(gridView ? accent:Color.secondary)
-                    icon("list.bullet","List view"){gridView=false}.foregroundStyle(!gridView ? accent:Color.secondary)
-                    Picker(I18n.text("Sort by"),selection:$mediaSort){ForEach(["Name","Date modified","Size"],id:\.self){key in Text(I18n.text(key)).tag(key)}}.labelsHidden().frame(width:120)
-                }
+                }.frame(maxWidth:.infinity)
+                Divider().frame(height:22)
+                libraryRefreshButton
+                librarySortMenu
+                Divider().frame(height:22)
+                icon("square.grid.2x2","Grid view"){gridView=true}.foregroundStyle(gridView ? accent:Color.secondary)
+                icon("list.bullet","List view"){gridView=false}.foregroundStyle(!gridView ? accent:Color.secondary)
             }
             if !folderFilter.isEmpty{
                 HStack{Image(systemName:"folder");Text(folderFilter).lineLimit(1);Spacer();Button{folderFilter="";clearMediaSelection()}label:{Image(systemName:"xmark.circle.fill")}.buttonStyle(.plain)}.font(.caption).foregroundStyle(.secondary)
