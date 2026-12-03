@@ -1166,7 +1166,43 @@ final class PlayerState: ObservableObject {
     @Published private(set) var useFrameOutput = false
     let frameOutput = OMPFrameView(frame:.zero)
     weak var nativeDrawable: VLCVideoView?
-    weak var videoHost:OMPVideoHost?
+    var videoHost:OMPVideoHost?
+    weak var mainVideoContainer:OMPVideoContainer?
+    var videoHostInPiP=false
+    private var videoSurfaceGeneration=UUID()
+    func reconnectVideoSurface(_ host:OMPVideoHost,afterWindowMove:Bool=false){
+        guard videoHost === host,current?.kind == .video || current?.kind == .streams else{return}
+        nativeDrawable=host.native
+        host.needsLayout=true;host.layoutSubtreeIfNeeded()
+        host.native.needsDisplay=true;host.frames.needsDisplay=true
+        if useFrameOutput{startVideoIfReady();return}
+        if afterWindowMove{
+            // libVLC's macOS output can retain the former NSWindow even though
+            // the drawable NSView itself did not change.
+            player.drawable=nil;player.drawable=host.native
+            host.invalidateSizing()
+            let generation=UUID();videoSurfaceGeneration=generation
+            let playback=playbackGeneration
+            DispatchQueue.main.asyncAfter(deadline:.now()+0.20){[weak self,weak host] in
+                guard let self,let host,self.videoSurfaceGeneration==generation,
+                      self.playbackGeneration==playback,self.videoHost === host,
+                      host.window != nil,!self.useFrameOutput else{return}
+                self.player.drawable=host.native
+                // Recreate only the native video output. Keep the audio decoder,
+                // playback position, subtitles and current media untouched.
+                let track=self.player.currentVideoTrackIndex
+                if track>=0,self.player.isPlaying{
+                    self.player.currentVideoTrackIndex = -1
+                    self.player.currentVideoTrackIndex = track
+                }
+                host.invalidateSizing()
+                host.native.needsDisplay=true
+                if self.player.isPlaying{self.videoOutputDeadline=Date().addingTimeInterval(5)}
+                self.startVideoIfReady()
+            }
+        }else if (player.drawable as? NSView) !== host.native{player.drawable=host.native}
+        startVideoIfReady()
+    }
     private var videoOutputDeadline: Date?
     private var videoOutputRetryPosition: Double?
     private var outputFailureReported = false
@@ -2099,6 +2135,7 @@ final class OMPVideoHost: NSView {
     var nativeOutput=true
     weak var sizingPlayer:VLCMediaPlayer?
     private var lastSizing=""
+    func invalidateSizing(){lastSizing="";needsLayout=true;applySizingIfNeeded()}
     override func layout(){super.layout();applySizingIfNeeded()}
     func applySizingIfNeeded(){
         guard let player=sizingPlayer,bounds.width>0,bounds.height>0 else{return}
@@ -2120,11 +2157,18 @@ final class OMPVideoHost: NSView {
 }
 final class OMPVideoContainer:NSView{
     let host:OMPVideoHost
-    init(host:OMPVideoHost){
+    init(host:OMPVideoHost,attach:Bool){
         self.host=host
         super.init(frame:.zero)
         wantsLayer=true;layer?.backgroundColor=NSColor.black.cgColor
-        host.frame=bounds;host.autoresizingMask=[.width,.height];addSubview(host)
+        if attach{restoreHost()}
+    }
+    func restoreHost(){
+        if host.superview !== self{
+            host.removeFromSuperview();host.translatesAutoresizingMaskIntoConstraints=true
+            host.frame=bounds;host.autoresizingMask=[.width,.height];addSubview(host)
+        }
+        needsLayout=true;layoutSubtreeIfNeeded()
     }
     required init?(coder:NSCoder){fatalError("init(coder:) is not supported")}
 }
@@ -2132,19 +2176,25 @@ struct NativeVideo: NSViewRepresentable {
     @ObservedObject var state: PlayerState
     var sizingMode="fit"
     func makeNSView(context:Context)->OMPVideoContainer {
-        let host=OMPVideoHost(frames:state.frameOutput)
-        let container=OMPVideoContainer(host:host)
-        state.nativeDrawable=host.native;state.videoHost=host
+        let host=state.videoHost ?? OMPVideoHost(frames:state.frameOutput)
+        state.videoHost=host
+        let container=OMPVideoContainer(host:host,attach:!state.videoHostInPiP)
+        state.mainVideoContainer=container
+        state.nativeDrawable=host.native
         updateNSView(container,context:context)
         return container
     }
     func updateNSView(_ container:OMPVideoContainer,context:Context) {
+        guard state.mainVideoContainer === container else{return}
         let host=container.host
+        if !state.videoHostInPiP{container.restoreHost()}
         host.sizingMode=sizingMode;host.sizingPlayer=state.player;host.nativeOutput = !state.useFrameOutput;host.applySizingIfNeeded()
         host.native.isHidden=state.useFrameOutput
         host.frames.isHidden = !state.useFrameOutput
-        if !state.useFrameOutput,(state.player.drawable as? NSView) !== host.native { state.player.drawable=host.native }
-        DispatchQueue.main.async { state.startVideoIfReady() }
+        DispatchQueue.main.async{[weak host] in
+            guard let host,state.videoHost === host else{return}
+            state.reconnectVideoSurface(host)
+        }
     }
 }
 private final class OMPBorderlessPiPPanel:NSPanel{
@@ -2171,6 +2221,7 @@ private struct OMPPiPControls:View{
     let restore:()->Void
     var body:some View{
         HStack(spacing:9){
+            Button(action:restore){Image(systemName:"xmark")}.help(I18n.text("Return to player"))
             Button{state.previous()}label:{Image(systemName:"backward.end.fill")}
             Button{state.toggle()}label:{Image(systemName:state.playing ? "pause.fill":"play.fill")}
             Button{state.next()}label:{Image(systemName:"forward.end.fill")}
@@ -2187,6 +2238,10 @@ private final class OMPPiPController:NSObject,NSWindowDelegate{
     private var panel:NSPanel?
     private weak var parent:NSView?
     private weak var host:OMPVideoHost?
+    private weak var state:PlayerState?
+    private weak var mainWindow:NSWindow?
+    private var closing=false
+    private var bringMainForward=false
     private var onClose:(()->Void)?
     private var hoverTimer:Timer?
     private var returnObserver:NSObjectProtocol?
@@ -2196,6 +2251,8 @@ private final class OMPPiPController:NSObject,NSWindowDelegate{
         guard panel==nil,let host=state.videoHost,let parent=host.superview,host.window != nil,
               let screen=window?.screen ?? NSScreen.main else{return false}
         self.parent=parent;self.host=host;self.onClose=onClose
+        self.state=state;self.mainWindow=window;closing=false;bringMainForward=false
+        state.videoHostInPiP=true
         let size=state.player.videoSize
         let aspect=size.width>0 && size.height>0 ? max(0.5,min(2.4,size.width/size.height)):16.0/9.0
         let available=screen.visibleFrame
@@ -2216,7 +2273,7 @@ private final class OMPPiPController:NSObject,NSWindowDelegate{
         floating.contentView=root
         host.removeFromSuperview();host.translatesAutoresizingMaskIntoConstraints=false
         root.addSubview(host)
-        let controls=NSHostingView(rootView:OMPPiPControls(state:state,restore:{[weak self] in self?.close()}))
+        let controls=NSHostingView(rootView:OMPPiPControls(state:state,restore:{[weak self] in self?.close(returnToMain:true)}))
         controls.translatesAutoresizingMaskIntoConstraints=false;root.addSubview(controls)
         root.controls=controls;self.controls=controls;controls.isHidden=true
         NSLayoutConstraint.activate([
@@ -2225,7 +2282,7 @@ private final class OMPPiPController:NSObject,NSWindowDelegate{
             controls.leadingAnchor.constraint(equalTo:root.leadingAnchor),controls.trailingAnchor.constraint(equalTo:root.trailingAnchor),controls.bottomAnchor.constraint(equalTo:root.bottomAnchor),controls.heightAnchor.constraint(equalToConstant:38)
         ])
         panel=floating
-        returnObserver=NotificationCenter.default.addObserver(forName:Notification.Name("OMPReturnFromPiP"),object:floating,queue:.main){[weak self] _ in self?.close()}
+        returnObserver=NotificationCenter.default.addObserver(forName:Notification.Name("OMPReturnFromPiP"),object:floating,queue:.main){[weak self] _ in self?.close(returnToMain:true)}
         let hover=Timer(timeInterval:0.15,repeats:true){[weak self] _ in
             guard let self,let panel=self.panel,let controls=self.controls else{return}
             let inside=panel.frame.contains(NSEvent.mouseLocation)
@@ -2234,20 +2291,47 @@ private final class OMPPiPController:NSObject,NSWindowDelegate{
         hoverTimer=hover;RunLoop.main.add(hover,forMode:.common)
         floating.orderFrontRegardless()
         host.needsLayout=true
+        state.reconnectVideoSurface(host)
         return true
     }
-    func close(){panel?.close()}
+    func close(returnToMain:Bool=false){
+        guard let panel,!closing else{return}
+        bringMainForward=returnToMain
+        // Restore before the PiP NSWindow destroys its rendering surface.
+        finishClose(panel)
+        panel.close()
+    }
     func windowWillClose(_ notification:Notification){
-        guard let closing=notification.object as? NSWindow,closing === panel else{return}
-        if let host,let parent{
-            host.removeFromSuperview();host.translatesAutoresizingMaskIntoConstraints=true
-            host.frame=parent.bounds;host.autoresizingMask=[.width,.height];parent.addSubview(host);host.needsLayout=true
-        }
+        guard let window=notification.object as? NSPanel,window === panel else{return}
+        finishClose(window)
+    }
+    private func finishClose(_ window:NSPanel){
+        guard !closing else{return};closing=true
         hoverTimer?.invalidate();hoverTimer=nil
         if let observer=returnObserver{NotificationCenter.default.removeObserver(observer);returnObserver=nil}
-        controls=nil
-        panel?.delegate=nil;panel=nil;host=nil;parent=nil
+        let owner=state,video=host,main=mainWindow
+        owner?.videoHostInPiP=false
+        if let video{
+            if let container=owner?.mainVideoContainer{container.restoreHost()}
+            else if let parent{
+                video.removeFromSuperview();video.translatesAutoresizingMaskIntoConstraints=true
+                video.frame=parent.bounds;video.autoresizingMask=[.width,.height];parent.addSubview(video)
+            }
+        }
+        if bringMainForward,let main{
+            if main.isMiniaturized{main.deminiaturize(nil)}
+            NSApp.activate(ignoringOtherApps:true);main.makeKeyAndOrderFront(nil)
+        }
+        controls=nil;window.delegate=nil;panel=nil;host=nil;parent=nil;state=nil;mainWindow=nil
         let callback=onClose;onClose=nil;callback?()
+        if let owner,let video{
+            DispatchQueue.main.async{[weak owner,weak video] in
+                guard let owner,let video,!owner.videoHostInPiP,owner.videoHost === video else{return}
+                owner.mainVideoContainer?.restoreHost()
+                owner.reconnectVideoSurface(video,afterWindowMove:true)
+            }
+        }
+        closing=false
     }
 }
 
@@ -2573,24 +2657,27 @@ struct PlayerView: View {
     @OMPState private var pipController=OMPPiPController()
     @OMPState private var pipActive=false
     @OMPState private var pipAutomatic=false
+    @OMPState private var pipClosedAt=Date.distantPast
     private func enterPiP(automatic:Bool=false){
         guard isVideo,!pipActive,!contentFullscreen,state.videoHost?.window != nil else{return}
         let started=pipController.open(state:state,window:playerHostWindow,onClose:{
-            pipActive=false;pipAutomatic=false;applyAlwaysOnTop()
+            pipClosedAt=Date();pipActive=false;pipAutomatic=false
+            if isVideo{expandedPlayer=true}
+            applyAlwaysOnTop()
         })
         if started{
             pipActive=true;pipAutomatic=automatic
             playerHostWindow?.level = .normal
         }
     }
-    private func togglePiP(){if pipActive{pipController.close()}else{enterPiP()}}
+    private func togglePiP(){if pipActive{pipController.close(returnToMain:true)}else{enterPiP()}}
     private func maybeAutoPiP(){
-        guard autoPiP,isVideo,state.playing,!pipActive,!contentFullscreen,
+        guard autoPiP,isVideo,state.playing,!pipActive,!contentFullscreen,Date().timeIntervalSince(pipClosedAt)>1.5,
               let window=playerHostWindow,window.attachedSheet==nil,NSApp.modalWindow==nil,
               !showVideoSizing,!showMetadata,!showSubtitles,!showURL,!showFolders,!showStreamSources,!showListEditor else{return}
         // A menu or sheet can temporarily resign key without switching apps.
         DispatchQueue.main.asyncAfter(deadline:.now()+0.25){
-            guard autoPiP,isVideo,state.playing,!pipActive,!contentFullscreen,
+            guard autoPiP,isVideo,state.playing,!pipActive,!contentFullscreen,Date().timeIntervalSince(pipClosedAt)>1.5,
                   window.attachedSheet==nil,NSApp.modalWindow==nil,
                   !showVideoSizing,!showMetadata,!showSubtitles,!showURL,!showFolders,!showStreamSources,!showListEditor,
                   !NSApp.isActive || (!window.isKeyWindow && NSApp.keyWindow != nil && NSApp.keyWindow?.sheetParent==nil) else{return}
@@ -2647,7 +2734,7 @@ struct PlayerView: View {
                             VStack(spacing:12){
                                 Image(systemName:"pip").font(.largeTitle)
                                 Text(I18n.text("Playing in picture in picture"))
-                                Button(I18n.text("Return to player")){pipController.close()}.buttonStyle(.borderedProminent)
+                                Button(I18n.text("Return to player")){pipController.close(returnToMain:true)}.buttonStyle(.borderedProminent)
                             }.foregroundStyle(.white)
                         }
                     }
