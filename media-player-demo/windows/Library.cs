@@ -11,7 +11,7 @@ record Entry(string Location,string Title,string Kind,string Group="") {
   if(!u.IsFile)return "IPTV / Streams";
   return Path.GetExtension(u.LocalPath).ToLowerInvariant() switch {
    ".mp4" or ".mkv" or ".mov" or ".avi" or ".webm" or ".m4v" or ".ts" or ".mpeg" or ".mpg" or ".wmv" or ".flv" or ".vob" or ".m2ts" or ".3gp" or ".iso"=>"Videos",
-   ".mp3" or ".flac" or ".wav" or ".aac" or ".m4a" or ".ogg" or ".opus" or ".aiff" or ".wma" or ".alac" or ".ape" or ".mka"=>"Music",
+   ".mp3" or ".flac" or ".wav" or ".aac" or ".m4a" or ".ogg" or ".opus" or ".aiff" or ".wma" or ".alac" or ".ape" or ".mka" or ".aif" or ".mid" or ".wv" or ".tta" or ".tak" or ".aifc" or ".caf" or ".w64" or ".dsf" or ".dff" or ".thd" or ".oga"=>"Music",
    ".jpg" or ".jpeg" or ".png" or ".heic" or ".heif" or ".gif" or ".tiff" or ".bmp" or ".webp"=>"Photos",
    ".m3u" or ".m3u8"=>"Playlists",_=>"Other"};
  }

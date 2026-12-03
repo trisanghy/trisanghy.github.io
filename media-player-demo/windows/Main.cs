@@ -47,6 +47,7 @@ static class Program {
    var filtered=Library.Scan(new[]{root,nested},new[]{blocked});
    if(filtered.Count!=5||filtered.Any(e=>e.Uri.LocalPath.StartsWith(blocked+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase))||!filtered.Any(e=>e.Uri.LocalPath.StartsWith(sibling+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase)))throw new Exception("Recursive exclusion");
    if(Library.Scan(new[]{root},new[]{root}).Count!=0)throw new Exception("Hidden root");
+   foreach(var ext in new[]{"flac","alac","wav","aiff","ape","wv","tta","tak","aifc","caf","w64","dsf","dff","thd","oga"})if(Entry.KindOf(new Uri(Path.Combine(root,"lossless."+ext)))!="Music")throw new Exception("Lossless classification: "+ext);
    Console.WriteLine("Windows library regression PASS");
   }finally{Directory.Delete(root,true);}
  }
@@ -413,7 +414,9 @@ sealed class MainWindow:Window {
    caps.SetValue("ApplicationName","Open Media Player");
    caps.SetValue("ApplicationDescription","Video, music, photos and IPTV playlists");
    using var assoc=caps.CreateSubKey("FileAssociations");
-   foreach(var ext in new[]{".mp4",".mkv",".mov",".avi",".webm",".m4v",".ts",".mpeg",".mpg",".wmv",".flv",".vob",".m2ts",".3gp",".ogv",".iso",".mp3",".flac",".wav",".aac",".m4a",".ogg",".opus",".aiff",".aif",".wma",".alac",".ape",".mka",".mid",".jpg",".jpeg",".png",".heic",".heif",".gif",".tiff",".tif",".bmp",".webp",".m3u",".m3u8"}){
+   assoc.DeleteValue(".iso",false);
+    using(var iso=Registry.CurrentUser.OpenSubKey(@"Software\Classes\.iso\OpenWithProgids",true))iso?.DeleteValue(progId,false);
+    foreach(var ext in new[]{".mp4",".mkv",".mov",".avi",".webm",".m4v",".ts",".mpeg",".mpg",".wmv",".flv",".vob",".m2ts",".3gp",".ogv",".mp3",".flac",".wav",".aac",".m4a",".ogg",".opus",".aiff",".aif",".wma",".alac",".ape",".mka",".mid",".wv",".tta",".tak",".aifc",".caf",".w64",".dsf",".dff",".thd",".oga",".jpg",".jpeg",".png",".heic",".heif",".gif",".tiff",".tif",".bmp",".webp",".m3u",".m3u8"}){
     assoc.SetValue(ext,progId);
     using var openWith=Registry.CurrentUser.CreateSubKey(@"Software\Classes\"+ext+@"\OpenWithProgids");
     openWith.SetValue(progId,Array.Empty<byte>(),RegistryValueKind.None);

@@ -220,7 +220,10 @@
       "Removed from playlist": "Removed from playlist",
       "Changes are saved in the app, not in the original file": "Changes are saved in the app, not in the original file",
       "Reopen last media on startup": "Reopen last media on startup",
-      "Resume last playback position": "Resume last playback position"
+      "Resume last playback position": "Resume last playback position",
+      "Choose default media groups": "Choose default media groups",
+      "macOS may ask once per group. Existing file-specific defaults may remain. ISO disk images are excluded.": "macOS may ask once per group. Existing file-specific defaults may remain. ISO disk images are excluded.",
+      "Group requests completed: {0}/{1}. Existing file-specific defaults may remain.": "Group requests completed: {0}/{1}. Existing file-specific defaults may remain."
     },
     "vi": {
       "Ready to play": "Sẵn sàng phát",
@@ -427,7 +430,10 @@
       "Removed from playlist": "Đã xóa khỏi danh sách",
       "Changes are saved in the app, not in the original file": "Thông tin được lưu trong ứng dụng, không sửa tệp gốc",
       "Reopen last media on startup": "Mở lại tệp cuối cùng khi khởi động",
-      "Resume last playback position": "Tiếp tục tại vị trí trước khi thoát"
+      "Resume last playback position": "Tiếp tục tại vị trí trước khi thoát",
+      "Choose default media groups": "Chọn nhóm tệp mở mặc định",
+      "macOS may ask once per group. Existing file-specific defaults may remain. ISO disk images are excluded.": "macOS có thể hỏi một lần cho mỗi nhóm. Các định dạng đã đặt riêng có thể giữ nguyên. Không đổi ứng dụng mở ảnh đĩa ISO.",
+      "Group requests completed: {0}/{1}. Existing file-specific defaults may remain.": "Đã hoàn thành yêu cầu cho {0}/{1} nhóm. Một số định dạng đã đặt riêng có thể giữ nguyên."
     },
     "es": {
       "Ready": "Listo",

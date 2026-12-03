@@ -12,7 +12,7 @@ enum MediaKind: String, CaseIterable, Codable {
         if !url.isFileURL { return .streams }
         switch url.pathExtension.lowercased() {
         case "mp4","mkv","mov","avi","webm","m4v","ts","mpeg","mpg","wmv","flv","vob","m2ts","3gp","ogv","iso": return .video
-        case "mp3","flac","wav","aac","m4a","ogg","opus","aiff","aif","wma","alac","ape","mka","mid": return .music
+        case "mp3","flac","wav","aac","m4a","ogg","opus","aiff","aif","wma","alac","ape","mka","mid","wv","tta","tak","aifc","caf","w64","dsf","dff","thd","oga": return .music
         case "jpg","jpeg","png","heic","heif","gif","tiff","tif","bmp","webp": return .photos
         case "m3u","m3u8": return .playlists
         default: return nil

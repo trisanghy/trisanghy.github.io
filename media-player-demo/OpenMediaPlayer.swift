@@ -1037,12 +1037,25 @@ struct PlayerView: View {
         let path = Bundle.main.bundleURL.standardizedFileURL.path
         return path.hasPrefix("/Applications/") || path.hasPrefix(NSHomeDirectory()+"/Applications/")
     }
+    @OMPState private var defaultBusy = false
+    @OMPState private var defaultVideo = true
+    @OMPState private var defaultAudio = true
+    @OMPState private var defaultImages = true
+    @OMPState private var defaultPlaylists = true
     private func setDefaultMediaHandler() {
-        guard installed else { defaultResult = "Install Open Media Player in Applications first.";showDefaultResult = true;return }
+        guard installed else { defaultResult = I18n.text("Install Open Media Player in Applications first.");showDefaultResult = true;return }
+        guard !defaultBusy else{return}
+        var groups:[UTType] = []
+        if defaultVideo {groups.append(.movie)}
+        if defaultAudio {groups.append(.audio)}
+        if defaultImages {groups.append(.image)}
+        if defaultPlaylists {groups.append(.m3uPlaylist)}
+        guard !groups.isEmpty else{return}
+        defaultBusy = true
         Task { @MainActor in
-            let types = Set(["mp4","mkv","mov","avi","webm","m4v","ts","mpeg","mpg","wmv","flv","vob","m2ts","3gp","ogv","iso","mp3","flac","wav","aac","m4a","ogg","opus","aiff","aif","wma","alac","ape","mka","mid","jpg","jpeg","png","heic","heif","gif","tiff","tif","bmp","webp","m3u","m3u8"].compactMap { UTType(filenameExtension:$0) }).filter { !$0.isDynamic }
+            defer {defaultBusy = false}
             var failures = 0
-            for type in types {
+            for type in groups {
                 do {
                     try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
                         NSWorkspace.shared.setDefaultApplication(at:Bundle.main.bundleURL,toOpen:type,completion:{ error in
@@ -1051,9 +1064,28 @@ struct PlayerView: View {
                     }
                 } catch { failures += 1 }
             }
-            defaultResult = failures == 0 ? "Default media file types updated." : "\(failures) file types could not be changed. Use Finder > Get Info > Open with > Change All for those types."
+            defaultResult = I18n.text("Group requests completed: {0}/{1}. Existing file-specific defaults may remain.",String(groups.count-failures),String(groups.count))
             showDefaultResult = true
         }
+    }
+    private var defaultGroupSheet: some View {
+        VStack(alignment:.leading,spacing:14) {
+            Text(I18n.text("Make Open Media Player your default?")).font(.title2.bold())
+            Text(I18n.text("Choose default media groups")).foregroundStyle(.secondary)
+            Toggle(I18n.text("Videos"),isOn:$defaultVideo)
+            Toggle(I18n.text("Music"),isOn:$defaultAudio)
+            Toggle(I18n.text("Photos"),isOn:$defaultImages)
+            Toggle("M3U / M3U8",isOn:$defaultPlaylists)
+            Text(I18n.text("macOS may ask once per group. Existing file-specific defaults may remain. ISO disk images are excluded.")).font(.caption).foregroundStyle(.secondary)
+            HStack {
+                Button(I18n.text("Not now")){defaultPrompt=false}
+                Spacer()
+                Button(I18n.text("Set as default")) {
+                    defaultPrompt=false
+                    setDefaultMediaHandler()
+                }.buttonStyle(.borderedProminent).disabled(defaultBusy || !(defaultVideo || defaultAudio || defaultImages || defaultPlaylists))
+            }
+        }.padding(24).frame(width:460)
     }
     @OMPState private var showSubtitles = false
     @OMPState private var showLyrics = true
@@ -1671,11 +1703,8 @@ struct PlayerView: View {
                 defaultPrompt = true
             }
         }
-        .alert("Make Open Media Player your default?",isPresented:$defaultPrompt) {
-            Button(I18n.text("Set as default")) { setDefaultMediaHandler() }
-            Button(I18n.text("Not now"),role:.cancel) {}
-        } message: { Text(I18n.text("Use Open Media Player for video, audio, images and M3U playlists. You can change the choice later in Finder.")) }
-        .alert("Default media player",isPresented:$showDefaultResult) {
+        .sheet(isPresented:$defaultPrompt) { defaultGroupSheet }
+        .alert(I18n.text("Default media player"),isPresented:$showDefaultResult) {
             Button(I18n.text("OK"),role:.cancel) {}
         } message: { Text(I18n.message(defaultResult)) }
         .sheet(isPresented:$showEditMetadata) {

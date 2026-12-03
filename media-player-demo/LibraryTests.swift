@@ -33,6 +33,9 @@ import Foundation
     precondition(filtered.count==5 && !filtered.contains{$0.url.path.hasPrefix(blocked.path+"/")})
     precondition(filtered.contains{$0.url.path.hasPrefix(sibling.path+"/")})
     precondition(LibraryTools.scan([root],excluding:[root.standardizedFileURL.path]).isEmpty)
+    for ext in ["flac","alac","wav","aiff","ape","wv","tta","tak","aifc","caf","w64","dsf","dff","thd","oga"] {
+        precondition(MediaKind.classify(root.appendingPathComponent("lossless."+ext)) == .music)
+    }
     print("Library: recursive exclusion regression checks passed")
  }
 }
