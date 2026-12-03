@@ -1513,6 +1513,55 @@ struct PlayerKeyboardBridge: NSViewRepresentable {
         if let monitor=coordinator.scrollMonitor{NSEvent.removeMonitor(monitor);coordinator.scrollMonitor=nil}
     }
 }
+// Keep the native scroller's interaction and accessibility while drawing a quiet 3pt thumb.
+private final class OMPThinScroller: NSScroller {
+    override func drawKnobSlot(in slotRect: NSRect, highlight flag: Bool) {}
+    override func drawKnob() {
+        let r=rect(for:.knob)
+        guard r.height>0,r.width>0 else{return}
+        let w=min(3,r.width)
+        let thumb=NSRect(x:r.midX-w/2,y:r.minY+1,width:w,height:max(1,r.height-2))
+        NSColor.labelColor.withAlphaComponent(0.42).setFill()
+        NSBezierPath(roundedRect:thumb,xRadius:w/2,yRadius:w/2).fill()
+    }
+}
+private struct OMPThinScrollProbe: NSViewRepresentable {
+    final class Probe: NSView {
+        private weak var configured: NSScrollView?
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            configureSoon()
+        }
+        override func viewDidMoveToSuperview() {
+            super.viewDidMoveToSuperview()
+            configureSoon()
+        }
+        private func configureSoon() {
+            DispatchQueue.main.async { [weak self] in
+                guard let self,let scroll=self.enclosingScrollView,
+                      scroll !== self.configured,scroll.hasVerticalScroller,
+                      let old=scroll.verticalScroller else{return}
+                self.configured=scroll
+                scroll.scrollerStyle = .overlay
+                if scroll.verticalScroller is OMPThinScroller{return}
+                let thin=OMPThinScroller(frame:old.frame)
+                thin.scrollerStyle = .overlay
+                thin.controlSize = .mini
+                thin.knobStyle=old.knobStyle
+                thin.target=old.target;thin.action=old.action
+                thin.doubleValue=old.doubleValue;thin.knobProportion=old.knobProportion
+                scroll.verticalScroller=thin
+            }
+        }
+    }
+    func makeNSView(context:Context)->Probe{Probe(frame:.zero)}
+    func updateNSView(_ view:Probe,context:Context){}
+}
+private extension View {
+    func ompThinScrollIndicator()->some View {
+        background(OMPThinScrollProbe().frame(width:0,height:0).allowsHitTesting(false))
+    }
+}
 private struct OMPPressFadeStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @AppStorage("media.effectsEnabled") private var effectsEnabled=true
@@ -1571,15 +1620,15 @@ private struct OMPTimedLyricsView: View, Equatable {
                                     .padding(.horizontal,10).padding(.vertical,CGFloat(5+typography.spacing*2/3))
                                     .frame(maxWidth:.infinity,alignment:typography.alignment)
                                     .foregroundStyle(selected ? Color.primary:Color.secondary)
-                                    .background(selected ? accent.opacity(0.27):(hover==i ? accent.opacity(0.11):Color.clear),in:RoundedRectangle(cornerRadius:10))
-                                    .overlay(RoundedRectangle(cornerRadius:10).strokeBorder(selected ? accent.opacity(0.7):Color.clear,lineWidth:1).allowsHitTesting(false))
+                                    .background(selected ? Color.primary.opacity(0.10):(hover==i ? Color.primary.opacity(0.045):Color.clear),in:RoundedRectangle(cornerRadius:8))
+                                    .overlay(alignment:.leading){if selected{Capsule().fill(accent).frame(width:2).padding(.vertical,5).allowsHitTesting(false)}}
                                     .animation(reduceMotion ? nil:.easeInOut(duration:0.22),value:selected)
                                     .contentShape(Rectangle())
                             }.buttonStyle(OMPPressFadeStyle()).disabled(!canSeek)
                              .onHover{hover=$0 ? i:nil}.id(i)
                              .help(I18n.text("Seek to lyric"))
                         }
-                    }.padding(.vertical,max(0,geo.size.height/2-24))
+                    }.padding(.top,min(48,max(0,geo.size.height/2-24))).padding(.bottom,max(0,geo.size.height/2-24)).ompThinScrollIndicator()
                 }
                 .onAppear{if let active{proxy.scrollTo(active,anchor:.center)}}
                 .onChange(of:songID){_ in
@@ -1835,13 +1884,13 @@ struct PlayerView: View {
     @OMPState private var manualLyricTask:Task<Void,Never>?
     @OMPState private var url = ""
     private var accent: Color {
-        switch theme {case "Midnight Blue":return Color(red:0.42,green:0.65,blue:0.93);case "Forest Green":return Color(red:0.55,green:0.78,blue:0.67);case "Pure Black":return .white;case "Light Minimal":return Color(red:0.45,green:0.28,blue:0.75);default:return Color(red:0.72,green:0.55,blue:0.98)}
+        switch theme {case "Midnight Blue":return Color(red:0.42,green:0.65,blue:0.93);case "Forest Green":return Color(red:0.55,green:0.78,blue:0.67);case "Pure Black":return .white;case "Light Minimal":return Color(red:0.45,green:0.28,blue:0.75);default:return Color(red:0.63,green:0.66,blue:0.80)}
     }
     private var panel: Color {
-        switch theme {case "Midnight Blue":return Color(red:0.14,green:0.2,blue:0.3);case "Forest Green":return Color(red:0.14,green:0.24,blue:0.2);case "Pure Black":return Color(white:0.11);case "Light Minimal":return .white;default:return Color(red:0.12,green:0.10,blue:0.19)}
+        switch theme {case "Midnight Blue":return Color(red:0.13,green:0.16,blue:0.21);case "Forest Green":return Color(red:0.14,green:0.24,blue:0.2);case "Pure Black":return Color(white:0.11);case "Light Minimal":return .white;default:return Color(red:0.15,green:0.145,blue:0.17)}
     }
     private var dark: Color {
-        switch theme {case "Midnight Blue":return Color(red:0.06,green:0.1,blue:0.18);case "Forest Green":return Color(red:0.07,green:0.14,blue:0.11);case "Pure Black":return .black;case "Light Minimal":return Color(white:0.94);default:return Color(red:0.075,green:0.065,blue:0.13)}
+        switch theme {case "Midnight Blue":return Color(red:0.075,green:0.092,blue:0.13);case "Forest Green":return Color(red:0.07,green:0.14,blue:0.11);case "Pure Black":return .black;case "Light Minimal":return Color(white:0.94);default:return Color(red:0.085,green:0.08,blue:0.10)}
     }
     private var visible: [MediaEntry] {
         let key=[String(state.libraryRevision),section,mediaFilter,folderFilter,query,mediaSort].map{String($0.count)+":"+$0}.joined(separator:"|")
@@ -1998,10 +2047,10 @@ struct PlayerView: View {
                         } label:{Label(I18n.text(state.scanning ? "Scanning…" : "Scan library"),systemImage:"folder.badge.plus")}
                         Button { showURL=true } label: { Label(I18n.text("Open URL / M3U"),systemImage:"globe").padding(.horizontal,6).frame(maxWidth:.infinity,minHeight:36,alignment:.leading).contentShape(Rectangle()) }.buttonStyle(OMPPressFadeStyle())
                         
-                    }.padding(12).frame(maxWidth:.infinity,alignment:.leading)
+                    }.padding(12).frame(maxWidth:.infinity,alignment:.leading).ompThinScrollIndicator()
             }.frame(maxHeight:.infinity)
             Text(I18n.text("{0} items · {1} scanned",String(visible.count),String(state.library.count))).font(.caption2).foregroundStyle(.secondary).lineLimit(1).padding(12)
-        }.frame(width:218).frame(maxHeight:.infinity).background(LinearGradient(colors:[panel,dark],startPoint:.top,endPoint:.bottom)).clipped()
+        }.frame(width:218).frame(maxHeight:.infinity).background(panel.opacity(0.70)).clipped()
     }
 
     private func mediaListRow(_ item: MediaEntry) -> some View {
@@ -2028,7 +2077,7 @@ struct PlayerView: View {
                             ScrollView { LazyVStack(alignment:.leading,spacing:5) {
                                 ForEach(visible) { item in mediaListRow(item) }
                                 if visible.isEmpty { Text(I18n.text("No media found")).font(.caption).foregroundStyle(.secondary).padding(8) }
-                            }}
+                            }.ompThinScrollIndicator()}
                             .onChange(of:keyboardItemID){id in if let id{var tx=Transaction(animation:nil);tx.disablesAnimations=true;withTransaction(tx){proxy.scrollTo(id,anchor:.center)}}}
                 .transaction{tx in tx.animation=nil;tx.disablesAnimations=true}
                         }
@@ -2081,7 +2130,7 @@ struct PlayerView: View {
                         }.padding(5).background(state.current?.id==item.id ? accent.opacity(0.24):panel.opacity(0.8),in:RoundedRectangle(cornerRadius:9))
                         .onHover{inside in if inside{if !OMPScrollActivity.busy{hoveredItemID=item.id}}else if hoveredItemID==item.id{hoveredItemID=nil}}
                         .contextMenu{songMenu(item)}.id(item.id)
-                    }}
+                    }}.ompThinScrollIndicator()
                 }.onAppear{if let id=state.current?.id{proxy.scrollTo(id,anchor:.center)}}
                 .onChange(of:state.current?.id){id in
                     guard !OMPScrollActivity.busy,let id else{return}
@@ -2105,14 +2154,29 @@ struct PlayerView: View {
                     .id(ObjectIdentifier(cover)).transition(.opacity)
             }
         }.frame(width:size,height:size).clipShape(RoundedRectangle(cornerRadius:size*0.09))
-            .overlay(RoundedRectangle(cornerRadius:size*0.09).strokeBorder(accent.opacity(0.35),lineWidth:1))
+            .overlay(RoundedRectangle(cornerRadius:size*0.09).strokeBorder(Color.primary.opacity(0.08),lineWidth:1))
             .animation(reduceMotion ? nil:.easeInOut(duration:0.24),value:state.cover.map{ObjectIdentifier($0)})
+    }
+    private func musicArtwork(_ size:CGFloat)->some View {
+        ZStack(alignment:.leading){
+            ZStack{
+                Circle().fill(LinearGradient(colors:[Color(white:0.19),Color(white:0.055),Color(white:0.15)],startPoint:.topLeading,endPoint:.bottomTrailing))
+                ForEach(0..<9){i in
+                    Circle().strokeBorder(Color.white.opacity(0.045),lineWidth:1)
+                        .padding(CGFloat(i+2)*size*0.035)
+                }
+                Circle().fill(panel).frame(width:size*0.24,height:size*0.24)
+                Circle().fill(Color(white:0.12)).frame(width:size*0.025,height:size*0.025)
+            }.frame(width:size*0.91,height:size*0.91).offset(x:size*0.20)
+            artwork(size).shadow(color:.black.opacity(0.23),radius:10,x:0,y:5)
+        }.frame(width:size*1.12,height:size,alignment:.leading).accessibilityHidden(true)
     }
     private var lyricsCard:some View {
         VStack(alignment:.leading,spacing:10){
             HStack{
                 Spacer()
                 Menu{Button(I18n.text("Find lyrics"),action:openSongEditor);Button(I18n.text("Lyrics typography")){showLyricTypography=true};Button("− 0.5s"){state.lyricOffset-=0.5};Button("+ 0.5s"){state.lyricOffset+=0.5}}label:{Image(systemName:"ellipsis").frame(width:24,height:28)}
+                icon("textformat.size","Lyrics typography"){showLyricTypography=true}
                 icon(expandedLyrics ? "rectangle.compress.vertical":"text.alignleft","Expand lyrics"){expandedLyrics.toggle()}
             }
             if !state.lyrics.isEmpty {
@@ -2126,7 +2190,7 @@ struct PlayerView: View {
                         .fixedSize(horizontal:false,vertical:true)
                         .frame(maxWidth:.infinity,alignment:lyricTypography.alignment)
                         .foregroundStyle(.secondary)
-                        .padding(.horizontal,8).padding(.vertical,12)
+                        .padding(.horizontal,8).padding(.vertical,12).ompThinScrollIndicator()
                 }
             }else if state.loadingSongInfo{
                 Spacer(minLength:0);ProgressView().controlSize(.small).frame(maxWidth:.infinity);Spacer(minLength:0)
@@ -2142,8 +2206,8 @@ struct PlayerView: View {
             }
             
         }.padding(16).frame(maxWidth:.infinity,maxHeight:.infinity)
-            .background(LinearGradient(colors:[panel,accent.opacity(0.11)],startPoint:.topLeading,endPoint:.bottomTrailing),in:RoundedRectangle(cornerRadius:18))
-            .overlay(RoundedRectangle(cornerRadius:18).strokeBorder(accent.opacity(0.22),lineWidth:1).allowsHitTesting(false))
+            .background(panel.opacity(0.76),in:RoundedRectangle(cornerRadius:14))
+            .overlay(RoundedRectangle(cornerRadius:14).strokeBorder(Color.primary.opacity(0.075),lineWidth:1).allowsHitTesting(false))
     }
     private var trackActions:some View {
         HStack(spacing:7){
@@ -2162,9 +2226,9 @@ struct PlayerView: View {
                     if video {
                         NativeVideo(state:state).background(.black).clipShape(RoundedRectangle(cornerRadius:14)).frame(maxWidth:.infinity,maxHeight:.infinity)
                     }else{
-                        artwork(max(70,min(260,min(geo.size.height*(compact ? 0.4:0.53),geo.size.width*(showCard ? 0.35:0.55)))))
+                        musicArtwork(max(70,min(320,min(geo.size.height*(compact ? 0.37:0.56),geo.size.width*(showCard ? 0.34:0.52)))))
                     }
-                    Text(trackName).font(.system(size:compact ? 17:25,weight:.semibold)).lineLimit(2).multilineTextAlignment(.center).animation(nil,value:trackName)
+                    Text(trackName).font(.system(size:compact ? 17:27,weight:.semibold)).lineLimit(2).multilineTextAlignment(.center).animation(nil,value:trackName)
                     Text(state.artist.isEmpty ? " ":state.artist).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                     if video {HStack{Button(I18n.text("Subtitles")){showSubtitles=true};Button(I18n.text("Import subtitles"),action:pickSubtitleFile)}}else{trackActions}
                 }.frame(maxWidth:.infinity,maxHeight:.infinity)
@@ -2181,7 +2245,7 @@ struct PlayerView: View {
                     lyricsCard.frame(width:max(220,geo.size.width*(expandedLyrics ? 0.60:0.46)))
                 }
             }.padding(compact ? 8:18)
-        }.background(RadialGradient(colors:[accent.opacity(0.18),dark],center:.topLeading,startRadius:0,endRadius:650))
+        }.background(RadialGradient(colors:[panel.opacity(0.72),dark],center:.topLeading,startRadius:0,endRadius:700))
     }
 
     private func filterButton(_ key:String,_ label:String,_ glyph:String)->some View{
@@ -2257,6 +2321,7 @@ struct PlayerView: View {
                         LazyVGrid(columns:Array(repeating:GridItem(.fixed(width),spacing:10),count:columns),spacing:10){ForEach(visible){item in mediaTile(item,width:width)}}
                     }else{LazyVStack(spacing:5){ForEach(visible){item in browserRow(item)}}}
                     if visible.isEmpty{Text(I18n.text("No media found")).foregroundStyle(.secondary).padding(30)}
+                    Color.clear.frame(height:0).ompThinScrollIndicator()
                 }.onChange(of:keyboardItemID){id in if let id{var tx=Transaction(animation:nil);tx.disablesAnimations=true;withTransaction(tx){proxy.scrollTo(id,anchor:.center)}}}
                 .transaction{tx in tx.animation=nil;tx.disablesAnimations=true}
             }.frame(width:geo.size.width,height:geo.size.height).clipped()
@@ -2328,8 +2393,8 @@ struct PlayerView: View {
                 HStack(spacing:3){icon(state.volume==0 ? "speaker.slash":"speaker.wave.2","Mute"){state.volume=state.volume==0 ? 0.8:0};Slider(value:$state.volume,in:0...1).tint(accent)}
             }.frame(width:128)
         }.padding(.horizontal,12).padding(.vertical,8).ompLayoutProbe("transportContent")
-            .background(LinearGradient(colors:[panel,accent.opacity(0.10)],startPoint:.topLeading,endPoint:.bottomTrailing),in:RoundedRectangle(cornerRadius:16))
-            .overlay(RoundedRectangle(cornerRadius:16).strokeBorder(accent.opacity(0.22),lineWidth:1).allowsHitTesting(false)).padding(8)
+            .background(panel.opacity(0.87),in:RoundedRectangle(cornerRadius:14))
+            .overlay(RoundedRectangle(cornerRadius:14).strokeBorder(Color.primary.opacity(0.075),lineWidth:1).allowsHitTesting(false)).padding(8)
     }
 
     private var metadataSheet: some View {
