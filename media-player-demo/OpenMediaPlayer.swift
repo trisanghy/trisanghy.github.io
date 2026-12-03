@@ -1018,6 +1018,17 @@ final class PlayerSystemControls: NSObject {
 }
 final class OMPVideoHost: NSView {
     let native = VLCVideoView(frame:.zero)
+    var sizingMode="fit"
+    var nativeOutput=true
+    weak var sizingPlayer:VLCMediaPlayer?
+    private var lastSizing=""
+    override func layout(){super.layout();applySizingIfNeeded()}
+    func applySizingIfNeeded(){
+        guard let player=sizingPlayer,bounds.width>0,bounds.height>0 else{return}
+        let key=sizingMode+"|"+String(Int(bounds.width))+":"+String(Int(bounds.height))+"|"+String(nativeOutput)+"|"+String(player.hasVideoOut)+"|"+String(describing:player.media)
+        guard key != lastSizing else{return};lastSizing=key
+        frames.applySizing(sizingMode,player:player,width:Double(bounds.width),height:Double(bounds.height),native:nativeOutput)
+    }
     let frames: OMPFrameView
     init(frames:OMPFrameView) {
         self.frames=frames
@@ -1032,6 +1043,7 @@ final class OMPVideoHost: NSView {
 }
 struct NativeVideo: NSViewRepresentable {
     @ObservedObject var state: PlayerState
+    var sizingMode="fit"
     func makeNSView(context:Context)->OMPVideoHost {
         let host=OMPVideoHost(frames:state.frameOutput)
         state.nativeDrawable=host.native
@@ -1039,6 +1051,7 @@ struct NativeVideo: NSViewRepresentable {
         return host
     }
     func updateNSView(_ host:OMPVideoHost,context:Context) {
+        host.sizingMode=sizingMode;host.sizingPlayer=state.player;host.nativeOutput = !state.useFrameOutput;host.applySizingIfNeeded()
         host.native.isHidden=state.useFrameOutput
         host.frames.isHidden = !state.useFrameOutput
         if !state.useFrameOutput,(state.player.drawable as? NSView) !== host.native { state.player.drawable=host.native }
@@ -1142,6 +1155,44 @@ struct PlayerView: View {
     @OMPState private var section = "home"
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @OMPState private var expandedPlayer = false
+    @AppStorage("media.videoSizing") private var videoSizing="fit"
+    @OMPState private var videoFullscreen=false
+    @OMPState private var ownsVideoFullscreen=false
+    private var isVideo:Bool{state.current?.kind == .video || state.current?.kind == .streams}
+    private func toggleVideoFullscreen(){
+        guard isVideo else{return}
+        if videoFullscreen{leaveVideoFullscreen();return}
+        expandedPlayer=true;videoFullscreen=true
+        if let window=NSApp.keyWindow,!window.styleMask.contains(.fullScreen){
+            ownsVideoFullscreen=true;window.toggleFullScreen(nil)
+        }
+    }
+    private func leaveVideoFullscreen(){
+        videoFullscreen=false
+        if ownsVideoFullscreen,let window=NSApp.keyWindow,window.styleMask.contains(.fullScreen){window.toggleFullScreen(nil)}
+        ownsVideoFullscreen=false
+    }
+    private var videoPanel:some View{
+        VStack(spacing:0){
+            NativeVideo(state:state,sizingMode:videoSizing)
+                .frame(maxWidth:.infinity,maxHeight:.infinity).background(.black).clipped()
+            HStack(spacing:5){
+                if !videoFullscreen{Text(trackName).font(.caption.weight(.medium)).lineLimit(1)}
+                if state.current?.kind == .video{
+                    Button(I18n.text("Subtitles")){showSubtitles=true}
+                    Button(I18n.text("Import subtitles"),action:pickSubtitleFile)
+                }
+                Spacer(minLength:3)
+                Picker(I18n.text("Video sizing"),selection:$videoSizing){
+                    Text(I18n.text("Fit video")).tag("fit")
+                    Text(I18n.text("Fill video")).tag("fill")
+                    Text(I18n.text("Stretch video")).tag("stretch")
+                }.labelsHidden().frame(width:130).help(I18n.text("Video sizing"))
+                if videoFullscreen{icon(state.playing ? "pause.fill":"play.fill","Play / Pause",action:state.toggle)}
+                icon(videoFullscreen ? "arrow.down.right.and.arrow.up.left":"arrow.up.left.and.arrow.down.right",videoFullscreen ? "Exit video fullscreen":"Video fullscreen",action:toggleVideoFullscreen)
+            }.padding(.horizontal,8).frame(height:40).background(panel)
+        }.background(.black).padding(videoFullscreen ? 0:6)
+    }
     private var browsing: Bool { !expandedPlayer || state.current == nil }
     private var sectionTitle: String {
         switch section {case "home":return "Home";case "queue":return "Now playing";case "recent":return "Recently played";case "favorites":return "Favorites";default:return MediaKind(rawValue:section)?.label ?? "Library"}
@@ -1329,6 +1380,8 @@ struct PlayerView: View {
             }
         }
         switch event.keyCode {
+        case 53: if videoFullscreen{leaveVideoFullscreen();return true};return false
+        case 3: if isVideo && !event.isARepeat{toggleVideoFullscreen();return true};return false
         case 49: if !event.isARepeat{state.toggle()};return true
         case 36,76: if !event.isARepeat{playSelected()};return true
         case 125: moveItem(1);return true
@@ -1617,8 +1670,8 @@ struct PlayerView: View {
                             playingPanel(video:false)
                         }
                         else if state.current?.kind == .photos { Text(I18n.text("Unable to open this photo")).foregroundStyle(.secondary) }
-                        else if state.current?.kind == .video {playingPanel(video:true)}
-                        else if state.current != nil {NativeVideo(state:state)}
+                        else if isVideo {videoPanel}
+                        else if state.current != nil {NativeVideo(state:state,sizingMode:videoSizing)}
                         else if section == "home" { homePanel }
                         else {
                             RadialGradient(colors:[accent.opacity(0.12),dark],center:.center,startRadius:20,endRadius:330)
@@ -1669,7 +1722,7 @@ struct PlayerView: View {
                         Button(I18n.text("Audio output settings")){if let url=URL(string:"x-apple.systempreferences:com.apple.Sound-Settings.extension"){NSWorkspace.shared.open(url)}}
                     }label:{Image(systemName:"ellipsis.circle").frame(width:32,height:32)}
                     if state.current != nil{icon(expandedPlayer ? "rectangle.split.1x2":"rectangle",expandedPlayer ? "Show media list":"Expand player"){withAnimation(reduceMotion ? nil:.easeInOut(duration:0.30)){expandedPlayer.toggle()}}}
-                    icon("arrow.up.left.and.arrow.down.right","Fullscreen"){NSApp.keyWindow?.toggleFullScreen(nil)}
+                    icon("arrow.up.left.and.arrow.down.right",isVideo ? "Video fullscreen":"Fullscreen"){if isVideo{toggleVideoFullscreen()}else{NSApp.keyWindow?.toggleFullScreen(nil)}}
                 }
                 HStack(spacing:3){icon(state.volume==0 ? "speaker.slash":"speaker.wave.2","Mute"){state.volume=state.volume==0 ? 0.8:0};Slider(value:$state.volume,in:0...1).tint(accent)}
             }.frame(width:128)
@@ -1782,14 +1835,14 @@ struct PlayerView: View {
         GeometryReader { viewport in
             let width=viewport.size.width
             let height=viewport.size.height
-            let headerHeight:CGFloat=56
-            let transportHeight:CGFloat=106
-            let statusHeight:CGFloat=24
+            let headerHeight:CGFloat=videoFullscreen ? 0:56
+            let transportHeight:CGFloat=videoFullscreen ? 0:106
+            let statusHeight:CGFloat=videoFullscreen ? 0:24
             let contentHeight=max(0,height-headerHeight-transportHeight-statusHeight)
             VStack(spacing:0) {
-                header(compact:width<1000).frame(width:width,height:headerHeight).ompLayoutProbe("header").clipped()
+                header(compact:width<1000).opacity(videoFullscreen ? 0:1).allowsHitTesting(!videoFullscreen).frame(width:width,height:headerHeight).ompLayoutProbe("header").clipped()
                 HStack(spacing:0){
-                    if sidebar {librarySidebar;Divider()}
+                    if sidebar && !videoFullscreen {librarySidebar;Divider()}
                     GeometryReader{geometry in
                         let available=geometry.size.height
                         ZStack{
@@ -1798,8 +1851,8 @@ struct PlayerView: View {
                         }.frame(width:geometry.size.width,height:available).clipped()
                     }
                 }.frame(width:width,height:contentHeight).clipped()
-                playbackControls.frame(width:width,height:transportHeight).ompLayoutProbe("transport").clipped()
-                statusBar.frame(width:width,height:statusHeight).ompLayoutProbe("status").clipped()
+                playbackControls.opacity(videoFullscreen ? 0:1).allowsHitTesting(!videoFullscreen).frame(width:width,height:transportHeight).ompLayoutProbe("transport").clipped()
+                statusBar.opacity(videoFullscreen ? 0:1).frame(width:width,height:statusHeight).ompLayoutProbe("status").clipped()
             }.frame(width:width,height:height,alignment:.top).ompLayoutProbe("viewport").coordinateSpace(name:"ompViewport").clipped()
         }
         .onPreferenceChange(OMPLayoutBounds.self){frames in
@@ -1816,7 +1869,8 @@ struct PlayerView: View {
         .onChange(of:query){_ in clearMediaSelection()}
         .onChange(of:state.scanning){scanning in if !scanning{fileFacts.sizes.removeAll();fileFacts.dates.removeAll()}}
         .onChange(of:state.onlineMetadata){enabled in if enabled{state.scheduleLibraryMetadata()}}
-        .onChange(of:state.current?.id){id in if id != nil && !browsing{expandedPlayer=true}}
+        .onChange(of:state.current?.id){id in if !isVideo && videoFullscreen{leaveVideoFullscreen()};if id != nil && !browsing{expandedPlayer=true}}
+        .onReceive(NotificationCenter.default.publisher(for:NSWindow.didExitFullScreenNotification)){_ in if videoFullscreen{videoFullscreen=false;ownsVideoFullscreen=false}}
         .onChange(of:state.current == nil){empty in if !empty{expandedPlayer=true;section="queue";mediaFilter="all";folderFilter=""}}
         .task {
             if ProcessInfo.processInfo.environment["CI"] != "true", installed, !defaultPromptShown {

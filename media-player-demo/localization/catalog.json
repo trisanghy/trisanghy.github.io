@@ -223,7 +223,13 @@
       "Resume last playback position": "Resume last playback position",
       "Choose default media groups": "Choose default media groups",
       "macOS may ask once per group. Existing file-specific defaults may remain. ISO disk images are excluded.": "macOS may ask once per group. Existing file-specific defaults may remain. ISO disk images are excluded.",
-      "Group requests completed: {0}/{1}. Existing file-specific defaults may remain.": "Group requests completed: {0}/{1}. Existing file-specific defaults may remain."
+      "Group requests completed: {0}/{1}. Existing file-specific defaults may remain.": "Group requests completed: {0}/{1}. Existing file-specific defaults may remain.",
+      "Video sizing": "Video sizing",
+      "Fit video": "Fit video",
+      "Fill video": "Fill video",
+      "Stretch video": "Stretch video",
+      "Video fullscreen": "Video fullscreen",
+      "Exit video fullscreen": "Exit video fullscreen"
     },
     "vi": {
       "Ready to play": "Sẵn sàng phát",
@@ -433,7 +439,13 @@
       "Resume last playback position": "Tiếp tục tại vị trí trước khi thoát",
       "Choose default media groups": "Chọn nhóm tệp mở mặc định",
       "macOS may ask once per group. Existing file-specific defaults may remain. ISO disk images are excluded.": "macOS có thể hỏi một lần cho mỗi nhóm. Các định dạng đã đặt riêng có thể giữ nguyên. Không đổi ứng dụng mở ảnh đĩa ISO.",
-      "Group requests completed: {0}/{1}. Existing file-specific defaults may remain.": "Đã hoàn thành yêu cầu cho {0}/{1} nhóm. Một số định dạng đã đặt riêng có thể giữ nguyên."
+      "Group requests completed: {0}/{1}. Existing file-specific defaults may remain.": "Đã hoàn thành yêu cầu cho {0}/{1} nhóm. Một số định dạng đã đặt riêng có thể giữ nguyên.",
+      "Video sizing": "Co giãn video",
+      "Fit video": "Vừa khung",
+      "Fill video": "Lấp đầy khung",
+      "Stretch video": "Kéo giãn",
+      "Video fullscreen": "Toàn màn hình video",
+      "Exit video fullscreen": "Thoát toàn màn hình video"
     },
     "es": {
       "Ready": "Listo",

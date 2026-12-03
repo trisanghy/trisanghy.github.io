@@ -110,6 +110,18 @@ static void Display(void *opaque,void *picture) {
     }
     return self;
 }
+- (void)applySizing:(NSString *)mode player:(NSObject *)player width:(double)width height:(double)height native:(BOOL)native {
+    BOOL fill=[mode isEqualToString:@"fill"],stretch=[mode isEqualToString:@"stretch"];
+    self.layer.contentsGravity=fill?kCAGravityResizeAspectFill:stretch?kCAGravityResize:kCAGravityResizeAspect;
+    if(!native || width<1 || height<1)return;
+    void *mp=PlayerPointer(player);if(!mp)return;
+    typedef void (*SetGeometry)(void *,const char *);
+    SetGeometry aspect=(SetGeometry)VLCFunction("libvlc_video_set_aspect_ratio");
+    SetGeometry crop=(SetGeometry)VLCFunction("libvlc_video_set_crop_geometry");
+    NSString *ratio=[NSString stringWithFormat:@"%d:%d",(int)round(width),(int)round(height)];
+    if(aspect)aspect(mp,stretch?ratio.UTF8String:NULL);
+    if(crop)crop(mp,fill?ratio.UTF8String:NULL);
+}
 - (BOOL)attachPlayer:(NSObject *)player {
     void *mp=PlayerPointer(player);
     SetCallbacks callbacks=(SetCallbacks)VLCFunction("libvlc_video_set_callbacks");
