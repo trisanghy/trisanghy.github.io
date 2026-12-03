@@ -113,7 +113,7 @@ static class LyricsLookup {
  }
 }
 sealed class Preferences {
- public string UiLanguage{get;set;}="en"; public string Theme{get;set;}="Graphite Purple"; public bool AutoRefresh{get;set;}=true; public Dictionary<string,double> Resume{get;set;}=new(); public List<Entry> History{get;set;}=new(); public bool DefaultPromptShown{get;set;} public List<string>? Folders{get;set;} public HashSet<string> Favorites{get;set;}=new();public bool QuickControls{get;set;} public Dictionary<string,string[]> MetadataOverrides{get;set;}=new(); public bool Online{get;set;} public string Language{get;set;}="vi";
+ public string UiLanguage{get;set;}="en"; public string Theme{get;set;}="Graphite Purple"; public bool AutoRefresh{get;set;}=true; public Dictionary<string,double> Resume{get;set;}=new(); public List<Entry> History{get;set;}=new(); public bool DefaultPromptShown{get;set;} public List<string>? Folders{get;set;} public HashSet<string> Favorites{get;set;}=new();public bool LyricSeek{get;set;}=true; public bool QuickControls{get;set;} public Dictionary<string,string[]> MetadataOverrides{get;set;}=new(); public bool Online{get;set;} public string Language{get;set;}="vi";
  static string FileName=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"OpenMediaPlayer","settings.json");
  public static Preferences Load(){try{return JsonSerializer.Deserialize<Preferences>(File.ReadAllText(FileName))??new();}catch{return new();}}
  public void Save(){try{Directory.CreateDirectory(Path.GetDirectoryName(FileName)!);File.WriteAllText(FileName,JsonSerializer.Serialize(this));}catch{}}
