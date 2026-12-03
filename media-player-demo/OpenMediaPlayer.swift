@@ -587,30 +587,46 @@ private final class OMPPhotoWindowSnapshot{
     let titleVisibility:NSWindow.TitleVisibility
     let titlebarTransparent:Bool
     let movable:Bool
+    let shadow:Bool
+    let backgroundColor:NSColor
     let buttonsHidden:[Bool]
     let presentation:NSApplication.PresentationOptions
     init(_ window:NSWindow){
         self.window=window;frame=window.frame;style=window.styleMask;level=window.level;behavior=window.collectionBehavior
         titleVisibility=window.titleVisibility;titlebarTransparent=window.titlebarAppearsTransparent;movable=window.isMovable
+        shadow=window.hasShadow;backgroundColor=window.backgroundColor ?? .windowBackgroundColor
         buttonsHidden=[NSWindow.ButtonType.closeButton,.miniaturizeButton,.zoomButton].map{window.standardWindowButton($0)?.isHidden ?? false}
         presentation=NSApp.presentationOptions
     }
-    func fillScreen(){
+    func fillScreen(borderless:Bool=false){
         guard let window,let screen=window.screen ?? NSScreen.main else{return}
-        window.styleMask.insert(.fullSizeContentView)
+        let target=screen.frame
+        if borderless{
+            // Keep the existing NSWindow and video surface, but remove .titled
+            // entirely. fullSizeContentView alone does not remove window chrome.
+            // .resizable allows the borderless window to remain key for Esc.
+            window.styleMask=[.borderless,.resizable]
+            window.hasShadow=false;window.backgroundColor = .black
+            window.level = .normal
+            NSApp.presentationOptions=[.hideDock,.hideMenuBar]
+        }else{
+            window.styleMask.insert(.fullSizeContentView)
+            NSApp.presentationOptions=[.autoHideDock,.autoHideMenuBar]
+            window.level=NSWindow.Level(rawValue:NSWindow.Level.mainMenu.rawValue+1)
+        }
         window.titleVisibility = .hidden;window.titlebarAppearsTransparent=true
         window.isMovable=false
         for type in [NSWindow.ButtonType.closeButton,.miniaturizeButton,.zoomButton]{window.standardWindowButton(type)?.isHidden=true}
-        NSApp.presentationOptions=[.autoHideDock,.autoHideMenuBar]
-        window.level=NSWindow.Level(rawValue:NSWindow.Level.mainMenu.rawValue+1)
-        window.setFrame(screen.frame,display:true,animate:false)
+        window.setFrame(target,display:true,animate:false)
         window.makeKeyAndOrderFront(nil)
+        window.contentView?.layoutSubtreeIfNeeded()
     }
     func restore(){
         NSApp.presentationOptions=presentation
         guard let window else{return}
         window.level=level;window.collectionBehavior=behavior;window.styleMask=style
         window.titleVisibility=titleVisibility;window.titlebarAppearsTransparent=titlebarTransparent;window.isMovable=movable
+        window.hasShadow=shadow;window.backgroundColor=backgroundColor
         for (index,type) in [NSWindow.ButtonType.closeButton,.miniaturizeButton,.zoomButton].enumerated(){window.standardWindowButton(type)?.isHidden=buttonsHidden[index]}
         window.setFrame(frame,display:true,animate:false)
     }
@@ -2594,7 +2610,10 @@ struct PlayerView: View {
     @AppStorage("media.cc.opacity") private var ccOpacity=0
     @AppStorage("media.cc.bold") private var ccBold=false
     private func refreshNotchInset(){
-        guard let window=playerHostWindow,let screen=window.screen,let content=window.contentView else{notchTop=0;return}
+        guard let window=videoFullscreenWindow ?? playerHostWindow,let screen=window.screen,let content=window.contentView else{notchTop=0;return}
+        if videoFullscreenFallback{
+            notchTop=max(0,screen.safeAreaInsets.top);return
+        }
         let rect=window.convertToScreen(content.convert(content.bounds,to:nil))
         notchTop=CGFloat(LibraryTools.notchInset(contentTop:Double(rect.maxY),screenTop:Double(screen.frame.maxY),safeTop:Double(screen.safeAreaInsets.top)))
     }
@@ -2769,33 +2788,40 @@ struct PlayerView: View {
         let candidate=playerHostWindow ?? NSApp.mainWindow ?? NSApp.keyWindow
         guard let window=candidate?.sheetParent ?? candidate,window.attachedSheet==nil else{return}
         showVideoSizing=false;showTransportCC=false;showTransportOptions=false
-        expandedPlayer=true;videoFullscreen=true;fullscreenControls=true;fullscreenHover=false;fullscreenIdle.last=ProcessInfo.processInfo.systemUptime
+        expandedPlayer=true;videoFullscreen=true;fullscreenControls=false;fullscreenHover=false;fullscreenIdle.last=ProcessInfo.processInfo.systemUptime
+        fullscreenIdle.mouse=NSEvent.mouseLocation
         videoFullscreenWindow=window;videoFullscreenFallback=false
         ownsVideoFullscreen = !window.styleMask.contains(.fullScreen)
         guard ownsVideoFullscreen else{refreshNotchInset();return}
         let request=UUID();videoFullscreenRequest=request
         let snapshot=OMPPhotoWindowSnapshot(window);videoFullscreenSnapshot=snapshot
-        window.level = .normal
-        window.collectionBehavior.remove(.fullScreenAuxiliary)
-        window.collectionBehavior.insert(.fullScreenPrimary)
-        window.makeKeyAndOrderFront(nil)
-        DispatchQueue.main.asyncAfter(deadline:.now()+0.15){
-            guard videoFullscreen,videoFullscreenRequest==request,!window.styleMask.contains(.fullScreen),window.attachedSheet==nil else{return}
-            window.toggleFullScreen(nil)
-        }
-        DispatchQueue.main.asyncAfter(deadline:.now()+2.5){
-            guard videoFullscreen,videoFullscreenRequest==request,!window.styleMask.contains(.fullScreen),window.attachedSheet==nil else{return}
-            videoFullscreenFallback=true;snapshot.fillScreen();refreshNotchInset()
+        videoFullscreenFallback=true
+        snapshot.fillScreen(borderless:true)
+        refreshNotchInset()
+        NSCursor.setHiddenUntilMouseMoves(true)
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.25){
+            guard videoFullscreen,videoFullscreenRequest==request,videoFullscreenWindow === window else{return}
+            if let screen=window.screen,
+               abs(window.frame.width-screen.frame.width)>1 || abs(window.frame.height-screen.frame.height)>1 ||
+               abs(window.frame.minX-screen.frame.minX)>1 || abs(window.frame.minY-screen.frame.minY)>1{
+                snapshot.fillScreen(borderless:true)
+            }
+            refreshNotchInset()
+            if let host=state.videoHost{host.invalidateSizing();state.reconnectVideoSurface(host)}
+            NSLog("OMP fullscreen window=%@ content=%@ screen=%@ titled=%@",NSStringFromRect(window.frame),NSStringFromRect(window.contentView?.bounds ?? .zero),NSStringFromRect(window.screen?.frame ?? .zero),String(window.styleMask.contains(.titled)))
         }
     }
     private func leaveVideoFullscreen(){
         showVideoSizing=false;showTransportCC=false;showTransportOptions=false;videoFullscreen=false;fullscreenHover=false;videoFullscreenRequest=UUID()
+        NSCursor.setHiddenUntilMouseMoves(false)
         if ownsVideoFullscreen,let window=videoFullscreenWindow{
-            if window.styleMask.contains(.fullScreen){window.toggleFullScreen(nil)}
-            else if videoFullscreenFallback{videoFullscreenSnapshot?.restore()}
+            if videoFullscreenFallback{videoFullscreenSnapshot?.restore()}
+            else if window.styleMask.contains(.fullScreen){window.toggleFullScreen(nil)}
         }
         ownsVideoFullscreen=false;videoFullscreenFallback=false;videoFullscreenWindow=nil;videoFullscreenSnapshot=nil
+        notchTop=0
         applyAlwaysOnTop()
+        DispatchQueue.main.async{if let host=state.videoHost{host.invalidateSizing();state.reconnectVideoSurface(host)}}
     }
     private var videoPanel:some View{
         ZStack(alignment:.bottom){
@@ -2821,8 +2847,11 @@ struct PlayerView: View {
             while !Task.isCancelled{
                 let point=NSEvent.mouseLocation
                 if point != fullscreenIdle.mouse{fullscreenIdle.mouse=point;wakeFullscreen()}
-                if fullscreenHover || showSubtitles || showVideoSizing || showTransportCC || !state.playing{wakeFullscreen()}
-                else if fullscreenControls && ProcessInfo.processInfo.systemUptime-fullscreenIdle.last>=2.5{fullscreenControls=false}
+                if fullscreenHover || showSubtitles || showVideoSizing || showTransportCC{wakeFullscreen()}
+                else if fullscreenControls && ProcessInfo.processInfo.systemUptime-fullscreenIdle.last>=2.5{
+                    fullscreenControls=false
+                    if videoFullscreenWindow?.isKeyWindow == true{NSCursor.setHiddenUntilMouseMoves(true)}
+                }
                 try? await Task.sleep(nanoseconds:100_000_000)
             }
         }
@@ -4446,6 +4475,7 @@ struct PlayerView: View {
                 
             }.frame(width:width,height:height,alignment:.top).ompLayoutProbe("viewport").coordinateSpace(name:"ompViewport").clipped()
         }
+        .ignoresSafeArea(.container,edges:videoFullscreenFallback ? .all:[])
         .transaction{tx in
             if reduceMotion{tx.animation=nil;tx.disablesAnimations=true}
         }
@@ -4486,7 +4516,10 @@ struct PlayerView: View {
             if let window=note.object as? NSWindow,window === playerHostWindow{maybeAutoPiP()}
         }
         .onReceive(NotificationCenter.default.publisher(for:NSWindow.willCloseNotification)){note in
-            if let window=note.object as? NSWindow,window === playerHostWindow{pipController.close()}
+            if let window=note.object as? NSWindow,window === playerHostWindow{
+                pipController.close()
+                if videoFullscreenFallback{leaveVideoFullscreen()}
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for:NSWindow.didBecomeKeyNotification)){note in
             if let window=note.object as? NSWindow,window === playerHostWindow{
