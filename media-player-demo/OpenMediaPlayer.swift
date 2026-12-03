@@ -1,7 +1,6 @@
 import SwiftUI
 import AppKit
-import AVKit
-import AVFoundation
+import VLCKit
 import UniformTypeIdentifiers
 
 struct MediaEntry: Identifiable, Equatable {
@@ -11,45 +10,55 @@ struct MediaEntry: Identifiable, Equatable {
 }
 
 final class PlayerState: ObservableObject {
-    let player = AVPlayer()
+    let player = VLCMediaPlayer()
     @Published var items: [MediaEntry] = []
     @Published var history: [MediaEntry] = []
     @Published var current: MediaEntry?
     @Published var playing = false
     @Published var elapsed: Double = 0
     @Published var duration: Double = 0
-    @Published var volume: Double = 0.8 { didSet { player.volume = Float(volume) } }
+    @Published var volume: Double = 0.8 { didSet { player.audio?.volume = Int32(volume * 100) } }
     @Published var speed: Float = 1 { didSet { if playing { player.rate = speed } } }
     @Published var status = "Ready to play"
-    private var observer: Any?
-    private var endObserver: NSObjectProtocol?
+    private var timer: Timer?
+    private var previousState: VLCMediaPlayerState?
+    private var smokeRecorded = false
     init() {
-        player.volume = 0.8
-        observer = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.25, preferredTimescale: 600), queue: .main) { [weak self] time in
-            guard let self else { return }
-            self.elapsed = max(0, time.seconds.isFinite ? time.seconds : 0)
-            let length = self.player.currentItem?.duration.seconds ?? 0
-            self.duration = length.isFinite && length > 0 ? length : 0
-            self.playing = self.player.rate != 0
-            if let item = self.player.currentItem, item.status == .failed {
-                self.status = item.error?.localizedDescription ?? "Unable to play this media"
-            } else if self.player.timeControlStatus == .playing { self.status = "Playing" }
-        }
-        endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: nil, queue: .main) { [weak self] note in
-            guard let self, let ended = note.object as? AVPlayerItem, ended === self.player.currentItem else { return }
-            self.playing = false
-            self.next()
-        }
+        timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in self?.refresh() }
     }
-    deinit {
-        if let observer { player.removeTimeObserver(observer) }
-        if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
+    deinit { timer?.invalidate(); player.stop() }
+    private func refresh() {
+        guard current != nil else { return }
+        elapsed = max(0,Double(player.time.intValue) / 1000)
+        duration = max(0,Double(player.media?.length.intValue ?? 0) / 1000)
+        playing = player.isPlaying
+        let state = player.state
+        switch state {
+        case .playing: status = "Playing · libVLC"
+        case .paused: status = "Paused"
+        case .opening, .buffering: status = "Buffering…"
+        case .error: status = "libVLC could not play this media"
+        case .ended: status = "Finished"
+        case .stopped: status = "Stopped"
+        default: break
+        }
+        let ended = state == .ended && previousState != .ended
+        previousState = state
+        if !smokeRecorded, ProcessInfo.processInfo.environment["CI"] == "true",
+           let output = ProcessInfo.processInfo.environment["MEDIA_SMOKE_REPORT"],
+           playing, elapsed > 0.2, player.hasVideoOut {
+            smokeRecorded = true
+            let report: [String:Any] = ["engine":"VLCKit","playing":true,"videoOutput":true,"elapsed":elapsed,"duration":duration]
+            if let data = try? JSONSerialization.data(withJSONObject:report,options:.prettyPrinted) {
+                try? data.write(to:URL(fileURLWithPath:output),options:.atomic)
+            }
+        }
+        if ended { next() }
     }
     func openFiles() {
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = true
         panel.canChooseDirectories = false
-        panel.allowedContentTypes = [.movie, .audio, .mpeg4Movie, .quickTimeMovie]
         if panel.runModal() == .OK { add(panel.urls) }
     }
     func add(_ urls: [URL]) {
@@ -59,41 +68,46 @@ final class PlayerState: ObservableObject {
     }
     func addURL(_ text: String) {
         guard let url = URL(string: text.trimmingCharacters(in: .whitespacesAndNewlines)),
-              ["http","https"].contains(url.scheme?.lowercased() ?? ""), url.host != nil,
-              url.user == nil, url.password == nil else { status = "Enter a valid HTTP or HTTPS URL"; return }
+              ["http","https","rtsp","rtmp"].contains(url.scheme?.lowercased() ?? ""), url.host != nil,
+              url.user == nil, url.password == nil else { status = "Enter a valid HTTP(S), RTSP or RTMP URL"; return }
         add([url])
     }
     func load(_ item: MediaEntry) {
+        player.stop()
         current = item
         history.removeAll { $0.id == item.id }; history.insert(item, at: 0)
-        elapsed = 0; duration = 0; status = "Opening media…"
-        player.replaceCurrentItem(with: AVPlayerItem(url: item.url))
-        player.playImmediately(atRate: speed); playing = true
+        elapsed = 0; duration = 0; previousState = nil; status = "Opening media…"
+        player.media = VLCMedia(url:item.url)
+        player.play()
+        player.audio?.volume = Int32(volume * 100)
+        player.rate = speed
     }
     func toggle() {
         guard current != nil else { openFiles(); return }
-        if player.rate != 0 { player.pause(); playing = false; status = "Paused" }
-        else { player.playImmediately(atRate: speed); playing = true }
+        if player.isPlaying { player.pause() }
+        else { player.play(); player.rate = speed }
     }
     func seek(_ seconds: Double) {
-        guard duration > 0, seconds.isFinite else { return }
-        player.seek(to: CMTime(seconds: min(duration,max(0,seconds)), preferredTimescale: 600))
+        guard duration > 0, seconds.isFinite, player.isSeekable else { return }
+        player.position = Float(min(1,max(0,seconds/duration)))
     }
     func next() { if let current, let i = items.firstIndex(of: current), i+1 < items.count { load(items[i+1]) } }
     func previous() { if let current, let i = items.firstIndex(of: current), i>0 { load(items[i-1]) } }
-    func stop() { player.pause(); player.replaceCurrentItem(with: nil); current = nil; playing = false; elapsed = 0; duration = 0; status = "Ready to play" }
+    func stop() { player.stop(); player.media = nil; current = nil; playing = false; elapsed = 0; duration = 0; status = "Ready to play" }
 }
 
 struct NativeVideo: NSViewRepresentable {
-    let player: AVPlayer
-    func makeNSView(context: Context) -> AVPlayerView {
-        let view = AVPlayerView()
-        view.controlsStyle = .none
-        view.player = player
-        view.videoGravity = .resizeAspect
+    let player: VLCMediaPlayer
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        view.wantsLayer = true
+        view.layer?.backgroundColor = NSColor.black.cgColor
+        player.drawable = view
         return view
     }
-    func updateNSView(_ view: AVPlayerView, context: Context) { view.player = player }
+    func updateNSView(_ view: NSView, context: Context) {
+        if (player.drawable as? NSView) !== view { player.drawable = view }
+    }
 }
 
 struct PlayerView: View {
@@ -117,7 +131,7 @@ struct PlayerView: View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 ZStack { RoundedRectangle(cornerRadius: 12).fill(LinearGradient(colors:[.cyan,accent],startPoint:.topLeading,endPoint:.bottomTrailing)); Image(systemName:"play.fill").font(.title3).foregroundStyle(.white) }.frame(width: 38,height: 38)
-                VStack(alignment:.leading,spacing:3) { Text("Open Media Player").font(.system(size:17,weight:.semibold)); Text("MACOS PREVIEW  ·  0.1").font(.system(size:9,weight:.semibold)).tracking(1.8).foregroundStyle(.secondary) }
+                VStack(alignment:.leading,spacing:3) { Text("Open Media Player").font(.system(size:17,weight:.semibold)); Text("LIBVLC PREVIEW  ·  0.2").font(.system(size:9,weight:.semibold)).tracking(1.8).foregroundStyle(.secondary) }
                 Spacer()
                 Button { state.openFiles() } label: { Label("Open media",systemImage:"plus").padding(.horizontal,5) }.controlSize(.large)
                 icon("sidebar.left","Toggle library"){ sidebar.toggle() }
@@ -180,7 +194,7 @@ struct PlayerView: View {
                 }
             }
             Divider()
-            HStack(spacing:8){Circle().fill(Color.green.opacity(0.8)).frame(width:6,height:6); Text(state.status).lineLimit(1); Spacer(); Text(state.current?.name ?? "AVFoundation · native preview").lineLimit(1) }.font(.caption).foregroundStyle(.secondary).padding(.horizontal,15).padding(.vertical,9).background(panel)
+            HStack(spacing:8){Circle().fill(Color.green.opacity(0.8)).frame(width:6,height:6); Text(state.status).lineLimit(1); Spacer(); Text(state.current?.name ?? "VLCKit 3.7.3 · native preview").lineLimit(1) }.font(.caption).foregroundStyle(.secondary).padding(.horizontal,15).padding(.vertical,9).background(panel)
         }
         .background(dark).preferredColorScheme(.dark).frame(minWidth:820,minHeight:540)
         .sheet(isPresented:$showURL) { VStack(alignment:.leading,spacing:14) { Text("Open network stream").font(.headline); TextField("https://…",text:$url).textFieldStyle(.roundedBorder); HStack{Spacer();Button("Cancel"){showURL=false};Button("Play"){state.addURL(url);showURL=false}.buttonStyle(.borderedProminent)} }.padding(24).frame(width:440) }
@@ -189,7 +203,12 @@ struct PlayerView: View {
 @main struct OpenMediaPlayerApp: App {
     @StateObject private var player = PlayerState()
     var body: some Scene {
-        WindowGroup("Open Media Player · Preview") { PlayerView(state:player) }
+        WindowGroup("Open Media Player · Preview") { PlayerView(state:player).task {
+            if ProcessInfo.processInfo.environment["CI"] == "true",
+               let path = ProcessInfo.processInfo.environment["MEDIA_SMOKE_FILE"], player.current == nil {
+                player.add([URL(fileURLWithPath:path)])
+            }
+        } }
             .defaultSize(width:1060,height:680)
             .commands { CommandGroup(after:.newItem) { Button("Open Media…"){player.openFiles()}.keyboardShortcut("o"); Button("Play / Pause"){player.toggle()}.keyboardShortcut(.space,modifiers:[]) } }
     }

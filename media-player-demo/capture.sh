@@ -28,7 +28,23 @@ for i in $(seq 1 25); do
    screencapture -x -l "$ID" dist/home-real.png
    test -s dist/home-real.png
    sips -g pixelWidth -g pixelHeight dist/home-real.png
-   exit 0
+   kill "$PID" 2>/dev/null || true
+   wait "$PID" 2>/dev/null || true
+   # Use a generated MPEG-4/Matroska clip (no copyrighted media).
+   ffmpeg -hide_banner -loglevel error -y -f lavfi -i 'testsrc2=size=640x360:rate=25' -t 30 -c:v mpeg4 -q:v 4 dist/fixture.mkv
+   CI=true MEDIA_SMOKE_FILE="$PWD/dist/fixture.mkv" MEDIA_SMOKE_REPORT="$PWD/dist/playback.json" "$APP/Contents/MacOS/OpenMediaPlayer" >dist/playback.log 2>&1 &
+   PID=$!
+   for n in $(seq 1 30); do
+     if test -s dist/playback.json; then
+       ID=$(dist/window "$PID")
+       screencapture -x -l "$ID" dist/playback-real.png
+       cat dist/playback.json
+       exit 0
+     fi
+     kill -0 "$PID"
+     sleep 1
+   done
+   exit 1
  fi
  kill -0 "$PID"
  sleep 1

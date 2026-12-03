@@ -16,25 +16,29 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build native ARM64 preview (no release)
         run: bash media-player-demo/build.sh
+      - name: Prepare synthetic test clip tool
+        run: command -v ffmpeg || brew install ffmpeg
       - name: Capture actual native window
         id: capture
-        continue-on-error: true
         run: bash media-player-demo/capture.sh
       - uses: actions/upload-artifact@v4
         with:
           name: open-media-player-preview-${{ github.run_id }}
           path: |
-            media-player-demo/dist/*.dmg
             media-player-demo/dist/SHA256SUMS.txt
             media-player-demo/dist/home-real.png
             media-player-demo/dist/launch.log
-      - name: Archive versioned demo on experimental branch only
+            media-player-demo/dist/playback.json
+            media-player-demo/dist/playback-real.png
+            media-player-demo/dist/VLCKIT-ARCHIVE-SHA256.txt
+      - name: Archive source-only test evidence on experimental branch (no redistribution of VLCKit binary)
         run: |
           set -euo pipefail
           test "$GITHUB_REF" = refs/heads/experiment/open-media-player-demo
           out="media-player-demo/previews/$GITHUB_SHA"
           mkdir -p "$out"
-          cp media-player-demo/dist/*.dmg media-player-demo/dist/SHA256SUMS.txt "$out/"
+          cp media-player-demo/dist/SHA256SUMS.txt media-player-demo/dist/VLCKIT-ARCHIVE-SHA256.txt media-player-demo/dist/playback.json "$out/"
+          cp media-player-demo/dist/playback-real.png "$out/"
           if test -s media-player-demo/dist/home-real.png; then cp media-player-demo/dist/home-real.png "$out/"; fi
           printf '%s\n' "$GITHUB_SHA" > "$out/source-sha.txt"
           git config user.name 'github-actions[bot]'
