@@ -42,6 +42,56 @@ static void *VLCFunction(const char *name) {
     dlclose(handle);
     return symbol;
 }
+// libVLC 3 media-player events start at 0x100; EndReached is 0x109.
+typedef void (*OMPVLCEventCallback)(const void *,void *);
+typedef void *(*OMPEventManager)(void *);
+typedef int (*OMPAttachEvent)(void *,int,OMPVLCEventCallback,void *);
+typedef void (*OMPDetachEvent)(void *,int,OMPVLCEventCallback,void *);
+@interface OMPPlaybackEndObserver ()
+@property(nonatomic) void *manager;
+@property(nonatomic,strong) NSObject *retainedPlayer;
+@property(nonatomic,copy) void (^completion)(void);
+@end
+static void OMPPlaybackEnded(const void *event,void *opaque){
+    @autoreleasepool{
+        OMPPlaybackEndObserver *observer=(__bridge OMPPlaybackEndObserver *)opaque;
+        void (^completion)(void)=observer.completion;
+        if(completion)dispatch_async(dispatch_get_main_queue(),completion);
+    }
+}
+@implementation OMPPlaybackEndObserver
+- (BOOL)observePlayer:(NSObject *)player completion:(void (^)(void))completion{
+    [self invalidate];
+    void *mp=PlayerPointer(player);
+    OMPEventManager managerFn=(OMPEventManager)VLCFunction("libvlc_media_player_event_manager");
+    OMPAttachEvent attach=(OMPAttachEvent)VLCFunction("libvlc_event_attach");
+    OMPDetachEvent detach=(OMPDetachEvent)VLCFunction("libvlc_event_detach");
+    if(!mp || !managerFn || !attach || !detach)return NO;
+    void *manager=managerFn(mp);
+    if(!manager)return NO;
+    self.retainedPlayer=player;self.completion=completion;
+    if(attach(manager,0x109,OMPPlaybackEnded,(__bridge void *)self)!=0){
+        self.completion=nil;self.retainedPlayer=nil;return NO;
+    }
+    self.manager=manager;return YES;
+}
+- (void)invalidate{
+    if(self.manager){
+        OMPDetachEvent detach=(OMPDetachEvent)VLCFunction("libvlc_event_detach");
+        if(detach)detach(self.manager,0x109,OMPPlaybackEnded,(__bridge void *)self);
+        self.manager=NULL;
+    }
+    self.completion=nil;self.retainedPlayer=nil;
+}
+- (void)dealloc{[self invalidate];}
++ (double)durationForPlayer:(NSObject *)player{
+    void *mp=PlayerPointer(player);
+    typedef int64_t (*GetLength)(void *);
+    GetLength length=(GetLength)VLCFunction("libvlc_media_player_get_length");
+    if(!mp || !length)return 0;
+    return fmax(0,(double)length(mp)/1000.0);
+}
+@end
 static unsigned Setup(void **opaque,char *chroma,unsigned *width,unsigned *height,unsigned *pitch,unsigned *lines) {
     @autoreleasepool {
         OMPFrameView *view=(__bridge OMPFrameView *)*opaque;

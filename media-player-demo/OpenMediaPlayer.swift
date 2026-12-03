@@ -873,6 +873,43 @@ final class PlayerState: ObservableObject {
         didSet{UserDefaults.standard.set(repeatMode.rawValue,forKey:"media.repeatMode")}
     }
     private var endHandled=false
+    private let endObserver=OMPPlaybackEndObserver()
+    private var endEventGeneration=UUID()
+    private var userPausedPlayback=false
+    private var audioClockPosition=0.0
+    private var audioClockChanged=Date()
+    private var audioSeekUntil=Date.distantPast
+    private func resetEndDetection(){
+        endObserver.invalidate();endEventGeneration=UUID()
+        userPausedPlayback=false;audioClockPosition=0;audioClockChanged=Date();audioSeekUntil = .distantPast
+    }
+    private func armEndDetection(){
+        resetEndDetection()
+        let generation=endEventGeneration
+        let registered=endObserver.observe(player,completion:{[weak self] in
+            guard let self,self.endEventGeneration==generation else{return}
+            self.consumeNativeEnd()
+        })
+        if !registered{NSLog("OMP: native EOF observer unavailable; using state and clock fallback")}
+    }
+    private func consumeNativeEnd(){
+        guard !userPausedPlayback,!pendingVideo else{return}
+        if current?.kind == .photos{
+            guard photoMusic != nil,!photoMusicEndHandled else{return}
+            NSLog("OMP: background music native EOF")
+            photoMusicEndHandled=true;nextPhotoMusic(automatic:true)
+        }else if current != nil,!endHandled{
+            NSLog("OMP: native EOF")
+            handlePlaybackEnd()
+        }
+    }
+    private func audioClockStalled(_ actual:Double)->Double{
+        // Preserve the final position if VLC resets its clock at EOF.
+        if actual>0 && abs(actual-audioClockPosition)>0.035{
+            audioClockPosition=actual;audioClockChanged=Date()
+        }
+        return max(0,Date().timeIntervalSince(audioClockChanged))
+    }
     private var repeatRewindDeadline=Date.distantPast
     private var observedPlayback=false
     private var lastPlayingPosition=0.0
@@ -901,7 +938,7 @@ final class PlayerState: ObservableObject {
     }
     func stopPhotoMusic(){
         guard photoMusic != nil else{return}
-        clearPhotoMusic();player.stop();player.media=nil
+        resetEndDetection();clearPhotoMusic();player.stop();player.media=nil
     }
     var selectedPhotoMusicIDs:[String]{photoMusicQueue.map(\.id)}
     func setPhotoMusicQueue(_ entries:[MediaEntry]){
@@ -920,19 +957,20 @@ final class PlayerState: ObservableObject {
     }
     private func playPhotoMusic(_ item:MediaEntry){
         guard current?.kind == .photos,item.kind == .music else{return}
-        player.stop();photoMusic=item;photoMusicObserved=false;photoMusicEndHandled=false;photoMusicStart=Date()
+        resetEndDetection();player.stop();photoMusic=item;photoMusicObserved=false;photoMusicEndHandled=false;photoMusicStart=Date()
         photoMusicElapsed=0;photoMusicDuration=0
-        player.media=makeMedia(item);player.play();player.rate=speed;applyVolume()
+        player.media=makeMedia(item);armEndDetection();player.play();player.rate=speed;applyVolume()
         photoMusicPlaying=true
     }
     func togglePhotoMusic(){
         guard let item=photoMusic else{choosePhotoMusic();return}
         if photoMusicEndHandled{playPhotoMusic(item)}
-        else if player.isPlaying{player.pause();photoMusicPlaying=false}
-        else{player.play();player.rate=speed;photoMusicPlaying=true}
+        else if player.isPlaying{userPausedPlayback=true;player.pause();photoMusicPlaying=false}
+        else{userPausedPlayback=false;audioClockChanged=Date();player.play();player.rate=speed;photoMusicPlaying=true}
     }
     func seekPhotoMusic(_ value:Double){
         guard photoMusic != nil,photoMusicDuration>0,player.isSeekable,value.isFinite else{return}
+        audioSeekUntil=Date().addingTimeInterval(1.5);audioClockPosition=value;audioClockChanged=Date()
         player.position=Float(max(0,min(1,value/photoMusicDuration)))
     }
     func nextPhotoMusic(automatic:Bool=false){
@@ -953,14 +991,17 @@ final class PlayerState: ObservableObject {
     private func refreshPhotoMusic(){
         guard photoMusic != nil else{return}
         let actual=max(0,Double(player.time.intValue)/1000)
-        let length=max(0,Double(player.media?.length.intValue ?? 0)/1000)
+        let length=max(OMPPlaybackEndObserver.duration(player),max(0,Double(player.media?.length.intValue ?? 0)/1000))
         if abs(photoMusicElapsed-actual)>0.015{photoMusicElapsed=actual}
         if length>0,photoMusicDuration != length{photoMusicDuration=length}
         let running=player.isPlaying
         if photoMusicPlaying != running{photoMusicPlaying=running}
         if running{photoMusicObserved=true}
-        let terminal=player.state == .ended || player.state == .stopped
-        if !photoMusicEndHandled,photoMusicObserved,terminal,!running,Date().timeIntervalSince(photoMusicStart)>0.3{
+        let state=player.state
+        let stalled=audioClockStalled(actual)
+        let terminal=state == .ended || (state == .stopped && photoMusicObserved)
+        let fallback=LibraryTools.audioEndFallback(observed:photoMusicObserved,handled:photoMusicEndHandled,userPaused:userPausedPlayback,seeking:Date()<audioSeekUntil,buffering:state == .buffering || state == .opening || state == .error,running:running,position:audioClockPosition,length:photoMusicDuration,stalledFor:stalled)
+        if !photoMusicEndHandled,!userPausedPlayback,Date().timeIntervalSince(photoMusicStart)>0.3,(!running && terminal) || fallback{
             photoMusicEndHandled=true;nextPhotoMusic(automatic:true)
         }
     }
@@ -1276,7 +1317,7 @@ final class PlayerState: ObservableObject {
         timer=playbackTimer;RunLoop.main.add(playbackTimer,forMode:.common)
         if ProcessInfo.processInfo.environment["CI"] != "true" {systemControls.bind(self);syncSystemControls()}
     }
-    deinit { slideshowTimer?.invalidate();warmupTask?.cancel();libraryMetadataTask?.cancel();trackTimer?.invalidate();seekFadeTimer?.invalidate();timer?.invalidate();scanTimer?.invalidate(); enrichmentTask?.cancel(); subtitleTask?.cancel(); player.stop(); frameOutput.detach(player); tempSubtitles.forEach{try? FileManager.default.removeItem(at:$0)} }
+    deinit { endObserver.invalidate();slideshowTimer?.invalidate();warmupTask?.cancel();libraryMetadataTask?.cancel();trackTimer?.invalidate();seekFadeTimer?.invalidate();timer?.invalidate();scanTimer?.invalidate(); enrichmentTask?.cancel(); subtitleTask?.cancel(); player.stop(); frameOutput.detach(player); tempSubtitles.forEach{try? FileManager.default.removeItem(at:$0)} }
     private func refresh() {
         defer { syncSystemControls() }
         guard current != nil else{return}
@@ -1285,7 +1326,8 @@ final class PlayerState: ObservableObject {
         var shown=actual
         if let target=seekTarget {if fadePhase != 1 && (abs(actual-target)<0.6 || Date()>=seekDeadline){seekTarget=nil}else{shown=target}}
         if abs(elapsed-shown)>0.015{elapsed=shown}
-        let length=max(0,Double(player.media?.length.intValue ?? 0)/1000)
+        let reportedLength=max(OMPPlaybackEndObserver.duration(player),max(0,Double(player.media?.length.intValue ?? 0)/1000))
+        let length=reportedLength>0 ? reportedLength:lastPlayingLength
         if duration != length{duration=length}
         let running=player.isPlaying
         if playing != running{playing=running}
@@ -1306,7 +1348,7 @@ final class PlayerState: ObservableObject {
             videoOutputDeadline = nil
             if !useFrameOutput {
                 videoOutputRetryPosition = elapsed
-                cancelSeekFade();observedPlayback=false;lastPlayingPosition=0;lastPlayingLength=0;player.stop()
+                cancelSeekFade();observedPlayback=false;lastPlayingPosition=0;lastPlayingLength=0;resetEndDetection();player.stop()
                 player.drawable = nil
                 useFrameOutput = frameOutput.attach(player)
                 if useFrameOutput {
@@ -1342,7 +1384,7 @@ final class PlayerState: ObservableObject {
         // Keep the last real playback position and consume EOF only once.
         if running {
             observedPlayback=true
-            lastPlayingPosition=actual
+            if actual>0{lastPlayingPosition=actual}
             if length>0{lastPlayingLength=length}
         }
         // Rewind a seekable local video just before EOF; terminal-state handling
@@ -1357,6 +1399,8 @@ final class PlayerState: ObservableObject {
         }
         let finiteLocal=(current?.url.isFileURL == true) && (current?.kind == .video || current?.kind == .music) && lastPlayingLength>0
         let ended=LibraryTools.playbackEnded(observed:observedPlayback,pending:pendingVideo,handled:endHandled,ended:state == .ended,stopped:state == .stopped,localFinite:finiteLocal,lastTime:lastPlayingPosition,lastLength:lastPlayingLength)
+        let stalled=audioClockStalled(actual)
+        let audioEOF=current?.kind == .music && current?.url.isFileURL == true && LibraryTools.audioEndFallback(observed:observedPlayback,handled:endHandled,userPaused:userPausedPlayback,seeking:seekTarget != nil || pendingResume != nil || Date()<audioSeekUntil,buffering:state == .buffering || state == .opening || state == .error,running:running,position:audioClockPosition,length:length,stalledFor:stalled)
         previousState = state
         if !smokeRecorded, ProcessInfo.processInfo.environment["CI"] == "true",
            let output = ProcessInfo.processInfo.environment["MEDIA_SMOKE_REPORT"],
@@ -1376,11 +1420,13 @@ final class PlayerState: ObservableObject {
                 try? data.write(to:URL(fileURLWithPath:output),options:.atomic)
             }
         }
-        if ended {handlePlaybackEnd()}
+        if !userPausedPlayback && (ended || audioEOF){handlePlaybackEnd()}
     }
     private func handlePlaybackEnd(){
         guard !endHandled,let item=current,item.kind != .photos else{return}
         endHandled=true
+        endObserver.invalidate();endEventGeneration=UUID()
+        NSLog("OMP EOF: %@ repeat=%d queue=%d",item.name,repeatMode.rawValue,navigationList(item).count)
         cancelTrackTransition();cancelSeekFade()
         resumePositions.removeValue(forKey:item.id)
         UserDefaults.standard.set(resumePositions,forKey:"media.resumePositions")
@@ -1732,7 +1778,7 @@ final class PlayerState: ObservableObject {
         seekTarget=nil;playbackGeneration = UUID(); pendingVideo = false
         softwareDecode = ProcessInfo.processInfo.environment["MEDIA_SMOKE_REPORT"] != nil
         videoOutputDeadline = nil; videoOutputRetryPosition = nil; outputFailureReported=false
-        player.stop()
+        resetEndDetection();player.stop()
         frameOutput.detach(player)
         useFrameOutput=false
         player.drawable = nativeDrawable
@@ -1783,7 +1829,7 @@ final class PlayerState: ObservableObject {
     private func beginPlayback() {
         pendingVideo = false
         if current?.kind == .video { videoOutputDeadline = Date().addingTimeInterval(5) }
-        player.play()
+        armEndDetection();player.play()
         applyVolume()
         player.rate = speed
     }
@@ -2037,14 +2083,15 @@ final class PlayerState: ObservableObject {
         guard current?.kind != .photos else { if slideshowRunning{stopSlideshow()};return }
         cancelTrackTransition()
         if endHandled,let current{restartFromBeginning(current);return}
-        if player.isPlaying { player.pause() }
+        if player.isPlaying { userPausedPlayback=true;player.pause() }
         else if pendingVideo { startVideoIfReady() }
-        else { player.play(); player.rate = speed }
+        else { userPausedPlayback=false;audioClockChanged=Date();player.play();player.rate = speed }
     }
     var canSeek:Bool {duration>0 && player.isSeekable}
     func seek(_ seconds: Double) {
         guard canSeek,seconds.isFinite else{return}
         let target=max(0,min(duration,seconds))
+        audioSeekUntil=Date().addingTimeInterval(2);audioClockPosition=target;audioClockChanged=Date()
         seekTarget=target;seekDeadline=Date().addingTimeInterval(2);elapsed=target
         if !effectsEnabled || current?.kind == .music || !player.isPlaying || volume<=0{cancelTrackTransition();cancelSeekFade();commitSeek(target);return}
         fadeRequested=target
@@ -2088,7 +2135,7 @@ final class PlayerState: ObservableObject {
         if let i=list.firstIndex(where:{$0.id==current.id}),i>0{enqueue([list[i-1]]);transitionTrack(list[i-1])}
         else if repeatMode == .all,let last=list.last{enqueue([last]);transitionTrack(last)}
     }
-    func stop() { stopSlideshow();clearPhotoMusic();cancelTrackTransition();cancelSeekFade();seekTarget=nil;saveProgress();pendingResume=nil;playbackGeneration = UUID(); pendingVideo = false; videoOutputDeadline=nil;videoOutputRetryPosition=nil; enrichmentTask?.cancel();subtitleTask?.cancel();cover=nil;lyrics=[];plainLyrics="";subtitleChoices=[];localSubtitles=[];photo=nil; player.stop(); frameOutput.detach(player); useFrameOutput=false; player.drawable=nativeDrawable; player.media = nil; current = nil; playing = false; elapsed = 0; duration = 0; status = "Ready to play" }
+    func stop() { resetEndDetection();stopSlideshow();clearPhotoMusic();cancelTrackTransition();cancelSeekFade();seekTarget=nil;saveProgress();pendingResume=nil;playbackGeneration = UUID(); pendingVideo = false; videoOutputDeadline=nil;videoOutputRetryPosition=nil; enrichmentTask?.cancel();subtitleTask?.cancel();cover=nil;lyrics=[];plainLyrics="";subtitleChoices=[];localSubtitles=[];photo=nil; player.stop(); frameOutput.detach(player); useFrameOutput=false; player.drawable=nativeDrawable; player.media = nil; current = nil; playing = false; elapsed = 0; duration = 0; status = "Ready to play" }
 }
 
 final class PlayerSystemControls: NSObject {

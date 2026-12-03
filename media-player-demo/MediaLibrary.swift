@@ -135,6 +135,14 @@ enum LibraryTools {
         guard observed,!pending,!handled else{return false}
         return ended || (stopped && (localFinite || nearEnd(lastTime,lastLength)))
     }
+    // Near-EOF clocks can freeze without a reliable terminal state. Never
+    // treat an explicit pause, an active seek or buffering as completion.
+    static func audioEndFallback(observed:Bool,handled:Bool,userPaused:Bool,seeking:Bool,buffering:Bool,running:Bool,position:Double,length:Double,stalledFor:Double)->Bool{
+        guard observed,!handled,!userPaused,!seeking,!buffering,stalledFor.isFinite,
+              position.isFinite,length.isFinite,length>0,position>0,
+              position>=length-min(0.30,length*0.10) else{return false}
+        return stalledFor >= (running ? 1.2:0.45)
+    }
     static let slideshowEffects=["none","fade","slide-left","slide-right","slide-up","slide-down","zoom-in","zoom-out","flip-horizontal","flip-vertical","blur","random"]
     static func slideshowEffect(_ preference:String,previous:String?=nil)->String{
         if preference=="random"{
