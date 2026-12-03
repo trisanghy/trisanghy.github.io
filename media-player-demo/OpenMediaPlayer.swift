@@ -2453,125 +2453,132 @@ final class PlayerState: ObservableObject {
 
 final class PlayerSystemControls: NSObject {
     weak var state:PlayerState?
-    private var item:NSStatusItem?
-    private var controls:NSStackView?
-    private var buttons:[NSButton]=[]
-    private var titleButton:NSButton?
+    private var items:[NSStatusItem]=[]
     private var lastTrackID:String?
     private var lastIcons:[String]=[]
     private var titleVisible=false
     private var transitionID=UUID()
-    private let normalWidth:CGFloat=84
-    // Local controls do not register Apple Music or MediaPlayer remote commands.
+    private let normalWidth:CGFloat=28
     func bind(_ state:PlayerState){self.state=state}
     private var animated:Bool{state?.effectsEnabled != false && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion}
-    private func pulse(_ sender:NSButton){
+    private func pulse(_ sender:NSStatusBarButton){
         guard animated else{sender.alphaValue=1;return}
         sender.alphaValue=0.42
         NSAnimationContext.runAnimationGroup{context in context.duration=0.20;sender.animator().alphaValue=1}
     }
-    @objc private func prev(_ sender:NSButton){pulse(sender);if state?.current?.kind == .photos{state?.previousPhotoMusic()}else{state?.previous()}}
-    @objc private func toggle(_ sender:NSButton){pulse(sender);if state?.current?.kind == .photos{state?.togglePhotoMusic()}else{state?.toggle()}}
-    @objc private func next(_ sender:NSButton){pulse(sender);if state?.current?.kind == .photos{state?.nextPhotoMusic()}else{state?.next()}}
-    @objc private func dismissTitle(_ sender:NSButton){restoreControls()}
-    private func createItem(){
-        let status=NSStatusBar.system.statusItem(withLength:normalWidth)
-        guard let host=status.button else{NSStatusBar.system.removeStatusItem(status);return}
-        item=status
-        let stack=NSStackView()
-        stack.orientation = .horizontal;stack.spacing=0;stack.alignment = .centerY
-        stack.translatesAutoresizingMaskIntoConstraints=false
-        for action in [#selector(prev(_:)),#selector(toggle(_:)),#selector(next(_:))]{
-            let button=NSButton(frame:.zero)
-            button.target=self;button.action=action;button.isBordered=false
-            button.bezelStyle = .regularSquare;button.imagePosition = .imageOnly
-            button.translatesAutoresizingMaskIntoConstraints=false
-            stack.addArrangedSubview(button);buttons.append(button)
-            NSLayoutConstraint.activate([button.widthAnchor.constraint(equalToConstant:28),button.heightAnchor.constraint(equalToConstant:22)])
+    // Each icon has its own native status item. Never nest NSButtons inside a
+    // status-bar button: AppKit can route their mouse events to the host.
+    @objc private func prev(_ sender:NSStatusBarButton){
+        guard items.first?.button === sender else{return}
+        if titleVisible{restoreControls(immediate:true)}
+        pulse(sender)
+        if state?.current?.kind == .photos{state?.previousPhotoMusic()}else{state?.previous()}
+    }
+    @objc private func toggle(_ sender:NSStatusBarButton){
+        guard items.count==3,items[1].button === sender else{return}
+        if titleVisible{restoreControls(immediate:true);return}
+        pulse(sender)
+        if state?.current?.kind == .photos{state?.togglePhotoMusic()}else{state?.toggle()}
+    }
+    @objc private func next(_ sender:NSStatusBarButton){
+        guard items.last?.button === sender else{return}
+        if titleVisible{restoreControls(immediate:true)}
+        pulse(sender)
+        if state?.current?.kind == .photos{state?.nextPhotoMusic()}else{state?.next()}
+    }
+    private func createItems(){
+        // NSStatusBar inserts new items to the left; insert right-to-left.
+        for action in [#selector(next(_:)),#selector(toggle(_:)),#selector(prev(_:))]{
+            let item=NSStatusBar.system.statusItem(withLength:normalWidth)
+            item.button?.target=self
+            item.button?.action=action
+            item.button?.sendAction(on:[.leftMouseUp])
+            item.button?.imagePosition = .imageOnly
+            items.insert(item,at:0)
         }
-        host.addSubview(stack)
-        NSLayoutConstraint.activate([stack.centerXAnchor.constraint(equalTo:host.centerXAnchor),stack.centerYAnchor.constraint(equalTo:host.centerYAnchor)])
-        controls=stack
-        let label=NSButton(frame:.zero)
-        label.isBordered=false;label.bezelStyle = .regularSquare
-        label.font=NSFont.systemFont(ofSize:12,weight:.medium)
-        label.alignment = .center
-        label.cell?.lineBreakMode = .byTruncatingTail
-        label.target=self;label.action=#selector(dismissTitle(_:))
-        label.translatesAutoresizingMaskIntoConstraints=false
-        label.alphaValue=0;label.isHidden=true
-        host.addSubview(label)
-        NSLayoutConstraint.activate([label.leadingAnchor.constraint(equalTo:host.leadingAnchor,constant:5),label.trailingAnchor.constraint(equalTo:host.trailingAnchor,constant:-5),label.centerYAnchor.constraint(equalTo:host.centerYAnchor),label.heightAnchor.constraint(equalToConstant:22)])
-        titleButton=label
         lastIcons=[]
     }
-    private func removeItem(){
+    private func removeItems(){
         transitionID=UUID();titleVisible=false;lastTrackID=nil;lastIcons=[]
-        if let item{NSStatusBar.system.removeStatusItem(item)}
-        item=nil;controls=nil;titleButton=nil;buttons=[]
+        items.forEach{NSStatusBar.system.removeStatusItem($0)};items=[]
+    }
+    private func fade(_ buttons:[NSStatusBarButton],to alpha:CGFloat,duration:Double,completion:@escaping()->Void={}){
+        NSAnimationContext.runAnimationGroup({context in
+            context.duration=animated ? duration:0
+            for button in buttons{button.animator().alphaValue=alpha}
+        },completionHandler:completion)
     }
     private func showTitle(_ title:String){
-        guard let item,let controls,let label=titleButton,!title.isEmpty else{return}
+        guard items.count==3,!title.isEmpty,let center=items[1].button else{return}
         let token=UUID();transitionID=token;titleVisible=true
         let font=NSFont.systemFont(ofSize:12,weight:.medium)
         let measured=(title as NSString).size(withAttributes:[.font:font]).width
-        item.length=max(normalWidth,min(240,ceil(measured)+18))
-        label.title=title;label.toolTip=title;label.setAccessibilityLabel(title)
-        label.isHidden=false
-        controls.isHidden=false
-        buttons.forEach{$0.isEnabled=false}
-        if animated{
-            NSAnimationContext.runAnimationGroup{context in
-                context.duration=0.18;controls.animator().alphaValue=0;label.animator().alphaValue=1
+        let width=max(84,min(240,ceil(measured)+18))
+        let sides=[items[0],items[2]]
+        let oldButtons=items.compactMap(\.button)
+        fade(oldButtons,to:0,duration:0.12){[weak self] in
+            guard let self,self.transitionID==token,self.items.count==3 else{return}
+            // Keep the native items and their ordering, only collapse the sides.
+            for item in sides{item.button?.isEnabled=false;item.length=0}
+            self.items[1].length=width
+            center.image=nil;center.imagePosition = .noImage
+            center.font=font;center.title=title;center.toolTip=title
+            center.setAccessibilityLabel(title)
+            self.fade([center],to:1,duration:0.16)
+            DispatchQueue.main.asyncAfter(deadline:.now()+1.75){[weak self] in
+                guard let self,self.transitionID==token else{return}
+                self.restoreControls()
             }
-        }else{controls.alphaValue=0;label.alphaValue=1}
-        DispatchQueue.main.asyncAfter(deadline:.now()+1.75){[weak self] in
-            guard let self,self.transitionID==token else{return}
-            self.restoreControls()
         }
     }
-    private func restoreControls(){
-        guard titleVisible,let item,let controls,let label=titleButton else{return}
-        let token=UUID();transitionID=token;titleVisible=false
-        let duration=animated ? 0.28:0
-        NSAnimationContext.runAnimationGroup({context in
-            context.duration=duration
-            label.animator().alphaValue=0
-            controls.animator().alphaValue=1
-        },completionHandler:{[weak self,weak item,weak label] in
-            guard let self,self.transitionID==token else{return}
-            label?.isHidden=true;item?.length=self.normalWidth
+    private func restoreControls(immediate:Bool=false){
+        guard titleVisible,items.count==3,let center=items[1].button else{return}
+        let token=UUID();transitionID=token
+        let restore:()->Void = {[weak self] in
+            guard let self,self.transitionID==token,self.items.count==3 else{return}
+            self.titleVisible=false
+            center.title="";center.imagePosition = .imageOnly
+            for item in self.items{item.length=self.normalWidth}
+            self.lastIcons=[]
             if let state=self.state{self.update(state)}
-        })
+            let buttons=self.items.compactMap(\.button)
+            if immediate{buttons.forEach{$0.alphaValue=1}}
+            else{self.fade(buttons,to:1,duration:0.16)}
+        }
+        if immediate{restore()}
+        else{fade([center],to:0,duration:0.14,completion:restore)}
     }
     func update(_ state:PlayerState){
         let photoMode=state.current?.kind == .photos
         let active=state.current != nil && (!photoMode || state.photoMusic != nil)
         let audioPlaying=photoMode ? state.photoMusicPlaying:state.playing
-        guard state.quickControls else{if item != nil{removeItem()};return}
-        if item==nil{createItem()}
+        guard state.quickControls else{if !items.isEmpty{removeItems()};return}
+        if items.isEmpty{createItems()}
+        guard items.count==3 else{return}
         let icons=["backward.end.fill",audioPlaying ? "pause.fill":"play.fill","forward.end.fill"]
         let labels=["Previous","Play / Pause","Next"]
-        if icons != lastIcons{
-            for (i,button) in buttons.enumerated(){
-                let image=NSImage(systemSymbolName:icons[i],accessibilityDescription:I18n.text(labels[i]));image?.isTemplate=true
-                button.image=image
+        if !titleVisible{
+            if icons != lastIcons{
+                for (i,item) in items.enumerated(){
+                    let image=NSImage(systemSymbolName:icons[i],accessibilityDescription:I18n.text(labels[i]));image?.isTemplate=true
+                    item.button?.image=image
+                }
+                lastIcons=icons
             }
-            lastIcons=icons
-        }
-        for (i,button) in buttons.enumerated(){
-            button.toolTip=I18n.text(labels[i]);button.setAccessibilityLabel(I18n.text(labels[i]))
-            button.isEnabled=active && !titleVisible
+            for (i,item) in items.enumerated(){
+                item.button?.toolTip=I18n.text(labels[i]);item.button?.setAccessibilityLabel(I18n.text(labels[i]))
+                item.button?.isEnabled=active
+            }
         }
         let song=photoMode ? state.photoMusic:(state.current?.kind == .music ? state.current:nil)
         let id=song?.id
         if id != lastTrackID{
             let previous=lastTrackID;lastTrackID=id
             if let song,previous != nil{showTitle(state.songDisplay(song))}
-            else if id==nil{restoreControls()}
+            else if id==nil{restoreControls(immediate:true)}
         }
     }
-    deinit{if let item{NSStatusBar.system.removeStatusItem(item)}}
+    deinit{items.forEach{NSStatusBar.system.removeStatusItem($0)}}
 }
 // The monitor observes only events inside the media viewport, without
 // installing a hit-testing overlay over the native VLC view or the controls.
