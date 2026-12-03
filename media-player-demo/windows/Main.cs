@@ -8,13 +8,15 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using LibVLCSharp.Shared;
 using LibVLCSharp.WPF;
+using MediaPlayer=LibVLCSharp.Shared.MediaPlayer;
+using System.Diagnostics;
 using Microsoft.Win32;
 using WImage=System.Windows.Controls.Image;
 namespace OpenMediaPlayer;
 static class Program {
  [STAThread] static void Main(string[] args){
   if(args.Contains("--self-test")){Test();return;}
-  Core.Initialize();var app=new Application();app.Run(new MainWindow());
+  Core.Initialize();var app=new Application();app.Run(new MainWindow(args));
  }
  static void Test(){
   var root=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString());Directory.CreateDirectory(root);
@@ -41,13 +43,13 @@ sealed class MainWindow:Window {
  readonly ListBox entries=new(),lyricList=new();readonly TextBox search=new();readonly Slider seek=new(){Minimum=0,Maximum=1},volume=new(){Minimum=0,Maximum=100,Value=80,Width=90};
  readonly Grid screen=new();readonly StackPanel music=new(),empty=new();readonly ColumnDefinition sideCol=new(){Width=new GridLength(260)};
  readonly DispatcherTimer ticker=new(){Interval=TimeSpan.FromMilliseconds(250)};
- public MainWindow(){
+ public MainWindow(string[] args){
   Title="Open Media Player · Windows Preview";Width=1120;Height=760;MinWidth=900;MinHeight=600;Background=new SolidColorBrush(Color.FromRgb(17,18,24));Foreground=Brushes.White;WindowStartupLocation=WindowStartupLocation.CenterScreen;AllowDrop=true;
   player=new MediaPlayer(engine);video.MediaPlayer=player;player.Volume=80;
   player.EndReached+=(_,_)=>Dispatcher.BeginInvoke(new Action(()=>Next()));
   var root=new DockPanel();Content=root;
   var top=new StackPanel{Orientation=Orientation.Horizontal,Background=panel};DockPanel.SetDock(top,Dock.Top);root.Children.Add(top);
-  top.Children.Add(new TextBlock{Text="▶  Open Media Player   |   LIBVLC PREVIEW 0.4",FontSize=17,Margin=new Thickness(14),VerticalAlignment=VerticalAlignment.Center});top.Children.Add(B("Open media",OpenFiles));top.Children.Add(B("Open URL",OpenUrl));top.Children.Add(B("Settings",Settings));top.Children.Add(B("Sidebar",()=>sideCol.Width=sideCol.Width.Value==0?new GridLength(260):new GridLength(0)));
+  top.Children.Add(new TextBlock{Text="▶  Open Media Player   |   LIBVLC PREVIEW 0.5",FontSize=17,Margin=new Thickness(14),VerticalAlignment=VerticalAlignment.Center});top.Children.Add(B("Open media",OpenFiles));top.Children.Add(B("Open URL",OpenUrl));top.Children.Add(B("Settings",Settings));top.Children.Add(B("Sidebar",()=>sideCol.Width=sideCol.Width.Value==0?new GridLength(260):new GridLength(0)));
   var footer=new Border{Background=panel,Padding=new Thickness(12),Child=status};DockPanel.SetDock(footer,Dock.Bottom);root.Children.Add(footer);
   var grid=new Grid();grid.ColumnDefinitions.Add(sideCol);grid.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});root.Children.Add(grid);
   var side=new DockPanel{Background=panel,Margin=new Thickness(0,1,1,0)};grid.Children.Add(side);
@@ -68,7 +70,7 @@ sealed class MainWindow:Window {
   music.Margin=new Thickness(28);music.Children.Add(cover);music.Children.Add(headline);music.Children.Add(artistLabel);lyricList.Background=Background;lyricList.Foreground=Brushes.White;lyricList.MaxHeight=280;music.Children.Add(lyricList);
   Mode("empty");ticker.Tick+=(_,_)=>Refresh();ticker.Start();
   Drop+=(_,e)=>{if(e.Data.GetData(System.Windows.DataFormats.FileDrop) is string[] paths)_=AddFiles(paths);};DragOver+=(_,e)=>{e.Effects=DragDropEffects.Copy;e.Handled=true;};
-  Loaded+=(_,_)=>{if(Environment.GetEnvironmentVariable("CI")!="true"){if(prefs.Folders==null){prefs.Folders=DefaultFolders();prefs.Save();}_=Scan();}else if(Environment.GetEnvironmentVariable("MEDIA_SMOKE_FILE") is string fixture)_=AddFiles(new[]{fixture});};
+  Loaded+=(_,_)=>{if(Environment.GetEnvironmentVariable("CI")!="true"){if(prefs.Folders==null){prefs.Folders=DefaultFolders();prefs.Save();}_=Scan();if(args.Length>0)_=AddFiles(args.Where(File.Exists).ToArray());if(!prefs.DefaultPromptShown&&!IsTemporaryPreview()){prefs.DefaultPromptShown=true;prefs.Save();AskDefault();}}else if(Environment.GetEnvironmentVariable("MEDIA_SMOKE_FILE") is string fixture)_=AddFiles(new[]{fixture});};
   Closed+=(_,_)=>{closing=true;ticker.Stop();enrichment?.Cancel();subtitles?.Cancel();scan?.Cancel();player.Stop();video.MediaPlayer=null;media?.Dispose();player.Dispose();engine.Dispose();foreach(var path in temps)try{File.Delete(path);}catch{}};
  }
  Button B(string text,Action action){var b=new Button{Content=text,Padding=new Thickness(8,6,8,6),Margin=new Thickness(3),Background=new SolidColorBrush(Color.FromRgb(48,43,65)),Foreground=Brushes.White,BorderThickness=new Thickness(0)};b.Click+=(_,_)=>action();return b;}
@@ -101,7 +103,35 @@ sealed class MainWindow:Window {
    }else if(prefs.Online&&tmdb.Length>0&&cover.Source==null){var (movie,year)=Library.TitleYear(e.Uri);var q=new List<(string,string)>{("query",movie),("include_adult","false")};if(year!=null)q.Add(("year",year));using var data=await Providers.Json(Providers.Query("https://api.themoviedb.org/3/search/movie",q.ToArray()),token,new(){{"Authorization","Bearer "+tmdb}});var row=data.RootElement.GetProperty("results").EnumerateArray().FirstOrDefault(x=>x.Text("title").Equals(movie,StringComparison.OrdinalIgnoreCase));if(row.ValueKind!=JsonValueKind.Undefined&&row.Text("poster_path").StartsWith('/')){var art=await Providers.Bytes("https://image.tmdb.org/t/p/w500"+row.Text("poster_path"),token);if(!token.IsCancellationRequested)cover.Source=Bitmap(art);}}
   }catch(Exception ex){if(!token.IsCancellationRequested)status.Text="Metadata: "+ex.Message;}}
  bool Dialog(string title,UIElement child){var w=new Window{Title=title,Owner=this,SizeToContent=SizeToContent.WidthAndHeight,WindowStartupLocation=WindowStartupLocation.CenterOwner,Background=panel,Foreground=Brushes.White};var panel2=new StackPanel{Margin=new Thickness(20)};panel2.Children.Add(child);panel2.Children.Add(B("OK",()=>w.DialogResult=true));w.Content=panel2;return w.ShowDialog()==true;}
- void Settings(){var p=new StackPanel{Width=460};var online=new CheckBox{Content="Automatically look up metadata online (opt-in)",IsChecked=prefs.Online,Foreground=Brushes.White};p.Children.Add(online);var tm=new PasswordBox{Password=tmdb};var sk=new PasswordBox{Password=subKey};var st=new PasswordBox{Password=subToken};foreach(var pair in new[]{("TMDB read access token",tm),("OpenSubtitles API key",sk),("OpenSubtitles access token",st)}){p.Children.Add(new TextBlock{Text=pair.Item1,Margin=new Thickness(0,8,0,4)});p.Children.Add(pair.Item2);}p.Children.Add(new TextBlock{Text="Only media metadata is sent to providers. Keys remain in memory. Uses TMDB API; not endorsed by TMDB.",TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,10,0,0)});if(Dialog("Metadata settings",p)){prefs.Online=online.IsChecked==true;prefs.Save();tmdb=tm.Password;subKey=sk.Password;subToken=st.Password;if(current!=null){enrichment?.Cancel();_=Enrich(current);}}}
+ bool IsTemporaryPreview(){
+  var path=Environment.ProcessPath??"";
+  return path.StartsWith(Path.GetTempPath(),StringComparison.OrdinalIgnoreCase);
+ }
+ void AskDefault(){
+  if(MessageBox.Show(this,"Use Open Media Player as the default for videos, music, photos and M3U playlists? Windows will let you confirm the file types.","Default media player",MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)return;
+  if(IsTemporaryPreview()){MessageBox.Show(this,"Move the application to a permanent folder first.");return;}
+  try{
+   var exe=Environment.ProcessPath??throw new InvalidOperationException("Missing executable");
+   const string progId="OpenProjects.OpenMediaPlayer.Media";
+   const string capability=@"Software\OpenProjects\OpenMediaPlayer\Capabilities";
+   using var classes=Registry.CurrentUser.CreateSubKey(@"Software\Classes\"+progId);
+   classes.SetValue("","Open Media Player media");
+   using(var cmd=classes.CreateSubKey(@"shell\open\command"))cmd.SetValue("","\""+exe+"\" \"%1\"");
+   using(var icon=classes.CreateSubKey("DefaultIcon"))icon.SetValue("",exe+",0");
+   using var caps=Registry.CurrentUser.CreateSubKey(capability);
+   caps.SetValue("ApplicationName","Open Media Player");
+   caps.SetValue("ApplicationDescription","Video, music, photos and IPTV playlists");
+   using var assoc=caps.CreateSubKey("FileAssociations");
+   foreach(var ext in new[]{".mp4",".mkv",".mov",".avi",".webm",".m4v",".ts",".mpeg",".mpg",".wmv",".flv",".vob",".m2ts",".3gp",".ogv",".iso",".mp3",".flac",".wav",".aac",".m4a",".ogg",".opus",".aiff",".aif",".wma",".alac",".ape",".mka",".mid",".jpg",".jpeg",".png",".heic",".heif",".gif",".tiff",".tif",".bmp",".webp",".m3u",".m3u8"}){
+    assoc.SetValue(ext,progId);
+    using var openWith=Registry.CurrentUser.CreateSubKey(@"Software\Classes\"+ext+@"\OpenWithProgids");
+    openWith.SetValue(progId,Array.Empty<byte>(),RegistryValueKind.None);
+   }
+   using(var reg=Registry.CurrentUser.CreateSubKey(@"Software\RegisteredApplications"))reg.SetValue("Open Media Player",capability);
+   Process.Start(new ProcessStartInfo("ms-settings:defaultapps?registeredAppUser=Open%20Media%20Player"){UseShellExecute=true});
+  }catch(Exception ex){MessageBox.Show(this,ex.Message,"Default media player");}
+ }
+ void Settings(){var p=new StackPanel{Width=460};p.Children.Add(B("Make default media player…",AskDefault));var online=new CheckBox{Content="Automatically look up metadata online (opt-in)",IsChecked=prefs.Online,Foreground=Brushes.White};p.Children.Add(online);var tm=new PasswordBox{Password=tmdb};var sk=new PasswordBox{Password=subKey};var st=new PasswordBox{Password=subToken};foreach(var pair in new[]{("TMDB read access token",tm),("OpenSubtitles API key",sk),("OpenSubtitles access token",st)}){p.Children.Add(new TextBlock{Text=pair.Item1,Margin=new Thickness(0,8,0,4)});p.Children.Add(pair.Item2);}p.Children.Add(new TextBlock{Text="Only media metadata is sent to providers. Keys remain in memory. Uses TMDB API; not endorsed by TMDB.",TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,10,0,0)});if(Dialog("Metadata settings",p)){prefs.Online=online.IsChecked==true;prefs.Save();tmdb=tm.Password;subKey=sk.Password;subToken=st.Password;if(current!=null){enrichment?.Cancel();_=Enrich(current);}}}
  void Attach(string path){if(player.AddSlave(MediaSlaveType.Subtitle,new Uri(Path.GetFullPath(path)).AbsoluteUri,true))status.Text="Subtitle loaded: "+Path.GetFileName(path);else status.Text="Subtitle rejected";}
  void SubtitleWindow(){if(current?.Kind!="Videos"){status.Text="Open a movie first";return;}var item=current;var w=new Window{Title="Subtitles",Owner=this,Width=690,Height=500,Background=panel,Foreground=Brushes.White,WindowStartupLocation=WindowStartupLocation.CenterOwner};var p=new DockPanel{Margin=new Thickness(14)};w.Content=p;var top=new WrapPanel();DockPanel.SetDock(top,Dock.Top);p.Children.Add(top);var languages=new ComboBox{Width=95,ItemsSource=new[]{"vi","en","zh-cn","ja","ko","th","fr","de","es","ru","id","ms"},SelectedItem=prefs.Language};top.Children.Add(languages);var results=new ListBox{Background=Background,Foreground=Brushes.White};var note=new TextBlock{Text="Local subtitle files and online versions",TextWrapping=TextWrapping.Wrap,Margin=new Thickness(5)};DockPanel.SetDock(note,Dock.Bottom);p.Children.Add(note);
   foreach(var local in Library.Sidecars(item.Uri,".srt",".ass",".ssa",".vtt",".sub"))results.Items.Add(new ListBoxItem{Content=Path.GetFileName(local),Tag=local});

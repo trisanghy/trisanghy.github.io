@@ -22,3 +22,5 @@
 - Cùng version và contract hành vi. CI bắt buộc build/test cả macOS và Windows; ghi rõ kết quả riêng, lưu ảnh thực tế nếu có. Không phát hành Stable/Latest nếu chưa có lệnh riêng.
 - Windows self-contained, không yêu cầu người dùng cài .NET hoặc VLC riêng; không phân phối binary VLC trước khi audit giấy phép.
 - Bản Windows 0.4 mới: local library, M3U/HLS, stream, favorites, photos, lyrics, artwork, subtitle selector. Các khác biệt (tự tìm phụ đề nền, poster UI, format ảnh tùy codec, HTTP playlist, native screenshot) cần khép trước khi xác nhận parity.
+
+- 0.5: ask on first installed launch before changing media associations. macOS uses NSWorkspace supported API for content types; Windows registers per-user capabilities then opens Default Apps settings. Never override Windows UserChoice. Temporary macOS mounted preview does not ask; settings allow retry. File-open handling added. Also repair subtitle UI type-checking and Windows ambiguous MediaPlayer import. Both CI jobs required.

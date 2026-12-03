@@ -51,7 +51,7 @@ static class Library {
  public static (string Title,string? Year) TitleYear(Uri u){var s=Regex.Replace(Path.GetFileNameWithoutExtension(u.LocalPath).Replace('.',' ').Replace('_',' '),@"(?i)\b(480p|720p|1080p|2160p|4k|bluray|brrip|web[- ]?dl|webrip|x264|x265|hevc|h264|h265)\b.*$","").Trim();var m=Regex.Match(s,@"\b(19|20)\d{2}\b");return m.Success&&m.Index>0?(s[..m.Index].Trim(' ','(',')','[',']','-'),m.Value):(s,null);}
 }
 sealed class Preferences {
- public List<string>? Folders{get;set;} public HashSet<string> Favorites{get;set;}=new();public bool Online{get;set;} public string Language{get;set;}="vi";
+ public bool DefaultPromptShown{get;set;} public List<string>? Folders{get;set;} public HashSet<string> Favorites{get;set;}=new();public bool Online{get;set;} public string Language{get;set;}="vi";
  static string FileName=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"OpenMediaPlayer","settings.json");
  public static Preferences Load(){try{return JsonSerializer.Deserialize<Preferences>(File.ReadAllText(FileName))??new();}catch{return new();}}
  public void Save(){try{Directory.CreateDirectory(Path.GetDirectoryName(FileName)!);File.WriteAllText(FileName,JsonSerializer.Serialize(this));}catch{}}

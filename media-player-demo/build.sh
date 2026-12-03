@@ -40,11 +40,17 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <key>CFBundleName</key><string>Open Media Player</string>
 <key>CFBundleExecutable</key><string>OpenMediaPlayer</string>
 <key>CFBundleIdentifier</key><string>org.openprojects.mediaplayer.preview</string>
-<key>CFBundleVersion</key><string>4</string>
-<key>CFBundleShortVersionString</key><string>0.4.0</string>
+<key>CFBundleVersion</key><string>5</string>
+<key>CFBundleShortVersionString</key><string>0.5.0</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>NSHighResolutionCapable</key><true/>
+<key>CFBundleDocumentTypes</key><array><dict>
+<key>CFBundleTypeName</key><string>Media files and playlists</string>
+<key>CFBundleTypeRole</key><string>Viewer</string>
+<key>LSHandlerRank</key><string>Alternate</string>
+<key>CFBundleTypeExtensions</key><array><string>mp4</string><string>mkv</string><string>mov</string><string>avi</string><string>webm</string><string>m4v</string><string>ts</string><string>mpeg</string><string>mpg</string><string>wmv</string><string>flv</string><string>vob</string><string>m2ts</string><string>3gp</string><string>ogv</string><string>iso</string><string>mp3</string><string>flac</string><string>wav</string><string>aac</string><string>m4a</string><string>ogg</string><string>opus</string><string>aiff</string><string>aif</string><string>wma</string><string>alac</string><string>ape</string><string>mka</string><string>mid</string><string>jpg</string><string>jpeg</string><string>png</string><string>heic</string><string>heif</string><string>gif</string><string>tiff</string><string>tif</string><string>bmp</string><string>webp</string><string>m3u</string><string>m3u8</string></array>
+</dict></array>
 </dict></plist>
 PLIST
 codesign --force --sign - "$APP"

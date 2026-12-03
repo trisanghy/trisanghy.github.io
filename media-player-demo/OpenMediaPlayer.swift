@@ -374,6 +374,32 @@ struct PlayerView: View {
     @State private var query = ""
     @State private var showURL = false
     @State private var showMetadata = false
+    @State private var defaultPrompt = false
+    @State private var defaultResult = ""
+    @State private var showDefaultResult = false
+    @AppStorage("media.defaultPromptShown") private var defaultPromptShown = false
+    private var installed: Bool {
+        let path = Bundle.main.bundleURL.standardizedFileURL.path
+        return path.hasPrefix("/Applications/") || path.hasPrefix(NSHomeDirectory()+"/Applications/")
+    }
+    private func setDefaultMediaHandler() {
+        guard installed else { defaultResult = "Install Open Media Player in Applications first.";showDefaultResult = true;return }
+        Task { @MainActor in
+            let types = Set(["mp4","mkv","mov","avi","webm","m4v","ts","mpeg","mpg","wmv","flv","vob","m2ts","3gp","ogv","iso","mp3","flac","wav","aac","m4a","ogg","opus","aiff","aif","wma","alac","ape","mka","mid","jpg","jpeg","png","heic","heif","gif","tiff","tif","bmp","webp","m3u","m3u8"].compactMap { UTType(filenameExtension:$0) }).filter { !$0.isDynamic }
+            var failures = 0
+            for type in types {
+                do {
+                    try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                        NSWorkspace.shared.setDefaultApplication(at:Bundle.main.bundleURL,toOpen:type,completion:{ error in
+                            if let error { continuation.resume(throwing:error) } else { continuation.resume(returning:()) }
+                        })
+                    }
+                } catch { failures += 1 }
+            }
+            defaultResult = failures == 0 ? "Default media file types updated." : "\(failures) file types could not be changed. Use Finder > Get Info > Open with > Change All for those types."
+            showDefaultResult = true
+        }
+    }
     @State private var showSubtitles = false
     @State private var showLyrics = true
     @State private var url = ""
@@ -517,6 +543,7 @@ struct PlayerView: View {
                 Text("Artwork, lyrics & subtitles").font(.headline)
                 Toggle("Automatically look up media online",isOn:$state.onlineMetadata)
                 Text("Only the media title, artist, release year or duration is sent to the selected provider. Local scanning never uploads media. Online lookup is opt-in.").font(.caption).foregroundStyle(.secondary)
+                Button("Make default media player…") { showMetadata = false; DispatchQueue.main.asyncAfter(deadline:.now()+0.4) { defaultPrompt = true } }
                 SecureField("TMDB API read access token",text:$state.tmdbKey)
                 SecureField("OpenSubtitles API key",text:$state.subtitleKey)
                 SecureField("OpenSubtitles access token (if required)",text:$state.subtitleToken)
@@ -526,32 +553,57 @@ struct PlayerView: View {
             }.padding(24).frame(width:500)
     }
 
-    private var subtitleSheet: some View {
-            VStack(alignment:.leading,spacing:12) {
-                Text("Subtitles").font(.title2.bold())
-                HStack {
-                    Picker("Language",selection:$state.subtitleLanguage) {
-                        ForEach(["vi","en","zh-cn","ja","ko","th","fr","de","es","ru","id","ms"],id:\.self){code in Text(Locale.current.localizedString(forIdentifier:code) ?? code).tag(code)}
-                    }
-                    Button("Find versions"){state.searchSubtitles()}
-                    Button("Open file…"){let p=NSOpenPanel();p.allowedContentTypes=[UTType(filenameExtension:"srt")!,UTType(filenameExtension:"ass")!,UTType(filenameExtension:"vtt")!];if p.runModal() == .OK,let url=p.url{state.attachSubtitle(url)}}
-                    Button("Off"){state.player.currentVideoSubTitleIndex = -1;state.selectedSubtitle=""}
+    private func pickSubtitleFile() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = ["srt","ass","vtt","ssa","sub"].compactMap { UTType(filenameExtension:$0) }
+        if panel.runModal() == .OK, let url = panel.url { state.attachSubtitle(url) }
+    }
+    private var subtitleToolbar: some View {
+        HStack {
+            Picker("Language",selection:$state.subtitleLanguage) {
+                ForEach(["vi","en","zh-cn","ja","ko","th","fr","de","es","ru","id","ms"],id:\.self) { code in
+                    Text(Locale.current.localizedString(forIdentifier:code) ?? code).tag(code)
                 }
-                Text(state.metadataStatus).font(.caption).foregroundStyle(.secondary)
-                if !state.localSubtitles.isEmpty{Text("Local versions").font(.headline)}
-                ForEach(state.localSubtitles,id:\.self){url in Button(url.lastPathComponent){state.attachSubtitle(url)}}
-                List(state.subtitleChoices){choice in
-                    HStack{VStack(alignment:.leading){Text(choice.name).lineLimit(2);Text(choice.language+" · "+choice.release+" · "+String(choice.downloads)+" downloads"+(choice.hearingImpaired ? " · SDH":"")).font(.caption).foregroundStyle(.secondary).lineLimit(2)};Spacer();Button("Use"){state.downloadSubtitle(choice)}}
-                }.frame(minHeight:220)
-                HStack{Text(state.selectedSubtitle).font(.caption).lineLimit(1);Spacer();Button("Done"){showSubtitles=false}}
-            }.padding(22).frame(minWidth:620,minHeight:400)
+            }
+            Button("Find versions",action:state.searchSubtitles)
+            Button("Open file…",action:pickSubtitleFile)
+            Button("Off") { state.player.currentVideoSubTitleIndex = -1; state.selectedSubtitle = "" }
+        }
+    }
+    private func subtitleRow(_ choice: SubtitleChoice) -> some View {
+        let details = [choice.language,choice.release,"\(choice.downloads) downloads",choice.hearingImpaired ? "SDH":""].filter { !$0.isEmpty }.joined(separator:" · ")
+        return HStack {
+            VStack(alignment:.leading) {
+                Text(choice.name).lineLimit(2)
+                Text(details).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+            }
+            Spacer()
+            Button("Use") { state.downloadSubtitle(choice) }
+        }
+    }
+    private var subtitleSheet: some View {
+        VStack(alignment:.leading,spacing:12) {
+            Text("Subtitles").font(.title2.bold())
+            subtitleToolbar
+            Text(state.metadataStatus).font(.caption).foregroundStyle(.secondary)
+            if !state.localSubtitles.isEmpty { Text("Local versions").font(.headline) }
+            ForEach(state.localSubtitles,id:\.self) { url in
+                Button(url.lastPathComponent) { state.attachSubtitle(url) }
+            }
+            List(state.subtitleChoices) { choice in subtitleRow(choice) }.frame(minHeight:220)
+            HStack {
+                Text(state.selectedSubtitle).font(.caption).lineLimit(1)
+                Spacer()
+                Button("Done") { showSubtitles = false }
+            }
+        }.padding(22).frame(minWidth:620,minHeight:400)
     }
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 ZStack { RoundedRectangle(cornerRadius: 12).fill(LinearGradient(colors:[.cyan,accent],startPoint:.topLeading,endPoint:.bottomTrailing)); Image(systemName:"play.fill").font(.title3).foregroundStyle(.white) }.frame(width: 38,height: 38)
-                VStack(alignment:.leading,spacing:3) { Text("Open Media Player").font(.system(size:17,weight:.semibold)); Text("LIBVLC PREVIEW  ·  0.4").font(.system(size:9,weight:.semibold)).tracking(1.8).foregroundStyle(.secondary) }
+                VStack(alignment:.leading,spacing:3) { Text("Open Media Player").font(.system(size:17,weight:.semibold)); Text("LIBVLC PREVIEW  ·  0.5").font(.system(size:9,weight:.semibold)).tracking(1.8).foregroundStyle(.secondary) }
                 Spacer()
                 Button { state.openFiles() } label: { Label("Open media",systemImage:"plus").padding(.horizontal,5) }.controlSize(.large)
                 icon("gearshape","Metadata settings"){showMetadata=true}
@@ -572,6 +624,19 @@ struct PlayerView: View {
             HStack(spacing:8){Circle().fill(Color.green.opacity(0.8)).frame(width:6,height:6); Text(state.status).lineLimit(1); Spacer(); Text(state.current?.name ?? "VLCKit 3.7.3 · native preview").lineLimit(1) }.font(.caption).foregroundStyle(.secondary).padding(.horizontal,15).padding(.vertical,9).background(panel)
         }
         .background(dark).preferredColorScheme(.dark).frame(minWidth:820,minHeight:540)
+        .task {
+            if ProcessInfo.processInfo.environment["CI"] != "true", installed, !defaultPromptShown {
+                defaultPromptShown = true
+                defaultPrompt = true
+            }
+        }
+        .alert("Make Open Media Player your default?",isPresented:$defaultPrompt) {
+            Button("Set as default") { setDefaultMediaHandler() }
+            Button("Not now",role:.cancel) {}
+        } message: { Text("Use Open Media Player for video, audio, images and M3U playlists. You can change the choice later in Finder.") }
+        .alert("Default media player",isPresented:$showDefaultResult) {
+            Button("OK",role:.cancel) {}
+        } message: { Text(defaultResult) }
         .sheet(isPresented:$showMetadata) {
             metadataSheet
         }
@@ -584,7 +649,7 @@ struct PlayerView: View {
 @main struct OpenMediaPlayerApp: App {
     @StateObject private var player = PlayerState()
     var body: some Scene {
-        WindowGroup("Open Media Player · Preview") { PlayerView(state:player).task {
+        WindowGroup("Open Media Player · Preview") { PlayerView(state:player).onOpenURL { url in if url.isFileURL { player.add([url]) } }.task {
             if ProcessInfo.processInfo.environment["CI"] == "true",
                let path = ProcessInfo.processInfo.environment["MEDIA_SMOKE_FILE"], player.current == nil {
                 player.add([URL(fileURLWithPath:path)])
