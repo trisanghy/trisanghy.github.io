@@ -3,7 +3,6 @@ import AppKit
 import VLCKit
 import UniformTypeIdentifiers
 import AVFoundation
-import MediaPlayer
 import QuickLookThumbnailing
 import CryptoKit
 import ImageIO
@@ -2265,26 +2264,10 @@ final class PlayerState: ObservableObject {
 final class PlayerSystemControls: NSObject {
     weak var state:PlayerState?
     private var items:[NSStatusItem]=[]
-    private var targets:[(MPRemoteCommand,Any)]=[]
-    private var lastUpdate=Date.distantPast
-    private var signature=""
-    func bind(_ state:PlayerState) {
-        self.state=state
-        let center=MPRemoteCommandCenter.shared()
-        func add(_ command:MPRemoteCommand,_ action:@escaping(PlayerState)->Void){
-            let token=command.addTarget{[weak self] _ in
-                guard let state=self?.state,state.current != nil,(state.current?.kind != .photos || state.photoMusic != nil) else{return .commandFailed}
-                DispatchQueue.main.async{action(state)}
-                return .success
-            }
-            targets.append((command,token))
-        }
-        add(center.playCommand){if !$0.player.isPlaying{if $0.current?.kind == .photos{$0.togglePhotoMusic()}else{$0.toggle()}}}
-        add(center.pauseCommand){if $0.player.isPlaying{if $0.current?.kind == .photos{$0.togglePhotoMusic()}else{$0.toggle()}}}
-        add(center.togglePlayPauseCommand){if $0.current?.kind == .photos{$0.togglePhotoMusic()}else{$0.toggle()}}
-        add(center.nextTrackCommand){if $0.current?.kind == .photos{$0.nextPhotoMusic()}else{$0.next()}}
-        add(center.previousTrackCommand){if $0.current?.kind == .photos{$0.previousPhotoMusic()}else{$0.previous()}}
-    }
+    // Local playback and the optional menu bar buttons need no Apple Music
+    // library authorization. Do not register MediaPlayer remote commands or
+    // publish MPNowPlayingInfoCenter state from the recurring playback timer.
+    func bind(_ state:PlayerState){self.state=state}
     private func pulse(_ sender:NSStatusBarButton) {
         guard state?.effectsEnabled != false,!NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else{sender.alphaValue=1;return}
         NSAnimationContext.runAnimationGroup { context in
@@ -2303,10 +2286,6 @@ final class PlayerSystemControls: NSObject {
         let photoMode=state.current?.kind == .photos
         let active=state.current != nil && (!photoMode || state.photoMusic != nil)
         let audioPlaying=photoMode ? state.photoMusicPlaying:state.playing
-        let audioTitle=photoMode ? state.photoMusic.map{state.songDisplay($0)} ?? "":state.trackTitle
-        let audioArtist=photoMode ? state.photoMusic.map{state.songArtist($0)} ?? "":state.artist
-        let audioElapsed=photoMode ? state.photoMusicElapsed:state.elapsed
-        let audioDuration=photoMode ? state.photoMusicDuration:state.duration
         if state.quickControls && items.isEmpty {
             // macOS inserts each new status item to the left of existing items.
             // Create right-to-left, then store left-to-right so icons, actions
@@ -2324,18 +2303,8 @@ final class PlayerSystemControls: NSObject {
             let image=NSImage(systemSymbolName:icons[i],accessibilityDescription:I18n.text(labels[i]));image?.isTemplate=true
             item.button?.image=image;item.button?.toolTip=I18n.text(labels[i]);item.button?.isEnabled=active
         }
-        let key=(photoMode ? state.photoMusic?.id ?? "":state.current?.id ?? "")+"|"+audioTitle+"|"+audioArtist+"|"+String(audioPlaying)
-        guard key != signature || Date().timeIntervalSince(lastUpdate)>=1 else{return}
-        signature=key;lastUpdate=Date()
-        targets.forEach{$0.0.isEnabled=active}
-        let now=MPNowPlayingInfoCenter.default()
-        if active {
-            var info:[String:Any]=[MPMediaItemPropertyTitle:audioTitle.isEmpty ? state.current?.name ?? "":audioTitle,MPMediaItemPropertyArtist:audioArtist,MPNowPlayingInfoPropertyElapsedPlaybackTime:audioElapsed,MPNowPlayingInfoPropertyPlaybackRate:audioPlaying ? Double(state.speed):0]
-            if audioDuration>0{info[MPMediaItemPropertyPlaybackDuration]=audioDuration}
-            now.nowPlayingInfo=info;now.playbackState=audioPlaying ? .playing:.paused
-        }else{now.nowPlayingInfo=nil;now.playbackState = .stopped}
     }
-    deinit{targets.forEach{$0.0.removeTarget($0.1)};items.forEach{NSStatusBar.system.removeStatusItem($0)}}
+    deinit{items.forEach{NSStatusBar.system.removeStatusItem($0)}}
 }
 final class OMPVideoHost: NSView {
     let native = VLCVideoView(frame:.zero)
