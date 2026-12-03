@@ -3004,10 +3004,11 @@ struct PlayerView: View {
                     Toggle(I18n.text("Avoid display notch"),isOn:$avoidNotch).padding(7)
                     Divider()
                     Toggle(I18n.text("Trackpad gestures"),isOn:$trackpadGestures).padding(7)
+                    Toggle(I18n.text("Two-finger swipe to change media"),isOn:$horizontalMediaSwipe).padding(7)
                     transportPopoverRow("Rotate left"){mediaViewport.rotate(-90);mediaViewport.x=0;mediaViewport.y=0;showVideoSizing=false}
                     transportPopoverRow("Rotate right"){mediaViewport.rotate(90);mediaViewport.x=0;mediaViewport.y=0;showVideoSizing=false}
                     transportPopoverRow("Reset view"){resetMediaViewport();showVideoSizing=false}
-                    Text(I18n.text("Pinch to zoom, twist to rotate, scroll with two fingers to pan.")).font(.caption).foregroundStyle(.secondary).padding(7)
+                    Text(I18n.text("Pinch to zoom, twist to rotate, swipe left or right to change media. When zoomed, scroll to pan.")).font(.caption).foregroundStyle(.secondary).padding(7)
                 }.padding(8).frame(width:220)
                 .transaction{tx in tx.animation=nil;tx.disablesAnimations=true}
             }
@@ -3241,8 +3242,44 @@ struct PlayerView: View {
         applyAlwaysOnTop()
         DispatchQueue.main.async{if let host=state.videoHost{host.invalidateSizing();state.reconnectVideoSurface(host)}}
     }
+    private final class SwipeSession{
+        var tracker=OMPHorizontalSwipe()
+        var active=false
+        var blockedByPan=false
+    }
+    @OMPState private var swipeSession=SwipeSession()
     @OMPState private var mediaViewport=OMPViewportTransform()
     @AppStorage("media.trackpadGestures") private var trackpadGestures=true
+    @AppStorage("media.horizontalMediaSwipe") private var horizontalMediaSwipe=true
+    private func handleHorizontalMediaSwipe(_ event:NSEvent,pan:Bool=false)->Bool{
+        guard event.type == .scrollWheel,event.hasPreciseScrollingDeltas else{return false}
+        let session=swipeSession
+        // Momentum continues after the user's fingers leave the pad, and may
+        // arrive after the next item or viewport has already been displayed.
+        if !event.momentumPhase.isEmpty{return session.tracker.consumesHorizontal}
+        if event.phase.contains(.began) || event.phase.contains(.mayBegin){
+            session.tracker.reset();session.active=true;session.blockedByPan=pan
+        }
+        if event.phase.contains(.cancelled) || event.phase.contains(.ended){
+            session.active=false
+            return session.tracker.consumesHorizontal
+        }
+        if pan{session.blockedByPan=true;return false}
+        guard horizontalMediaSwipe,session.active,!session.blockedByPan,
+              event.phase.contains(.changed) || event.phase.contains(.began) else{return false}
+        // Use physical swipe direction regardless of the natural-scroll preference.
+        let sign=event.isDirectionInvertedFromDevice ? 1.0:-1.0
+        let direction=session.tracker.move(dx:Double(event.scrollingDeltaX)*sign,dy:Double(event.scrollingDeltaY)*sign)
+        if direction != 0{
+            if direction>0{state.next()}else{state.previous()}
+            wakeFullscreen();wakePhotoControls()
+        }
+        return session.tracker.consumesHorizontal
+    }
+    private func handleMusicSwipe(_ event:NSEvent)->Bool{
+        guard trackpadGestures,!browsing,!viewportModalOpen,!showingTrackList,state.current?.kind == .music else{return false}
+        return handleHorizontalMediaSwipe(event)
+    }
     private var viewportModalOpen:Bool{
         showCastPicker || showVideoSizing || showTransportCC || showTransportOptions || showSlideshow || showPhotoMusicPicker || showSavedFilePicker || showMetadata || showSubtitles || showFolders || showURL || showStreamSources || showListEditor
     }
@@ -3262,7 +3299,9 @@ struct PlayerView: View {
             if next.zoom>1{next.zoom=1;next.x=0;next.y=0}
             else{next.magnify(1,anchorX:Double(anchor.x),anchorY:Double(anchor.y))}
         case .scrollWheel:
-            guard event.hasPreciseScrollingDeltas,next.zoom>1 else{return false}
+            if next.zoom<=1{return handleHorizontalMediaSwipe(event)}
+            if handleHorizontalMediaSwipe(event,pan:true){return true}
+            guard event.hasPreciseScrollingDeltas else{return false}
             next.pan(Double(event.scrollingDeltaX),Double(event.scrollingDeltaY))
         default:return false
         }
@@ -4290,6 +4329,9 @@ struct PlayerView: View {
                 }.frame(maxWidth:.infinity,maxHeight:.infinity)
                     .modifier(OMPMusicFlip(angle:showingTrackList && !video ? 180:0,enabled:!reduceMotion && !video,front:true))
                     .allowsHitTesting(!showingTrackList || video)
+                    .background(OMPViewportGestureProbe(enabled:trackpadGestures && horizontalMediaSwipe && !video && !showingTrackList,handle:{event,_,_ in
+                        handleMusicSwipe(event)
+                    }).allowsHitTesting(false))
                     if !video{
                         trackListPanel
                             .modifier(OMPMusicFlip(angle:showingTrackList ? 180:0,enabled:!reduceMotion,front:false))
@@ -4770,8 +4812,11 @@ struct PlayerView: View {
                                 if state.current?.kind == .photos{
                                     Toggle(I18n.text("Pair portrait photos"),isOn:$slideshowPairPortraits)
                                 }
-                                if isVideo || state.current?.kind == .photos{
+                                if isVideo || state.current?.kind == .photos || state.current?.kind == .music{
                                     Toggle(I18n.text("Trackpad gestures"),isOn:$trackpadGestures)
+                                    Toggle(I18n.text("Two-finger swipe to change media"),isOn:$horizontalMediaSwipe)
+                                }
+                                if isVideo || state.current?.kind == .photos{
                                     transportPopoverRow("Rotate left"){mediaViewport.rotate(-90);mediaViewport.x=0;mediaViewport.y=0;showTransportOptions=false}
                                     transportPopoverRow("Rotate right"){mediaViewport.rotate(90);mediaViewport.x=0;mediaViewport.y=0;showTransportOptions=false}
                                     transportPopoverRow("Reset view"){resetMediaViewport();showTransportOptions=false}

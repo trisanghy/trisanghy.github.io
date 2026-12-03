@@ -127,6 +127,26 @@ enum OMPRepeatMode:Int,CaseIterable {
     var label:String{switch self{case .off:return "Repeat off";case .all:return "Repeat all";case .one:return "Repeat one"}}
 }
 // Display-only transform. Coordinates are in view points, positive Y down.
+// One navigation action per physical swipe. Momentum cannot trigger a second item.
+struct OMPHorizontalSwipe{
+    private(set) var x=0.0
+    private(set) var y=0.0
+    private(set) var fired=false
+    private(set) var axis=0
+    mutating func reset(){x=0;y=0;fired=false;axis=0}
+    mutating func move(dx:Double,dy:Double)->Int{
+        guard !fired,dx.isFinite,dy.isFinite else{return 0}
+        x+=dx;y+=dy
+        if axis==0{
+            if abs(x)>=10 && abs(x)>abs(y)*1.5{axis=1}
+            else if abs(y)>=10 && abs(y)>abs(x)*1.5{axis=2}
+        }
+        guard axis==1,abs(x)>=55,abs(x)>abs(y)*1.5 else{return 0}
+        fired=true
+        return x<0 ? 1:-1
+    }
+    var consumesHorizontal:Bool{axis==1 || fired}
+}
 struct OMPViewportTransform:Equatable{
     var zoom=1.0
     var degrees=0.0

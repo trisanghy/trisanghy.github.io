@@ -824,7 +824,9 @@
       "Rotate left": "Xoay trái 90°",
       "Rotate right": "Xoay phải 90°",
       "Reset view": "Đặt lại góc nhìn",
-      "Pinch to zoom, twist to rotate, scroll with two fingers to pan.": "Chụm hai ngón để zoom, xoay hai ngón để xoay hình, kéo hai ngón để di chuyển khi đã zoom."
+      "Pinch to zoom, twist to rotate, scroll with two fingers to pan.": "Chụm hai ngón để zoom, xoay hai ngón để xoay hình, kéo hai ngón để di chuyển khi đã zoom.",
+      "Two-finger swipe to change media": "Vuốt hai ngón để chuyển nội dung",
+      "Pinch to zoom, twist to rotate, swipe left or right to change media. When zoomed, scroll to pan.": "Chụm để zoom, xoay hai ngón để xoay hình, vuốt ngang để chuyển nội dung. Khi đã zoom, kéo hai ngón để di chuyển khung hình."
     },
     "es": {
       "Ready": "Listo",
