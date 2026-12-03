@@ -112,6 +112,17 @@ enum LibraryTools {
         guard observed,!pending,!handled else{return false}
         return ended || (stopped && (localFinite || nearEnd(lastTime,lastLength)))
     }
+    static let slideshowEffects=["none","fade","slide-left","slide-right","slide-up","slide-down","zoom-in","zoom-out","flip-horizontal","flip-vertical","blur","random"]
+    static func slideshowEffect(_ preference:String,previous:String?=nil)->String{
+        if preference=="random"{
+            return slideshowEffects.filter{$0 != "none" && $0 != "random" && $0 != previous}.randomElement() ?? "fade"
+        }
+        return slideshowEffects.contains(preference) ? preference:"fade"
+    }
+    static func slideshowTransitionDuration(_ seconds:Double,interval:Double)->Double{
+        guard seconds.isFinite,interval.isFinite else{return 0.3}
+        return max(0.1,min(1.5,seconds,interval*0.45))
+    }
     static func portraitPhoto(width:Double,height:Double,orientation:Int=1)->Bool{
         guard width.isFinite,height.isFinite,width>0,height>0 else{return false}
         return (5...8).contains(orientation) ? width>height:height>width

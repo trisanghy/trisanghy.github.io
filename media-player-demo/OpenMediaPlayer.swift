@@ -376,6 +376,18 @@ private struct OMPFolderRow:View{
         }
     }
 }
+private struct OMPPhotoTransitionModifier:AnimatableModifier{
+    var angle:Double
+    let vertical:Bool
+    var blur:Double
+    var animatableData:AnimatablePair<Double,Double>{
+        get{AnimatablePair(angle,blur)}
+        set{angle=newValue.first;blur=newValue.second}
+    }
+    func body(content:Content)->some View{
+        content.rotation3DEffect(.degrees(angle),axis:(x:vertical ? 1:0,y:vertical ? 0:1,z:0),perspective:0.7).blur(radius:blur)
+    }
+}
 private struct OMPMusicFlip:AnimatableModifier{
     var angle:Double
     var enabled:Bool
@@ -540,6 +552,26 @@ final class PlayerState: ObservableObject {
     @Published var reopenLastFile=UserDefaults.standard.bool(forKey:"media.reopenLastFile"){didSet{UserDefaults.standard.set(reopenLastFile,forKey:"media.reopenLastFile")}}
     @Published var restoreLastPosition=UserDefaults.standard.object(forKey:"media.restoreLastPosition") as? Bool ?? true {didSet{UserDefaults.standard.set(restoreLastPosition,forKey:"media.restoreLastPosition")}}
     private var startupRestored=false
+    func restoreStartupSlideshow(source:String,interval:Double,random:Bool,loop:Bool,pairPortraits:Bool,effect:String)->Bool{
+        guard !startupRestored,ProcessInfo.processInfo.environment["CI"] != "true",current==nil else{return false}
+        let candidates:[MediaEntry]
+        if source=="last"{
+            guard let data=UserDefaults.standard.data(forKey:"media.slideshow.lastPhotos.v1"),
+                  let rows=try? JSONDecoder().decode([MediaEntry].self,from:data) else{return false}
+            candidates=rows
+        }else{
+            guard let id=UUID(uuidString:source),let collection=savedPlaylists.first(where:{$0.id==id}) else{return false}
+            candidates=collection.entries
+        }
+        let photos=OMPPlaylistTools.unique(candidates.filter{
+            $0.kind == .photos && $0.url.isFileURL && isVisibleInLibrary($0) && FileManager.default.fileExists(atPath:$0.url.path)
+        })
+        guard photos.count>1,let first=photos.first(where:{NSImage(contentsOf:$0.url) != nil}) else{return false}
+        startupRestored=true
+        select(first,context:photos)
+        startSlideshow(interval:interval,random:random,loop:loop,pairPortraits:pairPortraits,effect:effect)
+        return slideshowRunning
+    }
     func restoreSession(){
         guard !startupRestored,ProcessInfo.processInfo.environment["CI"] != "true" else{return}
         startupRestored=true
@@ -591,6 +623,8 @@ final class PlayerState: ObservableObject {
     @Published private(set) var slideshowIndex=0
     @Published private(set) var slideshowCount=0
     @Published private(set) var slideshowCompanion:NSImage?
+    @Published private(set) var slideshowCurrentEffect="fade"
+    private var slideshowEffectPreference="fade"
     private var slideshowPairPortraits=false
     private var slideshowFrameStarts:[Int]=[]
     private var slideshowFrameSpan=1
@@ -602,11 +636,15 @@ final class PlayerState: ObservableObject {
         guard let current,current.kind == .photos else{return 0}
         return LibraryTools.slideshowPhotos(navigationList(current),current:current).count
     }
-    func startSlideshow(interval:Double,random:Bool,loop:Bool,pairPortraits:Bool){
+    func startSlideshow(interval:Double,random:Bool,loop:Bool,pairPortraits:Bool,effect:String){
         guard let current,current.kind == .photos else{return}
         stopSlideshow()
         var rows=LibraryTools.slideshowPhotos(navigationList(current),current:current)
+        rows=rows.filter{$0.url.isFileURL && FileManager.default.fileExists(atPath:$0.url.path)}
         guard rows.count>1 else{return}
+        if let data=try? JSONEncoder().encode(rows){UserDefaults.standard.set(data,forKey:"media.slideshow.lastPhotos.v1")}
+        slideshowEffectPreference=effect
+        slideshowCurrentEffect=LibraryTools.slideshowEffect(effect)
         if random{rows=[current]+rows.filter{$0.id != current.id}.shuffled()}
         slideshowRows=rows
         slideshowIndex=rows.firstIndex(where:{$0.id==current.id}) ?? 0
@@ -657,6 +695,7 @@ final class PlayerState: ObservableObject {
             if slideshowFrameStarts.count>count{slideshowFrameStarts.removeFirst()}
         }
         slideshowIndex=i;slideshowCompanion=nil
+        slideshowCurrentEffect=LibraryTools.slideshowEffect(slideshowEffectPreference,previous:slideshowCurrentEffect)
         load(slideshowRows[i]);prepareSlideshowFrame();armSlideshow()
     }
     @Published var cover: NSImage?
@@ -2129,6 +2168,66 @@ struct PlayerView: View {
     @AppStorage("media.slideshow.loop") private var slideshowRepeat=true
     @AppStorage("media.slideshow.fullscreen") private var slideshowFullscreen=false
     @AppStorage("media.slideshow.fade") private var slideshowFade=true
+    @AppStorage("media.slideshow.effect.v2") private var slideshowEffect=""
+    @AppStorage("media.slideshow.effectDuration") private var slideshowEffectDuration=0.5
+    @AppStorage("media.slideshow.autostart") private var slideshowAutoStart=false
+    @AppStorage("media.slideshow.startupSource") private var slideshowStartupSource="last"
+    private var preferredSlideshowEffect:String{slideshowEffect.isEmpty ? (slideshowFade ? "fade":"none"):slideshowEffect}
+    private var slideshowEffectBinding:Binding<String>{Binding(get:{preferredSlideshowEffect},set:{slideshowEffect=$0})}
+    private var slideshowEffectLabels:[String:String]{[
+        "none":"No transition","fade":"Crossfade","slide-left":"Slide left","slide-right":"Slide right",
+        "slide-up":"Slide up","slide-down":"Slide down","zoom-in":"Zoom in","zoom-out":"Zoom out",
+        "flip-horizontal":"Horizontal flip","flip-vertical":"Vertical flip","blur":"Blur transition","random":"Random transitions"
+    ]}
+    private var photoTransition:AnyTransition{
+        guard state.slideshowRunning,!reduceMotion else{return .identity}
+        switch state.slideshowCurrentEffect{
+        case "none":return .identity
+        case "slide-left":return .asymmetric(insertion:.move(edge:.trailing).combined(with:.opacity),removal:.move(edge:.leading).combined(with:.opacity))
+        case "slide-right":return .asymmetric(insertion:.move(edge:.leading).combined(with:.opacity),removal:.move(edge:.trailing).combined(with:.opacity))
+        case "slide-up":return .asymmetric(insertion:.move(edge:.bottom).combined(with:.opacity),removal:.move(edge:.top).combined(with:.opacity))
+        case "slide-down":return .asymmetric(insertion:.move(edge:.top).combined(with:.opacity),removal:.move(edge:.bottom).combined(with:.opacity))
+        case "zoom-in":return .scale(scale:0.84).combined(with:.opacity)
+        case "zoom-out":return .scale(scale:1.16).combined(with:.opacity)
+        case "flip-horizontal":return .modifier(active:OMPPhotoTransitionModifier(angle:75,vertical:false,blur:0),identity:OMPPhotoTransitionModifier(angle:0,vertical:false,blur:0)).combined(with:.opacity)
+        case "flip-vertical":return .modifier(active:OMPPhotoTransitionModifier(angle:75,vertical:true,blur:0),identity:OMPPhotoTransitionModifier(angle:0,vertical:true,blur:0)).combined(with:.opacity)
+        case "blur":return .modifier(active:OMPPhotoTransitionModifier(angle:0,vertical:false,blur:16),identity:OMPPhotoTransitionModifier(angle:0,vertical:false,blur:0)).combined(with:.opacity)
+        default:return .opacity
+        }
+    }
+    private var photoAnimation:Animation?{
+        guard state.slideshowRunning,!reduceMotion,state.slideshowCurrentEffect != "none" else{return nil}
+        return .easeInOut(duration:LibraryTools.slideshowTransitionDuration(slideshowEffectDuration,interval:slideshowSeconds))
+    }
+    private var slideshowStartupOptions:some View{
+        VStack(alignment:.leading,spacing:9){
+            Toggle(I18n.text("Start slideshow when the app opens"),isOn:$slideshowAutoStart)
+            if slideshowAutoStart{
+                Picker(I18n.text("Startup collection"),selection:$slideshowStartupSource){
+                    Text(I18n.text("Last slideshow")).tag("last")
+                    if slideshowStartupSource != "last",!state.savedPlaylists.contains(where:{$0.id.uuidString==slideshowStartupSource}){
+                        Text(I18n.text("Unavailable collection")).tag(slideshowStartupSource)
+                    }
+                    ForEach(state.savedPlaylists){list in
+                        if list.entries.contains(where:{$0.kind == .photos}) || list.id.uuidString==slideshowStartupSource{
+                            Text(list.name).tag(list.id.uuidString)
+                        }
+                    }
+                }
+                Text(I18n.text("Uses saved slideshow options. If photos are unavailable, normal startup continues.")).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+            }
+        }
+    }
+    private var slideshowEffectOptions:some View{
+        VStack(alignment:.leading,spacing:8){
+            Picker(I18n.text("Photo transition"),selection:slideshowEffectBinding){
+                ForEach(LibraryTools.slideshowEffects,id:\.self){key in Text(I18n.text(slideshowEffectLabels[key] ?? key)).tag(key)}
+            }
+            Picker(I18n.text("Transition duration"),selection:$slideshowEffectDuration){
+                ForEach([0.2,0.35,0.5,0.75,1.0,1.5],id:\.self){s in Text(String(format:"%.2g s",s)).tag(s)}
+            }.disabled(preferredSlideshowEffect=="none")
+        }
+    }
     @AppStorage("media.slideshow.pairPortraits") private var slideshowPairPortraits=false
     @OMPState private var ownsSlideshowFullscreen=false
     @OMPState private var photoFullscreen=false
@@ -2149,7 +2248,7 @@ struct PlayerView: View {
         slideshowHostWindow=nil
         guard startSlideshowAfterDismiss else{return}
         startSlideshowAfterDismiss=false
-        state.startSlideshow(interval:slideshowSeconds,random:slideshowRandom,loop:slideshowRepeat,pairPortraits:slideshowPairPortraits)
+        state.startSlideshow(interval:slideshowSeconds,random:slideshowRandom,loop:slideshowRepeat,pairPortraits:slideshowPairPortraits,effect:preferredSlideshowEffect)
         guard state.slideshowRunning else{return}
         if slideshowFullscreen && !photoFullscreen{ownsSlideshowFullscreen=true;enterPhotoFullscreen(host)}
     }
@@ -2180,16 +2279,20 @@ struct PlayerView: View {
                 Toggle(I18n.text("Shuffle photos"),isOn:$slideshowRandom)
                 Toggle(I18n.text("Loop slideshow"),isOn:$slideshowRepeat)
                 Toggle(I18n.text("Start in fullscreen"),isOn:$slideshowFullscreen)
-                Toggle(I18n.text("Fade between photos"),isOn:$slideshowFade)
+                Divider()
+                slideshowEffectOptions
+                Divider()
                 Toggle(I18n.text("Pair portrait photos"),isOn:$slideshowPairPortraits)
                 Text(I18n.text("Show two consecutive portrait photos side by side without cropping.")).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                Divider()
+                slideshowStartupOptions
             }.toggleStyle(.switch).padding(14).background(panel,in:RoundedRectangle(cornerRadius:12))
             HStack{
                 Button(I18n.text("Cancel")){showSlideshow=false}
                 Spacer()
                 Button{startSlideshow()}label:{Label(I18n.text("Start slideshow"),systemImage:"play.fill")}.buttonStyle(.borderedProminent).disabled(state.availableSlideshowPhotos<2)
             }
-        }.padding(22).frame(width:420)
+        }.padding(22).frame(width:520)
     }
     @OMPState private var showFolders=false
     @OMPState private var defaultPrompt = false
@@ -3013,8 +3116,8 @@ struct PlayerView: View {
                                     }else{
                                         Image(nsImage:photo).resizable().scaledToFit().frame(maxWidth:.infinity,maxHeight:.infinity)
                                     }
-                                }.padding(photoFullscreen ? 0:12).id(state.current?.id).transition(.opacity)
-                            }.animation(state.slideshowRunning && slideshowFade && !reduceMotion ? .easeInOut(duration:0.25):nil,value:state.current?.id)
+                                }.padding(photoFullscreen ? 0:12).id(state.current?.id).transition(photoTransition)
+                            }.animation(photoAnimation,value:state.current?.id).clipped()
                             VStack{
                                 Spacer()
                                 HStack{
@@ -3132,6 +3235,21 @@ struct PlayerView: View {
                 Divider()
                 settingsToggle("Show quick playback controls",value:$state.quickControls)
             }.padding(14).background(panel,in:RoundedRectangle(cornerRadius:12))
+        case "slideshow":
+            Text(I18n.text("Slideshow")).font(.title2.bold())
+            VStack(alignment:.leading,spacing:10){
+                slideshowStartupOptions
+                Divider()
+                Toggle(I18n.text("Start in fullscreen"),isOn:$slideshowFullscreen)
+                Toggle(I18n.text("Loop slideshow"),isOn:$slideshowRepeat)
+                Toggle(I18n.text("Shuffle photos"),isOn:$slideshowRandom)
+                Toggle(I18n.text("Pair portrait photos"),isOn:$slideshowPairPortraits)
+                Picker(I18n.text("Time per photo"),selection:$slideshowSeconds){
+                    ForEach([2.0,3,5,8,10,15,30,60],id:\.self){s in Text(I18n.text("{0} seconds",String(Int(s)))).tag(s)}
+                }
+                Divider()
+                slideshowEffectOptions
+            }.toggleStyle(.switch).padding(14).background(panel,in:RoundedRectangle(cornerRadius:12))
         case "subtitles":
             Text(I18n.text("Subtitles")).font(.title2.bold())
             VStack(alignment:.leading,spacing:8){
@@ -3188,6 +3306,7 @@ struct PlayerView: View {
                     settingsNav("general","General","slider.horizontal.3")
                     settingsNav("appearance","Appearance","paintpalette")
                     settingsNav("playback","Playback","play.circle")
+                    settingsNav("slideshow","Slideshow","photo.on.rectangle.angled")
                     settingsNav("metadata","Artwork & lyrics","music.note")
                     settingsNav("subtitles","Subtitles","captions.bubble")
                     Spacer()
@@ -3323,9 +3442,24 @@ struct PlayerView: View {
         }
         .onChange(of:state.current == nil){empty in if !empty{expandedPlayer=true;section="queue";mediaFilter="all";folderFilter=""}}
         .task {
-            if ProcessInfo.processInfo.environment["CI"] != "true", installed, !defaultPromptShown {
-                defaultPromptShown = true
-                defaultPrompt = true
+            guard ProcessInfo.processInfo.environment["CI"] != "true" else{return}
+            if slideshowAutoStart,state.restoreStartupSlideshow(source:slideshowStartupSource,interval:slideshowSeconds,random:slideshowRandom,loop:slideshowRepeat,pairPortraits:slideshowPairPortraits,effect:preferredSlideshowEffect){
+                expandedPlayer=true;section="queue"
+                if slideshowFullscreen{
+                    // Wait for the main window, not an optional settings sheet.
+                    for _ in 0..<20{
+                        guard !Task.isCancelled,state.slideshowRunning else{return}
+                        if let window=NSApp.mainWindow ?? NSApp.keyWindow,window.isVisible,window.sheetParent==nil,window.attachedSheet==nil{
+                            ownsSlideshowFullscreen=true;enterPhotoFullscreen(window);break
+                        }
+                        try? await Task.sleep(nanoseconds:100_000_000)
+                    }
+                }
+                return
+            }
+            state.restoreSession()
+            if installed,!defaultPromptShown,!state.slideshowRunning{
+                defaultPromptShown=true;defaultPrompt=true
             }
         }
         .sheet(isPresented:$defaultPrompt) { defaultGroupSheet }
@@ -3457,7 +3591,7 @@ struct PlayerView: View {
             if ProcessInfo.processInfo.environment["CI"] == "true",
                let path = ProcessInfo.processInfo.environment["MEDIA_SMOKE_FILE"], player.current == nil {
                 player.add([URL(fileURLWithPath:path)])
-            }else{player.restoreSession()}
+            }
         } }
             .defaultSize(width:1060,height:680)
             .windowResizability(.contentMinSize)

@@ -37,6 +37,14 @@ import Foundation
     let photoB=MediaEntry(url:root.appendingPathComponent("b.png"))
     precondition(LibraryTools.slideshowPhotos([music,photoA,photoB,photoA],current:photoA)==[photoA,photoB])
     precondition(LibraryTools.slideshowPhotos([photoB],current:photoA)==[photoA,photoB])
+    precondition(LibraryTools.slideshowEffect("flip-horizontal")=="flip-horizontal")
+    precondition(LibraryTools.slideshowEffect("unknown")=="fade")
+    for _ in 0..<20{
+        let effect=LibraryTools.slideshowEffect("random",previous:"fade")
+        precondition(LibraryTools.slideshowEffects.contains(effect) && effect != "none" && effect != "random" && effect != "fade")
+    }
+    precondition(LibraryTools.slideshowTransitionDuration(1.5,interval:2)==0.9)
+    precondition(LibraryTools.slideshowTransitionDuration(0.5,interval:5)==0.5)
     precondition(LibraryTools.portraitPhoto(width:900,height:1600))
     precondition(LibraryTools.portraitPhoto(width:1600,height:900,orientation:6))
     precondition(!LibraryTools.portraitPhoto(width:900,height:1600,orientation:6))
