@@ -2,7 +2,7 @@
 # Build current experimental source, run from a temporary bundle, clean on exit.
 set -euo pipefail
 export LC_ALL=C
-printf '%s\n' 'Open Media Player — latest-source launcher / CLT auto-install v5'
+printf '%s\n' 'Open Media Player — LOCAL SOURCE BUILD ONLY / launcher v6 — no CI binaries'
 export GIT_TERMINAL_PROMPT=0
 unset CI MEDIA_SMOKE_FILE MEDIA_SMOKE_REPORT
 [[ "$(uname -s)" == Darwin && "$(uname -m)" == arm64 ]] || { echo "Requires Apple Silicon macOS (native Terminal, not Rosetta)." >&2; exit 1; }
@@ -78,16 +78,21 @@ echo "Using developer tools: $DEVELOPER_DIR"
 echo "Fetching latest experimental source (not a release)..."
 repo=https://github.com/trisanghy/trisanghy.github.io.git
 branch=experiment/open-media-player-demo
-/usr/bin/git -c protocol.version=2 clone --depth 1 --filter=blob:none --sparse --single-branch --no-tags --branch "$branch" "$repo" "$work/source"
-/usr/bin/git -C "$work/source" sparse-checkout set --no-cone '/media-player-demo/**' '!/media-player-demo/previews/**' '!/media-player-demo/previews-local/**' '!/media-player-demo/dist/**'
+# Do not populate even the repository root until source-only exclusions are installed.
+/usr/bin/git -c protocol.version=2 clone --no-checkout --depth 1 --filter=blob:none --single-branch --no-tags --branch "$branch" "$repo" "$work/source"
+/usr/bin/git -C "$work/source" sparse-checkout set --no-cone '/media-player-demo/**' '!/media-player-demo/previews/**' '!/media-player-demo/previews-local/**' '!/media-player-demo/dist/**' '!*.dmg' '!*.zip' '!*.app/**'
+/usr/bin/git -C "$work/source" checkout --detach HEAD
+
 sha="$(/usr/bin/git -C "$work/source" rev-parse HEAD)"
 [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
 cd "$work/source/media-player-demo"
 test -f build.sh
-echo "Building source $sha"
+test ! -e dist
+printf '%s\n' "Compiling source $sha on this Mac. No prebuilt APP, ZIP or DMG."
 # The shared build script downloads VLCKit, compiles Swift/Obj-C, signs the bundle.
 # No DMG, Homebrew, full Xcode or GitHub Actions result is needed.
 GITHUB_SHA="$sha" OMP_SKIP_DMG=1 /bin/bash ./build.sh
+test ! -e "dist/OpenMediaPlayer-mac-arm64.dmg"
 app="$PWD/dist/Open Media Player.app"
 test -x "$app/Contents/MacOS/OpenMediaPlayer"
 test "$(/usr/libexec/PlistBuddy -c 'Print OMPSourceSHA' "$app/Contents/Info.plist")" = "$sha"

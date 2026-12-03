@@ -31,6 +31,7 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 URL='https://download.videolan.org/pub/cocoapods/prod/VLCKit-3.7.3-319ed2c0-79128878.tar.xz'
+echo "Downloading dependency only: official VLCKit framework (not the Open Media Player app)."
 curl --proto '=https' -fL --retry 3 "$URL" -o "$WORK/vlckit.tar.xz"
 test "$(stat -f %z "$WORK/vlckit.tar.xz")" = 88186488
 shasum -a 256 "$WORK/vlckit.tar.xz" | awk '{print $1}' > dist/VLCKIT-ARCHIVE-SHA256.txt
@@ -49,7 +50,9 @@ fi
 rm -rf "$WORK"
 du -sh "$APP"
 df -h .
+echo "LOCAL COMPILE: Objective-C frame renderer"
 xcrun clang -fobjc-arc -O2 -c FrameOutput.m -o dist/FrameOutput.o
+echo "LOCAL COMPILE: Swift application executable"
 xcrun swiftc -swift-version 5 -O -parse-as-library -import-objc-header FrameOutput.h dist/FrameOutput.o -framework QuartzCore -F "$APP/Contents/Frameworks" -framework VLCKit -Xlinker -rpath -Xlinker @executable_path/../Frameworks MediaLibrary.swift MediaEnrichment.swift Localization.swift OpenMediaPlayer.swift -o "$APP/Contents/MacOS/OpenMediaPlayer"
 cp THIRD_PARTY.md "$APP/Contents/Resources/"
 cp localization/catalog.json "$APP/Contents/Resources/catalog.json"
@@ -84,6 +87,6 @@ codesign --force --sign - "$APP"
 codesign --verify --strict "$APP"
 file "$APP/Contents/MacOS/OpenMediaPlayer" | grep arm64
 # Preserve the signed native app independently of disk image staging.
-if [[ "${OMP_SKIP_DMG:-0}" == 1 ]]; then exit 0; fi
+if [[ "${OMP_SKIP_DMG:-0}" == 1 ]]; then echo "Local APP ready; DMG creation skipped."; exit 0; fi
 # Use the same mount, signature and checksum validation as the local-test assembler.
 bash package-dmg.sh "$APP" "$PWD/dist/OpenMediaPlayer-mac-arm64.dmg"
