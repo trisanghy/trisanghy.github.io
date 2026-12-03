@@ -120,6 +120,23 @@ static class LyricsLookup {
   if(ts<(a.Length==0?.99:.82)||(a.Length==0?(!known||diff>4):ars<.78)||known&&diff>Math.Max(12,duration*.08))return null;
   return ts*60+ars*30+(known?Math.Max(0,10-diff):0)+(synced?.5:0);
  }
+ public static async Task<List<ManualLyric>> SearchManual(string title,string artist,double duration,CancellationToken token){
+  title=title.Trim();if(title.Length==0)return new();var found=new Dictionary<string,ManualLyric>();bool success=false;
+  foreach(var q in new[]{title,Key(title)}.Where(x=>x.Length>0).Distinct()){
+   token.ThrowIfCancellationRequested();
+   try{using var data=await Providers.Json(Providers.Query("https://lrclib.net/api/search",("q",q)),token);if(data.RootElement.ValueKind!=JsonValueKind.Array)continue;success=true;
+    foreach(var row in data.RootElement.EnumerateArray()){
+     if(row.TryGetProperty("instrumental",out var instrumental)&&instrumental.ValueKind==JsonValueKind.True)continue;
+     var name=row.Text("trackName");var performer=row.Text("artistName");var album=row.Text("albumName");var synced=row.Text("syncedLyrics");var plain=row.Text("plainLyrics");var length=Duration(row);
+     if(name.Length==0||(synced.Length==0&&plain.Length==0)||synced.Length+plain.Length>256*1024)continue;
+     var id=row.TryGetProperty("id",out var key)?key.ToString():name+"|"+performer+"|"+album+"|"+length;
+     found[id]=new(id,name,performer,album,double.IsFinite(length)&&length>0?length:0,synced,plain);
+    }
+   }catch when(!token.IsCancellationRequested){}
+  }
+  if(!success)throw new IOException("Lyric search failed");
+  return found.Values.OrderByDescending(x=>Similarity(Key(title),Key(x.Title))*100+Similarity(Artist(artist),Artist(x.Artist))*15+(duration>0&&x.Duration>0?Math.Max(0,10-Math.Abs(duration-x.Duration)):0)+(x.HasTiming?2:0)).Take(60).ToList();
+ }
  public static async Task<JsonElement?> Find(string title,string file,string artist,string album,double duration,CancellationToken token){
   var titles=Titles(title,file,artist);if(titles.Length==0)return null;
   if(artist.Length>0){var p=new List<(string,string)>{("track_name",titles[0]),("artist_name",artist)};if(album.Length>0)p.Add(("album_name",album));if(double.IsFinite(duration)&&duration>=1&&duration<=3600)p.Add(("duration",Math.Round(duration).ToString(System.Globalization.CultureInfo.InvariantCulture)));try{using var data=await Providers.Json(Providers.Query("https://lrclib.net/api/get",p.ToArray()),token);if(Score(titles,artist,duration,data.RootElement)!=null)return data.RootElement.Clone();}catch when(!token.IsCancellationRequested){}}
@@ -136,7 +153,13 @@ static class LyricsLookup {
   return best;
  }
 }
+record ManualLyric(string Id,string Title,string Artist,string Album,double Duration,string Synced,string Plain){
+ public bool HasTiming=>Library.Lrc(Synced).Count>0;
+ public string DisplayText=>string.IsNullOrEmpty(Plain)?string.Join("\n",Library.Lrc(Synced).Select(x=>x.Text)):Plain;
+}
+record SelectedLyric(ManualLyric Result,bool Timed);
 sealed class Preferences {
+ public Dictionary<string,SelectedLyric> SelectedLyrics{get;set;}=new();
  public RepeatMode RepeatMode{get;set;}=RepeatMode.Off; public string UiLanguage{get;set;}="en"; public string Theme{get;set;}="Graphite Purple"; public bool AutoRefresh{get;set;}=true; public bool ReopenLastFile{get;set;} public bool RestoreLastPosition{get;set;}=true; public Entry? LastSession{get;set;} public double LastSessionPosition{get;set;} public Dictionary<string,double> Resume{get;set;}=new(); public List<Entry> History{get;set;}=new(); public bool DefaultPromptShown{get;set;} public List<string>? Folders{get;set;} public List<string> HiddenFolders{get;set;}=new(); public HashSet<string> Favorites{get;set;}=new();public bool LyricSeek{get;set;}=true; public bool QuickControls{get;set;} public Dictionary<string,string[]> MetadataOverrides{get;set;}=new(); public Dictionary<string,string[]> ResolvedSongs{get;set;}=new(); public bool Online{get;set;} public string Language{get;set;}="vi";
  static string FileName=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"OpenMediaPlayer","settings.json");
  public static Preferences Load(){try{return JsonSerializer.Deserialize<Preferences>(File.ReadAllText(FileName))??new();}catch{return new();}}

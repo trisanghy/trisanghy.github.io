@@ -972,6 +972,22 @@ final class PlayerState: ObservableObject {
         if current?.id==item.id,!artist.isEmpty{return artist}
         return savedSong(item.id).flatMap{$0.count>1 ? $0[1]:nil} ?? ""
     }
+    private var selectedLyrics:[String:OMPSelectedLyric]={
+        guard let data=UserDefaults.standard.data(forKey:"media.selectedLyrics"),let rows=try? JSONDecoder().decode([String:OMPSelectedLyric].self,from:data) else{return [:]}
+        return rows
+    }()
+    private func applySelectedLyrics(_ selection:OMPSelectedLyric){
+        lyricOffset=0
+        lyrics=selection.timed ? EnrichmentTools.lrc(selection.result.synced):[]
+        plainLyrics=selection.result.displayText
+        loadingSongInfo=false
+    }
+    func selectManualLyrics(_ item:MediaEntry,result:OMPManualLyric,timed:Bool){
+        let selection=OMPSelectedLyric(result:result,timed:timed && result.hasTiming)
+        selectedLyrics[item.id]=selection
+        if let data=try? JSONEncoder().encode(selectedLyrics){UserDefaults.standard.set(data,forKey:"media.selectedLyrics")}
+        if current?.id==item.id{enrichmentTask?.cancel();applySelectedLyrics(selection)}
+    }
     func editMetadata(_ item:MediaEntry,title:String,artist:String,findLyrics:Bool=false) {
         guard item.kind == .music,!title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else{return}
         metadataOverrides[item.id]=[title.trimmingCharacters(in:.whitespacesAndNewlines),artist.trimmingCharacters(in:.whitespacesAndNewlines)]
@@ -1151,7 +1167,8 @@ final class PlayerState: ObservableObject {
                 if self.onlineMetadata,(!self.subtitleKey.isEmpty || !self.subdlKey.isEmpty),!Task.isCancelled,self.current?.id==id { self.searchSubtitles() }
                 return
             }
-            if !manual,let local=EnrichmentTools.sidecars(item.url,extensions:["lrc"]).first,let text=try? String(contentsOf:local,encoding:.utf8) {
+            if let selection=self.selectedLyrics[id]{self.applySelectedLyrics(selection)}
+            else if !manual,let local=EnrichmentTools.sidecars(item.url,extensions:["lrc"]).first,let text=try? String(contentsOf:local,encoding:.utf8) {
                 self.lyrics=EnrichmentTools.lrc(text)
             }
             guard self.onlineMetadata,!Task.isCancelled,self.current?.id==id else{return}
@@ -1762,6 +1779,12 @@ struct PlayerView: View {
     @OMPState private var showingTrackList=false
     @OMPState private var manualTitle = ""
     @OMPState private var manualArtist = ""
+    @OMPState private var lyricResults:[OMPManualLyric]=[]
+    @OMPState private var lyricSearching=false
+    @OMPState private var lyricSearchMessage=""
+    @OMPState private var lyricSelectedID:String?
+    @OMPState private var lyricUseTiming=false
+    @OMPState private var manualLyricTask:Task<Void,Never>?
     @OMPState private var url = ""
     private var accent: Color {
         switch theme {case "Midnight Blue":return Color(red:0.42,green:0.65,blue:0.93);case "Forest Green":return Color(red:0.55,green:0.78,blue:0.67);case "Pure Black":return .white;case "Light Minimal":return Color(red:0.45,green:0.28,blue:0.75);default:return Color(red:0.72,green:0.55,blue:0.98)}
@@ -1965,9 +1988,22 @@ struct PlayerView: View {
     }
     private var trackName:String {state.trackTitle.isEmpty ? state.current?.name ?? I18n.text("Ready to play.") : state.trackTitle}
     private func openSongEditor(){if let item=state.current{openSongEditor(item)}}
+    private func searchManualLyrics(){
+        manualLyricTask?.cancel()
+        lyricResults=[];lyricSelectedID=nil;lyricSearchMessage="";lyricSearching=true
+        let title=manualTitle,artist=manualArtist,duration=editingSong?.id==state.current?.id ? state.duration:0
+        manualLyricTask=Task { @MainActor in
+            do{
+                let results=try await EnrichmentTools.manualLyrics(title:title,artist:artist,duration:duration)
+                guard !Task.isCancelled else{return}
+                lyricResults=results;lyricSearchMessage=results.isEmpty ? "No lyric versions found":""
+            }catch{guard !Task.isCancelled else{return};lyricSearchMessage="Lyric search failed"}
+            lyricSearching=false
+        }
+    }
     private func openSongEditor(_ item:MediaEntry){
         guard item.kind == .music else{return}
-        editingSong=item;manualTitle=state.songDisplay(item);manualArtist=state.songArtist(item);showEditMetadata=true
+        manualLyricTask?.cancel();lyricResults=[];lyricSelectedID=nil;lyricSearching=false;lyricSearchMessage="";editingSong=item;manualTitle=state.songDisplay(item);manualArtist=state.songArtist(item);showEditMetadata=true
     }
     @ViewBuilder private func songMenu(_ item:MediaEntry)->some View{
         Button(I18n.text("Add to playlist")){state.addToPlaybackList(item)}
@@ -2401,9 +2437,51 @@ struct PlayerView: View {
                 Text(I18n.text("Edit song information")).font(.headline)
                 TextField(I18n.text("Song title"),text:$manualTitle).textFieldStyle(.roundedBorder)
                 TextField(I18n.text("Artist"),text:$manualArtist).textFieldStyle(.roundedBorder)
-                Text(I18n.text("Changes are saved in the app, not in the original file")).font(.caption).foregroundStyle(.secondary)
-                HStack{Button(I18n.text("Cancel")){showEditMetadata=false};Spacer();Button(I18n.text("Save")){if let item=editingSong{state.editMetadata(item,title:manualTitle,artist:manualArtist)};showEditMetadata=false}.disabled(manualTitle.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty);Button(I18n.text("Find lyrics")){if let item=editingSong{state.editMetadata(item,title:manualTitle,artist:manualArtist,findLyrics:true)};showEditMetadata=false}.buttonStyle(.borderedProminent).disabled(manualTitle.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)}
-            }.padding(22).frame(width:440)
+                Text(I18n.text("Search all artists and versions")).font(.caption).foregroundStyle(.secondary)
+                HStack{
+                    Button(I18n.text("Save")){if let item=editingSong{state.editMetadata(item,title:manualTitle,artist:manualArtist)};showEditMetadata=false}
+                    Spacer()
+                    if lyricSearching{ProgressView().controlSize(.small)}
+                    Button(I18n.text("Find lyrics"),action:searchManualLyrics).buttonStyle(.borderedProminent)
+                }.disabled(manualTitle.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+                if !lyricSearchMessage.isEmpty{Text(I18n.text(lyricSearchMessage)).font(.caption)}
+                if !lyricResults.isEmpty {
+                    ScrollView{
+                        LazyVStack(alignment:.leading,spacing:5){
+                            ForEach(lyricResults){row in
+                                Button{
+                                    lyricSelectedID=row.id
+                                    let length=editingSong?.id==state.current?.id ? state.duration:0
+                                    lyricUseTiming=row.hasTiming && length>0 && row.duration>0 && abs(length-row.duration)<=4 && EnrichmentTools.artistKey(row.artist)==EnrichmentTools.artistKey(manualArtist)
+                                }label:{
+                                    HStack{
+                                        VStack(alignment:.leading,spacing:4){
+                                            Text(row.title).font(.headline)
+                                            Text(row.artist+(row.album.isEmpty ? "":" · "+row.album)).font(.caption)
+                                            Text(time(row.duration)+" · "+I18n.text(row.hasTiming ? "Synced lyrics":"Plain lyrics")).font(.caption2)
+                                        }
+                                        Spacer()
+                                        if lyricSelectedID==row.id{Image(systemName:"checkmark.circle.fill").foregroundStyle(accent)}
+                                    }.padding(9).frame(maxWidth:.infinity,alignment:.leading).background(lyricSelectedID==row.id ? accent.opacity(0.15):Color.secondary.opacity(0.06),in:RoundedRectangle(cornerRadius:8)).contentShape(Rectangle())
+                                }.buttonStyle(OMPPressFadeStyle())
+                            }
+                        }
+                    }.frame(height:230)
+                    if let row=lyricResults.first(where:{$0.id==lyricSelectedID}){
+                        Toggle(I18n.text("Use synced timestamps"),isOn:$lyricUseTiming).disabled(!row.hasTiming)
+                        Text(I18n.text("Other recordings may need lyric timing adjustments.")).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                HStack{
+                    Button(I18n.text("Cancel")){showEditMetadata=false}
+                    Spacer()
+                    Button(I18n.text("Use lyrics")){
+                        if let item=editingSong,let row=lyricResults.first(where:{$0.id==lyricSelectedID}){state.selectManualLyrics(item,result:row,timed:lyricUseTiming)}
+                        showEditMetadata=false
+                    }.buttonStyle(.borderedProminent).disabled(lyricSelectedID==nil)
+                }
+            }.padding(22).frame(width:540)
+                .onDisappear{manualLyricTask?.cancel();lyricSearching=false}
         }
         .sheet(isPresented:$showFolders){
             VStack(alignment:.leading,spacing:12){

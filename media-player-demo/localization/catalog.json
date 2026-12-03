@@ -233,7 +233,17 @@
       "Enable all effects": "Enable all effects",
       "Disable animations and audio fades for immediate controls.": "Disable animations and audio fades for immediate controls.",
       "Repeat all": "Repeat all",
-      "Repeat one": "Repeat one"
+      "Repeat one": "Repeat one",
+      "Save": "Save",
+      "Search all artists and versions": "Search all artists and versions",
+      "No lyric versions found": "No lyric versions found",
+      "Lyric search failed": "Lyric search failed",
+      "Searching lyrics…": "Searching lyrics…",
+      "Synced lyrics": "Synced lyrics",
+      "Plain lyrics": "Plain lyrics",
+      "Use synced timestamps": "Use synced timestamps",
+      "Other recordings may need lyric timing adjustments.": "Other recordings may need lyric timing adjustments.",
+      "Use lyrics": "Use lyrics"
     },
     "vi": {
       "Ready to play": "Sẵn sàng phát",
@@ -453,7 +463,17 @@
       "Enable all effects": "Bật toàn bộ hiệu ứng",
       "Disable animations and audio fades for immediate controls.": "Tắt hiệu ứng chuyển động và fade âm thanh để thao tác tức thì.",
       "Repeat all": "Lặp danh sách",
-      "Repeat one": "Lặp một bài"
+      "Repeat one": "Lặp một bài",
+      "Save": "Lưu",
+      "Search all artists and versions": "Tìm mọi ca sĩ và phiên bản",
+      "No lyric versions found": "Không tìm thấy phiên bản lời bài hát",
+      "Lyric search failed": "Không thể tìm lời bài hát",
+      "Searching lyrics…": "Đang tìm lời bài hát…",
+      "Synced lyrics": "Lời có thời gian",
+      "Plain lyrics": "Lời văn bản",
+      "Use synced timestamps": "Dùng thời gian đồng bộ",
+      "Other recordings may need lyric timing adjustments.": "Bản thu khác có thể cần chỉnh thời gian lời bài hát.",
+      "Use lyrics": "Sử dụng lời bài hát"
     },
     "es": {
       "Ready": "Listo",

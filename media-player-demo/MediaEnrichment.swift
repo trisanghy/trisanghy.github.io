@@ -4,7 +4,60 @@ struct TimedLyric: Equatable {
     let seconds: Double
     let text: String
 }
+struct OMPManualLyric: Codable, Identifiable {
+    let id:String
+    let title:String
+    let artist:String
+    let album:String
+    let duration:Double
+    let synced:String
+    let plain:String
+    init?(row:[String:Any]){
+        guard row["instrumental"] as? Bool != true else{return nil}
+        title=row["trackName"] as? String ?? ""
+        artist=row["artistName"] as? String ?? ""
+        album=row["albumName"] as? String ?? ""
+        let length=(row["duration"] as? NSNumber)?.doubleValue ?? 0
+        duration=length.isFinite && length>0 ? length:0
+        synced=row["syncedLyrics"] as? String ?? ""
+        plain=row["plainLyrics"] as? String ?? ""
+        guard !title.isEmpty,(!synced.isEmpty || !plain.isEmpty),synced.utf8.count+plain.utf8.count<512*1024 else{return nil}
+        id=(row["id"] as? NSNumber)?.stringValue ?? title+"|"+artist+"|"+album+"|"+String(duration)
+    }
+    var hasTiming:Bool{!EnrichmentTools.lrc(synced).isEmpty}
+    var displayText:String{plain.isEmpty ? EnrichmentTools.lrc(synced).map{$0.text}.joined(separator:"\n"):plain}
+}
+struct OMPSelectedLyric:Codable {
+    let result:OMPManualLyric
+    let timed:Bool
+}
 enum EnrichmentTools {
+    // Explicit manual search: artist and duration are ranking hints, never filters.
+    static func manualLyrics(title:String,artist:String,duration:Double) async throws -> [OMPManualLyric] {
+        let title=title.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !title.isEmpty else{return []}
+        var queries=[title]
+        let normalized=songKey(title)
+        if !normalized.isEmpty,normalized != title{queries.append(normalized)}
+        var found:[String:OMPManualLyric]=[:]
+        var succeeded=false
+        for query in queries {
+            try Task.checkCancellation()
+            guard let u=url("https://lrclib.net/api/search",[("q",query)]) else{continue}
+            do{
+                let data=try await request(u,timeout:10)
+                guard let rows=try JSONSerialization.jsonObject(with:data) as? [[String:Any]] else{continue}
+                succeeded=true
+                for row in rows{if let item=OMPManualLyric(row:row){found[item.id]=item}}
+            }catch{try Task.checkCancellation()}
+        }
+        guard succeeded else{throw URLError(.cannotLoadFromNetwork)}
+        func rank(_ x:OMPManualLyric)->Double{
+            similarity(songKey(title),songKey(x.title))*100 + similarity(artistKey(artist),artistKey(x.artist))*15 +
+            (duration>0 && x.duration>0 ? max(0,10-abs(duration-x.duration)):0) + (x.hasTiming ? 2:0)
+        }
+        return Array(found.values.sorted{rank($0)>rank($1)}.prefix(60))
+    }
     static func lrc(_ text:String)->[TimedLyric] {
         let pattern = try! NSRegularExpression(pattern:#"\[(\d{1,3}):(\d{2}(?:\.\d{1,3})?)\]"#)
         var result:[TimedLyric]=[]
