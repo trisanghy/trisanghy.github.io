@@ -7938,7 +7938,7 @@ struct PlayerView: View {
         }label:{
             HStack(spacing:5){
                 Image(systemName:"sparkles")
-                if !compact{Text(I18n.text("What to watch today?")).lineLimit(1)}
+                Text(I18n.text("What to watch today?")).lineLimit(1).fixedSize(horizontal:true,vertical:false)
             }.padding(.horizontal,8).frame(height:32).background(accent.opacity(0.12),in:RoundedRectangle(cornerRadius:9))
         }.buttonStyle(OMPPressFadeStyle()).help(I18n.text("What to watch today?"))
             .accessibilityLabel(I18n.text("What to watch today?"))
