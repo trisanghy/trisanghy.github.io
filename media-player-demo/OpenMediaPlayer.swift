@@ -186,6 +186,15 @@ private enum OMPSongArt {
         let name=file(id).lastPathComponent
         return FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("OpenMediaPlayer/ManualArtwork",isDirectory:true).appendingPathComponent(name)
     }
+    static func fallbackFile(_ id:String)->URL{file(id).appendingPathExtension("artist.jpg")}
+    static func loadFallback(_ id:String)->NSImage?{NSImage(contentsOf:fallbackFile(id))}
+    static func thumbnailURL(_ id:String)->URL?{
+        [manualFile(id),file(id),fallbackFile(id)].first{FileManager.default.fileExists(atPath:$0.path)}
+    }
+    static func stamp(_ url:URL)->String{
+        let facts=try? url.resourceValues(forKeys:[.fileSizeKey,.contentModificationDateKey])
+        return url.path+"|"+String(facts?.fileSize ?? 0)+"|"+String(facts?.contentModificationDate?.timeIntervalSince1970 ?? 0)
+    }
     static func hasManual(_ id:String)->Bool{FileManager.default.fileExists(atPath:manualFile(id).path)}
     static func load(_ id:String)->NSImage?{NSImage(contentsOf:manualFile(id)) ?? NSImage(contentsOf:file(id))}
     static func saveManual(_ image:NSImage,_ id:String)throws{
@@ -194,8 +203,9 @@ private enum OMPSongArt {
         try FileManager.default.createDirectory(at:url.deletingLastPathComponent(),withIntermediateDirectories:true)
         try data.write(to:url,options:.atomic)
     }
-    static func save(_ image:NSImage,_ id:String){
-        let url=file(id)
+    static func save(_ image:NSImage,_ id:String){saveCached(image,to:file(id))}
+    static func saveFallback(_ image:NSImage,_ id:String){saveCached(image,to:fallbackFile(id))}
+    private static func saveCached(_ image:NSImage,to url:URL){
         guard let tiff=image.tiffRepresentation,let bitmap=NSBitmapImageRep(data:tiff),let data=bitmap.representation(using:.jpeg,properties:[.compressionFactor:0.82]),data.count<=4*1024*1024 else{return}
         try? FileManager.default.createDirectory(at:url.deletingLastPathComponent(),withIntermediateDirectories:true)
         try? data.write(to:url,options:.atomic)
@@ -311,10 +321,25 @@ private struct OMPMediaThumbnail:View {
     @MainActor private static var activeLoads=0
     @MainActor private static var completedDurations:[String:Double]=[:]
     @MainActor private static var localMisses:[String:Double]=[:]
+    @MainActor private static var coverStamps:[String:String]=[:]
+    @OMPState private var loadedID:String?
     static func cached(_ id:String)->NSImage?{cache.object(forKey:id as NSString)}
     static func remember(_ image:NSImage,id:String){
         let pixels=image.representations.map{max(1,$0.pixelsWide)*max(1,$0.pixelsHigh)}.max() ?? 102400
         cache.setObject(image,forKey:id as NSString,cost:pixels*4)
+    }
+    @MainActor static func rememberSongArtwork(_ image:NSImage,id:String){
+        remember(image,id:id)
+        localMisses.removeValue(forKey:id)
+        coverStamps[id]=OMPSongArt.thumbnailURL(id).map{OMPSongArt.stamp($0)}
+    }
+    @MainActor private static func syncSavedCover(_ id:String) async {
+        guard let url=OMPSongArt.thumbnailURL(id) else{return}
+        let stamp=OMPSongArt.stamp(url)
+        if coverStamps[id]==stamp,cached(id) != nil{return}
+        guard let cg=await Task.detached(priority:.utility,operation:{OMPLocalThumb.fromFile(url)}).value,!Task.isCancelled else{return}
+        guard let current=OMPSongArt.thumbnailURL(id),OMPSongArt.stamp(current)==stamp else{return}
+        rememberSongArtwork(NSImage(cgImage:cg,size:.zero),id:id)
     }
     var body:some View{
         GeometryReader{geo in
@@ -334,17 +359,21 @@ private struct OMPMediaThumbnail:View {
             }.frame(width:geo.size.width,height:geo.size.height).clipped()
                 .transaction{tx in tx.animation=nil;tx.disablesAnimations=true}
         }.task(id:item.id+"|"+String(revision)){
+            if loadedID != item.id{loadedID=item.id;image=Self.cached(item.id);duration=nil}
+            else if let cached=Self.cached(item.id){image=cached}
             let result=await Self.prepare(item)
-            guard !Task.isCancelled else{return}
-            image=result.0;duration=result.1
+            guard !Task.isCancelled,loadedID==item.id else{return}
+            image=result.0 ?? Self.cached(item.id) ?? image
+            duration=result.1 ?? duration
         }
     }
     @MainActor static func invalidate(_ id:String){
-        cache.removeObject(forKey:id as NSString);completedDurations.removeValue(forKey:id);localMisses.removeValue(forKey:id)
+        cache.removeObject(forKey:id as NSString);completedDurations.removeValue(forKey:id);localMisses.removeValue(forKey:id);coverStamps.removeValue(forKey:id)
     }
     @MainActor static func prepare(_ item:MediaEntry,knownFacts:OMPCachedFile?=nil) async -> (NSImage?,Double?) {
         guard item.url.isFileURL else{return(nil,nil)}
         let id=item.id
+        if item.kind == .music{await syncSavedCover(id)}
         if let image=cached(id),let duration=completedDurations[id]{return(image,duration)}
         if let duration=completedDurations[id],let miss=localMisses[id],ProcessInfo.processInfo.systemUptime-miss<86400{return(nil,duration)}
         guard await OMPScrollActivity.idle() else{return(nil,nil)}
@@ -384,7 +413,7 @@ private struct OMPMediaThumbnail:View {
         completedDurations[id]=safeLength
         if let found{remember(found,id:id);localMisses.removeValue(forKey:id)}
         else{localMisses[id]=ProcessInfo.processInfo.systemUptime}
-        if disk==nil{
+        if disk==nil || (disk?.jpeg==nil && found != nil){
             let bytes=found.flatMap{$0.tiffRepresentation}.flatMap{NSBitmapImageRep(data:$0)}?.representation(using:.jpeg,properties:[.compressionFactor:0.72])
             let record=OMPThumbnailDisk.Record(facts:facts,duration:safeLength,jpeg:bytes,created:Date())
             _=await Task.detached(priority:.utility){OMPThumbnailDisk.save(id,record:record)}.value
@@ -1904,20 +1933,21 @@ final class PlayerState: ObservableObject {
     func artworkRevision(_ id:String)->Int{artRevisions[id] ?? 0}
     private func rememberArtwork(_ image:NSImage,_ item:MediaEntry){
         guard !OMPSongArt.hasManual(item.id) else{return}
-        OMPSongArt.save(image,item.id);OMPMediaThumbnail.remember(image,id:item.id)
+        OMPSongArt.save(image,item.id);OMPMediaThumbnail.rememberSongArtwork(image,id:item.id)
         artRevisions[item.id,default:0]+=1
         if current?.id==item.id{cover=image}
     }
     func setManualArtwork(_ image:NSImage,_ item:MediaEntry)throws{
         try OMPSongArt.saveManual(image,item.id)
-        OMPMediaThumbnail.remember(image,id:item.id)
+        OMPMediaThumbnail.rememberSongArtwork(image,id:item.id)
         artRevisions[item.id,default:0]+=1
         if current?.id==item.id{cover=image}
     }
     private func rememberArtistArtwork(_ image:NSImage,_ item:MediaEntry){
         // Do not persist a portrait as an exact song cover; retry exact art later.
         guard OMPSongArt.load(item.id)==nil else{return}
-        OMPMediaThumbnail.remember(image,id:item.id)
+        OMPSongArt.saveFallback(image,item.id)
+        OMPMediaThumbnail.rememberSongArtwork(image,id:item.id)
         artRevisions[item.id,default:0]+=1
         if current?.id==item.id,cover==nil{cover=image}
     }
@@ -2103,7 +2133,7 @@ final class PlayerState: ObservableObject {
         pendingResume = !restartFromBeginning && restoreLastPosition && item.kind == .video && item.url.isFileURL ? resumePositions[item.id] : nil
         enrichmentTask?.cancel(); subtitleTask?.cancel()
         loadingSongInfo=item.kind == .music
-        cover=(item.kind == .music ? OMPSongArt.load(item.id):nil) ?? OMPMediaThumbnail.cached(item.id);lyrics=[];plainLyrics="";lyricOffset=0;subtitleChoices=[];localSubtitles=[];selectedSubtitle="";metadataStatus="";artist=savedSong(item.id).flatMap{$0.count>1 ? $0[1]:nil} ?? "";trackTitle=savedSong(item.id)?.first ?? EnrichmentTools.cleanTitle(item.url)
+        cover=(item.kind == .music ? (OMPSongArt.load(item.id) ?? OMPSongArt.loadFallback(item.id)):nil) ?? OMPMediaThumbnail.cached(item.id);lyrics=[];plainLyrics="";lyricOffset=0;subtitleChoices=[];localSubtitles=[];selectedSubtitle="";metadataStatus="";artist=savedSong(item.id).flatMap{$0.count>1 ? $0[1]:nil} ?? "";trackTitle=savedSong(item.id)?.first ?? EnrichmentTools.cleanTitle(item.url)
         seekTarget=nil;playbackGeneration = UUID(); pendingVideo = false
         softwareDecode = (item.kind == .video && item.url.isFileURL && !casting) || ProcessInfo.processInfo.environment["MEDIA_SMOKE_REPORT"] != nil
         videoOutputDeadline = nil; videoOutputRetryPosition = nil; outputFailureReported=false
