@@ -6107,19 +6107,33 @@ struct PlayerView: View {
         let prompt:String
         if uiLanguage=="vi"{
             prompt="""
-            Tôi sẽ đính kèm tệp âm thanh mà tôi có quyền sử dụng. Hãy phân tích trực tiếp bản thu này để tạo lời đồng bộ cho Open Media Player.
+            Hãy chủ động tìm kiếm trên Internet để tìm lời đồng bộ (LRC) cho Open Media Player.
             Bài hát: \(title)
             Ca sĩ: \(artist)
             Thời lượng: \(duration)
-            Chép phần lời thực sự nghe được, giữ nguyên ngôn ngữ và các đoạn lặp. Mỗi dòng có thời điểm bắt đầu thực tế theo định dạng LRC [mm:ss.xx] Nội dung. Mốc tăng dần từ đầu tệp, không tự bịa lời hoặc thời gian. Nếu không thể phân tích âm thanh, hãy báo rõ. Xuất tệp UTF-8 .lrc hoặc nội dung LRC thuần văn bản, không kèm giải thích.
+            1. Tìm LRC trên LRCLIB (cả API công khai) và nhiều nguồn hợp pháp; thử tên có dấu, không dấu, biến thể, ca sĩ và thời lượng. Không kết luận chưa tìm thấy trước khi thực sự tìm kiếm.
+            2. Đối chiếu tên, ca sĩ, album, phiên bản và thời lượng; phân biệt bản gốc, cover, remix, live, karaoke. Không dùng bản khác nếu chưa xác minh tương thích.
+            3. Nếu chưa có LRC phù hợp, tìm nguồn nghe hợp pháp, báo đường dẫn và thời lượng. Chỉ phân tích âm thanh khi thực sự có khả năng truy cập và được phép xử lý.
+            4. Nếu tìm trực tuyến không thành công, yêu cầu tải tệp gốc lên; kiểm tra khả năng đọc và phân tích. Với nội dung được phép, giữ nguyên lời, ngôn ngữ và đoạn lặp; xác định thời điểm bắt đầu thực tế từng câu.
+            5. Kiểm tra LRC [mm:ss.xx] Nội dung, mốc tăng dần trong thời lượng, độ lệch, câu thiếu, đoạn lặp và định dạng. Không bịa lời hay thời gian; không tuyên bố đã kiểm tra đồng bộ nếu chưa phân tích bản thu.
+            6. Ưu tiên xuất tệp .lrc UTF-8 tên Bài hát - Ca sĩ.lrc hoặc LRC thuần nếu được phép. Không chèn Markdown hay giải thích trong tệp. Nếu không được phép xuất lời, cung cấp đường dẫn nguồn LRC phù hợp.
+            Trong toàn bộ quá trình, cập nhật từng bước thực tế bằng tiếng Việt, nêu tên nguồn, URL, kết quả, trạng thái và nguyên nhân thất bại; chủ động chuyển nguồn. Không giả lập tiến trình hoặc khả năng nghe âm thanh. Nếu không thành công, báo rõ: Không tìm thấy LRC phù hợp. Vui lòng tải tệp âm thanh gốc lên để tôi kiểm tra khả năng phân tích và tạo lời đồng bộ.
+            Bắt đầu tìm kiếm ngay, không chỉ lập kế hoạch hay hỏi lại thông tin đã cung cấp.
             """
         }else{
             prompt="""
-            I will attach an audio recording I have permission to use. Transcribe its audible lyrics with synchronized line timestamps for Open Media Player.
+            Proactively search the Internet for synchronized lyrics (LRC) for Open Media Player.
             Track: \(title)
             Artist: \(artist)
             Duration: \(duration)
-            Preserve the original language and repeated lines. Use actual line-start timestamps in LRC format [mm:ss.xx] Text, in chronological order. Do not invent words or timestamps. If you cannot analyze the recording, say so. Return only UTF-8 LRC text or a .lrc file.
+            1. Search LRCLIB including its public API and other legitimate LRC sources using title variants, artist and duration. Actually search before declaring failure.
+            2. Verify title, artist, album, recording version and duration; distinguish original, cover, remix, live and karaoke. Do not use an unverified alternate recording.
+            3. If no matching LRC is found, find legitimate listening sources and report their URLs and durations. Analyze audio only if actually accessible and permitted.
+            4. If online search fails, request the original file and verify analysis capability. For permitted content, preserve audible lyrics, language and repetitions, with actual line-start timestamps.
+            5. Validate [mm:ss.xx] Text, chronological timestamps within duration, missing lines, repetitions and timing drift. Never invent lyrics or timings or claim unperformed synchronization checks.
+            6. Prefer a UTF-8 Track - Artist.lrc file or plain LRC when permitted. Keep explanations and Markdown out of the file. If lyrics cannot be reproduced, link to a matching LRC source.
+            Report actual progress in English at each step: source names, URLs, results, verification status and failure reasons. Continue to alternative sources. Never simulate searches or audio analysis. If unsuccessful, state that no suitable LRC was found and request the original audio to check analysis capability.
+            Start searching now; do not merely plan or ask for supplied information again.
             """
         }
         NSPasteboard.general.clearContents();NSPasteboard.general.setString(prompt,forType:.string)
@@ -6133,19 +6147,31 @@ struct PlayerView: View {
         let prompt:String
         if uiLanguage=="vi"{
             prompt="""
-            Tôi sẽ đính kèm video hoặc bản âm thanh mà tôi có quyền sử dụng. Hãy phân tích đúng nội dung tệp đính kèm và tạo phụ đề SRT đồng bộ cho Open Media Player.
+            Hãy chủ động tìm kiếm trên Internet để tìm phụ đề SRT đồng bộ cho Open Media Player.
             Tệp: \(title)
             Thời lượng: \(duration)
             Ngôn ngữ phụ đề: \(language)
-            Chép lời thoại thực tế, dịch sang ngôn ngữ yêu cầu nếu cần. Chia câu dễ đọc, mỗi mục có số thứ tự, mốc bắt đầu và kết thúc HH:MM:SS,mmm --> HH:MM:SS,mmm, sau đó nội dung và dòng trống. Mốc phải khớp âm thanh, tăng dần, không chồng lấn hoặc vượt thời lượng. Không tự bịa lời hoặc thời gian; nếu không phân tích được tệp, hãy nói rõ. Xuất tệp .srt UTF-8 hoặc văn bản SRT thuần, không kèm giải thích trong tệp.
+            1. Tìm phụ đề từ nhiều nguồn hợp pháp, thử tên tệp, tên phim/video, năm, tập, phiên bản và ngôn ngữ; kiểm tra API công khai nếu có.
+            2. Đối chiếu thời lượng, phiên bản phát hành, tập và ngôn ngữ. Không dùng phụ đề bản khác khi chưa xác minh tương thích.
+            3. Nếu chưa có SRT phù hợp, tìm nguồn video hợp pháp, báo URL và thời lượng. Chỉ phân tích khi thực sự truy cập được và được phép.
+            4. Nếu tìm kiếm trực tuyến thất bại, yêu cầu tải tệp gốc lên và kiểm tra khả năng phân tích. Với nội dung được phép, chép lời thoại thực tế và dịch nếu cần.
+            5. Kiểm tra số thứ tự, HH:MM:SS,mmm --> HH:MM:SS,mmm, nội dung và dòng trống; mốc tăng dần, không chồng lấn hoặc vượt thời lượng. Không bịa lời hay thời gian hoặc tuyên bố đã kiểm tra khi chưa phân tích.
+            6. Xuất .srt UTF-8 hoặc SRT thuần nếu được phép, không chèn giải thích hay Markdown trong tệp; nếu không được phép xuất, cung cấp liên kết nguồn phù hợp.
+            Cập nhật tiến trình thực tế bằng tiếng Việt theo từng bước: tên nguồn, URL, kết quả, trạng thái kiểm tra, lý do thất bại; tự chuyển nguồn. Không giả lập tiến trình. Nếu không thành công, báo không tìm thấy SRT phù hợp và yêu cầu tệp gốc để kiểm tra khả năng phân tích. Bắt đầu tìm kiếm ngay.
             """
         }else{
             prompt="""
-            I will attach a video or audio file I have permission to use. Analyze that exact recording and create synchronized SRT subtitles for Open Media Player.
+            Proactively search the Internet for synchronized SRT subtitles for Open Media Player.
             File: \(title)
             Duration: \(duration)
             Subtitle language: \(language)
-            Transcribe actual speech, translating if needed. Use numbered cues, HH:MM:SS,mmm --> HH:MM:SS,mmm, subtitle text, then a blank line. Use actual timestamps in chronological, nonoverlapping order within the recording. Do not invent speech or timings. If you cannot analyze the file, say so. Output a UTF-8 .srt file or plain SRT text only.
+            1. Search several legitimate subtitle sources and public APIs when available, using filename, title, year, episode, release and language variants.
+            2. Verify runtime, release, episode and language. Reject alternate versions unless compatibility is verified.
+            3. If no matching SRT exists, find legitimate video sources, report URLs and runtime, and analyze only if actually accessible and permitted.
+            4. If online search fails, request the original file and verify analysis capability. For permitted content, transcribe actual speech and translate if required.
+            5. Validate numbered cues, HH:MM:SS,mmm --> HH:MM:SS,mmm, text and blank lines; chronological nonoverlapping timing within runtime. Never invent dialogue or timings or claim unperformed checks.
+            6. Output UTF-8 .srt or plain SRT when permitted, without explanations or Markdown inside the file; otherwise link to a matching subtitle source.
+            Report real progress in English at every step with source, URL, results, verification status and failure reasons. Continue to other sources; never simulate searches or analysis. If unsuccessful, report no matching SRT and request the original file to check analysis capability. Begin searching now.
             """
         }
         NSPasteboard.general.clearContents();NSPasteboard.general.setString(prompt,forType:.string)
@@ -6203,7 +6229,7 @@ struct PlayerView: View {
             TextEditor(text:$importedLyricText).font(.system(.body,design:.monospaced)).frame(minHeight:200,maxHeight:250)
                 .overlay(RoundedRectangle(cornerRadius:6).strokeBorder(Color.secondary.opacity(0.25)))
             if !importedLyricMessage.isEmpty{Text(importedLyricMessage).font(.caption).foregroundStyle(.secondary)}
-            if copiedLyricPrompt{Text(I18n.text("Attach the original media to your chosen AI, then paste the result or import the file.")).font(.caption).foregroundStyle(.secondary)}
+            if copiedLyricPrompt{Text((uiLanguage == "vi" ? "Dán prompt vào AI để tìm trên Internet; chỉ tải tệp gốc nếu tìm không thành công. Sau đó nhập kết quả." : "Paste the prompt into your AI to search online; attach the original only if searching fails, then import the result.")).font(.caption).foregroundStyle(.secondary)}
         }
     }
     private func searchManualLyrics(){
@@ -7298,7 +7324,7 @@ struct PlayerView: View {
             TextField(I18n.text("Search subtitles by title"),text:$subtitleQuery).textFieldStyle(.roundedBorder).onSubmit{if !state.onlineMetadata{state.onlineMetadata=true};state.searchSubtitles(query:subtitleQuery)}
             subtitleToolbar
             Button(action:copySubtitleAIPrompt){Label(I18n.text(copiedSubtitlePrompt ? "Prompt copied":"Copy AI subtitle prompt"),systemImage:copiedSubtitlePrompt ? "checkmark":"sparkles")}
-            if copiedSubtitlePrompt{Text(I18n.text("Attach the original media to your chosen AI, then paste the result or import the file.")).font(.caption).foregroundStyle(.secondary)}
+            if copiedSubtitlePrompt{Text((uiLanguage == "vi" ? "Dán prompt vào AI để tìm trên Internet; chỉ tải tệp gốc nếu tìm không thành công. Sau đó nhập kết quả." : "Paste the prompt into your AI to search online; attach the original only if searching fails, then import the result.")).font(.caption).foregroundStyle(.secondary)}
             Text(I18n.message(state.metadataStatus)).font(.caption).foregroundStyle(.secondary)
             DisclosureGroup(I18n.text("Subtitle appearance")){ccAppearanceOptions}
             Menu(I18n.text("Subtitle tracks")){
