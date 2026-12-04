@@ -3518,6 +3518,145 @@ private struct OMPSpectrumView:View{
     }
 }
 
+
+private enum OMPKeyAction:String,CaseIterable,Identifiable{
+    case toggle,stop,back,forward,previous,next,fullscreen,volumeUp,volumeDown,mute,lyrics,spectrum
+    var id:String{rawValue}
+    var title:String{switch self{
+        case .toggle:return "Play / Pause";case .stop:return "Stop";case .back:return "Seek backward 5 seconds";case .forward:return "Seek forward 5 seconds";case .previous:return "Previous";case .next:return "Next";case .fullscreen:return "Fullscreen";case .volumeUp:return "Volume up";case .volumeDown:return "Volume down";case .mute:return "Mute";case .lyrics:return "Lyrics";case .spectrum:return "Toggle spectrum"
+    }}
+    var vi:String{switch self{
+        case .toggle:return "Phát / Tạm dừng";case .stop:return "Dừng phát";case .back:return "Tua lùi 5 giây";case .forward:return "Tua tới 5 giây";case .previous:return "Bài / tệp trước";case .next:return "Bài / tệp tiếp";case .fullscreen:return "Bật / thoát toàn màn hình";case .volumeUp:return "Tăng âm lượng";case .volumeDown:return "Giảm âm lượng";case .mute:return "Tắt / bật tiếng";case .lyrics:return "Ẩn / hiện lời nhạc";case .spectrum:return "Bật / tắt Spectrum"
+    }}
+    var repeats:Bool{self == .back || self == .forward || self == .volumeUp || self == .volumeDown}
+}
+private struct OMPKeyBinding:Codable,Equatable{
+    let code:UInt16
+    let modifiers:UInt
+    let key:String
+    static let mask:NSEvent.ModifierFlags=[.control,.option,.shift,.command]
+    var label:String{
+        let flags=NSEvent.ModifierFlags(rawValue:modifiers)
+        return (flags.contains(.control) ? "⌃":"")+(flags.contains(.option) ? "⌥":"")+(flags.contains(.shift) ? "⇧":"")+(flags.contains(.command) ? "⌘":"")+key
+    }
+    func matches(_ event:NSEvent)->Bool{code==event.keyCode && modifiers==event.modifierFlags.intersection(Self.mask).rawValue}
+    func conflicts(_ other:Self)->Bool{code==other.code && modifiers==other.modifiers}
+    static let keys:[Self]={
+        let letters:[UInt16]=[0,11,8,2,14,3,5,4,34,38,40,37,46,45,31,35,12,15,1,17,32,9,13,7,16,6]
+        let digits:[UInt16]=[29,18,19,20,21,23,22,26,28,25]
+        let functions:[UInt16]=[122,120,99,118,96,97,98,100,101,109,103,111,105,107,113,106,64,79,80,90]
+        var result=zip(Array("ABCDEFGHIJKLMNOPQRSTUVWXYZ").map(String.init),letters).map{Self(code:$0.1,modifiers:0,key:$0.0)}
+        result += digits.enumerated().map{Self(code:$0.element,modifiers:0,key:String($0.offset))}
+        result += functions.enumerated().map{Self(code:$0.element,modifiers:0,key:"F\($0.offset+1)")}
+        let extras:[(UInt16,String)]=[(49,"Space"),(36,"Return"),(48,"Tab"),(53,"Esc"),(51,"Delete"),(117,"Forward Delete"),(123,"←"),(124,"→"),(125,"↓"),(126,"↑"),(115,"Home"),(119,"End"),(116,"Page Up"),(121,"Page Down"),(27,"-"),(24,"="),(33,"["),(30,"]"),(42,"Backslash"),(41,";"),(39,"'"),(43,","),(47,"."),(44,"/"),(50,"Grave"),(76,"Keypad Enter"),(82,"Keypad 0"),(83,"Keypad 1"),(84,"Keypad 2"),(85,"Keypad 3"),(86,"Keypad 4"),(87,"Keypad 5"),(88,"Keypad 6"),(89,"Keypad 7"),(91,"Keypad 8"),(92,"Keypad 9")]
+        result += extras.map{Self(code:$0.0,modifiers:0,key:$0.1)}
+        return result
+    }()
+    static func capture(_ event:NSEvent)->Self?{
+        let code=event.keyCode
+        let key=keys.first{$0.code==code}?.key ?? (event.charactersIgnoringModifiers ?? "").uppercased()
+        guard !key.isEmpty,!key.unicodeScalars.contains(where:{CharacterSet.controlCharacters.contains($0) || ($0.value>=0xF700 && $0.value<=0xF8FF)}) else{return nil}
+        return Self(code:code,modifiers:event.modifierFlags.intersection(mask).rawValue,key:key)
+    }
+    var reserved:Bool{
+        // Keep Escape for safe exit and standard application menu commands.
+        let cmd=NSEvent.ModifierFlags.command.rawValue
+        return (modifiers==0 && code==53) || (modifiers==cmd && [UInt16(12),13,46,4,31,43].contains(code))
+    }
+    static let defaults:[String:Self]={
+        let cmd=NSEvent.ModifierFlags.command.rawValue
+        let values:[(OMPKeyAction,UInt16,UInt,String)]=[(.toggle,49,0,"Space"),(.stop,1,0,"S"),(.back,123,0,"←"),(.forward,124,0,"→"),(.previous,35,0,"P"),(.next,45,0,"N"),(.fullscreen,3,0,"F"),(.volumeUp,126,0,"↑"),(.volumeDown,125,0,"↓"),(.mute,46,0,"M"),(.lyrics,37,cmd,"L"),(.spectrum,9,cmd,"V")]
+        return Dictionary(uniqueKeysWithValues:values.map{($0.0.rawValue,Self(code:$0.1,modifiers:$0.2,key:$0.3))})
+    }()
+    static func decode(_ data:Data)->[String:Self]{(try? JSONDecoder().decode([String:Self].self,from:data)) ?? defaults}
+}
+private struct OMPShortcutSettings:View{
+    @Binding var data:Data
+    let vi:Bool
+    @State private var recording:OMPKeyAction?
+    @State private var choosing:OMPKeyAction?
+    @State private var monitor:Any?
+    @State private var message=""
+    @State private var chosenCode:UInt16=49
+    @State private var ctrl=false
+    @State private var opt=false
+    @State private var shift=false
+    @State private var cmd=false
+    private var bindings:[String:OMPKeyBinding]{OMPKeyBinding.decode(data)}
+    private func tr(_ en:String,_ vn:String)->String{vi ? vn:en}
+    private func write(_ value:[String:OMPKeyBinding]){if let bytes=try? JSONEncoder().encode(value){data=bytes}}
+    private func finish(){
+        if let monitor{NSEvent.removeMonitor(monitor);self.monitor=nil}
+        recording=nil;choosing=nil
+    }
+    private func save(_ action:OMPKeyAction,_ value:OMPKeyBinding){
+        if value.reserved{message=tr("Reserved system or exit shortcut.","Phím dành cho hệ thống hoặc thoát.");return}
+        if let conflict=OMPKeyAction.allCases.first(where:{$0 != action && bindings[$0.rawValue]?.conflicts(value)==true}){
+            message=tr("Already assigned: ","Đã gán cho: ")+(vi ? conflict.vi:I18n.text(conflict.title));return
+        }
+        var next=bindings;next[action.rawValue]=value;write(next);finish();message=tr("Shortcut saved.","Đã lưu phím tắt.")
+    }
+    private func record(_ action:OMPKeyAction){
+        finish();recording=action;message=""
+        weak var window=NSApp.keyWindow
+        monitor=NSEvent.addLocalMonitorForEvents(matching:.keyDown){event in
+            guard let window,event.window === window else{return event}
+            if event.keyCode==53 && event.modifierFlags.intersection(OMPKeyBinding.mask).isEmpty{finish();return nil}
+            if event.isARepeat{return nil}
+            if let value=OMPKeyBinding.capture(event){save(action,value)}
+            return nil
+        }
+    }
+    private func choose(_ action:OMPKeyAction){
+        finish();choosing=action
+        let value=bindings[action.rawValue] ?? OMPKeyBinding.defaults[action.rawValue]!
+        chosenCode=OMPKeyBinding.keys.contains(where:{$0.code==value.code}) ? value.code:49
+        let flags=NSEvent.ModifierFlags(rawValue:value.modifiers)
+        ctrl=flags.contains(.control);opt=flags.contains(.option);shift=flags.contains(.shift);cmd=flags.contains(.command)
+    }
+    private var chosen:OMPKeyBinding{
+        var flags=NSEvent.ModifierFlags()
+        if ctrl{flags.insert(.control)};if opt{flags.insert(.option)};if shift{flags.insert(.shift)};if cmd{flags.insert(.command)}
+        return OMPKeyBinding(code:chosenCode,modifiers:flags.rawValue,key:OMPKeyBinding.keys.first{$0.code==chosenCode}?.key ?? "?")
+    }
+    var body:some View{
+        VStack(alignment:.leading,spacing:10){
+            Text(tr("Keyboard shortcuts","Phím tắt")).font(.title2.bold())
+            Text(tr("Click a shortcut and press a key or combination. Esc cancels. Shortcuts work in the player window, not while typing.","Bấm ô phím tắt rồi nhấn phím hoặc tổ hợp phím. Esc để hủy. Chỉ hoạt động trong cửa sổ trình phát, không chặn khi nhập văn bản.")).font(.caption).foregroundStyle(.secondary)
+            HStack{
+                Button(tr("Reset defaults","Khôi phục mặc định")){finish();write(OMPKeyBinding.defaults);message=""}
+                if recording != nil || choosing != nil{Button(tr("Cancel","Hủy")){finish()}}
+            }
+            if !message.isEmpty{Text(message).font(.caption).foregroundStyle(.secondary)}
+            ForEach(OMPKeyAction.allCases){action in
+                VStack(alignment:.leading,spacing:6){
+                    HStack{
+                        Text(vi ? action.vi:I18n.text(action.title))
+                        Spacer(minLength:4)
+                        Button(recording==action ? tr("Press keys…","Nhấn phím…"):(bindings[action.rawValue]?.label ?? "—")){
+                            if recording==action{finish()}else{record(action)}
+                        }.monospaced().frame(minWidth:78)
+                        Button{choose(action)}label:{Image(systemName:"slider.horizontal.3")}.help(tr("Choose keys","Chọn phím"))
+                        Button{finish();var next=bindings;next.removeValue(forKey:action.rawValue);write(next)}label:{Image(systemName:"xmark.circle")}.buttonStyle(.borderless).disabled(bindings[action.rawValue]==nil).help(tr("Remove shortcut","Bỏ phím tắt"))
+                    }
+                    if choosing==action{
+                        HStack(spacing:8){
+                            Toggle("⌃",isOn:$ctrl);Toggle("⌥",isOn:$opt);Toggle("⇧",isOn:$shift);Toggle("⌘",isOn:$cmd)
+                        }.toggleStyle(.checkbox)
+                        HStack{
+                            Picker("",selection:$chosenCode){ForEach(OMPKeyBinding.keys,id:\.code){Text($0.key).tag($0.code)}}.labelsHidden().frame(width:125)
+                            Text(chosen.label).monospaced()
+                            Spacer()
+                            Button(tr("Save","Lưu")){save(action,chosen)}
+                        }
+                    }
+                }.padding(.vertical,5)
+                Divider()
+            }
+        }.onDisappear{finish()}
+    }
+}
+
 private final class OMPFullscreenIdle{var last=0.0;var mouse=NSPoint(x:-1,y:-1)}
 struct PlayerView: View {
     @OMPState private var fileFacts=OMPFileFacts()
@@ -3528,6 +3667,7 @@ struct PlayerView: View {
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @AppStorage("media.effectsEnabled") private var effectsEnabled=true
     private var reduceMotion:Bool{systemReduceMotion || !effectsEnabled}
+    @AppStorage("media.playerShortcuts.v1") private var shortcutData=Data()
     @AppStorage("media.spectrum.enabled") private var spectrumEnabled=true
     @AppStorage("media.spectrum.style") private var spectrumStyle=0
     private var musicBackdropActive:Bool{state.current?.kind == .music && !browsing}
@@ -5162,6 +5302,26 @@ struct PlayerView: View {
             return false
         }
         guard !showSlideshow,!showURL,!showStreamSources,!showSavedFilePicker,!showListEditor,!confirmListDelete,!showMetadata,!showFolders,!showSubtitles,!showEditMetadata,!showEditMedia,!showLyricTypography,!defaultPrompt,!showDefaultResult else{return false}
+        let bindings=OMPKeyBinding.decode(shortcutData)
+        if let action=OMPKeyAction.allCases.first(where:{bindings[$0.rawValue]?.matches(event)==true}){
+            if event.isARepeat && !action.repeats{return true}
+            if videoFullscreen{wakeFullscreen()};if musicFullscreen{wakeMusicControls()}
+            switch action{
+            case .toggle:if state.current?.kind == .photos{slideshowAction()}else{state.toggle()}
+            case .stop:state.stop()
+            case .back:if state.current?.kind == .photos && !browsing{state.previous()}else if state.canSeek{state.seek(state.elapsed-5)}else if browsing{moveSection(-1)}
+            case .forward:if state.current?.kind == .photos && !browsing{state.next()}else if state.canSeek{state.seek(state.elapsed+5)}else if browsing{moveSection(1)}
+            case .previous:state.previous()
+            case .next:state.next()
+            case .fullscreen:toggleFullscreen()
+            case .volumeUp:if browsing && event.keyCode==126 && event.modifierFlags.intersection(OMPKeyBinding.mask).isEmpty{moveItem(-1)}else{state.volume=min(1,state.volume+0.05)}
+            case .volumeDown:if browsing && event.keyCode==125 && event.modifierFlags.intersection(OMPKeyBinding.mask).isEmpty{moveItem(1)}else{state.volume=max(0,state.volume-0.05)}
+            case .mute:state.volume=state.volume==0 ? 0.8:0
+            case .lyrics:if state.current?.kind == .music{showLyrics.toggle()}
+            case .spectrum:if state.current?.kind == .music{spectrumEnabled.toggle()}
+            }
+            return true
+        }
         let modifiers=event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         guard !modifiers.contains(.command),!modifiers.contains(.control),!modifiers.contains(.shift) else{return false}
         if videoFullscreen{wakeFullscreen()}
@@ -5177,17 +5337,11 @@ struct PlayerView: View {
         switch event.keyCode {
         case 53: if musicFullscreen{leaveMusicFullscreen();return true};if photoFullscreen{if state.slideshowRunning{state.stopSlideshow()};leavePhotoFullscreen();return true};if state.slideshowRunning{state.stopSlideshow();return true};if videoFullscreen{leaveVideoFullscreen();return true};if nativeWindowFullscreen || playerHostWindow?.styleMask.contains(.fullScreen) == true{toggleFullscreen();return true};return false
         case 29,82: if !browsing && (isVideo || state.current?.kind == .photos){resetMediaViewport();return true};return false
-        case 3: if !event.isARepeat{toggleFullscreen()};return true
-        case 49: if !event.isARepeat{if state.current?.kind == .photos{slideshowAction()}else{state.toggle()}};return true
         case 36,76: if !event.isARepeat{if photoFullscreen{slideshowAction()}else if videoFullscreen || musicFullscreen{state.toggle()}else{playSelected()}};return true
-        case 125: if videoFullscreen || musicFullscreen{state.volume=max(0,state.volume-0.05)}else{moveItem(1)};return true
-        case 126: if videoFullscreen || musicFullscreen{state.volume=min(1,state.volume+0.05)}else{moveItem(-1)};return true
-        case 123:
-            if state.current?.kind == .photos && !browsing{state.previous()}else if state.current != nil,state.duration>0{state.seek(state.elapsed-5)}else{moveSection(-1)}
-            return true
-        case 124:
-            if state.current?.kind == .photos && !browsing{state.next()}else if state.current != nil,state.duration>0{state.seek(state.elapsed+5)}else{moveSection(1)}
-            return true
+        case 125: if browsing{moveItem(1);return true};return false
+        case 126: if browsing{moveItem(-1);return true};return false
+        case 123: if browsing{moveSection(-1);return true};return false
+        case 124: if browsing{moveSection(1);return true};return false
         default:return false
         }
     }
@@ -5348,16 +5502,6 @@ struct PlayerView: View {
     }
     private var lyricsCard:some View {
         VStack(alignment:.leading,spacing:10){
-            HStack{
-                Spacer()
-                Menu{Button(I18n.text("Find lyrics"),action:openSongEditor);Button(I18n.text("Lyrics typography")){showLyricTypography=true};Button("− 0.5s"){state.lyricOffset-=0.5};Button("+ 0.5s"){state.lyricOffset+=0.5}}label:{Image(systemName:"ellipsis").frame(width:24,height:28)}
-                icon("textformat.size","Lyrics typography"){showLyricTypography=true}
-                icon(expandedLyrics ? "rectangle.compress.vertical":"text.alignleft","Expand lyrics"){expandedLyrics.toggle()}
-            }.opacity(!musicFullscreen || musicControlsVisible ? 1:0)
-                .allowsHitTesting(!musicFullscreen || musicControlsVisible)
-                .accessibilityHidden(musicFullscreen && !musicControlsVisible)
-                .animation(reduceMotion ? nil:.easeInOut(duration:0.23),value:musicControlsVisible)
-                .onHover{inside in musicLyricsHover=inside;if inside{wakeMusicControls()}}
             if !state.lyrics.isEmpty {
                 OMPTimedLyricsView(typography:lyricTypography,songID:state.current?.id ?? "",lines:state.lyrics,active:state.activeLyric,canSeek:state.canSeek,accent:accent,seek:state.seekLyric).equatable()
             }else if !state.plainLyrics.isEmpty {
@@ -5990,7 +6134,19 @@ struct PlayerView: View {
                                     transportPopoverRow("Reset view"){resetMediaViewport();showTransportOptions=false}
                                 }
                                 Divider()
-                                if state.current?.kind == .music{transportPopoverRow("Lyrics"){showTransportOptions=false;showLyrics.toggle()}}
+                                if state.current?.kind == .music{
+                                    Toggle(I18n.text("Lyrics"),isOn:$showLyrics)
+                                    Toggle(uiLanguage == "vi" ? "Mở rộng lời nhạc":"Expand lyrics",isOn:$expandedLyrics)
+                                    transportPopoverRow("Find lyrics"){showTransportOptions=false;DispatchQueue.main.async{openSongEditor()}}
+                                    transportPopoverRow("Lyrics typography"){showTransportOptions=false;DispatchQueue.main.async{showLyricTypography=true}}
+                                    HStack{
+                                        Text(uiLanguage == "vi" ? "Đồng bộ lời":"Lyrics timing")
+                                        Spacer()
+                                        Button("− 0.5s"){state.lyricOffset-=0.5}
+                                        Button("+ 0.5s"){state.lyricOffset+=0.5}
+                                    }
+                                    Divider()
+                                }
                                 if state.current?.kind == .video{transportPopoverRow("Subtitles"){showTransportOptions=false;showSubtitles=true}}
                                 Picker(I18n.text("Speed"),selection:$state.speed){ForEach([Float(0.5),0.75,1,1.25,1.5,2],id:\.self){Text(String(format:"%g×",$0)).tag($0)}}
                                 transportPopoverRow("Audio output settings"){showTransportOptions=false;if let url=URL(string:"x-apple.systempreferences:com.apple.Sound-Settings.extension"){NSWorkspace.shared.open(url)}}
@@ -6090,6 +6246,8 @@ struct PlayerView: View {
     }
     @ViewBuilder private var settingsContent:some View{
         switch settingsPage{
+        case "shortcuts":
+            OMPShortcutSettings(data:$shortcutData,vi:uiLanguage=="vi")
         case "updates":
             Text(I18n.text("Updates")).font(.title2.bold())
             updateSettings
@@ -6251,6 +6409,7 @@ struct PlayerView: View {
                     settingsNav("general","General","slider.horizontal.3")
                     settingsNav("appearance","Appearance","paintpalette")
                     settingsNav("playback","Playback","play.circle")
+                    settingsNav("shortcuts",uiLanguage=="vi" ? "Phím tắt":"Keyboard shortcuts","keyboard")
                     settingsNav("slideshow","Slideshow","photo.on.rectangle.angled")
                     settingsNav("metadata","Artwork & lyrics","music.note")
                     settingsNav("subtitles","Subtitles","captions.bubble")
