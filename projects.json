@@ -15,17 +15,17 @@
       },
       "commits": [
         {
+          "sha": "e5917c0f8504fbb429b2372a8074c6e975a7c912",
+          "subject": "fix(macOS): recover utility window focus and move periodic sync I/O off main thread",
+          "date": "2026-12-03"
+        },
+        {
           "sha": "83eddf97cf197fbedc9591c12de8ce6e1c04e452",
           "subject": "docs: clarify user guidance and product descriptions",
           "date": "2026-12-03"
         },
         {
           "sha": "598939b12afdd1117ed7b17e9f45043eb727e720",
-          "subject": "docs: clarify technical guidance for readers",
-          "date": "2026-12-03"
-        },
-        {
-          "sha": "65e5b70c7d48f70aa739f7831d659af493c0b11d",
           "subject": "docs: clarify technical guidance for readers",
           "date": "2026-12-03"
         }
@@ -72,18 +72,18 @@
       "preview": null,
       "commits": [
         {
-          "sha": "de01e4cc77329e8047beb31e82cf0028834becbf",
-          "subject": "docs: clarify user guidance and product descriptions",
+          "sha": "55568476af63eed8fb45903d33f37b9b93c8a95d",
+          "subject": "Add screenshot regression for 1210 channels, original colors and Soft Gray",
           "date": "2026-12-03"
         },
         {
-          "sha": "5a5189d3cf0547336632861bd84488ceb9cf285f",
-          "subject": "docs: clarify technical guidance for readers",
+          "sha": "fc0e290969c60c7badf62bc197c83812551b2ee0",
+          "subject": "Fix Soft Gray cascade, compact player layout and tiny scroll indicators",
           "date": "2026-12-03"
         },
         {
-          "sha": "96d9da0b6b7ecb204b690040493c4224ed30848c",
-          "subject": "docs: clarify technical guidance for readers",
+          "sha": "c44de0168ca4788d23b7387239f3ca38c363bc8c",
+          "subject": "Synchronize approved Soft UI and Soft Gray preset across main Web, Electron and Rust renderers",
           "date": "2026-12-03"
         }
       ]
