@@ -359,7 +359,7 @@ private struct OMPMediaThumbnail:View {
             length=disk.duration
             if found==nil,let bytes=disk.jpeg,let cg=await Task.detached(priority:.utility,operation:{OMPLocalThumb.fromData(bytes)}).value{found=NSImage(cgImage:cg,size:.zero)}
         }else if item.kind == .music {
-            let url=item.url,cachedURL=OMPSongArt.file(id)
+            let url=item.url,cachedURL=OMPSongArt.hasManual(id) ? OMPSongArt.manualFile(id):OMPSongArt.file(id)
             if found==nil,let cg=await Task.detached(priority:.utility,operation:{OMPLocalThumb.musicFile(url,cachedURL)}).value{found=NSImage(cgImage:cg,size:.zero)}
             let asset=AVURLAsset(url:url)
             if found==nil{
@@ -5852,7 +5852,7 @@ struct PlayerView: View {
             do{
                 let rows=try await OMPManualCover.search(query)
                 guard !Task.isCancelled else{return}
-                coverResults=rows;coverMessage=rows.isEmpty ? (uiLanguage=="vi" ? "Không tìm thấy ảnh":"No artwork found"):""
+                coverResults=rows;coverMessage=rows.isEmpty ? I18n.text("No artwork found"):""
             }catch{guard !Task.isCancelled else{return};coverMessage=error.localizedDescription}
             coverBusy=false
         }
@@ -5866,7 +5866,7 @@ struct PlayerView: View {
                 guard !Task.isCancelled,editingSong?.id==item.id else{return}
                 guard let image=NSImage(data:data) else{throw CocoaError(.fileReadCorruptFile)}
                 try state.setManualArtwork(image,item);editorCover=image
-                coverMessage=uiLanguage=="vi" ? "Đã lưu ảnh bìa":"Artwork saved"
+                coverMessage=I18n.text("Artwork saved")
             }catch{guard !Task.isCancelled else{return};coverMessage=error.localizedDescription}
             coverBusy=false
         }
@@ -5877,7 +5877,7 @@ struct PlayerView: View {
         panel.allowedContentTypes=[.image];panel.allowsMultipleSelection=false;panel.canChooseDirectories=false
         guard panel.runModal()==.OK,let url=panel.url,let image=NSImage(contentsOf:url) else{return}
         coverTask?.cancel();coverBusy=false
-        do{try state.setManualArtwork(image,item);editorCover=image;coverMessage=uiLanguage=="vi" ? "Đã lưu ảnh bìa":"Artwork saved"}
+        do{try state.setManualArtwork(image,item);editorCover=image;coverMessage=I18n.text("Artwork saved")}
         catch{coverMessage=error.localizedDescription}
     }
     private var manualCoverPanel:some View{
@@ -5886,10 +5886,10 @@ struct PlayerView: View {
                 if let editorCover{Image(nsImage:editorCover).resizable().scaledToFill().frame(width:82,height:82).clipped().clipShape(RoundedRectangle(cornerRadius:8))}
                 else{Image(systemName:"music.note").font(.title).frame(width:82,height:82).background(Color.secondary.opacity(0.1),in:RoundedRectangle(cornerRadius:8))}
                 VStack(alignment:.leading,spacing:8){
-                    TextField(uiLanguage=="vi" ? "Từ khóa ảnh bìa":"Artwork keywords",text:$coverQuery).textFieldStyle(.roundedBorder).onSubmit{searchManualCover()}
+                    TextField(I18n.text("Artwork keywords"),text:$coverQuery).textFieldStyle(.roundedBorder).onSubmit{searchManualCover()}
                     HStack{
-                        Button(uiLanguage=="vi" ? "Tìm ảnh":"Search artwork",action:searchManualCover).buttonStyle(.borderedProminent).disabled(coverBusy)
-                        Button(uiLanguage=="vi" ? "Tải ảnh từ máy":"Choose local image",action:chooseManualCover)
+                        Button(I18n.text("Search artwork"),action:searchManualCover).buttonStyle(.borderedProminent).disabled(coverBusy)
+                        Button(I18n.text("Choose local image"),action:chooseManualCover)
                         if coverBusy{ProgressView().controlSize(.small)}
                     }
                 }
@@ -6035,11 +6035,11 @@ struct PlayerView: View {
             icon(state.current.map{state.favorites.contains($0.id)} == true ? "heart.fill":"heart","Favorites"){if let item=state.current{state.toggleFavorite(item)}}
             icon("list.bullet","Show media list",action:toggleTrackList)
             icon("pencil","Edit song information",action:openSongEditor)
-            icon(spectrumEnabled ? "waveform":"waveform.path",uiLanguage == "vi" ? "Bật/tắt Spectrum":"Toggle spectrum"){spectrumEnabled.toggle()}
+            icon(spectrumEnabled ? "waveform":"waveform.path",I18n.text("Toggle spectrum")){spectrumEnabled.toggle()}
                 .opacity(spectrumEnabled ? 1:0.52)
             Button{showSpectrumPicker.toggle();wakeMusicControls()}label:{
                 Image(systemName:"chevron.down").font(.system(size:12,weight:.semibold)).frame(width:22,height:40).contentShape(Rectangle())
-            }.buttonStyle(OMPPressFadeStyle()).help(uiLanguage == "vi" ? "Kiểu Spectrum":"Spectrum style")
+            }.buttonStyle(OMPPressFadeStyle()).help(I18n.text("Spectrum style"))
                 .popover(isPresented:$showSpectrumPicker,arrowEdge:.bottom){spectrumPicker}
 
         }
@@ -6047,7 +6047,7 @@ struct PlayerView: View {
     private var spectrumPicker:some View{
         VStack(alignment:.leading,spacing:12){
             HStack{
-                Text(uiLanguage=="vi" ? "Kiểu Spectrum":"Spectrum style").font(.headline)
+                Text(I18n.text("Spectrum style")).font(.headline)
                 Spacer()
                 Text("\(spectrumRefreshRate) Hz").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
             }
@@ -6059,7 +6059,7 @@ struct PlayerView: View {
                         }label:{
                             VStack(spacing:6){
                                 OMPSpectrumPreview(style:i).frame(height:64).padding(.horizontal,8)
-                                Text("\(i+1). "+(uiLanguage=="vi" ? OMPSpectrumView.vietnamese[i]:OMPSpectrumView.names[i])).font(.caption).lineLimit(1)
+                                Text("\(i+1). "+I18n.text(OMPSpectrumView.names[i])).font(.caption).lineLimit(1)
                             }.padding(8).frame(maxWidth:.infinity)
                                 .background(spectrumStyle==i ? accent.opacity(0.22):Color.primary.opacity(0.055),in:RoundedRectangle(cornerRadius:9))
                                 .overlay(RoundedRectangle(cornerRadius:9).strokeBorder(spectrumStyle==i ? accent:Color.clear,lineWidth:1.5))
@@ -7210,7 +7210,7 @@ struct PlayerView: View {
                 Text(I18n.text("Edit song information")).font(.headline)
                 TextField(I18n.text("Song title"),text:$manualTitle).textFieldStyle(.roundedBorder)
                 TextField(I18n.text("Artist"),text:$manualArtist).textFieldStyle(.roundedBorder)
-                Picker("",selection:$editorTab){Text(I18n.text("Lyrics")).tag("lyrics");Text(uiLanguage=="vi" ? "Ảnh bìa":"Artwork").tag("cover");Text(I18n.text("Lyrics typography")).tag("type")}.pickerStyle(.segmented)
+                Picker("",selection:$editorTab){Text(I18n.text("Lyrics")).tag("lyrics");Text(I18n.text("Artwork")).tag("cover");Text(I18n.text("Lyrics typography")).tag("type")}.pickerStyle(.segmented)
                 if editorTab=="cover"{manualCoverPanel}
                 else if editorTab=="type"{lyricTypographyControls(standalone:false)}
                 else{
