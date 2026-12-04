@@ -6257,7 +6257,7 @@ struct PlayerView: View {
         guard let item=state.current,item.kind == .music else{return}
         openSongEditor(item);editorTab="import"
     }
-    private func copyLyricAIPrompt(_ item:MediaEntry){
+    private func lyricAIPrompt(_ item:MediaEntry)->String{
         let title=editingSong?.id==item.id && showEditMetadata ? manualTitle:state.songDisplay(item)
         let artist=editingSong?.id==item.id && showEditMetadata ? manualArtist:state.songArtist(item)
         let duration=state.current?.id==item.id ? time(state.duration):"—"
@@ -6845,8 +6845,68 @@ struct PlayerView: View {
             I explicitly request that you use Google Search now to find \(title) by \(artist), duration \(duration), cross-checking filename \(filename). Start searching and processing in this response without asking again for permission to use Google Search.
             """
         }
-        NSPasteboard.general.clearContents();NSPasteboard.general.setString(prompt,forType:.string)
-        copiedLyricPrompt=true
+        return prompt
+    }
+    private func copyLyricAIPrompt(_ item:MediaEntry){
+        let clipboard=NSPasteboard.general
+        clipboard.clearContents()
+        copiedLyricPrompt=clipboard.setString(lyricAIPrompt(item),forType:.string)
+    }
+    private func copyLyricsPackage(_ item:MediaEntry){
+        guard item.kind == .music,item.url.isFileURL,FileManager.default.isReadableFile(atPath:item.url.path) else{
+            importedLyricMessage=I18n.text("Local music file is unavailable.");return
+        }
+        let fm=FileManager.default
+        let prompt=lyricAIPrompt(item)
+        do{
+            let root=fm.temporaryDirectory.appendingPathComponent("OpenMediaPlayer-LyricsClipboard",isDirectory:true)
+            try fm.createDirectory(at:root,withIntermediateDirectories:true)
+            let expiry=Date().addingTimeInterval(-7*24*3600)
+            for old in (try? fm.contentsOfDirectory(at:root,includingPropertiesForKeys:[.creationDateKey])) ?? []{
+                if let created=try? old.resourceValues(forKeys:[.creationDateKey]).creationDate,created<expiry{try? fm.removeItem(at:old)}
+            }
+            let folder=root.appendingPathComponent(UUID().uuidString,isDirectory:true)
+            try fm.createDirectory(at:folder,withIntermediateDirectories:true)
+            let promptFile=folder.appendingPathComponent("AI-prompt.txt")
+            try prompt.write(to:promptFile,atomically:true,encoding:.utf8)
+            var files=[item.url]
+            let sidecars=EnrichmentTools.sidecars(item.url,extensions:["txt","srt","lrc"]).filter{
+                fm.isReadableFile(atPath:$0.path) && (try? $0.resourceValues(forKeys:[.isRegularFileKey]).isRegularFile)==true
+            }
+            files.append(contentsOf:sidecars)
+            let stem=item.url.deletingPathExtension().lastPathComponent
+            var plain="",synced=""
+            if editingSong?.id==item.id && !importedLyricText.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,
+               let imported=importedLyricResult(importedLyricText){
+                plain=OMPLyricExport.plain(EnrichmentTools.lrc(imported.synced),imported.plain)
+                synced=imported.synced
+            }else if state.current?.id==item.id{
+                plain=OMPLyricExport.plain(state.lyrics,state.plainLyrics)
+                synced=OMPLyricExport.lrc(state.lyrics,offset:state.lyricOffset)
+            }
+            if !plain.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty{
+                let url=folder.appendingPathComponent(stem+".current-lyrics.txt")
+                try plain.write(to:url,atomically:true,encoding:.utf8);files.append(url)
+            }
+            if !synced.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty{
+                let url=folder.appendingPathComponent(stem+".current-lyrics.lrc")
+                try synced.write(to:url,atomically:true,encoding:.utf8);files.append(url)
+            }
+            let lyricCount=files.count-1
+            files.append(promptFile)
+            // Publish both text and file representations in one pasteboard transaction.
+            let items:[NSPasteboardItem]=files.enumerated().map{index,url in
+                let row=NSPasteboardItem()
+                row.setString(url.absoluteString,forType:.fileURL)
+                if index==0{row.setString(prompt,forType:.string)}
+                return row
+            }
+            let clipboard=NSPasteboard.general
+            clipboard.clearContents()
+            let copied=clipboard.writeObjects(items)
+            copiedLyricPrompt=copied
+            importedLyricMessage=I18n.text(copied ? (lyricCount>0 ? "Prompt, music and lyrics copied.":"Prompt and music copied; no lyrics available."):"Could not copy lyrics package.")
+        }catch{importedLyricMessage=error.localizedDescription}
     }
     private func copySubtitleAIPrompt(){
         guard let item=state.current,item.kind == .video || item.kind == .streams else{return}
@@ -6947,6 +7007,10 @@ struct PlayerView: View {
                 Button{if let item=editingSong{copyMusicFile(item)}}label:{Label(I18n.text("Copy music file"),systemImage:"doc.on.doc")}.disabled(editingSong?.url.isFileURL != true)
                 Spacer()
             }
+            Button{
+                if let item=editingSong{copyLyricsPackage(item)}
+            }label:{Label(I18n.text("Copy prompt + music + lyrics"),systemImage:"doc.on.doc.fill")}
+                .buttonStyle(.borderedProminent).disabled(editingSong?.url.isFileURL != true)
             TextEditor(text:$importedLyricText).font(.system(.body,design:.monospaced)).frame(minHeight:60,maxHeight:.infinity)
                 .overlay(RoundedRectangle(cornerRadius:6).strokeBorder(Color.secondary.opacity(0.25)))
             if !importedLyricMessage.isEmpty{Text(importedLyricMessage).font(.caption).foregroundStyle(.secondary)}
