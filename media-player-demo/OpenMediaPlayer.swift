@@ -2599,6 +2599,7 @@ private struct OMPAlbumArtwork:View{
     let accent:Color
     let panel:Color
     var record=false
+    var spectrum:AnyView?=nil
     private var sleeve:some View{
         ZStack{
             RoundedRectangle(cornerRadius:size*0.09).fill(LinearGradient(colors:[accent.opacity(0.85),panel,accent.opacity(0.42)],startPoint:.topLeading,endPoint:.bottomTrailing))
@@ -2619,9 +2620,11 @@ private struct OMPAlbumArtwork:View{
                     ForEach(0..<9){i in Circle().strokeBorder(Color.white.opacity(0.045),lineWidth:1).padding(CGFloat(i+2)*size*0.035)}
                     Circle().fill(panel).frame(width:size*0.24,height:size*0.24)
                     Circle().fill(Color(white:0.12)).frame(width:size*0.025,height:size*0.025)
-                }.frame(width:size*0.91,height:size*0.91).offset(x:size*0.20)
+                }.frame(width:size*0.91,height:size*0.91)
+                    .overlay{if let spectrum{spectrum.frame(width:size*1.13,height:size*1.13)}}
+                    .offset(x:size*0.20)
                 sleeve.shadow(color:.black.opacity(0.23),radius:10,x:0,y:5)
-            }.frame(width:size*1.12,height:size,alignment:.leading).accessibilityHidden(true)
+            }.frame(width:size*(spectrum == nil ? 1.12:1.24),height:size,alignment:.leading).accessibilityHidden(true)
         }else{sleeve}
     }
 }
@@ -3425,11 +3428,13 @@ private struct OMPSpectrumView:View{
     @ObservedObject var state:PlayerState
     let style:Int
     let reduceMotion:Bool
-    @OMPState private var levels=Array(repeating:0.0,count:32)
+    var recordRim=false
+    @OMPState private var frames=OMPSpectrumFrames()
     @OMPState private var reader=OMPSpectrumReader()
     static let names=["Classic bars","Rounded bars","Mirror bars","Dot matrix","Segmented bars","Smooth wave","Twin waves","Frequency line","Filled wave","Radial spokes","Radial dots","Pulse ring","Orbit rings","Starburst","Skyline","Peak dots","Diagonal bars","Semicircle","Layered wave","Ribbon"]
     static let vietnamese=["Cột cổ điển","Cột bo tròn","Cột đối xứng","Ma trận chấm","Cột phân đoạn","Sóng mềm","Sóng đôi","Đường tần số","Sóng tô nền","Tia tròn","Chấm tròn","Vòng nhịp","Vòng đồng tâm","Tia sao","Đường chân trời","Chấm đỉnh","Cột nghiêng","Bán nguyệt","Sóng nhiều lớp","Dải lụa"]
-    private func draw(_ ctx:GraphicsContext,_ size:CGSize){
+    static func isRadial(_ style:Int)->Bool{[9,10,11,12,13,17].contains(style)}
+    static func draw(_ ctx:GraphicsContext,_ size:CGSize,levels:[Double],style:Int,recordRim:Bool=false){
             let w=size.width,h=size.height,n=levels.count
             guard w>0,h>0,n>1 else{return}
             let dx=w/CGFloat(n),mid=h/2,cx=w/2,ink=Color.white.opacity(0.78)
@@ -3455,7 +3460,7 @@ private struct OMPSpectrumView:View{
                     return CGPoint(x:x,y:y)
                 }
             }
-            let radialRadius=max(1,min(h,w)*0.22)
+            let radialRadius=max(1,min(h,w)*(recordRim ? 0.91/1.13/2:0.22))
             func radial(_ angle:Double,_ radius:CGFloat)->CGPoint{CGPoint(x:cx+CGFloat(cos(angle))*radius,y:mid+CGFloat(sin(angle))*radius)}
             switch style{
             case 5,6,7,8,18,19:
@@ -3476,20 +3481,43 @@ private struct OMPSpectrumView:View{
                     for k in 1...4{line(wave(h*CGFloat(k)*0.17,false,h*0.90),Double(k)*0.22)}
                 }else{line(p,1,1.1);for point in p{dot(point.x,point.y,1.6)}}
             case 9,10,11,12,13,17:
-                let maxR=max(radialRadius,min(h,w)*0.46)
+                let maxR=max(radialRadius,min(h,w)*0.485)
+                let radialCount=64
                 var ring:[CGPoint]=[]
-                for (i,v) in levels.enumerated(){
+                for i in 0..<radialCount{
+                    let fraction=Double(i)/Double(radialCount)
+                    let index=fraction*Double(n-1)
+                    let left=Int(index),right=min(n-1,left+1)
+                    let mix=index-Double(left)
+                    let v=levels[left]+(levels[right]-levels[left])*mix
                     let angle:Double
-                    if style==17{angle=Double.pi+Double.pi*Double(i)/Double(n-1)}else{angle=2*Double.pi*Double(i)/Double(n)-Double.pi/2}
-                    let a=radial(angle,style==13 ? 1:radialRadius)
+                    if style==17{
+                        let start=recordRim ? -Double.pi/2:Double.pi
+                        angle=start+Double.pi*Double(i)/Double(radialCount-1)
+                    }else{angle=2*Double.pi*fraction-Double.pi/2}
+                    let base=(style==13 && !recordRim) ? 1:radialRadius
+                    let a=radial(angle,base)
                     let b=radial(angle,radialRadius+(maxR-radialRadius)*CGFloat(v))
                     ring.append(b)
-                    if style==10{dot(b.x,b.y,2)}
-                    if style==9 || style==13 || style==17{line([a,b],1,style==13 ? 1:2)}
+                    if style==10{dot(b.x,b.y,max(1,min(2.3,min(h,w)*0.006)))}
+                    if style==9 || style==13 || style==17{line([a,b],1,style==13 ? 1:1.8)}
                 }
-                if style==11 || style==12{
-                    if let first=ring.first{line(ring+[first],1,2)}
-                    if style==12{for k in 1...2{let r=radialRadius*CGFloat(k)/3;ctx.stroke(Path(ellipseIn:CGRect(x:cx-r,y:mid-r,width:2*r,height:2*r)),with:.color(ink.opacity(0.38)),lineWidth:1)}}
+                if style==11 || style==12,ring.count>2{
+                    var smooth=Path()
+                    let last=ring[ring.count-1],first=ring[0]
+                    smooth.move(to:CGPoint(x:(last.x+first.x)/2,y:(last.y+first.y)/2))
+                    for i in ring.indices{
+                        let a=ring[i],b=ring[(i+1)%ring.count]
+                        smooth.addQuadCurve(to:CGPoint(x:(a.x+b.x)/2,y:(a.y+b.y)/2),control:a)
+                    }
+                    smooth.closeSubpath()
+                    ctx.stroke(smooth,with:.color(ink),style:StrokeStyle(lineWidth:1.8,lineCap:.round,lineJoin:.round))
+                    if style==12{
+                        for k in 1...2{
+                            let r=recordRim ? radialRadius+CGFloat(k)*2:radialRadius*CGFloat(k)/3
+                            ctx.stroke(Path(ellipseIn:CGRect(x:cx-r,y:mid-r,width:2*r,height:2*r)),with:.color(ink.opacity(0.30)),lineWidth:1)
+                        }
+                    }
                 }
             default:
                 for (i,v) in levels.enumerated(){
@@ -3497,8 +3525,8 @@ private struct OMPSpectrumView:View{
                     switch style{
                     case 1:rect(x,h-bh,bw,bh,true)
                     case 2:rect(x,mid-bh/2,bw,bh,true)
-                    case 3:for k in 0..<Int(v*9)+1{dot(x+bw/2,h-4-CGFloat(k)*h/10,min(2,bw/2))}
-                    case 4:for k in 0..<Int(v*8)+1{rect(x,h-CGFloat(k+1)*h/9,bw,h/11)}
+                    case 3:for k in 0..<10{let alpha=min(1,max(0,v*10-Double(k)));dot(x+bw/2,h-4-CGFloat(k)*h/10,min(2,bw/2),alpha)}
+                    case 4:for k in 0..<9{let alpha=min(1,max(0,v*9-Double(k)));rect(x,h-CGFloat(k+1)*h/9,bw,h/11,false,alpha)}
                     case 14:rect(x,h-bh,dx*0.86,bh,false,0.54);rect(x,h-bh,dx*0.86,1)
                     case 15:rect(x,h-bh,bw,bh,false,0.35);dot(x+bw/2,h-bh-2,2)
                     case 16:line([CGPoint(x:x,y:h),CGPoint(x:x+dx*0.6,y:h-bh)],1,max(1,bw*0.5))
@@ -3508,25 +3536,68 @@ private struct OMPSpectrumView:View{
             }
     }
     var body:some View{
-        Canvas{ctx,size in draw(ctx,size)
+        TimelineView(.animation(minimumInterval:1.0/60.0,paused:reduceMotion)){
+            timeline in
+            Canvas{ctx,size in
+                let values=reduceMotion ? frames.target:frames.values(at:timeline.date.timeIntervalSinceReferenceDate)
+                Self.draw(ctx,size,levels:values,style:style,recordRim:recordRim)
+            }
         }.accessibilityHidden(true).allowsHitTesting(false)
         .task(id:state.current?.id){
-            levels=Array(repeating:0,count:32)
+            frames=OMPSpectrumFrames()
+            var lastElapsed = -1.0
+            var anchor=Date().timeIntervalSinceReferenceDate
+            var wasPlaying=false
             while !Task.isCancelled{
+                let now=Date().timeIntervalSinceReferenceDate
+                let playing=state.playing
+                if state.elapsed != lastElapsed || playing != wasPlaying{
+                    lastElapsed=state.elapsed;anchor=now;wasPlaying=playing
+                }
                 let target:[Double]
-                if state.playing,let url=state.current?.url,state.current?.kind == .music{
-                    target=await reader.bands(url:url,time:state.elapsed)
+                if playing,let url=state.current?.url,state.current?.kind == .music{
+                    let position=max(0,lastElapsed+min(0.20,max(0,now-anchor))*Double(state.speed))
+                    target=await reader.bands(url:url,time:position)
                 }else{target=Array(repeating:0,count:32)}
                 guard !Task.isCancelled else{return}
-                var next:[Double]=[]
-                for (old,new) in zip(levels,target){
-                    let blend:Double=new>old ? 0.75:0.38
-                    next.append(old+(new-old)*blend)
-                }
-                if reduceMotion{levels=next}else{withAnimation(.linear(duration:0.075)){levels=next}}
-                try? await Task.sleep(nanoseconds:75_000_000)
+                frames=frames.retarget(target,at:Date().timeIntervalSinceReferenceDate)
+                try? await Task.sleep(nanoseconds:30_000_000)
             }
         }
+    }
+}
+
+// Interpolate every display frame independently from asynchronous PCM reads.
+// Canvas itself is not animatable; withAnimation around an array cannot
+// interpolate its paths. Keep continuity even when a decode arrives late.
+private struct OMPSpectrumFrames{
+    var from=Array(repeating:0.0,count:32)
+    var target=Array(repeating:0.0,count:32)
+    var start=0.0
+    func values(at time:Double)->[Double]{
+        let t=min(1,max(0,(time-start)/0.085))
+        let eased=t*t*(3-2*t)
+        return zip(from,target).map{pair in pair.0+(pair.1-pair.0)*eased}
+    }
+    func retarget(_ samples:[Double],at time:Double)->Self{
+        let current=values(at:time)
+        let next=zip(current,samples).map{pair -> Double in
+            let weight:Double=pair.1>pair.0 ? 0.86:0.58
+            return pair.0+(pair.1-pair.0)*weight
+        }
+        return Self(from:current,target:next,start:time)
+    }
+}
+private struct OMPSpectrumPreview:View{
+    let style:Int
+    static let levels:[Double]=(0..<32).map{i in
+        let x=Double(i)
+        let envelope=0.28+0.72*pow(sin(Double.pi*x/31),1.5)
+        return envelope*(0.42+0.58*abs(sin(x*0.73)))
+    }
+    var body:some View{
+        Canvas{ctx,size in OMPSpectrumView.draw(ctx,size,levels:Self.levels,style:style)}
+            .accessibilityHidden(true).allowsHitTesting(false)
     }
 }
 
@@ -3684,6 +3755,8 @@ struct PlayerView: View {
     @AppStorage("media.playerShortcuts.v1") private var shortcutData=Data()
     @AppStorage("media.spectrum.enabled") private var spectrumEnabled=true
     @AppStorage("media.spectrum.style") private var spectrumStyle=0
+    @OMPState private var showSpectrumPicker=false
+    private var radialSpectrum:Bool{spectrumEnabled && OMPSpectrumView.isRadial(spectrumStyle)}
     private var musicBackdropActive:Bool{state.current?.kind == .music && !browsing}
     @OMPState private var expandedPlayer = false
     @AppStorage("media.videoSizing") private var videoSizing="fit"
@@ -4953,7 +5026,7 @@ struct PlayerView: View {
                         musicControlsIdle.mouse=point
                         if musicFullscreenWindow?.frame.contains(point) == true && NSApp.isActive{wakeMusicControls()}
                     }
-                    if musicControlsHover || musicArtworkHover || musicLyricsHover || showSleepTimer || showCastPicker || showTransportOptions || showLyricTypography || showEditMetadata || showingTrackList{wakeMusicControls()}
+                    if musicControlsHover || musicArtworkHover || musicLyricsHover || showSleepTimer || showCastPicker || showTransportOptions || showLyricTypography || showEditMetadata || showingTrackList || showSpectrumPicker{wakeMusicControls()}
                     else if musicControlsVisible && ProcessInfo.processInfo.systemUptime-musicControlsIdle.last>=2.5{
                         musicControlsVisible=false
                         hideMusicCursorIfNeeded()
@@ -5295,6 +5368,7 @@ struct PlayerView: View {
         }else if state.current != nil { state.toggle() }
     }
     private func routeKey(_ event:NSEvent)->Bool {
+        if showSpectrumPicker{if event.keyCode==53{showSpectrumPicker=false;return true};return false}
         if showCastPicker{
             if event.keyCode==53{showCastPicker=false;return true}
             return false
@@ -5511,7 +5585,7 @@ struct PlayerView: View {
             .animation(reduceMotion ? nil:.easeInOut(duration:0.24),value:state.cover.map{ObjectIdentifier($0)})
     }
     private func musicArtwork(_ size:CGFloat)->some View {
-        OMPAlbumArtwork(size:size,cover:state.cover,accent:accent,panel:panel,record:true)
+        OMPAlbumArtwork(size:size,cover:state.cover,accent:accent,panel:panel,record:true,spectrum:radialSpectrum && !showingTrackList ? AnyView(OMPSpectrumView(state:state,style:spectrumStyle,reduceMotion:reduceMotion,recordRim:true)):nil)
             .animation(swipeSession.active || swipeHasOutgoing || swipeSession.pendingMusic != nil || reduceMotion ? nil:.easeInOut(duration:0.16),value:state.cover.map{ObjectIdentifier($0)})
     }
     private var lyricsCard:some View {
@@ -5552,15 +5626,35 @@ struct PlayerView: View {
             icon("pencil","Edit song information",action:openSongEditor)
             icon(spectrumEnabled ? "waveform":"waveform.path",uiLanguage == "vi" ? "Bật/tắt Spectrum":"Toggle spectrum"){spectrumEnabled.toggle()}
                 .opacity(spectrumEnabled ? 1:0.52)
-            Menu{
-                ForEach(0..<OMPSpectrumView.names.count,id:\.self){i in
-                    Button{ spectrumStyle=i;spectrumEnabled=true }label:{
-                        if spectrumStyle==i{Label(uiLanguage == "vi" ? OMPSpectrumView.vietnamese[i]:OMPSpectrumView.names[i],systemImage:"checkmark")}
-                        else{Text(uiLanguage == "vi" ? OMPSpectrumView.vietnamese[i]:OMPSpectrumView.names[i])}
-                    }
-                }
-            }label:{Image(systemName:"chevron.down").font(.system(size:10,weight:.semibold))}.menuStyle(.borderlessButton).fixedSize().help(uiLanguage == "vi" ? "Kiểu Spectrum":"Spectrum style")
+            Button{showSpectrumPicker.toggle();wakeMusicControls()}label:{
+                Image(systemName:"chevron.down").font(.system(size:12,weight:.semibold)).frame(width:22,height:40).contentShape(Rectangle())
+            }.buttonStyle(OMPPressFadeStyle()).help(uiLanguage == "vi" ? "Kiểu Spectrum":"Spectrum style")
+                .popover(isPresented:$showSpectrumPicker,arrowEdge:.bottom){spectrumPicker}
+
         }
+    }
+    private var spectrumPicker:some View{
+        VStack(alignment:.leading,spacing:12){
+            Text(uiLanguage=="vi" ? "Kiểu Spectrum":"Spectrum style").font(.headline)
+            ScrollView{
+                LazyVGrid(columns:[GridItem(.flexible(),spacing:9),GridItem(.flexible(),spacing:9)],spacing:9){
+                    ForEach(0..<OMPSpectrumView.names.count,id:\.self){i in
+                        Button{
+                            spectrumStyle=i;spectrumEnabled=true;showSpectrumPicker=false
+                        }label:{
+                            VStack(spacing:6){
+                                OMPSpectrumPreview(style:i).frame(height:64).padding(.horizontal,8)
+                                Text("\(i+1). "+(uiLanguage=="vi" ? OMPSpectrumView.vietnamese[i]:OMPSpectrumView.names[i])).font(.caption).lineLimit(1)
+                            }.padding(8).frame(maxWidth:.infinity)
+                                .background(spectrumStyle==i ? accent.opacity(0.22):Color.primary.opacity(0.055),in:RoundedRectangle(cornerRadius:9))
+                                .overlay(RoundedRectangle(cornerRadius:9).strokeBorder(spectrumStyle==i ? accent:Color.clear,lineWidth:1.5))
+                                .overlay(alignment:.topTrailing){if spectrumStyle==i{Image(systemName:"checkmark.circle.fill").font(.caption).foregroundStyle(accent).padding(6)}}
+                                .contentShape(Rectangle())
+                        }.buttonStyle(OMPPressFadeStyle())
+                    }
+                }.padding(2)
+            }.ompThinScrollIndicator()
+        }.padding(12).frame(width:380,height:440)
     }
     private func playingPanel(video:Bool)->some View {
         GeometryReader{geo in
@@ -5600,11 +5694,11 @@ struct PlayerView: View {
                     }
                 }.frame(maxWidth:.infinity,maxHeight:.infinity).clipped()
                     .animation(reduceMotion ? nil:.timingCurve(0.32,0.05,0.25,1,duration:0.36),value:showingTrackList)
-                if !showCard && !video && spectrumEnabled{OMPSpectrumView(state:state,style:spectrumStyle,reduceMotion:reduceMotion).frame(width:max(100,geo.size.width*0.32),height:compact ? 50:100)}
+                if !showCard && !video && spectrumEnabled && !radialSpectrum{OMPSpectrumView(state:state,style:spectrumStyle,reduceMotion:reduceMotion).frame(width:max(100,geo.size.width*0.32),height:compact ? 50:100)}
                 if showCard {
                     VStack(spacing:8){
                         lyricsCard
-                        if spectrumEnabled{OMPSpectrumView(state:state,style:spectrumStyle,reduceMotion:reduceMotion).frame(height:compact ? 38:(musicFullscreen ? 100:64)).padding(.horizontal,16).padding(.bottom,musicFullscreen ? 70:4)}
+                        if spectrumEnabled && !radialSpectrum{OMPSpectrumView(state:state,style:spectrumStyle,reduceMotion:reduceMotion).frame(height:compact ? 38:(musicFullscreen ? 100:64)).padding(.horizontal,16).padding(.bottom,musicFullscreen ? 120:4)}
                     }.frame(width:max(220,geo.size.width*(expandedLyrics ? 0.60:0.46)))
                 }
             }.padding(compact ? 8:18)
