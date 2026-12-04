@@ -34,6 +34,7 @@ static class Program {
    if(playlist.Count!=2||playlist[0].Group!="News"||!playlist[1].Uri.IsFile)throw new Exception("M3U");
    if(!Library.Hls("#EXTM3U\n#EXT-X-TARGETDURATION:6"))throw new Exception("HLS");
    var lyrics=Library.Lrc("[offset:500]\n[00:01.50][00:03.00]Test");if(lyrics.Count!=2||lyrics[0].Seconds!=2)throw new Exception("Lyrics");
+   var imported=MainWindow.ParseImportedLyrics("1\n00:00:02,500 --> 00:00:04,000\nTest","Test","Artist",10);if(imported==null||!imported.HasTiming||Library.Lrc(imported.Synced)[0].Seconds!=2.5)throw new Exception("Manual SRT to LRC");
    if(Library.TitleYear(new Uri(Path.Combine(root,"Example.Movie.2022.1080p.mkv"))).Title!="Example Movie")throw new Exception("Title");
    if(!Library.Matches("Điện ảnh Việt Nam","dien anh viet")||!Library.Resumable(15,60)||Library.Resumable(58,60))throw new Exception("Search/resume");
    if(LyricsLookup.Key("Chưa Bao Giờ")!="chua bao gio"||LyricsLookup.Artist("Trung Quan Idol")!="trung quan"||LyricsLookup.Clean("01 - Chưa Bao Giờ (Official Audio).mp3")!="Chưa Bao Giờ"||LyricsLookup.Similarity("chua bao gio","chua bao go")<.85)throw new Exception("Fuzzy Vietnamese lyrics");
@@ -239,6 +240,7 @@ sealed class MainWindow:Window {
        var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(frame));using var output=File.Create(Path.Combine(Path.GetDirectoryName(layoutPath)!,filename));png.Save(output);
       }
       CaptureHome("home-win.png");
+      if(library.FirstOrDefault(x=>x.Kind=="Music") is Entry sampleSong)EditSong(sampleSong);
       var originalTheme=prefs.Theme;try{prefs.Theme="Midnight Blue";ApplyTheme();Render();root.UpdateLayout();CaptureHome("home-win-midnight.png");}finally{prefs.Theme=originalTheme;ApplyTheme();Render();}
       Width=MinWidth;Height=MinHeight;await Task.Delay(250);root.UpdateLayout();
       var rects=new Dictionary<string,double[]>();
@@ -266,7 +268,7 @@ sealed class MainWindow:Window {
    return;
   }
   switch(key){
-   case System.Windows.Input.Key.Escape: if(videoFocus)ToggleVideoFullscreen();else if(photoFocus){StopSlideshow();ExitPhotoFullscreen();}else if(fullscreen)FullScreen();else return;break;
+   case System.Windows.Input.Key.Escape: if(videoFocus)ToggleVideoFullscreen();else if(photoFocus){StopSlideshow();ExitPhotoFullscreen();}else if(fullscreen)FullScreen();else if(!browserOpen&&current!=null){var item=current;ChangeSection(item.Kind);var row=entries.Items.OfType<ListBoxItem>().FirstOrDefault(x=>x.Tag is Entry entry&&entry.Location==item.Location);if(row!=null){entries.SelectedItem=row;entries.ScrollIntoView(row);}}else return;break;
    case System.Windows.Input.Key.F: if(!e.IsRepeat)FullScreen();break;
    case System.Windows.Input.Key.Space: if(!e.IsRepeat){if(currentMode=="photo"){if(slideshowTimer.IsEnabled)StopSlideshow();else StartSlideshow();}else Toggle();}break;
    case System.Windows.Input.Key.D0:if(currentMode!="photo"&&currentMode!="video")return;ResetPhotoView();ResetVideoView();break;
@@ -358,7 +360,7 @@ sealed class MainWindow:Window {
   ListBoxItem? active=null;
   foreach(var item in list){
    var row=new ListBoxItem{Tag=item,Padding=new Thickness(5),HorizontalContentAlignment=HorizontalAlignment.Stretch,ContextMenu=SongMenu(item),ToolTip=item.Name};
-   var card=new Border{CornerRadius=new CornerRadius(8),Background=current?.Location==item.Location?buttonFill:panel,Padding=new Thickness(6)};row.Content=card;
+   var card=new Border{CornerRadius=new CornerRadius(8),Background=current?.Location==item.Location?buttonFill:Brushes.Transparent,Padding=new Thickness(6)};row.Content=card;
    var content=new DockPanel();card.Child=content;
    var thumb=new WImage{Width=56,Height=40,Stretch=Stretch.UniformToFill,Margin=new Thickness(0,0,8,0)};DockPanel.SetDock(thumb,Dock.Left);content.Children.Add(thumb);
    row.Loaded+=async (_,_)=>{try{var art=await MediaThumbnail.Get(item);thumb.Source=art.image;}catch{}};
@@ -390,12 +392,12 @@ sealed class MainWindow:Window {
   return menu;
  }
  void BuildLyrics(){
-  lyricCard.Margin=new Thickness(12,0,0,0);lyricCard.CornerRadius=new CornerRadius(16);lyricCard.Background=panel;lyricCard.BorderBrush=outline;lyricCard.BorderThickness=new Thickness(.5);lyricCard.Padding=new Thickness(12);
+  lyricCard.Margin=new Thickness(12,0,0,0);lyricCard.CornerRadius=new CornerRadius(16);lyricCard.Background=Brushes.Transparent;lyricCard.BorderBrush=Brushes.Transparent;lyricCard.BorderThickness=new Thickness(0);lyricCard.Padding=new Thickness(12);
   var dock=new DockPanel();lyricCard.Child=dock;
   var head=new DockPanel();DockPanel.SetDock(head,Dock.Top);dock.Children.Add(head);var expand=B("≡",()=>{lyricsExpanded=!lyricsExpanded;UpdateLyricsVisibility();});expand.ToolTip=I18n.T("Expand lyrics");DockPanel.SetDock(expand,Dock.Right);head.Children.Add(expand);head.Children.Add(new Border());
   var lyricMenu=new ContextMenu();void AddLyricMenu(string name,Action action){var entry=new MenuItem{Header=I18n.T(name)};entry.Click+=(_,_)=>action();lyricMenu.Items.Add(entry);}AddLyricMenu("Find lyrics",()=>{if(current!=null)EditSong(current,true);});AddLyricMenu("Lyrics typography",ShowLyricTypography);AddLyricMenu("Lyrics −0.5s",()=>lyricOffset-=.5);AddLyricMenu("Lyrics +0.5s",()=>lyricOffset+=.5);lyricCard.ContextMenu=lyricMenu;
   var more=B("⋯",()=>{lyricMenu.PlacementTarget=lyricCard;lyricMenu.IsOpen=true;});DockPanel.SetDock(more,Dock.Right);head.Children.Insert(1,more);
-  var stack=new Grid();dock.Children.Add(stack);lyricEmpty.Text=I18n.T("No lyrics available");lyricEmpty.Foreground=ink;lyricEmpty.VerticalAlignment=VerticalAlignment.Center;lyricEmpty.HorizontalAlignment=HorizontalAlignment.Center;lyricEmpty.TextWrapping=TextWrapping.Wrap;var emptyLyricsPanel=new StackPanel{VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Center};emptyLyricsPanel.Children.Add(lyricEmpty);var findLyricsButton=B("Find lyrics",()=>{if(current!=null)EditSong(current,true);});emptyLyricsPanel.Children.Add(findLyricsButton);stack.Children.Add(emptyLyricsPanel);
+  var stack=new Grid();dock.Children.Add(stack);lyricEmpty.Text=I18n.T("No lyrics available");lyricEmpty.Foreground=ink;lyricEmpty.VerticalAlignment=VerticalAlignment.Center;lyricEmpty.HorizontalAlignment=HorizontalAlignment.Center;lyricEmpty.TextWrapping=TextWrapping.Wrap;var emptyLyricsPanel=new StackPanel{VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Center};emptyLyricsPanel.Children.Add(lyricEmpty);var findLyricsButton=B("Find lyrics",()=>{if(current!=null)EditSong(current,true);});emptyLyricsPanel.Children.Add(findLyricsButton);emptyLyricsPanel.Children.Add(B("Import lyrics",()=>{if(current!=null)ImportSongLyrics(current,SongTitle(current),SongArtist(current));}));emptyLyricsPanel.Children.Add(B("Copy AI lyrics prompt",()=>{if(current!=null)CopyLyricsPrompt(current,SongTitle(current),SongArtist(current));}));stack.Children.Add(emptyLyricsPanel);
   lyricList.Background=Brushes.Transparent;lyricList.Foreground=ink;lyricList.BorderThickness=new Thickness(0);lyricList.HorizontalContentAlignment=HorizontalAlignment.Stretch;ThinScroll(lyricList);ScrollViewer.SetCanContentScroll(lyricList,false);VirtualizingPanel.SetIsVirtualizing(lyricList,false);ScrollViewer.SetHorizontalScrollBarVisibility(lyricList,ScrollBarVisibility.Disabled);
   lyricList.PreviewMouseWheel+=(_,_)=>CancelLyricScroll();
   lyricList.PreviewMouseLeftButtonUp+=(_,e)=>{if(e.OriginalSource is DependencyObject source&&ItemsControl.ContainerFromElement(lyricList,source) is ListBoxItem{Tag:int i})SeekLyric(i);};stack.Children.Add(lyricList);UpdateLyricsEmpty();
@@ -629,7 +631,7 @@ sealed class MainWindow:Window {
  void UpdateSelection(){var picked=filteredMedia.Where(e=>chosenIds.Contains(e.Location)).ToArray();selectionCount.Text=I18n.T("{0} selected",picked.Length.ToString())+" ("+SizeLabel(picked.Sum(e=>Facts(e).size))+")";clearSelected.IsEnabled=picked.Length>0;}
  async Task OpenChosen(Entry? single=null){var list=single!=null?new List<Entry>{single}:filteredMedia.Where(e=>chosenIds.Contains(e.Location)).ToList();if(list.Count==0)return;var first=list[0];var context=list.Count>1?list:filteredMedia.ToList();chosenIds.Clear();if(first.Kind=="Playlists"&&first.Uri.IsFile){await AddFiles(new[]{first.Uri.LocalPath});return;}SetPlaybackList(context,first);Enqueue(list);Play(first);}
  readonly Dictionary<string,(TextBlock title,WImage artwork)> visibleSongCards=new();
- void UpdateVisibleSong(Entry e,BitmapSource? art=null){if(visibleSongCards.TryGetValue(e.Location,out var cell)){cell.title.Text=SongTitle(e);if(art!=null)cell.artwork.Source=art;}}
+ void UpdateVisibleSong(Entry e,BitmapSource? art=null){if(art!=null){MediaThumbnail.Remember(e.Location,art);if(showingTrackList)RenderTrackList();}if(visibleSongCards.TryGetValue(e.Location,out var cell)){cell.title.Text=SongTitle(e);if(art!=null)cell.artwork.Source=art;}}
  void Render(){
   streamToolsUpdate?.Invoke();visibleSongCards.Clear();
   if(showingTrackList)RenderTrackList();
@@ -719,7 +721,7 @@ sealed class MainWindow:Window {
  async Task Select(Entry e){if(e.Kind=="Playlists"&&e.Uri.IsFile){await AddFiles(new[]{e.Uri.LocalPath});return;}SetPlaybackList(entries.Items.OfType<ListBoxItem>().Select(x=>x.Tag).OfType<Entry>(),e);Enqueue(new[]{e});Play(e);}
  async void OpenUrl(){var box=new TextBox{MinWidth=420};if(!Dialog("Open URL / M3U",box))return;if(!Uri.TryCreate(box.Text.Trim(),UriKind.Absolute,out var u)||!Library.Network(u)){status.Text=I18n.T("Invalid stream URL");return;}await ImportStream(u,true);}
  void Play(Entry e){CancelTrackTransition();PlayNow(e);}
- void PlayNow(Entry e){if(e.Kind=="Playlists"&&e.Uri.IsFile){_=ImportStream(e.Uri,true);return;}if(e.Kind=="IPTV / Streams"&&!SourceAccepted(e)){if(prefs.StreamSources.Any(s=>s.Entries.Any(x=>x.Location==e.Location))){status.Text=I18n.T("Enable / disable source");return;}_=ImportStream(e.Uri,true);return;}if(castName.Length>0&&((e.Kind=="Photos")!=(castPhotoPlayer!=null)))DisconnectCast(false);CancelSwipe();Interlocked.Increment(ref playbackGeneration);endHandled=false;observedPlayback=false;userPausedPlayback=false;audioClockPosition=0;audioClockChanged=DateTime.UtcNow;audioSeekUntil=DateTime.MinValue;lastPlayingPosition=0;lastPlayingLength=0;autoSubtitleAttempted=false;localSubtitleLoaded=false;originalSubtitle=null;onlineSubtitleResults.Clear();CancelSeekFade();section="Now playing";sourceScope="";expandedPlayer=true;mediaFilter="All media";folderFilter="";chosenIds.Clear();SaveProgress();pendingResume=prefs.RestoreLastPosition&&e.Kind=="Videos"&&e.Uri.IsFile&&prefs.Resume.TryGetValue(e.Location,out var position)?position:null;enrichment?.Cancel();subtitles?.Cancel();player.Stop();media?.Dispose();media=null;current=e;ResetPhotoView();ResetVideoView();if(Environment.GetEnvironmentVariable("CI")!="true"&&e.Uri.IsFile){prefs.LastSession=e;prefs.LastSessionPosition=pendingResume??0;}history.RemoveAll(x=>x.Location==e.Location);history.Insert(0,e);if(Environment.GetEnvironmentVariable("CI")!="true"&&e.Uri.IsFile){prefs.History.RemoveAll(x=>x.Location==e.Location);prefs.History.Insert(0,e);prefs.History=prefs.History.Take(200).ToList();prefs.Save();}pendingSeek=null;SetLyrics(new());lastLyric=-1;lyricOffset=0;cover.Source=MediaThumbnail.Cached(e)??(e.Kind=="Music"?SongArtwork.Load(e.Location):null);image.Source=null;var edited=SavedSong(e);headline.Text=edited!=null&&edited.Length>0?edited[0]:Path.GetFileNameWithoutExtension(e.Name);artistLabel.Text=edited!=null&&edited.Length>1?edited[1]:" ";Render();if(e.Kind=="Photos"){Mode("photo");try{image.Source=Bitmap(File.ReadAllBytes(e.Uri.LocalPath));status.Text=I18n.T("Photo");if(castPhotoPlayer!=null)SendCastPhoto();}catch(Exception ex){status.Text=ex.Message;}return;}Mode(e.Kind=="Music"?"music":"video");media=new Media(engine,e.Uri);status.Text=I18n.T("Opening ")+e.Name;
+ void PlayNow(Entry e){if(e.Kind=="Playlists"&&e.Uri.IsFile){_=ImportStream(e.Uri,true);return;}if(e.Kind=="IPTV / Streams"&&!SourceAccepted(e)){if(prefs.StreamSources.Any(s=>s.Entries.Any(x=>x.Location==e.Location))){status.Text=I18n.T("Enable / disable source");return;}_=ImportStream(e.Uri,true);return;}if(castName.Length>0&&((e.Kind=="Photos")!=(castPhotoPlayer!=null)))DisconnectCast(false);CancelSwipe();Interlocked.Increment(ref playbackGeneration);endHandled=false;observedPlayback=false;userPausedPlayback=false;audioClockPosition=0;audioClockChanged=DateTime.UtcNow;audioSeekUntil=DateTime.MinValue;lastPlayingPosition=0;lastPlayingLength=0;autoSubtitleAttempted=false;localSubtitleLoaded=false;originalSubtitle=null;onlineSubtitleResults.Clear();CancelSeekFade();section="Now playing";sourceScope="";expandedPlayer=true;mediaFilter="All media";folderFilter="";chosenIds.Clear();SaveProgress();pendingResume=prefs.RestoreLastPosition&&e.Kind=="Videos"&&e.Uri.IsFile&&prefs.Resume.TryGetValue(e.Location,out var position)?position:null;enrichment?.Cancel();subtitles?.Cancel();player.Stop();media?.Dispose();media=null;current=e;ResetPhotoView();ResetVideoView();if(Environment.GetEnvironmentVariable("CI")!="true"&&e.Uri.IsFile){prefs.LastSession=e;prefs.LastSessionPosition=pendingResume??0;}history.RemoveAll(x=>x.Location==e.Location);history.Insert(0,e);if(Environment.GetEnvironmentVariable("CI")!="true"&&e.Uri.IsFile){prefs.History.RemoveAll(x=>x.Location==e.Location);prefs.History.Insert(0,e);prefs.History=prefs.History.Take(200).ToList();prefs.Save();}pendingSeek=null;SetLyrics(new());lastLyric=-1;lyricOffset=0;cover.Source=(e.Kind=="Music"?SongArtwork.Load(e.Location):null)??MediaThumbnail.Cached(e);image.Source=null;var edited=SavedSong(e);headline.Text=edited!=null&&edited.Length>0?edited[0]:Path.GetFileNameWithoutExtension(e.Name);artistLabel.Text=edited!=null&&edited.Length>1?edited[1]:" ";Render();if(e.Kind=="Photos"){Mode("photo");try{image.Source=Bitmap(File.ReadAllBytes(e.Uri.LocalPath));status.Text=I18n.T("Photo");if(castPhotoPlayer!=null)SendCastPhoto();}catch(Exception ex){status.Text=ex.Message;}return;}Mode(e.Kind=="Music"?"music":"video");media=new Media(engine,e.Uri);status.Text=I18n.T("Opening ")+e.Name;
   if(e.Kind=="Music"||castName.Length>0){player.Play(media);ApplyVolume();}
   else{
    // Let WPF create and arrange the native video HWND before starting VLC.
@@ -1209,7 +1211,7 @@ sealed class MainWindow:Window {
   if(prefs.DisableEffects||current?.Kind=="Music"||!player.IsPlaying||volume.Value<=0){CancelTrackTransition();CancelSeekFade();CommitSeek(target);return;}fadeRequested=target;if(fadePhase!=1){fadePhase=1;fadeStart=Stopwatch.GetTimestamp();fadeStartGain=seekGain;}
   if(seekFadeTimer==null){seekFadeTimer=new DispatcherTimer(DispatcherPriority.Normal){Interval=TimeSpan.FromMilliseconds(20)};seekFadeTimer.Tick+=(_,_)=>TickSeekFade();seekFadeTimer.Start();}
  }
- async Task Enrich(Entry e,bool manual=false){if(!e.Uri.IsFile||!new[]{"Music","Videos"}.Contains(e.Kind))return;enrichment=new();var token=enrichment.Token;string title=Library.TitleYear(e.Uri).Title,artist="",album="";double trackDuration=0;try{using var tag=TagLib.File.Create(e.Uri.LocalPath);title=tag.Tag.Title??title;artist=string.Join(", ",tag.Tag.Performers);album=tag.Tag.Album??"";trackDuration=tag.Properties.Duration.TotalSeconds;if(tag.Tag.Pictures.Length>0)cover.Source=Bitmap(tag.Tag.Pictures[0].Data.Data);}catch{}title=LyricsLookup.Repair(title);artist=LyricsLookup.Repair(artist);album=LyricsLookup.Repair(album);if(SavedSong(e) is string[] edited&&edited.Length==2){title=edited[0];artist=edited[1];}headline.Text=title;artistLabel.Text=artist;try{if(cover.Source==null){var dir=Path.GetDirectoryName(e.Uri.LocalPath)!;foreach(var path in Library.Sidecars(e.Uri,".jpg",".png",".jpeg").Concat(new[]{"cover.jpg","folder.jpg","poster.jpg"}.Select(x=>Path.Combine(dir,x))))if(File.Exists(path)){cover.Source=Bitmap(File.ReadAllBytes(path));break;}}
+ async Task Enrich(Entry e,bool manual=false){if(!e.Uri.IsFile||!new[]{"Music","Videos"}.Contains(e.Kind))return;enrichment=new();var token=enrichment.Token;string title=Library.TitleYear(e.Uri).Title,artist="",album="";double trackDuration=0;try{using var tag=TagLib.File.Create(e.Uri.LocalPath);title=tag.Tag.Title??title;artist=string.Join(", ",tag.Tag.Performers);album=tag.Tag.Album??"";trackDuration=tag.Properties.Duration.TotalSeconds;if(tag.Tag.Pictures.Length>0&&!(e.Kind=="Music"&&SongArtwork.HasManual(e.Location)))cover.Source=Bitmap(tag.Tag.Pictures[0].Data.Data);}catch{}title=LyricsLookup.Repair(title);artist=LyricsLookup.Repair(artist);album=LyricsLookup.Repair(album);if(SavedSong(e) is string[] edited&&edited.Length==2){title=edited[0];artist=edited[1];}headline.Text=title;artistLabel.Text=artist;try{if(cover.Source==null){var dir=Path.GetDirectoryName(e.Uri.LocalPath)!;foreach(var path in Library.Sidecars(e.Uri,".jpg",".png",".jpeg").Concat(new[]{"cover.jpg","folder.jpg","poster.jpg"}.Select(x=>Path.Combine(dir,x))))if(File.Exists(path)){cover.Source=Bitmap(File.ReadAllBytes(path));break;}}
    if(e.Kind=="Music"){var local=Library.Sidecars(e.Uri,".lrc").FirstOrDefault();if(prefs.SelectedLyrics.TryGetValue(e.Location,out var chosenLyric))ApplySelectedLyrics(chosenLyric);else if(!manual&&local!=null)SetLyrics(Library.Lrc(File.ReadAllText(local)));if(!prefs.Online)return;
     if(lyrics.Count==0&&plainLyrics.Length==0){try{var match=await LyricsLookup.Find(title,prefs.MetadataOverrides.ContainsKey(e.Location)?title:Path.GetFileNameWithoutExtension(e.Uri.LocalPath),artist,album,trackDuration,token);if(match is JsonElement row&&!token.IsCancellationRequested&&current?.Location==e.Location){if(!prefs.MetadataOverrides.ContainsKey(e.Location)&&LyricsLookup.Canonical(title,e.Name,artist,trackDuration,row) is string[] pair){title=pair[0];artist=pair[1];prefs.ResolvedSongs[e.Location]=pair;prefs.Save();headline.Text=title;artistLabel.Text=artist;UpdateVisibleSong(e);}
      var synced=Library.Lrc(row.Text("syncedLyrics"));var plain=row.Text("plainLyrics");var actual=LyricsLookup.Duration(row);if(trackDuration>0&&actual>0&&Math.Abs(trackDuration-actual)<=4)SetLyrics(synced,plain);else SetLyrics(new(),plain.Length>0?plain:string.Join("\n",synced.Select(x=>x.Text)));}}catch when(!token.IsCancellationRequested){}}
@@ -1254,6 +1256,58 @@ sealed class MainWindow:Window {
   prefs.UiLanguage=code;prefs.Save();if(MessageBox.Show(this,I18n.T("Restart to apply the language?"),I18n.T("Interface language"),MessageBoxButton.YesNo)==MessageBoxResult.Yes){try{Process.Start(new ProcessStartInfo(Environment.ProcessPath!){UseShellExecute=true});Close();}catch(Exception e){status.Text=e.Message;}}
  }
  void EditSong(){if(current!=null)EditSong(current);}
+ void CopyLyricsPrompt(Entry item,string title,string artist){
+  var duration=Time(current?.Location==item.Location?player.Length:0);
+  var prompt=I18n.Language=="vi"?$"Tôi sẽ đính kèm bản âm thanh mà tôi có quyền sử dụng. Hãy phân tích đúng bản thu này để tạo lời đồng bộ cho Open Media Player.\nBài hát: {title}\nCa sĩ: {artist}\nThời lượng: {duration}\nChép lời thực sự nghe được, giữ nguyên ngôn ngữ và đoạn lặp. Mỗi dòng có thời điểm bắt đầu thực tế theo LRC [mm:ss.xx] Nội dung, tăng dần. Không bịa lời hoặc mốc thời gian. Nếu không phân tích được tệp, hãy nói rõ. Xuất tệp UTF-8 .lrc hoặc LRC thuần văn bản.":$"Analyze the audio recording I will attach and have permission to use. Create synchronized lyrics for Open Media Player.\nTrack: {title}\nArtist: {artist}\nDuration: {duration}\nTranscribe the audible lyrics, preserve language and repetitions, using actual chronological line-start timestamps [mm:ss.xx] Text. Do not invent words or timing. If you cannot analyze the file, say so. Output UTF-8 .lrc or plain LRC only.";
+  try{Clipboard.SetText(prompt);status.Text=I18n.T("Prompt copied");}catch(Exception ex){status.Text=ex.Message;}
+ }
+ void CopySubtitlePrompt(Entry item,string language){
+  var duration=Time(current?.Location==item.Location?player.Length:0);
+  var prompt=I18n.Language=="vi"?$"Tôi sẽ đính kèm video hoặc âm thanh mà tôi có quyền sử dụng. Phân tích đúng tệp này để tạo phụ đề đồng bộ cho Open Media Player.\nTệp: {item.Name}\nThời lượng: {duration}\nNgôn ngữ phụ đề: {language}\nChép lời thoại thực tế, dịch nếu cần, đánh số từng mục, dùng HH:MM:SS,mmm --> HH:MM:SS,mmm rồi nội dung và dòng trống. Mốc phải tăng dần, không chồng lấn hay vượt thời lượng. Không bịa lời hoặc thời gian; nếu không phân tích được tệp, hãy nói rõ. Xuất tệp UTF-8 .srt hoặc văn bản SRT thuần.":$"Analyze the video or audio recording I will attach and have permission to use.\nFile: {item.Name}\nDuration: {duration}\nSubtitle language: {language}\nTranscribe actual speech and translate if needed. Return numbered SRT cues with actual HH:MM:SS,mmm --> HH:MM:SS,mmm timestamps, text and blank lines. No overlap or invented timestamps. If unable to analyze the file, say so. Output UTF-8 SRT only.";
+  try{Clipboard.SetText(prompt);status.Text=I18n.T("Prompt copied");}catch(Exception ex){status.Text=ex.Message;}
+ }
+ internal static ManualLyric? ParseImportedLyrics(string input,string title,string artist,double duration){
+  var value=input.Replace("\r\n","\n").Replace("\r","\n").Trim().TrimStart('\uFEFF');if(value.Length==0||Encoding.UTF8.GetByteCount(value)>240*1024)return null;
+  string synced="",plain="";
+  if(Library.Lrc(value).Count>0)synced=value;
+  else if(value.Contains("-->")){
+   var lines=new List<string>();
+   foreach(var block in System.Text.RegularExpressions.Regex.Split(value,@"\n\s*\n")){
+    var match=System.Text.RegularExpressions.Regex.Match(block,@"(?m)^\s*(\d{1,3}):(\d{2}):(\d{2})[,.](\d{3})\s*-->[^\n]*\n");
+    if(!match.Success)continue;
+    int h=int.Parse(match.Groups[1].Value),m=int.Parse(match.Groups[2].Value),sec=int.Parse(match.Groups[3].Value),ms=int.Parse(match.Groups[4].Value);
+    var words=block[(match.Index+match.Length)..].Replace("\n"," ").Trim();if(m>=60||sec>=60||words.Length==0)continue;
+    lines.Add($"[{h*60+m:00}:{sec:00}.{ms/10:00}] {words}");
+   }
+   synced=string.Join("\n",lines);if(synced.Length==0)return null;
+  }else plain=value;
+  return new ManualLyric(Guid.NewGuid().ToString(),title,artist,"",duration,synced,plain);
+ }
+ void EditCover(Entry item,string title,string artist,Window owner){
+  var w=new Window{Title=I18n.T("Artwork"),Owner=owner,Width=620,Height=500,Background=panel,Foreground=ink,WindowStartupLocation=WindowStartupLocation.CenterOwner};var root=new DockPanel{Margin=new Thickness(15)};w.Content=root;
+  var head=new StackPanel();DockPanel.SetDock(head,Dock.Top);root.Children.Add(head);
+  var query=new TextBox{Text=(title+" "+artist).Trim()};head.Children.Add(query);var note=new TextBlock{TextWrapping=TextWrapping.Wrap};var tools=new WrapPanel();head.Children.Add(tools);head.Children.Add(note);
+  var list=new WrapPanel();root.Children.Add(new ScrollViewer{Content=list,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
+  var cancel=new CancellationTokenSource();w.Closed+=(_,_)=>cancel.Cancel();
+  void Apply(BitmapSource art){SongArtwork.SaveManual(item.Location,art);if(!SongArtwork.HasManual(item.Location)){note.Text=I18n.T("Playback error");return;}if(current?.Location==item.Location)cover.Source=art;UpdateVisibleSong(item,art);note.Text=I18n.T("Artwork saved");}
+  tools.Children.Add(B("Choose local image",()=>{var file=new OpenFileDialog{Filter="Images|*.png;*.jpg;*.jpeg;*.bmp;*.webp"};if(file.ShowDialog(w)==true){try{if(new FileInfo(file.FileName).Length>12*1024*1024)return;Apply(Bitmap(File.ReadAllBytes(file.FileName)));}catch(Exception ex){note.Text=ex.Message;}}}));
+  tools.Children.Add(B("Search artwork",async()=>{list.Children.Clear();try{using var data=await Providers.Json(Providers.Query("https://itunes.apple.com/search",("term",query.Text),("entity","song"),("country","vn"),("limit","24")),cancel.Token);var seen=new HashSet<string>();foreach(var row in data.RootElement.GetProperty("results").EnumerateArray()){var raw=row.Text("artworkUrl100");if(!Uri.TryCreate(raw,UriKind.Absolute,out var u)||u.Scheme!="https"||!seen.Add(raw))continue;var url=raw.Replace("100x100","600x600");var label=row.Text("trackName")+"\n"+row.Text("artistName");var tile=new StackPanel{Width=118};var preview=new WImage{Width=100,Height=100,Stretch=Stretch.UniformToFill};tile.Children.Add(preview);tile.Children.Add(new TextBlock{Text=label,TextWrapping=TextWrapping.Wrap,MaxHeight=46});var pick=B("Use",async()=>{try{Apply(Bitmap(await Providers.Bytes(url,cancel.Token,cap:12*1024*1024)));}catch(Exception ex){note.Text=ex.Message;}});pick.Content=tile;list.Children.Add(pick);try{preview.Source=Bitmap(await Providers.Bytes(raw,cancel.Token,cap:1024*1024));}catch when(!cancel.IsCancellationRequested){}}if(list.Children.Count==0)note.Text=I18n.T("No artwork found");}catch when(cancel.IsCancellationRequested){}catch(Exception ex){note.Text=ex.Message;}}));w.ShowDialog();
+ }
+ void ImportSongLyrics(Entry item,string title,string artist,Window? owner=null){
+  var dialog=new Window{Title=I18n.T("Import lyrics"),Owner=owner??this,Width=600,Height=440,WindowStartupLocation=WindowStartupLocation.CenterOwner,Background=panel,Foreground=ink};
+  var root=new DockPanel{Margin=new Thickness(16)};dialog.Content=root;
+  var header=new StackPanel();DockPanel.SetDock(header,Dock.Top);root.Children.Add(header);
+  header.Children.Add(new TextBlock{Text=I18n.T("Import an LRC, SRT or TXT file, or paste lyrics below."),TextWrapping=TextWrapping.Wrap});
+  var editor=new TextBox{AcceptsReturn=true,TextWrapping=TextWrapping.Wrap,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,FontFamily=new FontFamily("Consolas")};
+  var note=new TextBlock{TextWrapping=TextWrapping.Wrap};var tools=new WrapPanel();
+  tools.Children.Add(B("Choose lyrics file",()=>{var f=new OpenFileDialog{Filter="LRC / SRT / TXT|*.lrc;*.srt;*.txt"};if(f.ShowDialog(dialog)!=true)return;try{if(new FileInfo(f.FileName).Length>240*1024){note.Text=I18n.T("Lyrics file is too large");return;}editor.Text=File.ReadAllText(f.FileName);}catch(Exception ex){note.Text=ex.Message;}}));
+  tools.Children.Add(B("Copy AI lyrics prompt",()=>{CopyLyricsPrompt(item,title,artist);note.Text=I18n.T("Prompt copied");}));header.Children.Add(tools);
+  var footer=new StackPanel();DockPanel.SetDock(footer,Dock.Bottom);root.Children.Add(footer);footer.Children.Add(note);
+  var actions=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right};footer.Children.Add(actions);actions.Children.Add(B("Cancel",dialog.Close));
+  actions.Children.Add(B("Use lyrics",()=>{var result=ParseImportedLyrics(editor.Text,title,artist,current?.Location==item.Location?player.Length/1000.0:0);if(result==null){note.Text=I18n.T("Invalid lyrics format");return;}var selection=new SelectedLyric(result,result.HasTiming);prefs.SelectedLyrics[item.Location]=selection;prefs.Save();if(current?.Location==item.Location){enrichment?.Cancel();ApplySelectedLyrics(selection);}dialog.DialogResult=true;}));
+  root.Children.Add(editor);dialog.ShowDialog();
+ }
+
  void ApplySelectedLyrics(SelectedLyric selection){lyricOffset=0;SetLyrics(selection.Timed?Library.Lrc(selection.Result.Synced):new List<Lyric>(),selection.Result.DisplayText);}
  void EditSong(Entry item,bool findLyrics=false){
   if(item.Kind!="Music")return;
@@ -1274,12 +1328,14 @@ sealed class MainWindow:Window {
     results.Visibility=rows.Count>0?Visibility.Visible:Visibility.Collapsed;message.Text=rows.Count==0?I18n.T("No lyric versions found"):"";
    }catch when(token.IsCancellationRequested){}catch{message.Text=I18n.T("Lyric search failed");}
   }
-  var actions=new StackPanel{Orientation=Orientation.Horizontal};actions.Children.Add(B("Save",()=>{if(string.IsNullOrWhiteSpace(title.Text))return;prefs.MetadataOverrides[item.Location]=new[]{title.Text.Trim(),artist.Text.Trim()};prefs.Save();if(current?.Location==item.Location){enrichment?.Cancel();SetLyrics(new());_=Enrich(item,true);}Render();dialog.Close();}));actions.Children.Add(B("Find lyrics",()=>_=Search()));stack.Children.Add(actions);stack.Children.Add(message);stack.Children.Add(results);stack.Children.Add(timed);
+  var actions=new StackPanel{Orientation=Orientation.Horizontal};actions.Children.Add(B("Save",()=>{if(string.IsNullOrWhiteSpace(title.Text))return;prefs.MetadataOverrides[item.Location]=new[]{title.Text.Trim(),artist.Text.Trim()};prefs.Save();if(current?.Location==item.Location){enrichment?.Cancel();SetLyrics(new());_=Enrich(item,true);}Render();dialog.Close();}));actions.Children.Add(B("Find lyrics",()=>_=Search()));actions.Children.Add(B("Artwork",()=>EditCover(item,title.Text,artist.Text,dialog)));actions.Children.Add(B("Lyrics typography",ShowLyricTypography));stack.Children.Add(actions);stack.Children.Add(message);stack.Children.Add(results);stack.Children.Add(timed);
   stack.Children.Add(new TextBlock{Text=I18n.T("Other recordings may need lyric timing adjustments."),TextWrapping=TextWrapping.Wrap});
   var use=B("Use lyrics",()=>{if(results.SelectedItem is not ListBoxItem{Tag:ManualLyric row})return;var selection=new SelectedLyric(row,timed.IsChecked==true&&row.HasTiming);prefs.SelectedLyrics[item.Location]=selection;prefs.Save();if(current?.Location==item.Location){enrichment?.Cancel();ApplySelectedLyrics(selection);}dialog.Close();});use.IsEnabled=false;
   results.SelectionChanged+=(_,_)=>{var row=(results.SelectedItem as ListBoxItem)?.Tag as ManualLyric;use.IsEnabled=row!=null;timed.IsEnabled=row?.HasTiming==true;timed.IsChecked=row!=null&&row.HasTiming&&duration>0&&row.Duration>0&&Math.Abs(row.Duration-duration)<=4&&LyricsLookup.Artist(row.Artist)==LyricsLookup.Artist(artist.Text);};
-  var footer=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right};footer.Children.Add(B("Cancel",dialog.Close));footer.Children.Add(use);stack.Children.Add(footer);
-  dialog.Closed+=(_,_)=>searchToken?.Cancel();if(findLyrics)dialog.Loaded+=(_,_)=>_=Search();dialog.ShowDialog();
+  var footer=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right};footer.Children.Add(B("Cancel",dialog.Close));footer.Children.Add(B("Import lyrics",()=>ImportSongLyrics(item,title.Text,artist.Text,dialog)));footer.Children.Add(B("Copy AI lyrics prompt",()=>{CopyLyricsPrompt(item,title.Text,artist.Text);message.Text=I18n.T("Prompt copied");}));footer.Children.Add(use);stack.Children.Add(footer);
+  dialog.Closed+=(_,_)=>searchToken?.Cancel();if(findLyrics)dialog.Loaded+=(_,_)=>_=Search();
+  if(Environment.GetEnvironmentVariable("CI")=="true"&&Environment.GetEnvironmentVariable("OMP_LAYOUT_REPORT") is string capturePath){dialog.Loaded+=(_,_)=>dialog.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle,new Action(()=>{try{dialog.UpdateLayout();var image=new RenderTargetBitmap((int)Math.Ceiling(stack.ActualWidth),(int)Math.Ceiling(stack.ActualHeight),96,96,PixelFormats.Pbgra32);image.Render(stack);var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(image));using var output=File.Create(Path.Combine(Path.GetDirectoryName(capturePath)!,"lyrics-editor-win.png"));png.Save(output);}finally{dialog.Close();}}));}
+  dialog.ShowDialog();
  }
  ThumbButtonInfo? quickPlay;bool? quickPlaying;
  static ImageSource QuickIcon(string path){var image=new DrawingImage(new GeometryDrawing(Brushes.White,null,Geometry.Parse(path)));image.Freeze();return image;}
@@ -1400,6 +1456,7 @@ sealed class MainWindow:Window {
   void Populate(){results.Items.Clear();foreach(var local in Library.Sidecars(item.Uri,".srt",".ass",".ssa",".vtt",".sub"))results.Items.Add(new ListBoxItem{Content=Path.GetFileName(local),Tag=local});foreach(var sub in onlineSubtitleResults)results.Items.Add(new ListBoxItem{Content=$"{sub.Name} · {sub.Language} · {sub.Release} · {I18n.T("{0} downloads",sub.Downloads)}",Tag=sub});}
   Populate();
   top.Children.Add(B("Import subtitles",ImportSubtitle));
+  top.Children.Add(B("Copy AI subtitle prompt",()=>{CopySubtitlePrompt(item,languages.SelectedItem as string??prefs.Language);note.Text=I18n.T("Prompt copied");}));
   top.Children.Add(B("Off",()=>player.SetSpu(-1)));
   top.Children.Add(B("Subtitle style",SubtitleStyle));
   top.Children.Add(B("Find versions",async()=>{if(!prefs.Online||subKey.Length==0){note.Text=I18n.T("Enable online lookup and enter OpenSubtitles key");return;}prefs.Language=languages.SelectedItem as string??"vi";prefs.Save();await FindSubtitles(item,titleInput.Text,prefs.Language);if(current?.Location==item.Location){Populate();note.Text=I18n.T("Select a version, then Use");}}));
@@ -1425,11 +1482,12 @@ static class MediaThumbnail {
  static string DiskDir=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"OpenMediaPlayer","Thumbnails-v1");
  static string DiskFile(Entry item)=>Path.Combine(DiskDir,Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(item.Location)))+".json");
  public static void Invalidate(string id)=>cache.TryRemove(id,out _);
+ public static void Remember(string id,BitmapSource art){cache.AddOrUpdate(id,(art,0),(_,old)=>(art,old.duration));order.Enqueue(id);while(cache.Count>600&&order.TryDequeue(out var old))cache.TryRemove(old,out _);}
  public static void Prune(){try{if(!Directory.Exists(DiskDir))return;long bytes=0;foreach(var f in new DirectoryInfo(DiskDir).EnumerateFiles("*.json").OrderByDescending(f=>f.LastWriteTimeUtc)){bytes+=f.Length;if(bytes>512L*1024*1024||f.LastWriteTimeUtc<DateTime.UtcNow.AddDays(-45))try{f.Delete();}catch{}}}catch{}}
  static (BitmapSource? image,double duration) ReadCached(Entry item){
   var fact=LibraryDiskIndex.ReadFact(item);var path=DiskFile(item);
-  try{if(File.Exists(path)&&new FileInfo(path).Length<2*1024*1024){var r=JsonSerializer.Deserialize<DiskRecord>(File.ReadAllText(path));if(r!=null&&r.Facts==fact&&r.Created>DateTime.UtcNow.AddDays(r.Jpeg==null?-1:-30)){BitmapSource? art=null;if(r.Jpeg!=null){using var stream=new MemoryStream(r.Jpeg);var image=new BitmapImage();image.BeginInit();image.StreamSource=stream;image.CacheOption=BitmapCacheOption.OnLoad;image.EndInit();image.Freeze();art=image;}if(item.Kind=="Music"&&art==null)art=SongArtwork.Load(item.Location);return(art,r.Duration);}}}catch{}
-  var result=Read(item);if(result.image==null&&item.Kind=="Music")result.image=SongArtwork.Load(item.Location);
+  try{if(File.Exists(path)&&new FileInfo(path).Length<2*1024*1024){var r=JsonSerializer.Deserialize<DiskRecord>(File.ReadAllText(path));if(r!=null&&r.Facts==fact&&r.Created>DateTime.UtcNow.AddDays(r.Jpeg==null?-1:-30)){BitmapSource? art=null;if(r.Jpeg!=null){using var stream=new MemoryStream(r.Jpeg);var image=new BitmapImage();image.BeginInit();image.StreamSource=stream;image.CacheOption=BitmapCacheOption.OnLoad;image.EndInit();image.Freeze();art=image;}if(item.Kind=="Music")art=SongArtwork.Load(item.Location)??art;return(art,r.Duration);}}}catch{}
+  var result=Read(item);if(item.Kind=="Music")result.image=SongArtwork.Load(item.Location)??result.image;
   try{byte[]? bytes=null;if(result.image!=null){var enc=new JpegBitmapEncoder{QualityLevel=72};enc.Frames.Add(BitmapFrame.Create(result.image));using var stream=new MemoryStream();enc.Save(stream);bytes=stream.ToArray();}if(bytes==null||bytes.Length<1024*1024){Directory.CreateDirectory(DiskDir);var tmp=path+"."+Guid.NewGuid().ToString("N");try{File.WriteAllText(tmp,JsonSerializer.Serialize(new DiskRecord(fact,result.duration,bytes,DateTime.UtcNow)));File.Move(tmp,path,true);}finally{if(File.Exists(tmp))File.Delete(tmp);}}}catch{}
   return result;
  }
@@ -1444,7 +1502,7 @@ static class MediaThumbnail {
   if(!item.Uri.IsFile)return(null,0);if(cache.TryGetValue(item.Location,out var found))return found;
   await gate.WaitAsync();try{
    if(cache.TryGetValue(item.Location,out found))return found;
-   found=await Task.Run(()=>ReadCached(item));cache[item.Location]=found;order.Enqueue(item.Location);while(cache.Count>600&&order.TryDequeue(out var old))cache.TryRemove(old,out _);return found;
+   found=await Task.Run(()=>ReadCached(item));if(item.Kind=="Music"&&SongArtwork.Load(item.Location) is BitmapSource saved)found.image=saved;cache[item.Location]=found;order.Enqueue(item.Location);while(cache.Count>600&&order.TryDequeue(out var old))cache.TryRemove(old,out _);return found;
   }finally{gate.Release();}
  }
  static (BitmapSource? image,double duration) Read(Entry item){
@@ -1464,8 +1522,12 @@ static class MediaThumbnail {
 
 static class SongArtwork {
  static string FileName(string id)=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"OpenMediaPlayer","SongArtwork",Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(id)))+".png");
- public static BitmapSource? Load(string id){try{var path=FileName(id);if(!File.Exists(path))return null;using var stream=File.OpenRead(path);var image=new BitmapImage();image.BeginInit();image.CacheOption=BitmapCacheOption.OnLoad;image.StreamSource=stream;image.EndInit();image.Freeze();return image;}catch{return null;}}
- public static void Save(string id,BitmapSource art){try{var path=FileName(id);Directory.CreateDirectory(Path.GetDirectoryName(path)!);var tmp=path+"."+Guid.NewGuid().ToString("N");try{var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(art));using(var stream=File.Create(tmp))encoder.Save(stream);File.Move(tmp,path,true);}finally{if(File.Exists(tmp))File.Delete(tmp);}}catch{}}
+ static string ManualName(string id)=>FileName(id)+".manual.png";
+ public static bool HasManual(string id)=>File.Exists(ManualName(id));
+ public static BitmapSource? Load(string id){try{var path=HasManual(id)?ManualName(id):FileName(id);if(!File.Exists(path))return null;using var stream=File.OpenRead(path);var image=new BitmapImage();image.BeginInit();image.CacheOption=BitmapCacheOption.OnLoad;image.StreamSource=stream;image.EndInit();image.Freeze();return image;}catch{return null;}}
+ public static void Save(string id,BitmapSource art){if(!HasManual(id))SaveTo(FileName(id),art);}
+ public static void SaveManual(string id,BitmapSource art)=>SaveTo(ManualName(id),art);
+ static void SaveTo(string path,BitmapSource art){try{Directory.CreateDirectory(Path.GetDirectoryName(path)!);var tmp=path+"."+Guid.NewGuid().ToString("N");try{var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(art));using(var stream=File.Create(tmp))encoder.Save(stream);File.Move(tmp,path,true);}finally{if(File.Exists(tmp))File.Delete(tmp);}}catch{}}
 }
 static class OnlineCover {
  static readonly SemaphoreSlim gate=new(1);
