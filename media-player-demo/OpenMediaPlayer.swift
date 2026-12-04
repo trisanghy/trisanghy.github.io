@@ -3783,12 +3783,13 @@ private enum OMPPremiumSpectrum{
     }
     static func glow(_ ctx:GraphicsContext,_ path:Path,_ paint:GraphicsContext.Shading,_ width:CGFloat){
         var soft=ctx
-        soft.addFilter(.blur(radius:4))
-        soft.stroke(path,with:paint,lineWidth:width*3)
+        soft.addFilter(.blur(radius:7))
+        soft.stroke(path,with:paint,lineWidth:width*5)
         ctx.stroke(path,with:paint,style:StrokeStyle(lineWidth:width,lineCap:.round,lineJoin:.round))
     }
     static func points(_ size:CGSize,_ levels:[Double],_ phase:Double,_ layer:Int,_ count:Int=96,_ mode:Int=0)->[CGPoint]{
         let mean=levels.reduce(0,+)/Double(levels.count)
+        let bass=levels.prefix(12).reduce(0,+)/Double(min(12,levels.count))
         let h=Double(size.height)
         let w=Double(size.width)
         let k=Double(layer)
@@ -3798,16 +3799,19 @@ private enum OMPPremiumSpectrum{
             let edge=0.48+0.52*sin(Double.pi*x)
             let waveA=sin(x*Double.pi*(3.2+k*0.53)+phase*0.9+k*1.37)
             let waveB=sin(x*Double.pi*7-phase*0.55+k*0.7)
-            let energy=(value*0.62+mean*0.38)*edge
+            let energy=min(1,pow(max(0,value*0.48+mean*0.22+bass*0.30),0.72)*1.35)*edge
             let motion=waveA*0.68+waveB*0.32
             let y:Double
-            if mode==1{y=h*0.82-h*energy*(0.36+0.30*motion)-k*h*0.052}
-            else{y=h*(0.50+k*0.027)-h*energy*motion*(0.70-k*0.025)}
-            return CGPoint(x:w*x,y:y)
+            if mode==1{y=h*0.89-h*energy*(0.54+0.38*motion)-k*h*0.025}
+            else{y=h*(0.50+k*0.025)-h*energy*motion*(0.66-k*0.035)}
+            return CGPoint(x:w*x,y:max(h*0.025,min(h*0.94,y)))
         }
     }
     static func draw(_ ctx:GraphicsContext,_ size:CGSize,levels:[Double],style:Int,phase:Double){
         guard size.width>0,size.height>0,levels.count>1 else{return}
+        let energy=levels.reduce(0,+)/Double(levels.count)
+        // Keep the visualizer quiet when PCM is silent, including pause.
+        guard energy>0.004 else{return}
         switch style{
         case 20:liquid(ctx,size,levels,phase)
         case 21:crystal(ctx,size,levels)
@@ -3821,80 +3825,133 @@ private enum OMPPremiumSpectrum{
     }
     static func liquid(_ ctx:GraphicsContext,_ size:CGSize,_ levels:[Double],_ phase:Double){
         let palette=[violet,cyan,mint,green,amber,pink,violet]
-        let base=size.height*0.90
+        let base=size.height*0.88
+        let bass=levels.prefix(12).reduce(0,+)/Double(min(12,levels.count))
         for layer in (0..<4).reversed(){
-            let pts=points(size,levels,phase,layer,96,1)
-            let p=polygon(pts,base:base)
-            let alpha=0.14+Double(3-layer)*0.055
-            ctx.fill(p,with:shade(palette.map{$0.opacity(alpha)},size))
-            glow(ctx,curve(pts),shade(palette.map{$0.opacity(0.75)},size),layer==0 ? 1.8:0.65)
+            let pts=points(size,levels,phase,layer,112,1)
+            let surface=polygon(pts,base:base)
+            let alpha=0.20+Double(3-layer)*0.09
+            var halo=ctx
+            halo.addFilter(.blur(radius:12))
+            halo.fill(surface,with:shade(palette.map{$0.opacity(alpha*0.50)},size))
+            ctx.fill(surface,with:shade(palette.map{$0.opacity(alpha)},size))
+            let edge=curve(pts)
+            glow(ctx,edge,shade(palette,size),layer==0 ? 2.3:1.0)
+            if layer==0{
+                var mesh=Path()
+                for j in 1...16{
+                    let fraction=CGFloat(j)/17
+                    let line=pts.map{pt in CGPoint(x:pt.x,y:pt.y+(base-pt.y)*fraction)}
+                    mesh.addPath(curve(line))
+                }
+                ctx.stroke(mesh,with:shade(palette.map{$0.opacity(0.20)},size),lineWidth:0.55)
+                var reflected=ctx
+                reflected.translateBy(x:0,y:base*1.35)
+                reflected.scaleBy(x:1,y:-0.35)
+                reflected.addFilter(.blur(radius:5))
+                reflected.fill(surface,with:shade(palette.map{$0.opacity(0.25)},size))
+            }
         }
-        for layer in 0..<12{
-            let pts=points(size,levels,phase,layer%4,96,1).map{CGPoint(x:$0.x,y:$0.y+CGFloat(layer)*size.height*0.012)}
-            ctx.stroke(curve(pts),with:shade(palette.map{$0.opacity(0.12)},size),lineWidth:0.5)
+        // Small liquid droplets emerge only with strong bass energy.
+        if bass>0.16{
+            for i in 0..<6{
+                let x=Double(i+1)/7
+                let envelope=level(levels,x)
+                let lift=sin(phase*1.4+Double(i)*2.1)*0.5+0.5
+                let radius=CGFloat(3+envelope*9)
+                let px=size.width*CGFloat(x)
+                let py=size.height*CGFloat(0.30-0.23*lift*bass)
+                let bubble=Path(ellipseIn:CGRect(x:px-radius,y:py-radius,width:radius*2,height:radius*2))
+                var halo=ctx;halo.addFilter(.blur(radius:7))
+                halo.fill(bubble,with:.color(palette[i].opacity(bass*0.55)))
+                ctx.fill(bubble,with:.color(palette[i].opacity(min(0.95,bass*1.1))))
+            }
         }
     }
     static func crystal(_ ctx:GraphicsContext,_ size:CGSize,_ levels:[Double]){
-        let count=48,base=size.height*0.87,dx=size.width/CGFloat(count)
+        let count=48,base=size.height*0.82,dx=size.width/CGFloat(count)
         let colors=[cyan,blue,violet,pink,amber,pink,violet,cyan]
         var outline=Path()
         for i in 0...count{
             let x=Double(i)/Double(count)
-            let value=level(levels,x)
-            let y=base-CGFloat(value)*size.height*0.78
+            let value=min(1,pow(level(levels,x),0.72)*1.35)
+            let y=base-CGFloat(value)*size.height*0.77
             let p=CGPoint(x:CGFloat(i)*dx,y:y)
             if i==0{outline.move(to:p)}else{outline.addLine(to:p)}
             if i<count{
-                let next=level(levels,Double(i+1)/Double(count))
-                let q=CGPoint(x:CGFloat(i+1)*dx,y:base-CGFloat(next)*size.height*0.78)
+                let next=min(1,pow(level(levels,Double(i+1)/Double(count)),0.72)*1.35)
+                let q=CGPoint(x:CGFloat(i+1)*dx,y:base-CGFloat(next)*size.height*0.77)
                 let c=colors[min(colors.count-1,i*colors.count/count)]
                 let foot=CGPoint(x:p.x+dx*0.56,y:base)
                 var face=Path();face.move(to:p);face.addLine(to:q);face.addLine(to:foot);face.closeSubpath()
-                ctx.fill(face,with:.color(c.opacity(0.39)))
-                ctx.stroke(face,with:.color(c.opacity(0.72)),lineWidth:0.65)
+                let paint=GraphicsContext.Shading.linearGradient(Gradient(colors:[c.opacity(0.95),c.opacity(0.14)]),startPoint:p,endPoint:foot)
+                ctx.fill(face,with:paint)
+                ctx.stroke(face,with:.color(c.opacity(0.85)),lineWidth:0.8)
                 var side=Path();side.move(to:p);side.addLine(to:foot);side.addLine(to:CGPoint(x:p.x,y:base));side.closeSubpath()
                 ctx.fill(side,with:.color(c.opacity(0.18)))
             }
         }
-        glow(ctx,outline,shade(colors,size),1.2)
+        glow(ctx,outline,shade(colors,size),2.0)
+        var reflected=ctx
+        reflected.translateBy(x:0,y:base*1.22);reflected.scaleBy(x:1,y:-0.22)
+        reflected.addFilter(.blur(radius:5))
+        reflected.stroke(outline,with:shade(colors.map{$0.opacity(0.45)},size),lineWidth:4)
     }
     static func ribbon(_ ctx:GraphicsContext,_ size:CGSize,_ levels:[Double],_ phase:Double,mintMode:Bool){
         let palette=mintMode ? [Color.white,mint,Color.white,mint]:[blue,cyan,violet,pink,amber,cyan]
+        let bass=levels.prefix(12).reduce(0,+)/Double(min(12,levels.count))
         for layer in 0..<3{
-            let main=points(size,levels,phase,layer,100)
-            for j in 0..<12{
-                let offset=CGFloat(j-6)*size.height*0.012
+            let main=points(size,levels,phase,layer,112)
+            let spread=size.height*CGFloat(0.09+bass*0.16)
+            var mesh=Path()
+            var upper:[CGPoint]=[],lower:[CGPoint]=[]
+            for (i,point) in main.enumerated(){
+                let t=Double(i)/112
+                let weight=CGFloat(sin(Double.pi*t))
+                upper.append(CGPoint(x:point.x,y:point.y-spread*weight))
+                lower.append(CGPoint(x:point.x,y:point.y+spread*weight))
+            }
+            var surface=curve(upper)
+            for pt in lower.reversed(){surface.addLine(to:pt)}
+            surface.closeSubpath()
+            ctx.fill(surface,with:shade(palette.map{$0.opacity(mintMode ? 0.12:0.22)},size))
+            for j in 0..<24{
+                let offset=CGFloat(j-12)/12*spread
                 let strand=main.enumerated().map{entry -> CGPoint in
-                    let weight=CGFloat(sin(Double.pi*Double(entry.offset)/100))
+                    let weight=CGFloat(sin(Double.pi*Double(entry.offset)/112))
                     return CGPoint(x:entry.element.x,y:entry.element.y+offset*weight)
                 }
-                ctx.stroke(curve(strand),with:shade(palette.map{$0.opacity(mintMode ? 0.25:0.34)},size),lineWidth:0.6)
+                mesh.addPath(curve(strand))
             }
-            glow(ctx,curve(main),shade(palette,size),mintMode ? 0.9:1.6)
+            ctx.stroke(mesh,with:shade(palette.map{$0.opacity(mintMode ? 0.32:0.46)},size),lineWidth:0.5)
+            glow(ctx,curve(upper),shade(palette,size),mintMode ? 1:1.8)
+            ctx.stroke(curve(lower),with:shade(palette.map{$0.opacity(0.55)},size),lineWidth:0.8)
         }
     }
     static func stars(_ ctx:GraphicsContext,_ size:CGSize,_ levels:[Double],_ phase:Double){
         let palette=[blue,cyan,Color.white,cyan,blue]
-        for layer in 0..<4{
+        for layer in 0..<6{
             let pts=points(size,levels,phase,layer,100)
             var dots=Path()
             for (i,p) in pts.enumerated(){
                 let energy=level(levels,Double(i)/100)
-                let r=CGFloat(0.45+energy*1.15)
+                let r=CGFloat(0.55+energy*1.65)
                 let box=CGRect(x:p.x-r,y:p.y-r,width:r*2,height:r*2)
                 dots.addEllipse(in:box)
                 if layer==0 && i%4==0{
-                    let height=CGFloat(energy)*size.height*0.13
+                    let height=CGFloat(energy)*size.height*0.30
                     dots.addEllipse(in:CGRect(x:p.x-r/2,y:p.y-height,width:r,height:r))
+                    var beam=Path();beam.move(to:p);beam.addLine(to:CGPoint(x:p.x,y:p.y-height))
+                    ctx.stroke(beam,with:.color(cyan.opacity(energy*0.32)),lineWidth:0.7)
                 }
             }
             var soft=ctx;soft.addFilter(.blur(radius:3));soft.fill(dots,with:shade(palette,size))
-            ctx.fill(dots,with:shade(palette.map{$0.opacity(0.86-Double(layer)*0.15)},size))
+            ctx.fill(dots,with:shade(palette.map{$0.opacity(0.96-Double(layer)*0.13)},size))
         }
     }
     static func mist(_ ctx:GraphicsContext,_ size:CGSize,_ levels:[Double],_ phase:Double){
-        let colors=[blue.opacity(0.20),cyan.opacity(0.31),mint.opacity(0.38),cyan.opacity(0.24)]
-        for layer in (0..<4).reversed(){
+        let colors=[blue.opacity(0.33),cyan.opacity(0.46),mint.opacity(0.52),cyan.opacity(0.34),blue.opacity(0.23)]
+        for layer in (0..<5).reversed(){
             let pts=points(size,levels,phase*0.55,layer,80,1)
             let path=polygon(pts,base:size.height)
             let c=colors[layer]
@@ -3908,14 +3965,15 @@ private enum OMPPremiumSpectrum{
         let bw=max(1,min(7,dx*0.46))
         var columns=Path(),reflection=Path()
         for i in 0..<count{
-            let height=max(bw,CGFloat(levels[i])*size.height*0.68)
+            let amplitude=min(1,pow(levels[i],0.72)*1.35)
+            let height=max(bw,CGFloat(amplitude)*size.height*0.72)
             let x=CGFloat(i)*dx+(dx-bw)/2
             columns.addRoundedRect(in:CGRect(x:x,y:base-height,width:bw,height:height),cornerSize:CGSize(width:bw/2,height:bw/2))
             let rh=height*0.24
             reflection.addRoundedRect(in:CGRect(x:x,y:base+3,width:bw,height:rh),cornerSize:CGSize(width:bw/2,height:bw/2))
         }
         let paint=shade([Color.white,cyan,Color.white,blue,cyan],size)
-        var soft=ctx;soft.addFilter(.blur(radius:5));soft.fill(columns,with:paint)
+        var soft=ctx;soft.addFilter(.blur(radius:8));soft.fill(columns,with:paint)
         ctx.fill(columns,with:paint)
         ctx.fill(reflection,with:.color(cyan.opacity(0.13)))
     }
@@ -6077,7 +6135,11 @@ struct PlayerView: View {
             let showCard=showLyrics && !video
             // All non-radial presets share a full-width bottom strip.
             let wide = !video && spectrumEnabled && !radialSpectrum
-            let stripHeight:CGFloat=wide ? min(geo.size.height*0.24,musicFullscreen ? 170:105):0
+            let premium = (20...26).contains(spectrumStyle)
+            let dramatic = premium && spectrumStyle != 26
+            let heightRatio:CGFloat=dramatic ? 0.34:0.24
+            let heightLimit:CGFloat=dramatic ? (musicFullscreen ? 330:200):(musicFullscreen ? 170:105)
+            let stripHeight:CGFloat=wide ? min(geo.size.height*heightRatio,heightLimit):0
             // Keep the content layout fixed; only the visualizer slides.
             let reserve:CGFloat=wide && musicFullscreen ? min(112,max(0,geo.size.height*0.20)):0
             let spectrumSlide:CGFloat=musicFullscreen && !musicControlsVisible ? max(0,reserve-4):0
