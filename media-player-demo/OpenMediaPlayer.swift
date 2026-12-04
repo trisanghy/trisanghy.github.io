@@ -6263,6 +6263,10 @@ struct PlayerView: View {
             prompt="""
             # TÌM KIẾM VÀ TẠO LỜI ĐỒNG BỘ LRC – OPEN MEDIA PLAYER
 
+            ## BẮT BUỘC: LINK MỞ TRỰC TIẾP ĐỂ SAO CHÉP LỜI
+
+            Nếu đã tìm thấy nguồn lời TEXT hoặc LRC nhưng không thể xuất toàn bộ lời hợp lệ, hãy đặt mục **MỞ TRANG LỜI BÀI HÁT ĐỂ SAO CHÉP** ngay đầu câu trả lời, trước báo cáo phân tích và trước khi yêu cầu người dùng dán lời. Với mỗi nguồn hữu ích, ghi tên website, phiên bản và link Markdown có thể bấm mở, sau đó in nguyên URL https:// đầy đủ trên một dòng riêng để người dùng có thể sao chép vào trình duyệt. Dùng URL thật của trang chứa lời đã tìm được; mở thử và đối chiếu tên bài, ca sĩ, nội dung nếu công cụ cho phép. Ưu tiên 1–3 trang có lời dễ sao chép, nhưng nếu chỉ tìm thấy một trang thì vẫn phải gửi ngay trang đó. Không thay URL bằng tên website, số trích dẫn, mã tham chiếu nội bộ, nút giả, biến chưa được giải quyết hoặc link trang chủ. Không tự đoán URL hay mã bài hát. Nếu không mở được trang, ghi rõ chưa xác minh; nếu không tìm được trang cụ thể, cung cấp link tìm kiếm Google với truy vấn tên bài + ca sĩ + lời bài hát đã mã hóa URL, ghi rõ đó chỉ là link tìm kiếm, không phải nguồn lời đã xác minh. Không tuyên bố đã tìm thấy lời khi chưa thực sự tìm thấy. Chỉ sau khi hiển thị link mới yêu cầu người dùng mở trang, sao chép toàn bộ lời và dán vào chat. Nếu đã có tệp âm thanh, không yêu cầu tải lại. Nếu đã có đầy đủ lời được phép xử lý, tiếp tục đồng bộ ngay. Quy tắc xuất link này áp dụng cho cả câu trả lời từng phần lẫn câu trả lời cuối.
+
             ## YÊU CẦU TRỰC TIẾP SỬ DỤNG GOOGLE SEARCH VÀ CÁC CÔNG CỤ
 
             Tôi yêu cầu rõ ràng bạn sử dụng Google Search (Google Search Tool), Web Search, Browser, URL Context và các API công khai hiện có để tìm kiếm lời bài hát và thực hiện nhiệm vụ này. Đây là yêu cầu trực tiếp của người dùng về việc sử dụng Google Search. Hãy thực hiện truy vấn ngay trong lượt trả lời này nếu công cụ khả dụng; không cần hỏi lại quyền tìm kiếm.
@@ -6585,6 +6589,10 @@ struct PlayerView: View {
         }else{
             prompt="""
             # FIND AND CREATE SYNCHRONIZED LYRICS (LRC) – OPEN MEDIA PLAYER
+
+            ## REQUIRED: DIRECT LINKS FOR COPYING LYRICS
+
+            If a TEXT or LRC lyrics source is found but full lyrics cannot be provided legitimately, put **OPEN LYRICS TO COPY** at the very beginning of the response, before analysis and before asking the user to paste lyrics. For each useful source, show the website, version and a clickable Markdown link, followed by the full literal https:// URL on its own line so the user can copy it into a browser. Use the actual discovered lyrics-page URL; open it and check title, artist and content when tools allow. Prefer 1–3 easy-to-copy lyrics pages; if only one is found, provide it immediately. Never substitute a site name, citation number, internal reference, fake button, unresolved variable or homepage for the direct URL. Never guess URLs or track IDs. Label pages that could not be opened as unverified. If no specific page is found, provide a Google search URL with a URL-encoded title + artist + lyrics query, explicitly labeled as a search link, not a verified lyrics source. Never claim lyrics were found when they were not. Only after displaying the links, ask the user to open the page, copy the full lyrics and paste them into chat. Do not request an audio file again if already supplied. If permitted full lyrics are already available, proceed with alignment immediately. This link-output rule applies to partial and final responses.
 
             ## EXPLICIT REQUEST TO USE GOOGLE SEARCH AND TOOLS
 
