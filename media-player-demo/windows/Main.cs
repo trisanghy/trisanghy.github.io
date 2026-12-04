@@ -84,7 +84,8 @@ sealed class QuarterTurnSnap {
  }
 }
 sealed class MainWindow:Window {
- readonly LibVLC engine=new();readonly MediaPlayer player;Media? media;
+ // Hosted CI has no physical audio endpoint. Dummy output is restricted to smoke testing.
+ readonly LibVLC engine=Environment.GetEnvironmentVariable("CI")=="true"&&Environment.GetEnvironmentVariable("MEDIA_SMOKE_REPORT")!=null?new LibVLC("--aout=dummy"):new LibVLC();readonly MediaPlayer player;Media? media;
  readonly Preferences prefs=Preferences.Load();
  readonly List<Entry> library=new(),queue=new(),history=new();readonly List<Entry> playbackList=new(),playedBack=new(),playedForward=new();bool explicitPlaybackList,mixedPlaybackList,showingTrackList,flippingTrackList;readonly Grid musicFaces=new(){ClipToBounds=true};readonly DockPanel trackListFace=new(){Margin=new Thickness(10)};readonly ListBox trackList=new();readonly List<string> temps=new();
  readonly string[] sections={"Home","Now playing","Recently played","Favorites","Videos","Music","Photos","Playlists","IPTV / Streams"};
@@ -251,6 +252,18 @@ sealed class MainWindow:Window {
        var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(frame));using var output=File.Create(Path.Combine(Path.GetDirectoryName(layoutPath)!,filename));png.Save(output);
       }
       CaptureHome("home-win.png");
+      search.Text="nbtm";if(!filteredMedia.Any(e=>e.Name.Contains("Những bức tranh màu")))throw new Exception("GUI initial search failed");
+      search.Text="nbmt";if(!filteredMedia.Any(e=>e.Name.Contains("Những bức tranh màu")))throw new Exception("GUI typo search failed");
+      search.Text="zzzzzz";if(filteredMedia.Count!=0)throw new Exception("GUI unrelated search failed");
+      search.Clear();
+      if(library.FirstOrDefault(x=>x.Kind=="Photos") is Entry samplePhoto){
+       PlayNow(samplePhoto);root.UpdateLayout();
+       if(currentMode!="photo"||image.Source==null)throw new Exception("GUI photo decode failed");
+       SetPhotoZoom(20);if(photoScale.ScaleX!=10)throw new Exception("GUI photo zoom limit failed");
+       ResetPhotoView();if(photoScale.ScaleX!=1||photoRotation.Angle!=0)throw new Exception("GUI photo reset failed");
+       CaptureHome("photo-win.png");Stop();ChangeSection("Home");
+      }else throw new Exception("Photo fixture missing");
+      File.WriteAllText(Path.Combine(Path.GetDirectoryName(layoutPath)!,"library-ui-win.json"),JsonSerializer.Serialize(new{initialSearch=true,typoSearch=true,unrelatedSearch=true,photoDecode=true,photoZoom=true,photoReset=true}));
       if(library.FirstOrDefault(x=>x.Kind=="Music") is Entry sampleSong){PlayNow(sampleSong);await Task.Delay(400);root.UpdateLayout();CaptureHome("music-win.png");Stop();ChangeSection("Home");EditSong(sampleSong);}
       var originalTheme=prefs.Theme;try{prefs.Theme="Midnight Blue";ApplyTheme();Render();root.UpdateLayout();CaptureHome("home-win-midnight.png");}finally{prefs.Theme=originalTheme;ApplyTheme();Render();}
       Width=MinWidth;Height=MinHeight;await Task.Delay(250);root.UpdateLayout();
@@ -260,7 +273,7 @@ sealed class MainWindow:Window {
       File.WriteAllText(layoutPath,JsonSerializer.Serialize(rects));
       var bitmap=new RenderTargetBitmap((int)Math.Ceiling(root.ActualWidth),(int)Math.Ceiling(root.ActualHeight),96,96,PixelFormats.Pbgra32);bitmap.Render(root);
       var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(bitmap));using(var output=File.Create(Path.ChangeExtension(layoutPath,"png")))encoder.Save(output);
-    }catch(Exception ex){Console.Error.WriteLine(ex);} _=AddFiles(new[]{fixture});}));
+    }catch(Exception ex){Console.Error.WriteLine(ex);Application.Current.Shutdown(1);return;} _=AddFiles(new[]{fixture});}));
    }else _=AddFiles(new[]{fixture});
   }};
   Closed+=(_,_)=>{closing=true;CompositionTarget.Rendering-=SpectrumFrame;spectrumReader.Dispose();musicIdleTimer.Stop();sleepDeadline=null;ReleasePowerRequest();ClosePiP();CancelSwipe();StopSlideshow();backgroundPlayer?.Dispose();DisconnectCast(false);rendererDiscovery?.Stop();rendererDiscovery?.Dispose();rendererDiscovery=null;foreach(var item in castDevices.Values)item.Dispose();castDevices.Clear();videoIdleTimer.Stop();CancelLyricScroll();CancelTrackTransition();CancelSeekFade();SaveProgress();closing=true;warmup?.Cancel();ticker.Stop();scanTicker.Stop();enrichment?.Cancel();subtitles?.Cancel();scan?.Cancel();player.Stop();video.MediaPlayer=null;media?.Dispose();player.Dispose();engine.Dispose();foreach(var path in temps)try{File.Delete(path);}catch{}};
