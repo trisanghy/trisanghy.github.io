@@ -4400,6 +4400,7 @@ struct PlayerView: View {
                 VStack(alignment:.leading,spacing:3){
                     transportPopoverRow("Find subtitles"){showTransportCC=false;showSubtitles=true}
                     transportPopoverRow("Import subtitles"){showTransportCC=false;DispatchQueue.main.async{pickSubtitleFile()}}
+                    transportPopoverRow(copiedSubtitlePrompt ? "Prompt copied":"Copy AI subtitle prompt"){copySubtitleAIPrompt()}
                     transportPopoverRow("Subtitle appearance"){showTransportCC=false;showSubtitles=true}
                     Divider()
                     transportPopoverRow("Off"){state.disableSubtitles();showTransportCC=false}
@@ -5764,6 +5765,10 @@ struct PlayerView: View {
     @OMPState private var lyricSelectedID:String?
     @OMPState private var lyricUseTiming=false
     @OMPState private var manualLyricTask:Task<Void,Never>?
+    @OMPState private var importedLyricText=""
+    @OMPState private var importedLyricMessage=""
+    @OMPState private var copiedLyricPrompt=false
+    @OMPState private var copiedSubtitlePrompt=false
     @OMPState private var coverQuery=""
     @OMPState private var coverResults:[OMPManualCover]=[]
     @OMPState private var coverTask:Task<Void,Never>?
@@ -6091,6 +6096,116 @@ struct PlayerView: View {
             }.frame(height:260)
         }
     }
+    private func openManualLyricEditor(){
+        guard let item=state.current,item.kind == .music else{return}
+        openSongEditor(item);editorTab="import"
+    }
+    private func copyLyricAIPrompt(_ item:MediaEntry){
+        let title=editingSong?.id==item.id && showEditMetadata ? manualTitle:state.songDisplay(item)
+        let artist=editingSong?.id==item.id && showEditMetadata ? manualArtist:state.songArtist(item)
+        let duration=state.current?.id==item.id ? time(state.duration):"—"
+        let prompt:String
+        if uiLanguage=="vi"{
+            prompt="""
+            Tôi sẽ đính kèm tệp âm thanh mà tôi có quyền sử dụng. Hãy phân tích trực tiếp bản thu này để tạo lời đồng bộ cho Open Media Player.
+            Bài hát: \(title)
+            Ca sĩ: \(artist)
+            Thời lượng: \(duration)
+            Chép phần lời thực sự nghe được, giữ nguyên ngôn ngữ và các đoạn lặp. Mỗi dòng có thời điểm bắt đầu thực tế theo định dạng LRC [mm:ss.xx] Nội dung. Mốc tăng dần từ đầu tệp, không tự bịa lời hoặc thời gian. Nếu không thể phân tích âm thanh, hãy báo rõ. Xuất tệp UTF-8 .lrc hoặc nội dung LRC thuần văn bản, không kèm giải thích.
+            """
+        }else{
+            prompt="""
+            I will attach an audio recording I have permission to use. Transcribe its audible lyrics with synchronized line timestamps for Open Media Player.
+            Track: \(title)
+            Artist: \(artist)
+            Duration: \(duration)
+            Preserve the original language and repeated lines. Use actual line-start timestamps in LRC format [mm:ss.xx] Text, in chronological order. Do not invent words or timestamps. If you cannot analyze the recording, say so. Return only UTF-8 LRC text or a .lrc file.
+            """
+        }
+        NSPasteboard.general.clearContents();NSPasteboard.general.setString(prompt,forType:.string)
+        copiedLyricPrompt=true
+    }
+    private func copySubtitleAIPrompt(){
+        guard let item=state.current,item.kind == .video || item.kind == .streams else{return}
+        let title=item.url.isFileURL ? item.url.lastPathComponent:state.songDisplay(item)
+        let duration=time(state.duration)
+        let language=Locale(identifier:uiLanguage).localizedString(forIdentifier:state.subtitleLanguage) ?? state.subtitleLanguage
+        let prompt:String
+        if uiLanguage=="vi"{
+            prompt="""
+            Tôi sẽ đính kèm video hoặc bản âm thanh mà tôi có quyền sử dụng. Hãy phân tích đúng nội dung tệp đính kèm và tạo phụ đề SRT đồng bộ cho Open Media Player.
+            Tệp: \(title)
+            Thời lượng: \(duration)
+            Ngôn ngữ phụ đề: \(language)
+            Chép lời thoại thực tế, dịch sang ngôn ngữ yêu cầu nếu cần. Chia câu dễ đọc, mỗi mục có số thứ tự, mốc bắt đầu và kết thúc HH:MM:SS,mmm --> HH:MM:SS,mmm, sau đó nội dung và dòng trống. Mốc phải khớp âm thanh, tăng dần, không chồng lấn hoặc vượt thời lượng. Không tự bịa lời hoặc thời gian; nếu không phân tích được tệp, hãy nói rõ. Xuất tệp .srt UTF-8 hoặc văn bản SRT thuần, không kèm giải thích trong tệp.
+            """
+        }else{
+            prompt="""
+            I will attach a video or audio file I have permission to use. Analyze that exact recording and create synchronized SRT subtitles for Open Media Player.
+            File: \(title)
+            Duration: \(duration)
+            Subtitle language: \(language)
+            Transcribe actual speech, translating if needed. Use numbered cues, HH:MM:SS,mmm --> HH:MM:SS,mmm, subtitle text, then a blank line. Use actual timestamps in chronological, nonoverlapping order within the recording. Do not invent speech or timings. If you cannot analyze the file, say so. Output a UTF-8 .srt file or plain SRT text only.
+            """
+        }
+        NSPasteboard.general.clearContents();NSPasteboard.general.setString(prompt,forType:.string)
+        copiedSubtitlePrompt=true
+    }
+    private func pickManualLyricFile(){
+        let panel=NSOpenPanel()
+        panel.allowedContentTypes=["lrc","srt","txt"].compactMap{UTType(filenameExtension:$0)} + [.plainText]
+        panel.allowsMultipleSelection=false;panel.canChooseDirectories=false
+        guard panel.runModal() == .OK,let url=panel.url else{return}
+        do{
+            let size=try url.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? 0
+            guard size<=240*1024 else{importedLyricMessage=I18n.text("Lyrics file is too large");return}
+            let data=try Data(contentsOf:url)
+            guard let value=String(data:data,encoding:.utf8) ?? String(data:data,encoding:.utf16) else{throw CocoaError(.fileReadInapplicableStringEncoding)}
+            importedLyricText=value;importedLyricMessage=""
+        }catch{importedLyricMessage=error.localizedDescription}
+    }
+    private func importedLyricResult(_ input:String)->OMPManualLyric?{
+        let value=input.replacingOccurrences(of:"\r\n",with:"\n").replacingOccurrences(of:"\r",with:"\n").trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !value.isEmpty,value.utf8.count<240*1024 else{return nil}
+        var synced="",plain=""
+        if !EnrichmentTools.lrc(value).isEmpty{synced=value}
+        else if value.contains("-->"){
+            let pattern=#"(?m)^\s*(\d{1,3}):(\d{2}):(\d{2})[,.](\d{3})\s*-->"#
+            guard let regex=try? NSRegularExpression(pattern:pattern) else{return nil}
+            var lines:[String]=[]
+            for block in value.components(separatedBy:"\n\n"){
+                let ns=block as NSString
+                guard let match=regex.firstMatch(in:block,range:NSRange(location:0,length:ns.length)) else{continue}
+                guard let h=Int(ns.substring(with:match.range(at:1))),let m=Int(ns.substring(with:match.range(at:2))),let sec=Int(ns.substring(with:match.range(at:3))),let ms=Int(ns.substring(with:match.range(at:4))),m<60,sec<60 else{continue}
+                let suffix=ns.substring(from:match.range.location+match.range.length)
+                let content=suffix.components(separatedBy:"\n").dropFirst().joined(separator:" ").trimmingCharacters(in:.whitespacesAndNewlines)
+                if !content.isEmpty{lines.append(String(format:"[%02d:%02d.%02d] ",h*60+m,sec,ms/10)+content)}
+            }
+            synced=lines.joined(separator:"\n")
+            guard !synced.isEmpty else{return nil}
+        }else{plain=value}
+        let duration=editingSong?.id==state.current?.id ? state.duration:0
+        return OMPManualLyric(row:["trackName":manualTitle.isEmpty ? "Imported lyrics":manualTitle,"artistName":manualArtist,"albumName":"","duration":NSNumber(value:duration),"syncedLyrics":synced,"plainLyrics":plain])
+    }
+    private func saveImportedLyrics(){
+        guard let item=editingSong,let result=importedLyricResult(importedLyricText) else{importedLyricMessage=I18n.text("Invalid lyrics format");return}
+        state.selectManualLyrics(item,result:result,timed:result.hasTiming)
+        showEditMetadata=false
+    }
+    private var manualLyricImportPanel:some View{
+        VStack(alignment:.leading,spacing:10){
+            Text(I18n.text("Import an LRC, SRT or TXT file, or paste lyrics below.")).font(.caption).foregroundStyle(.secondary)
+            HStack{
+                Button(action:pickManualLyricFile){Label(I18n.text("Choose lyrics file"),systemImage:"folder")}
+                Button{if let item=editingSong{copyLyricAIPrompt(item)}}label:{Label(I18n.text(copiedLyricPrompt ? "Prompt copied":"Copy AI lyrics prompt"),systemImage:copiedLyricPrompt ? "checkmark":"sparkles")}
+                Spacer()
+            }
+            TextEditor(text:$importedLyricText).font(.system(.body,design:.monospaced)).frame(minHeight:200,maxHeight:250)
+                .overlay(RoundedRectangle(cornerRadius:6).strokeBorder(Color.secondary.opacity(0.25)))
+            if !importedLyricMessage.isEmpty{Text(importedLyricMessage).font(.caption).foregroundStyle(.secondary)}
+            if copiedLyricPrompt{Text(I18n.text("Attach the original media to your chosen AI, then paste the result or import the file.")).font(.caption).foregroundStyle(.secondary)}
+        }
+    }
     private func searchManualLyrics(){
         manualLyricTask?.cancel()
         lyricResults=[];lyricSelectedID=nil;lyricSearchMessage="";lyricSearching=true
@@ -6106,7 +6221,7 @@ struct PlayerView: View {
     }
     private func openSongEditor(_ item:MediaEntry){
         guard item.kind == .music else{return}
-        manualLyricTask?.cancel();lyricResults=[];lyricSelectedID=nil;lyricSearching=false;lyricSearchMessage="";editingSong=item;manualTitle=state.songDisplay(item);manualArtist=state.songArtist(item);coverTask?.cancel();coverBusy=false;coverResults=[];coverMessage="";coverQuery=manualTitle+" "+manualArtist;editorCover=OMPSongArt.load(item.id) ?? (state.current?.id==item.id ? state.cover:nil);editorTab="lyrics";showEditMetadata=true
+        manualLyricTask?.cancel();lyricResults=[];lyricSelectedID=nil;lyricSearching=false;lyricSearchMessage="";editingSong=item;manualTitle=state.songDisplay(item);manualArtist=state.songArtist(item);coverTask?.cancel();coverBusy=false;coverResults=[];coverMessage="";coverQuery=manualTitle+" "+manualArtist;editorCover=OMPSongArt.load(item.id) ?? (state.current?.id==item.id ? state.cover:nil);editorTab="lyrics";importedLyricText="";importedLyricMessage="";copiedLyricPrompt=false;showEditMetadata=true
     }
     @ViewBuilder private func songMenu(_ item:MediaEntry,play:(()->Void)?=nil)->some View{
         Button(I18n.text("Play")){if let play{play()}else{openMediaSelection(item)}}
@@ -6202,6 +6317,8 @@ struct PlayerView: View {
                     Image(systemName:"music.note.list").font(.system(size:31)).foregroundStyle(accent.opacity(0.75))
                     Text(I18n.text("No lyrics available")).foregroundStyle(.secondary)
                     Button(action:openSongEditor){Label(I18n.text("Find lyrics"),systemImage:"magnifyingglass").padding(.horizontal,12).padding(.vertical,6)}.buttonStyle(.borderedProminent).tint(accent)
+                    Button(action:openManualLyricEditor){Label(I18n.text("Import lyrics"),systemImage:"doc.badge.plus")}.buttonStyle(.bordered)
+                    Button{if let item=state.current{copyLyricAIPrompt(item)}}label:{Label(I18n.text(copiedLyricPrompt ? "Prompt copied":"Copy AI lyrics prompt"),systemImage:copiedLyricPrompt ? "checkmark":"sparkles")}.buttonStyle(.bordered)
                     if state.onlineMetadata{Button(I18n.text("Refresh current media")){if let item=state.current{state.enrich(item)}}.buttonStyle(OMPPressFadeStyle())}
                 }.frame(maxWidth:.infinity)
                 Spacer(minLength:0)
@@ -7180,6 +7297,8 @@ struct PlayerView: View {
             Text(I18n.text("Subtitles")).font(.title2.bold())
             TextField(I18n.text("Search subtitles by title"),text:$subtitleQuery).textFieldStyle(.roundedBorder).onSubmit{if !state.onlineMetadata{state.onlineMetadata=true};state.searchSubtitles(query:subtitleQuery)}
             subtitleToolbar
+            Button(action:copySubtitleAIPrompt){Label(I18n.text(copiedSubtitlePrompt ? "Prompt copied":"Copy AI subtitle prompt"),systemImage:copiedSubtitlePrompt ? "checkmark":"sparkles")}
+            if copiedSubtitlePrompt{Text(I18n.text("Attach the original media to your chosen AI, then paste the result or import the file.")).font(.caption).foregroundStyle(.secondary)}
             Text(I18n.message(state.metadataStatus)).font(.caption).foregroundStyle(.secondary)
             DisclosureGroup(I18n.text("Subtitle appearance")){ccAppearanceOptions}
             Menu(I18n.text("Subtitle tracks")){
@@ -7199,7 +7318,7 @@ struct PlayerView: View {
                 Button(I18n.text("Done")) { showSubtitles = false }
             }
         }.padding(22).frame(minWidth:620,minHeight:400)
-        .onAppear{subtitleQuery="";if state.onlineMetadata && state.subtitleChoices.isEmpty && state.localSubtitles.isEmpty{state.searchSubtitles()}}
+        .onAppear{subtitleQuery="";copiedSubtitlePrompt=false;if state.onlineMetadata && state.subtitleChoices.isEmpty && state.localSubtitles.isEmpty{state.searchSubtitles()}}
     }
 
     private var buildLabel: String {
@@ -7430,8 +7549,9 @@ struct PlayerView: View {
                 Text(I18n.text("Edit song information")).font(.headline)
                 TextField(I18n.text("Song title"),text:$manualTitle).textFieldStyle(.roundedBorder)
                 TextField(I18n.text("Artist"),text:$manualArtist).textFieldStyle(.roundedBorder)
-                Picker("",selection:$editorTab){Text(I18n.text("Lyrics")).tag("lyrics");Text(I18n.text("Artwork")).tag("cover");Text(I18n.text("Lyrics typography")).tag("type")}.pickerStyle(.segmented)
-                if editorTab=="cover"{manualCoverPanel}
+                Picker("",selection:$editorTab){Text(I18n.text("Lyrics")).tag("lyrics");Text(I18n.text("Import lyrics")).tag("import");Text(I18n.text("Artwork")).tag("cover");Text(I18n.text("Lyrics typography")).tag("type")}.pickerStyle(.segmented)
+                if editorTab=="import"{manualLyricImportPanel}
+                else if editorTab=="cover"{manualCoverPanel}
                 else if editorTab=="type"{lyricTypographyControls(standalone:false)}
                 else{
                 Text(I18n.text("Search all artists and versions")).font(.caption).foregroundStyle(.secondary)
@@ -7477,6 +7597,7 @@ struct PlayerView: View {
                         if let item=editingSong,let row=lyricResults.first(where:{$0.id==lyricSelectedID}){state.selectManualLyrics(item,result:row,timed:lyricUseTiming)}
                         showEditMetadata=false
                     }.buttonStyle(.borderedProminent).disabled(lyricSelectedID==nil)}
+                    else if editorTab=="import"{Button(I18n.text("Use lyrics"),action:saveImportedLyrics).buttonStyle(.borderedProminent).disabled(importedLyricText.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)}
                     else{Button(I18n.text("Done")){showEditMetadata=false}.buttonStyle(.borderedProminent)}
                 }
             }.padding(22).frame(width:560)
