@@ -4,6 +4,7 @@ import CoreFoundation
 import VLCKit
 import UniformTypeIdentifiers
 import AVFoundation
+import MediaPlayer
 import QuickLookThumbnailing
 import CryptoKit
 import ImageIO
@@ -2519,7 +2520,89 @@ final class PlayerSystemControls: NSObject {
     private var titleVisible=false
     private var transitionID=UUID()
     private let normalWidth:CGFloat=28
-    func bind(_ state:PlayerState){self.state=state}
+    private var remoteTargets:[(MPRemoteCommand,Any)]=[]
+    private var nowPlayingKey=""
+    private var lastNowPlayingTime=0.0
+    private var lastNowPlayingRate = -1.0
+    func bind(_ state:PlayerState){self.state=state;bindMediaCommands()}
+
+    // macOS Touch Bar / Control Center / media keys use the same public
+    // MediaPlayer command center. Never install a global keyboard event tap.
+    private func bindMediaCommands(){
+        guard remoteTargets.isEmpty else{return}
+        let center=MPRemoteCommandCenter.shared()
+        func register(_ command:MPRemoteCommand,_ action:@escaping(PlayerState,MPRemoteCommandEvent)->Void){
+            let target=command.addTarget{[weak self] event in
+                guard self?.state != nil else{return .noSuchContent}
+                DispatchQueue.main.async{[weak self] in
+                    guard let state=self?.state else{return}
+                    action(state,event);state.syncSystemControls()
+                }
+                return .success
+            }
+            remoteTargets.append((command,target))
+        }
+        register(center.playCommand){state,_ in
+            if state.current?.kind == .photos{if !state.photoMusicPlaying{state.togglePhotoMusic()}}
+            else if !state.player.isPlaying{state.toggle()}
+        }
+        register(center.pauseCommand){state,_ in
+            if state.current?.kind == .photos{if state.photoMusicPlaying{state.togglePhotoMusic()}}
+            else if state.player.isPlaying{state.toggle()}
+        }
+        register(center.togglePlayPauseCommand){state,_ in
+            if state.current?.kind == .photos{state.togglePhotoMusic()}else{state.toggle()}
+        }
+        register(center.nextTrackCommand){state,_ in
+            if state.current?.kind == .photos{state.nextPhotoMusic()}else{state.next()}
+        }
+        register(center.previousTrackCommand){state,_ in
+            if state.current?.kind == .photos{state.previousPhotoMusic()}else{state.previous()}
+        }
+        register(center.changePlaybackPositionCommand){state,event in
+            guard let e=event as? MPChangePlaybackPositionCommandEvent,state.current?.kind != .photos else{return}
+            state.seek(e.positionTime)
+        }
+        register(center.stopCommand){state,_ in state.stop()}
+    }
+    private func updateNowPlaying(_ state:PlayerState){
+        let photos=state.current?.kind == .photos
+        let item=photos ? state.photoMusic:state.current
+        let center=MPRemoteCommandCenter.shared()
+        let info=MPNowPlayingInfoCenter.default()
+        let active=item != nil
+        for command in [center.playCommand,center.pauseCommand,center.togglePlayPauseCommand,center.nextTrackCommand,center.previousTrackCommand,center.stopCommand]{command.isEnabled=active}
+        center.changePlaybackPositionCommand.isEnabled=active && !photos && state.canSeek
+        guard let item else{
+            if !nowPlayingKey.isEmpty{info.nowPlayingInfo=nil;info.playbackState = .stopped}
+            nowPlayingKey="";lastNowPlayingRate = -1
+            return
+        }
+        let title=state.songDisplay(item)
+        let artist=state.songArtist(item)
+        let rate=(photos ? state.photoMusicPlaying:state.player.isPlaying) ? Double(state.speed):0
+        let time=max(0,Double(state.player.time.intValue)/1000)
+        let length=photos ? max(0,Double(state.player.media?.length.intValue ?? 0)/1000):state.duration
+        let revision=state.artworkRevision(item.id)
+        let key="\(item.id)|\(title)|\(artist)|\(revision)|\(length)"
+        let changed=key != nowPlayingKey
+        guard changed || rate != lastNowPlayingRate || abs(time-lastNowPlayingTime)>0.85 else{return}
+        var data=changed ? [:]:(info.nowPlayingInfo ?? [:])
+        data[MPMediaItemPropertyTitle]=title
+        data[MPMediaItemPropertyArtist]=artist
+        data[MPMediaItemPropertyPlaybackDuration]=length
+        data[MPNowPlayingInfoPropertyElapsedPlaybackTime]=time
+        data[MPNowPlayingInfoPropertyPlaybackRate]=rate
+        data[MPNowPlayingInfoPropertyDefaultPlaybackRate]=Double(state.speed)
+        data[MPNowPlayingInfoPropertyMediaType]=MPNowPlayingInfoMediaType.audio.rawValue
+        if changed,let image=photos ? OMPSongArt.load(item.id):state.cover{
+            data[MPMediaItemPropertyArtwork]=MPMediaItemArtwork(boundsSize:image.size){_ in image}
+        }
+        info.nowPlayingInfo=data
+        info.playbackState=rate>0 ? .playing:.paused
+        nowPlayingKey=key;lastNowPlayingTime=time;lastNowPlayingRate=rate
+    }
+
     private var animated:Bool{state?.effectsEnabled != false && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion}
     private func pulse(_ sender:NSStatusBarButton){
         guard animated else{sender.alphaValue=1;return}
@@ -2609,6 +2692,7 @@ final class PlayerSystemControls: NSObject {
         else{fade([center],to:0,duration:0.14,completion:restore)}
     }
     func update(_ state:PlayerState){
+        updateNowPlaying(state)
         let photoMode=state.current?.kind == .photos
         let active=state.current != nil && (!photoMode || state.photoMusic != nil)
         let audioPlaying=photoMode ? state.photoMusicPlaying:state.playing
@@ -2638,7 +2722,7 @@ final class PlayerSystemControls: NSObject {
             else if id==nil{restoreControls(immediate:true)}
         }
     }
-    deinit{items.forEach{NSStatusBar.system.removeStatusItem($0)}}
+    deinit{for (command,target) in remoteTargets{command.removeTarget(target)};items.forEach{NSStatusBar.system.removeStatusItem($0)}}
 }
 // The monitor observes only events inside the media viewport, without
 // installing a hit-testing overlay over the native VLC view or the controls.
@@ -3783,8 +3867,8 @@ private enum OMPPremiumSpectrum{
     }
     static func glow(_ ctx:GraphicsContext,_ path:Path,_ paint:GraphicsContext.Shading,_ width:CGFloat){
         var soft=ctx
-        soft.addFilter(.blur(radius:7))
-        soft.stroke(path,with:paint,lineWidth:width*5)
+        soft.addFilter(.blur(radius:5.5))
+        soft.stroke(path,with:paint,lineWidth:width*3.5)
         ctx.stroke(path,with:paint,style:StrokeStyle(lineWidth:width,lineCap:.round,lineJoin:.round))
     }
     static func points(_ size:CGSize,_ levels:[Double],_ phase:Double,_ layer:Int,_ count:Int=96,_ mode:Int=0)->[CGPoint]{
@@ -3812,6 +3896,7 @@ private enum OMPPremiumSpectrum{
         let energy=levels.reduce(0,+)/Double(levels.count)
         // Keep the visualizer quiet when PCM is silent, including pause.
         guard energy>0.004 else{return}
+        let levels=levels.map{$0*0.82}
         switch style{
         case 20:liquid(ctx,size,levels,phase)
         case 21:crystal(ctx,size,levels)
@@ -3830,11 +3915,18 @@ private enum OMPPremiumSpectrum{
         for layer in (0..<4).reversed(){
             let pts=points(size,levels,phase,layer,112,1)
             let surface=polygon(pts,base:base)
-            let alpha=0.20+Double(3-layer)*0.09
+            let alpha=0.11+Double(3-layer)*0.055
             var halo=ctx
-            halo.addFilter(.blur(radius:12))
+            halo.addFilter(.blur(radius:8))
             halo.fill(surface,with:shade(palette.map{$0.opacity(alpha*0.50)},size))
-            ctx.fill(surface,with:shade(palette.map{$0.opacity(alpha)},size))
+            ctx.drawLayer{layerContext in
+                var paint=layerContext
+                paint.fill(surface,with:shade(palette.map{$0.opacity(alpha)},size))
+                paint.blendMode = .destinationIn
+                let mask=Path(CGRect(origin:.zero,size:size))
+                let fade=Gradient(stops:[.init(color:.white,location:0),.init(color:.white,location:0.62),.init(color:.clear,location:0.97)])
+                paint.fill(mask,with:.linearGradient(fade,startPoint:.zero,endPoint:CGPoint(x:0,y:size.height)))
+            }
             let edge=curve(pts)
             glow(ctx,edge,shade(palette,size),layer==0 ? 2.3:1.0)
             if layer==0{
@@ -3853,8 +3945,8 @@ private enum OMPPremiumSpectrum{
             }
         }
         // Small liquid droplets emerge only with strong bass energy.
-        if bass>0.16{
-            for i in 0..<6{
+        if bass>0.27{
+            for i in 0..<5{
                 let x=Double(i+1)/7
                 let envelope=level(levels,x)
                 let lift=sin(phase*1.4+Double(i)*2.1)*0.5+0.5
@@ -6054,7 +6146,7 @@ struct PlayerView: View {
             .animation(reduceMotion ? nil:.easeInOut(duration:0.24),value:state.cover.map{ObjectIdentifier($0)})
     }
     private func musicArtwork(_ size:CGFloat)->some View {
-        OMPAlbumArtwork(size:size,cover:state.cover,accent:accent,panel:panel,record:true,spectrum:radialSpectrum && !showingTrackList ? AnyView(OMPSpectrumView(state:state,style:spectrumStyle,reduceMotion:reduceMotion,recordRim:true,refreshRate:spectrumRefreshRate)):nil)
+        OMPAlbumArtwork(size:size,cover:state.cover,accent:accent,panel:panel,record:true,spectrum:musicFullscreen && radialSpectrum && !showingTrackList ? AnyView(OMPSpectrumView(state:state,style:spectrumStyle,reduceMotion:reduceMotion,recordRim:true,refreshRate:spectrumRefreshRate)):nil)
             .animation(swipeSession.active || swipeHasOutgoing || swipeSession.pendingMusic != nil || reduceMotion ? nil:.easeInOut(duration:0.16),value:state.cover.map{ObjectIdentifier($0)})
     }
     private var lyricsCard:some View {
@@ -6133,19 +6225,26 @@ struct PlayerView: View {
         GeometryReader{geo in
             let compact=geo.size.height<310
             let showCard=showLyrics && !video
-            // All non-radial presets share a full-width bottom strip.
-            let wide = !video && spectrumEnabled && !radialSpectrum
+            // Windowed presets remain compact under lyrics. Fullscreen linear
+            // presets are an independent background layer, not a layout row.
+            let wide = !video && musicFullscreen && spectrumEnabled && !radialSpectrum
+            let smallSpectrum = !video && !musicFullscreen && spectrumEnabled
             let premium = (20...26).contains(spectrumStyle)
             let dramatic = premium && spectrumStyle != 26
-            let heightRatio:CGFloat=dramatic ? 0.34:0.24
-            let heightLimit:CGFloat=dramatic ? (musicFullscreen ? 330:200):(musicFullscreen ? 170:105)
-            let stripHeight:CGFloat=wide ? min(geo.size.height*heightRatio,heightLimit):0
-            // Keep the content layout fixed; only the visualizer slides.
-            let reserve:CGFloat=wide && musicFullscreen ? min(112,max(0,geo.size.height*0.20)):0
-            let spectrumSlide:CGFloat=musicFullscreen && !musicControlsVisible ? max(0,reserve-4):0
-            let usableHeight=max(100,geo.size.height-stripHeight-reserve)
+            let heightRatio:CGFloat=dramatic ? 0.29:0.16
+            let visualHeight:CGFloat=geo.size.height*heightRatio
+            let reserve:CGFloat=wide ? min(122,geo.size.height*0.20):0
+            let spectrumBottom:CGFloat=musicControlsVisible ? reserve:0
+            let usableHeight=max(100,geo.size.height-(musicFullscreen ? 95:0))
             let artSize=max(70,min(musicFullscreen ? 620:320,min(usableHeight*(compact ? 0.37:0.56),geo.size.width*(showCard ? 0.34:0.52))))
-            VStack(spacing:4){
+            ZStack(alignment:.bottom){
+            if wide{
+                OMPSpectrumView(state:state,style:spectrumStyle,reduceMotion:reduceMotion,refreshRate:spectrumRefreshRate)
+                    .frame(width:geo.size.width,height:visualHeight*1.32)
+                    .padding(.bottom,spectrumBottom)
+                    .animation(reduceMotion ? nil:.easeInOut(duration:0.23),value:musicControlsVisible)
+                    .allowsHitTesting(false).zIndex(0)
+            }
             HStack(spacing:16){
                 ZStack{
                 swipePage(musicSize:artSize,musicCompact:compact){
@@ -6179,22 +6278,15 @@ struct PlayerView: View {
                     }
                 }.frame(maxWidth:.infinity,maxHeight:.infinity).clipped()
                     .animation(reduceMotion ? nil:.timingCurve(0.32,0.05,0.25,1,duration:0.36),value:showingTrackList)
-                if !showCard && !video && spectrumEnabled && !radialSpectrum && !wide{OMPSpectrumView(state:state,style:spectrumStyle,reduceMotion:reduceMotion,refreshRate:spectrumRefreshRate).frame(width:max(100,geo.size.width*0.32),height:compact ? 50:100)}
+                if !showCard && smallSpectrum{OMPSpectrumView(state:state,style:spectrumStyle,reduceMotion:reduceMotion,refreshRate:spectrumRefreshRate).frame(width:max(100,geo.size.width*0.32),height:compact ? 38:64)}
                 if showCard {
                     VStack(spacing:8){
                         lyricsCard
-                        if spectrumEnabled && !radialSpectrum && !wide{OMPSpectrumView(state:state,style:spectrumStyle,reduceMotion:reduceMotion,refreshRate:spectrumRefreshRate).frame(height:compact ? 38:(musicFullscreen ? 100:64)).padding(.horizontal,16).padding(.bottom,musicFullscreen ? 120:4)}
+                        if smallSpectrum{OMPSpectrumView(state:state,style:spectrumStyle,reduceMotion:reduceMotion,refreshRate:spectrumRefreshRate).frame(height:compact ? 34:64).padding(.horizontal,12).padding(.bottom,4)}
                     }.frame(width:max(220,geo.size.width*(expandedLyrics ? 0.60:0.46)))
                 }
-            }.frame(maxHeight:.infinity)
-            if wide{
-                OMPSpectrumView(state:state,style:spectrumStyle,reduceMotion:reduceMotion,refreshRate:spectrumRefreshRate)
-                    .frame(height:stripHeight)
-                    .offset(y:spectrumSlide)
-                    .animation(reduceMotion ? nil:.easeInOut(duration:0.23),value:musicControlsVisible)
-                    .padding(.bottom,reserve).padding(.horizontal,12)
-            }
-            }.padding(compact ? 8:18)
+            }.padding(compact ? 8:18).frame(maxWidth:.infinity,maxHeight:.infinity).zIndex(1)
+            }.frame(width:geo.size.width,height:geo.size.height)
         }.background(video ? AnyView(RadialGradient(colors:[panel.opacity(0.72),dark],center:.topLeading,startRadius:0,endRadius:700)):AnyView(Color.clear))
         .task(id:state.current?.id){
             guard !video else{return}
