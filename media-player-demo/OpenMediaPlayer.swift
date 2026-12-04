@@ -1899,7 +1899,13 @@ final class PlayerState: ObservableObject {
         }
         favorites.subtract(ids)
         if let startupVideo,ids.contains(startupVideo.id){setStartupVideo(nil)}
-        for id in ids{indexedFacts.removeValue(forKey:id);resumePositions.removeValue(forKey:id);OMPMediaThumbnail.invalidate(id)}
+        for id in ids{
+            indexedFacts.removeValue(forKey:id)
+            resumePositions.removeValue(forKey:id)
+        }
+        Task { @MainActor in
+            for id in ids{OMPMediaThumbnail.invalidate(id)}
+        }
         let defaults=UserDefaults.standard
         defaults.set(Array(favorites),forKey:"media.favorites")
         defaults.set(resumePositions,forKey:"media.resumePositions")
@@ -1920,11 +1926,22 @@ final class PlayerState: ObservableObject {
         let generation=UUID(); scanGeneration=generation; scanning=true
         let roots=folderPaths.map{URL(fileURLWithPath:$0,isDirectory:true)}
         let excluded=hiddenFolders
-        let remembered=OMPPlaylistTools.unique(library+items+playbackList+history+savedHistory+savedPlaylists.flatMap{$0.entries}+(current.map{[$0]} ?? [])+(startupVideo.map{[$0]} ?? []))
+        var rememberedRows:[MediaEntry]=library
+        rememberedRows.append(contentsOf:items)
+        rememberedRows.append(contentsOf:playbackList)
+        rememberedRows.append(contentsOf:history)
+        rememberedRows.append(contentsOf:savedHistory)
+        for playlist in savedPlaylists{rememberedRows.append(contentsOf:playlist.entries)}
+        if let current{rememberedRows.append(current)}
+        if let startupVideo{rememberedRows.append(startupVideo)}
+        let remembered:[MediaEntry]=OMPPlaylistTools.unique(rememberedRows)
         DispatchQueue.global(qos:.utility).async { [weak self] in
             let found=LibraryTools.scan(roots,excluding:excluded)
             let foundIDs=Set(found.map(\.id))
-            let missing=Set(remembered.filter{!foundIDs.contains($0.id) && Self.confirmedMissing($0)}.map(\.id))
+            let missingRows:[MediaEntry]=remembered.filter{row in
+                !foundIDs.contains(row.id) && Self.confirmedMissing(row)
+            }
+            let missing:Set<String>=Set(missingRows.map{$0.id})
             let facts=Dictionary(uniqueKeysWithValues:found.map{($0.id,OMPCachedFile.read($0))})
             let snapshot=OMPLibrarySnapshot(roots:roots.map(\.path).sorted(),excluded:excluded.sorted(),entries:found,facts:facts)
             DispatchQueue.main.async {
