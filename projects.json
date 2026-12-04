@@ -72,18 +72,18 @@
       },
       "commits": [
         {
-          "sha": "9c88a56ce2f3afcccad958b96dbf61c8779e189b",
-          "subject": "Add latest Windows Lab installer and synchronize multilingual installation guides",
+          "sha": "557d8da579db5b665da90b110bb285a9c0bccd29",
+          "subject": "Reduce library scroll stalls with local hover, coalesced position writes and background thumbnail decoding",
           "date": "2026-12-04"
         },
         {
-          "sha": "b37040ca621e177ba25ac7865712209c8e00dd4e",
-          "subject": "Soften lyric viewport edges in compact and fullscreen players",
+          "sha": "bb5ecf5e155dee4f8ecdfa553d0c7794dec31ac0",
+          "subject": "Unify playlist and IPTV backgrounds and cards with shared library theme",
           "date": "2026-12-04"
         },
         {
-          "sha": "71bf12657af109a1908f1f222cb345a2f001e03f",
-          "subject": "Merge Demo history into Lab, preserve Lab launchers and current preview pointers",
+          "sha": "7635300d6359703674e36a6573ab7d52fe55320a",
+          "subject": "archive: Open Media Player test evidence [skip ci]",
           "date": "2026-12-04"
         }
       ]
