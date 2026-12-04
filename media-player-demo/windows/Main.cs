@@ -1470,7 +1470,7 @@ sealed class MainWindow:Window {
    foreach(var old in Directory.EnumerateDirectories(root)){try{if(Directory.GetCreationTimeUtc(old)<DateTime.UtcNow.AddDays(-7))Directory.Delete(old,true);}catch{}}
    var folder=Path.Combine(root,Guid.NewGuid().ToString("N"));Directory.CreateDirectory(folder);
    var promptFile=Path.Combine(folder,"AI-prompt.txt");File.WriteAllText(promptFile,prompt,new UTF8Encoding(false));
-   var files=new System.Collections.Specialized.StringCollection();files.Add(item.Uri.LocalPath);
+   var files=new System.Collections.Specialized.StringCollection();files.Add(promptFile);files.Add(item.Uri.LocalPath);
    files.AddRange(Library.Sidecars(item.Uri,".txt",".srt",".lrc").Where(File.Exists).ToArray());
    string plain="",synced="";
    if(!string.IsNullOrWhiteSpace(importedText)&&ParseImportedLyrics(importedText,title,artist,current?.Location==item.Location?player.Length/1000.0:0) is ManualLyric imported){
@@ -1483,7 +1483,7 @@ sealed class MainWindow:Window {
    var stem=Path.GetFileNameWithoutExtension(item.Uri.LocalPath);
    if(!string.IsNullOrWhiteSpace(plain)){var path=Path.Combine(folder,stem+".current-lyrics.txt");File.WriteAllText(path,plain,new UTF8Encoding(false));files.Add(path);}
    if(!string.IsNullOrWhiteSpace(synced)){var path=Path.Combine(folder,stem+".current-lyrics.lrc");File.WriteAllText(path,synced,new UTF8Encoding(false));files.Add(path);}
-   int lyricCount=files.Count-1;files.Add(promptFile);
+   int lyricCount=files.Count-2;
    var data=new DataObject();data.SetText(prompt,TextDataFormat.UnicodeText);data.SetFileDropList(files);Clipboard.SetDataObject(data,true);
    return I18n.T(lyricCount>0?"Prompt, music and lyrics copied.":"Prompt and music copied; no lyrics available.");
   }catch(Exception ex){return I18n.T("Could not copy lyrics package.")+" "+ex.Message;}
@@ -1528,7 +1528,7 @@ sealed class MainWindow:Window {
   var editor=new TextBox{AcceptsReturn=true,TextWrapping=TextWrapping.Wrap,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,FontFamily=new FontFamily("Consolas")};
   var note=new TextBlock{TextWrapping=TextWrapping.Wrap};var tools=new WrapPanel();
   tools.Children.Add(B("Choose lyrics file",()=>{var f=new OpenFileDialog{Filter="LRC / SRT / TXT|*.lrc;*.srt;*.txt"};if(f.ShowDialog(dialog)!=true)return;try{if(new FileInfo(f.FileName).Length>240*1024){note.Text=I18n.T("Lyrics file is too large");return;}editor.Text=File.ReadAllText(f.FileName);}catch(Exception ex){note.Text=ex.Message;}}));
-  tools.Children.Add(B("Copy AI lyrics prompt",()=>{CopyLyricsPrompt(item,title,artist);note.Text=I18n.T("Prompt copied");}));var copyMusic=B("Copy music file",()=>{note.Text=CopyMusicFile(item);});copyMusic.IsEnabled=item.Uri.IsFile;tools.Children.Add(copyMusic);var combined=B("Copy prompt + music + lyrics",()=>note.Text=CopyLyricsPackage(item,title,artist,editor.Text));combined.IsEnabled=item.Uri.IsFile;tools.Children.Add(combined);header.Children.Add(tools);
+  var combined=B("Copy prompt + music + lyrics",()=>note.Text=CopyLyricsPackage(item,title,artist,editor.Text));combined.IsEnabled=item.Uri.IsFile;tools.Children.Add(combined);header.Children.Add(tools);
   var footer=new StackPanel();DockPanel.SetDock(footer,Dock.Bottom);root.Children.Add(footer);footer.Children.Add(note);
   var actions=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right};footer.Children.Add(actions);actions.Children.Add(B("Cancel",dialog.Close));
   actions.Children.Add(B("Use lyrics",()=>{var result=ParseImportedLyrics(editor.Text,title,artist,current?.Location==item.Location?player.Length/1000.0:0);if(result==null){note.Text=I18n.T("Invalid lyrics format");return;}var selection=new SelectedLyric(result,result.HasTiming);prefs.SelectedLyrics[item.Location]=selection;prefs.Save();if(current?.Location==item.Location){enrichment?.Cancel();ApplySelectedLyrics(selection);}dialog.DialogResult=true;}));
