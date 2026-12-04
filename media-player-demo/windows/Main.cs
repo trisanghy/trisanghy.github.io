@@ -264,7 +264,24 @@ sealed class MainWindow:Window {
        CaptureHome("photo-win.png");Stop();ChangeSection("Home");
       }else throw new Exception("Photo fixture missing");
       File.WriteAllText(Path.Combine(Path.GetDirectoryName(layoutPath)!,"library-ui-win.json"),JsonSerializer.Serialize(new{initialSearch=true,typoSearch=true,unrelatedSearch=true,photoDecode=true,photoZoom=true,photoReset=true}));
-      if(library.FirstOrDefault(x=>x.Kind=="Music") is Entry sampleSong){PlayNow(sampleSong);await Task.Delay(400);root.UpdateLayout();CaptureHome("music-win.png");Stop();ChangeSection("Home");EditSong(sampleSong);}
+      if(library.FirstOrDefault(x=>x.Kind=="Music") is Entry sampleSong){
+       PlayNow(sampleSong);await Task.Delay(400);root.UpdateLayout();CaptureHome("music-win.png");
+       bool originalEnabled=prefs.SpectrumEnabled,originalLyrics=lyricsShown;int originalStyle=prefs.SpectrumStyle;
+       try{
+        prefs.SpectrumEnabled=true;prefs.SpectrumStyle=0;lyricsShown=true;UpdateLyricsVisibility();
+        if(compactSpectrum.Visibility!=Visibility.Visible||fullSpectrum.Visibility!=Visibility.Collapsed||rimSpectrum.Visibility!=Visibility.Collapsed)throw new Exception("Compact spectrum layout failed");
+        lyricsShown=false;UpdateLyricsVisibility();
+        if(compactSpectrum.Visibility!=Visibility.Collapsed)throw new Exception("Spectrum not hidden with lyrics");
+        lyricsShown=true;UpdateLyricsVisibility();FullScreen();root.UpdateLayout();
+        if(!fullscreen||fullSpectrum.Visibility!=Visibility.Visible||compactSpectrum.Visibility!=Visibility.Collapsed)throw new Exception("Fullscreen spectrum layout failed");
+        SetMusicToolbar(false);if(mainTransport!.IsHitTestVisible)throw new Exception("Hidden toolbar remains interactive");
+        SetMusicToolbar(true);if(!mainTransport.IsHitTestVisible)throw new Exception("Toolbar did not restore");
+        CaptureHome("music-fullscreen-win.png");FullScreen();
+        if(fullscreen||compactSpectrum.Visibility!=Visibility.Visible)throw new Exception("Fullscreen restoration failed");
+        File.WriteAllText(Path.Combine(Path.GetDirectoryName(layoutPath)!,"music-ui-win.json"),JsonSerializer.Serialize(new{compactSpectrum=true,lyricsToggle=true,fullscreenSpectrum=true,toolbarHideRestore=true,fullscreenRestore=true}));
+       }finally{if(fullscreen)ExitMusicFullscreen();prefs.SpectrumEnabled=originalEnabled;prefs.SpectrumStyle=originalStyle;lyricsShown=originalLyrics;UpdateLyricsVisibility();}
+       Stop();ChangeSection("Home");EditSong(sampleSong);
+      }else throw new Exception("Music fixture missing");
       var originalTheme=prefs.Theme;try{prefs.Theme="Midnight Blue";ApplyTheme();Render();root.UpdateLayout();CaptureHome("home-win-midnight.png");}finally{prefs.Theme=originalTheme;ApplyTheme();Render();}
       Width=MinWidth;Height=MinHeight;await Task.Delay(250);root.UpdateLayout();
       var rects=new Dictionary<string,double[]>();
@@ -281,6 +298,13 @@ sealed class MainWindow:Window {
  void RouteKey(object sender,System.Windows.Input.KeyEventArgs e){
   if(lyricList.IsKeyboardFocusWithin && e.Key==System.Windows.Input.Key.Enter){if(!e.IsRepeat&&lyricList.SelectedItem is ListBoxItem{Tag:int index})SeekLyric(index);e.Handled=true;return;}
   if(lyricList.IsKeyboardFocusWithin&&(e.Key==System.Windows.Input.Key.Up||e.Key==System.Windows.Input.Key.Down))return;
+  // Dedicated multimedia keys must retain their own action even when search has focus.
+  switch(e.Key){
+   case System.Windows.Input.Key.MediaNextTrack:if(!e.IsRepeat)Next();e.Handled=true;return;
+   case System.Windows.Input.Key.MediaPreviousTrack:if(!e.IsRepeat)Previous();e.Handled=true;return;
+   case System.Windows.Input.Key.MediaPlayPause:if(!e.IsRepeat&&current!=null)Toggle();e.Handled=true;return;
+   case System.Windows.Input.Key.MediaStop:if(!e.IsRepeat&&current!=null)Stop();e.Handled=true;return;
+  }
   var focused=System.Windows.Input.Keyboard.FocusedElement;
   // Enter in the library search opens the best result; do not intercept IME composition or other text fields.
   if(ReferenceEquals(focused,search)&&browserOpen&&e.Key==System.Windows.Input.Key.Enter&&System.Windows.Input.Keyboard.Modifiers==System.Windows.Input.ModifierKeys.None){
@@ -473,7 +497,7 @@ sealed class MainWindow:Window {
   lyricList.PreviewMouseWheel+=(_,_)=>CancelLyricScroll();
   lyricList.PreviewMouseLeftButtonUp+=(_,e)=>{if(e.OriginalSource is DependencyObject source&&ItemsControl.ContainerFromElement(lyricList,source) is ListBoxItem{Tag:int i})SeekLyric(i);};stack.Children.Add(lyricList);UpdateLyricsEmpty();
  }
- void UpdateLyricsVisibility(){bool show=lyricsShown&&current?.Kind=="Music";lyricCard.Visibility=show?Visibility.Visible:Visibility.Collapsed;lyricColumn.Width=show?new GridLength(lyricsExpanded?1.6:.95,GridUnitType.Star):new GridLength(0);}
+ void UpdateLyricsVisibility(){bool show=lyricsShown&&current?.Kind=="Music";lyricCard.Visibility=show?Visibility.Visible:Visibility.Collapsed;lyricColumn.Width=show?new GridLength(lyricsExpanded?1.6:.95,GridUnitType.Star):new GridLength(0);UpdateSpectrumLayout();}
  Border BuildTransport(){
   var container=new Border{Background=panel,CornerRadius=new CornerRadius(15),Margin=new Thickness(8,5,8,5),Padding=new Thickness(10,4,10,4),BorderBrush=outline,BorderThickness=new Thickness(1)};
   var layout=new Grid{ClipToBounds=true};container.Child=layout;layout.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(210)});layout.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});layout.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(220)});
