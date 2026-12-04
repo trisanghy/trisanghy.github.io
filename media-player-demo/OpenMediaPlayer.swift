@@ -6112,12 +6112,12 @@ struct PlayerView: View {
             Ca sĩ: \(artist)
             Thời lượng: \(duration)
             1. Tìm LRC trên LRCLIB (cả API công khai) và nhiều nguồn hợp pháp; thử tên có dấu, không dấu, biến thể, ca sĩ và thời lượng. Không kết luận chưa tìm thấy trước khi thực sự tìm kiếm.
-            2. Đối chiếu tên, ca sĩ, album, phiên bản và thời lượng; phân biệt bản gốc, cover, remix, live, karaoke. Không dùng bản khác nếu chưa xác minh tương thích.
+            2. Đối chiếu tên, ca sĩ, album, phiên bản và thời lượng; phân biệt bản gốc, cover, remix, live, karaoke. Có thể đưa bản khác làm phương án dự phòng, ghi rõ phiên bản và cảnh báo chưa xác minh độ đồng bộ; không coi là bản khớp.
             3. Nếu chưa có LRC phù hợp, tìm nguồn nghe hợp pháp, báo đường dẫn và thời lượng. Chỉ phân tích âm thanh khi thực sự có khả năng truy cập và được phép xử lý.
-            4. Nếu tìm trực tuyến không thành công, yêu cầu tải tệp gốc lên; kiểm tra khả năng đọc và phân tích. Với nội dung được phép, giữ nguyên lời, ngôn ngữ và đoạn lặp; xác định thời điểm bắt đầu thực tế từng câu.
+            4. Chỉ khi không có kết quả trực tuyến hữu ích mới yêu cầu tải tệp gốc lên; kiểm tra khả năng đọc và phân tích. Với nội dung được phép, giữ nguyên lời, ngôn ngữ và đoạn lặp; xác định thời điểm bắt đầu thực tế từng câu.
             5. Kiểm tra LRC [mm:ss.xx] Nội dung, mốc tăng dần trong thời lượng, độ lệch, câu thiếu, đoạn lặp và định dạng. Không bịa lời hay thời gian; không tuyên bố đã kiểm tra đồng bộ nếu chưa phân tích bản thu.
-            6. Ưu tiên xuất tệp .lrc UTF-8 tên Bài hát - Ca sĩ.lrc hoặc LRC thuần nếu được phép. Không chèn Markdown hay giải thích trong tệp. Nếu không được phép xuất lời, cung cấp đường dẫn nguồn LRC phù hợp.
-            Trong toàn bộ quá trình, cập nhật từng bước thực tế bằng tiếng Việt, nêu tên nguồn, URL, kết quả, trạng thái và nguyên nhân thất bại; chủ động chuyển nguồn. Không giả lập tiến trình hoặc khả năng nghe âm thanh. Nếu không thành công, báo rõ: Không tìm thấy LRC phù hợp. Vui lòng tải tệp âm thanh gốc lên để tôi kiểm tra khả năng phân tích và tạo lời đồng bộ.
+            6. Luôn trả về các kết quả tìm được theo thứ tự tốt nhất đến tương đối: LRC đúng bản thu, LRC gần khớp (ghi rõ sai khác), TXT đúng bài, TXT phiên bản khác. Trong mỗi nhóm ưu tiên đúng ca sĩ, phiên bản và thời lượng. Hiển thị lời trực tiếp trong chat bằng khối mã có thể sao chép, LRC hoặc TXT thuần nếu được phép; có thể kèm tệp .lrc UTF-8. Nếu không thể hiển thị nội dung, cung cấp URL trực tiếp đã kiểm tra tới trang chứa lời để người dùng tự sao chép. Không gửi link 404 hoặc chỉ dẫn trang chủ khi có trang bài hát. Nêu nguồn, định dạng, thời lượng nếu biết và mức độ khớp từng kết quả; không bỏ qua TXT chỉ vì thiếu LRC.
+            Trong toàn bộ quá trình, cập nhật từng bước thực tế bằng tiếng Việt, nêu tên nguồn, URL, kết quả, trạng thái và nguyên nhân thất bại; chủ động chuyển nguồn. Không giả lập tiến trình hoặc khả năng nghe âm thanh. Nếu chỉ tìm được bản gần đúng hoặc TXT, vẫn trả về các kết quả đó. Chỉ báo không tìm thấy kết quả hữu ích và yêu cầu tệp âm thanh gốc khi đã kiểm tra hết nguồn mà không có phương án nào.
             Bắt đầu tìm kiếm ngay, không chỉ lập kế hoạch hay hỏi lại thông tin đã cung cấp.
             """
         }else{
@@ -6127,12 +6127,12 @@ struct PlayerView: View {
             Artist: \(artist)
             Duration: \(duration)
             1. Search LRCLIB including its public API and other legitimate LRC sources using title variants, artist and duration. Actually search before declaring failure.
-            2. Verify title, artist, album, recording version and duration; distinguish original, cover, remix, live and karaoke. Do not use an unverified alternate recording.
+            2. Verify title, artist, album, recording version and duration; distinguish original, cover, remix, live and karaoke. List unverified alternate recordings as fallback candidates only, with clear version and synchronization warnings.
             3. If no matching LRC is found, find legitimate listening sources and report their URLs and durations. Analyze audio only if actually accessible and permitted.
-            4. If online search fails, request the original file and verify analysis capability. For permitted content, preserve audible lyrics, language and repetitions, with actual line-start timestamps.
+            4. Only if no useful online result exists, request the original file and verify analysis capability. For permitted content, preserve audible lyrics, language and repetitions, with actual line-start timestamps.
             5. Validate [mm:ss.xx] Text, chronological timestamps within duration, missing lines, repetitions and timing drift. Never invent lyrics or timings or claim unperformed synchronization checks.
-            6. Prefer a UTF-8 Track - Artist.lrc file or plain LRC when permitted. Keep explanations and Markdown out of the file. If lyrics cannot be reproduced, link to a matching LRC source.
-            Report actual progress in English at each step: source names, URLs, results, verification status and failure reasons. Continue to alternative sources. Never simulate searches or audio analysis. If unsuccessful, state that no suitable LRC was found and request the original audio to check analysis capability.
+            6. Always return useful results ranked best to approximate: exact-recording LRC, near-match LRC (label differences), exact-song TXT, alternate-version TXT. Within each tier prefer matching artist, recording and duration. When permitted, show the lyrics directly in a copyable code block in chat as plain LRC or TXT; optionally attach a UTF-8 LRC file. If reproduction is not permitted, give a verified direct link to the lyrics page for manual copying. Do not send broken links or homepages when a track page is available. Label source, format, runtime when known and match quality for each result. Do not discard TXT merely because LRC is unavailable.
+            Report actual progress in English at each step: source names, URLs, results, verification status and failure reasons. Continue to alternative sources. Never simulate searches or audio analysis. Return approximate or TXT results even when exact LRC is missing. Only report no useful result and request original audio after all checked sources yield no usable option.
             Start searching now; do not merely plan or ask for supplied information again.
             """
         }
@@ -6152,12 +6152,12 @@ struct PlayerView: View {
             Thời lượng: \(duration)
             Ngôn ngữ phụ đề: \(language)
             1. Tìm phụ đề từ nhiều nguồn hợp pháp, thử tên tệp, tên phim/video, năm, tập, phiên bản và ngôn ngữ; kiểm tra API công khai nếu có.
-            2. Đối chiếu thời lượng, phiên bản phát hành, tập và ngôn ngữ. Không dùng phụ đề bản khác khi chưa xác minh tương thích.
+            2. Đối chiếu thời lượng, phiên bản phát hành, tập và ngôn ngữ. Có thể đưa phụ đề bản khác làm phương án dự phòng, ghi rõ khác biệt và cảnh báo chưa xác minh độ đồng bộ.
             3. Nếu chưa có SRT phù hợp, tìm nguồn video hợp pháp, báo URL và thời lượng. Chỉ phân tích khi thực sự truy cập được và được phép.
-            4. Nếu tìm kiếm trực tuyến thất bại, yêu cầu tải tệp gốc lên và kiểm tra khả năng phân tích. Với nội dung được phép, chép lời thoại thực tế và dịch nếu cần.
+            4. Chỉ khi không có kết quả trực tuyến hữu ích mới yêu cầu tải tệp gốc lên và kiểm tra khả năng phân tích. Với nội dung được phép, chép lời thoại thực tế và dịch nếu cần.
             5. Kiểm tra số thứ tự, HH:MM:SS,mmm --> HH:MM:SS,mmm, nội dung và dòng trống; mốc tăng dần, không chồng lấn hoặc vượt thời lượng. Không bịa lời hay thời gian hoặc tuyên bố đã kiểm tra khi chưa phân tích.
-            6. Xuất .srt UTF-8 hoặc SRT thuần nếu được phép, không chèn giải thích hay Markdown trong tệp; nếu không được phép xuất, cung cấp liên kết nguồn phù hợp.
-            Cập nhật tiến trình thực tế bằng tiếng Việt theo từng bước: tên nguồn, URL, kết quả, trạng thái kiểm tra, lý do thất bại; tự chuyển nguồn. Không giả lập tiến trình. Nếu không thành công, báo không tìm thấy SRT phù hợp và yêu cầu tệp gốc để kiểm tra khả năng phân tích. Bắt đầu tìm kiếm ngay.
+            6. Luôn xếp kết quả từ tốt nhất đến tương đối: SRT đúng bản và ngôn ngữ, SRT gần khớp có cảnh báo, phụ đề VTT/ASS hoặc TXT lời thoại nếu có. Ưu tiên hiển thị SRT hoặc TXT thuần trong khối mã sao chép được trong chat khi được phép; có thể kèm tệp UTF-8. Nếu không thể hiển thị, cung cấp URL trực tiếp đã kiểm tra tới nguồn để người dùng mở và sao chép hoặc tải. Ghi rõ phiên bản, thời lượng, ngôn ngữ và mức độ khớp; không gửi link hỏng.
+            Cập nhật tiến trình thực tế bằng tiếng Việt theo từng bước: tên nguồn, URL, kết quả, trạng thái kiểm tra, lý do thất bại; tự chuyển nguồn. Không giả lập tiến trình. Vẫn trả về phương án gần đúng hoặc TXT nếu có; chỉ yêu cầu tệp gốc khi không có kết quả hữu ích. Bắt đầu tìm kiếm ngay.
             """
         }else{
             prompt="""
@@ -6166,12 +6166,12 @@ struct PlayerView: View {
             Duration: \(duration)
             Subtitle language: \(language)
             1. Search several legitimate subtitle sources and public APIs when available, using filename, title, year, episode, release and language variants.
-            2. Verify runtime, release, episode and language. Reject alternate versions unless compatibility is verified.
+            2. Verify runtime, release, episode and language. List alternate releases as fallback candidates only, with clear differences and synchronization warnings.
             3. If no matching SRT exists, find legitimate video sources, report URLs and runtime, and analyze only if actually accessible and permitted.
-            4. If online search fails, request the original file and verify analysis capability. For permitted content, transcribe actual speech and translate if required.
+            4. Only if no useful online result exists, request the original file and verify analysis capability. For permitted content, transcribe actual speech and translate if required.
             5. Validate numbered cues, HH:MM:SS,mmm --> HH:MM:SS,mmm, text and blank lines; chronological nonoverlapping timing within runtime. Never invent dialogue or timings or claim unperformed checks.
-            6. Output UTF-8 .srt or plain SRT when permitted, without explanations or Markdown inside the file; otherwise link to a matching subtitle source.
-            Report real progress in English at every step with source, URL, results, verification status and failure reasons. Continue to other sources; never simulate searches or analysis. If unsuccessful, report no matching SRT and request the original file to check analysis capability. Begin searching now.
+            6. Rank useful results best to approximate: exact-release SRT in the requested language, near-match SRT with warnings, VTT/ASS subtitles or TXT transcript if available. When permitted, show plain SRT or TXT directly in a copyable chat code block; optionally attach a UTF-8 file. Otherwise supply verified direct source URLs for manual copying or downloading. Label release, runtime, language and match quality; do not send broken links.
+            Report real progress in English at every step with source, URL, results, verification status and failure reasons. Continue to other sources; never simulate searches or analysis. Still return near-match or TXT alternatives when available; request the original file only if no useful result exists. Begin searching now.
             """
         }
         NSPasteboard.general.clearContents();NSPasteboard.general.setString(prompt,forType:.string)
