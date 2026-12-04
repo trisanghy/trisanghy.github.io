@@ -87,6 +87,20 @@
           "date": "2026-12-03"
         }
       ]
+    },
+    {
+      "name": "open-media-player",
+      "description": "Music, video, photos and IPTV for macOS and Windows. Development preview.",
+      "branch": "experiment/open-media-player-demo",
+      "stable": null,
+      "preview": null,
+      "commits": [
+        {
+          "sha": "36f774121b9451edcd5ceee2f98b1acc7446677b",
+          "subject": "Rename independent player source and CI paths, preserve preview version history",
+          "date": "2026-12-04"
+        }
+      ]
     }
   ]
 }
