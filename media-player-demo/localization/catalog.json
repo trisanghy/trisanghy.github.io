@@ -537,7 +537,11 @@
       "Invalid lyrics format": "Invalid lyrics format",
       "Import an LRC, SRT or TXT file, or paste lyrics below.": "Import an LRC, SRT or TXT file, or paste lyrics below.",
       "Attach the original media to your chosen AI, then paste the result or import the file.": "Attach the original media to your chosen AI, then paste the result or import the file.",
-      "Imported lyrics": "Imported lyrics"
+      "Imported lyrics": "Imported lyrics",
+      "Copy music file": "Copy music file",
+      "Music file copied. Paste into a chat that supports file attachments.": "Music file copied. Paste into a chat that supports file attachments.",
+      "Local music file is unavailable.": "Local music file is unavailable.",
+      "Could not copy music file.": "Could not copy music file."
     },
     "vi": {
       "Ready to play": "Sẵn sàng phát",
@@ -1061,7 +1065,11 @@
       "Invalid lyrics format": "Định dạng lời bài hát không hợp lệ",
       "Import an LRC, SRT or TXT file, or paste lyrics below.": "Chọn tệp LRC, SRT, TXT hoặc dán lời bài hát vào bên dưới.",
       "Attach the original media to your chosen AI, then paste the result or import the file.": "Đính kèm tệp gốc vào AI bạn chọn, sau đó nhập tệp hoặc dán kết quả.",
-      "Imported lyrics": "Lời nhập thủ công"
+      "Imported lyrics": "Lời nhập thủ công",
+      "Copy music file": "Sao chép tệp nhạc",
+      "Music file copied. Paste into a chat that supports file attachments.": "Đã sao chép tệp nhạc. Dán vào khung chat hỗ trợ đính kèm tệp.",
+      "Local music file is unavailable.": "Không tìm thấy tệp nhạc trên máy.",
+      "Could not copy music file.": "Không thể sao chép tệp nhạc."
     },
     "es": {
       "Ready": "Listo",
