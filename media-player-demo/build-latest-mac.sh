@@ -2,7 +2,7 @@
 # Build current experimental source, run from a temporary bundle, clean on exit.
 set -euo pipefail
 export LC_ALL=C
-printf '%s\n' 'Open Media Player — LOCAL SOURCE BUILD ONLY / launcher v11 — try or install from source'
+printf '%s\n' 'Open Media Player — LOCAL SOURCE BUILD ONLY / launcher v12 — try or install from source'
 mode="${1:-try}"
 echo "Requested mode: $mode"
 [[ "$mode" == try || "$mode" == install || "$mode" == list ]] || { echo "Usage: build-latest-mac.sh [try|install|list] [commit|latest] [installed-app-path]" >&2; exit 2; }
@@ -199,32 +199,39 @@ else
   trap install_cleanup EXIT
   /usr/bin/ditto "$app" "$staged"
   /usr/bin/codesign --verify --deep --strict "$staged"
-  # Ask only running copies at this destination to quit gracefully.
+  # Close only verified Open Media Player preview instances, after staging.
   cat > "$work/quit-installed.swift" <<'SWIFT'
 import AppKit
 import Foundation
-let destination = URL(fileURLWithPath: CommandLine.arguments[1]).resolvingSymlinksInPath().standardizedFileURL.path
+let identifier = "org.openprojects.mediaplayer.preview"
 let apps = NSWorkspace.shared.runningApplications.filter {
-    $0.bundleURL?.resolvingSymlinksInPath().standardizedFileURL.path == destination
+    $0.bundleIdentifier == identifier &&
+    $0.executableURL?.lastPathComponent == "OpenMediaPlayer"
 }
 for app in apps { _ = app.terminate() }
-let deadline = Date().addingTimeInterval(15)
+let deadline = Date().addingTimeInterval(3)
 while apps.contains(where: { !$0.isTerminated }) && Date() < deadline {
     RunLoop.current.run(until: Date().addingTimeInterval(0.1))
 }
+for app in apps where !app.isTerminated { _ = app.forceTerminate() }
+let forceDeadline = Date().addingTimeInterval(5)
+while apps.contains(where: { !$0.isTerminated }) && Date() < forceDeadline {
+    RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+}
 if apps.contains(where: { !$0.isTerminated }) {
-    fputs("Existing app did not quit; installation left unchanged.\n", stderr)
+    fputs("Existing Open Media Player process could not be stopped; installation left unchanged.\n", stderr)
     exit(1)
 }
+print("Previous Open Media Player instances closed: \(apps.count)")
 SWIFT
   if [[ -e "$dest" || -L "$dest" ]]; then
     [[ ! -L "$dest" && -d "$dest" ]] || { echo "Unexpected destination; refusing to replace $dest" >&2; exit 1; }
     [[ "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$dest/Contents/Info.plist")" == org.openprojects.mediaplayer.preview ]] || { echo "Different app at destination; not replaced." >&2; exit 1; }
-    /usr/bin/xcrun swift "$work/quit-installed.swift" "$dest"
-    mv "$dest" "$backup"
   fi
+  /usr/bin/xcrun swift "$work/quit-installed.swift" "$dest"
+  if [[ -e "$dest" ]]; then mv "$dest" "$backup"; fi
   mv "$staged" "$dest"
-  if ! /usr/bin/codesign --verify --deep --strict "$dest" || ! /usr/bin/open "$dest"; then
+  if ! /usr/bin/codesign --verify --deep --strict "$dest" || ! /usr/bin/open -n "$dest"; then
     rm -rf "$dest"
     echo "Installation or launch failed; restoring previous app if present." >&2
     exit 1
