@@ -64,23 +64,26 @@
     {
       "name": "open-media-player",
       "description": "Open Media Player - music, video, photos and IPTV",
-      "branch": "experiment/open-media-player-demo",
+      "branch": "experiment/open-media-player-lab",
       "stable": null,
-      "preview": null,
+      "preview": {
+        "tag": "v0.9.226-preview.1",
+        "date": "2026-12-04"
+      },
       "commits": [
         {
-          "sha": "36f774121b9451edcd5ceee2f98b1acc7446677b",
-          "subject": "Rename independent player source and CI paths, preserve preview version history",
+          "sha": "9c88a56ce2f3afcccad958b96dbf61c8779e189b",
+          "subject": "Add latest Windows Lab installer and synchronize multilingual installation guides",
           "date": "2026-12-04"
         },
         {
-          "sha": "d99a8cf8aa93249c502a8d39e672d0dea74752fc",
-          "subject": "Document independent preview, bilingual setup and release policy",
+          "sha": "b37040ca621e177ba25ac7865712209c8e00dd4e",
+          "subject": "Soften lyric viewport edges in compact and fullscreen players",
           "date": "2026-12-04"
         },
         {
-          "sha": "4434986c2956b3900e045d8e78b204429f5b28f5",
-          "subject": "Import Open Media Player from cd9d32c547d4861c1f5123aa2989273e490f6211 and rebind preview tooling",
+          "sha": "71bf12657af109a1908f1f222cb345a2f001e03f",
+          "subject": "Merge Demo history into Lab, preserve Lab launchers and current preview pointers",
           "date": "2026-12-04"
         }
       ]

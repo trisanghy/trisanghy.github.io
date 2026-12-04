@@ -38,17 +38,23 @@ KNOWN = {
 }
 ORDER = list(KNOWN)
 MAC_INSTALL_COMMANDS = {
+    "open-media-player": "/bin/bash -c 'set -e; p=$(mktemp); trap \"rm -f \\\"$p\\\"\" EXIT; curl -fsSL \"https://raw.githubusercontent.com/trisanghy/open-media-player/experiment/open-media-player-lab/open-media-player/build-latest-mac.sh?ts=$(date +%s)\" -o \"$p\"; /bin/bash \"$p\" install'",
     "open-iptv-pro": "/bin/bash -c 'set -e; p=$(mktemp); trap \"rm -f \\\"$p\\\"\" EXIT; curl -fsSL https://raw.githubusercontent.com/trisanghy/open-iptv-pro/main/scripts/install-mac-stable.sh -o \"$p\"; chmod u+x \"$p\"; /bin/bash \"$p\"'",
     "open-clipboard-pro": "/bin/bash -c 'set -e; p=$(mktemp); trap \"rm -f \\\"$p\\\"\" EXIT; curl -fsSL https://raw.githubusercontent.com/trisanghy/open-clipboard-pro/main/install/macos.sh -o \"$p\"; chmod u+x \"$p\"; /bin/bash \"$p\"'",
     "keep-screen-on-apps-schedule": "/bin/bash -c 'set -e; p=$(mktemp); trap \"rm -f \\\"$p\\\"\" EXIT; curl -fsSL https://raw.githubusercontent.com/trisanghy/keep-screen-on-apps-schedule/main/scripts/INSTALL_MAC_STABLE.sh -o \"$p\"; chmod u+x \"$p\"; /bin/bash \"$p\"'"
 }
 WINDOWS_INSTALL_COMMANDS = {
+    "open-media-player": "powershell.exe -NoProfile -Command \"& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/trisanghy/open-media-player/experiment/open-media-player-lab/open-media-player/install-latest-windows.ps1').Content))\"",
     "open-iptv-pro": "powershell.exe -NoProfile -Command \"& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/trisanghy/open-iptv-pro/main/scripts/install-windows-stable.ps1').Content)) -Edition electron\"",
     "open-clipboard-pro": "powershell.exe -NoProfile -Command \"& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/trisanghy/open-clipboard-pro/main/install/windows.ps1').Content))\"",
     "keep-screen-on-apps-schedule": "powershell.exe -NoProfile -Command \"& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/trisanghy/keep-screen-on-apps-schedule/main/scripts/INSTALL_WINDOWS_STABLE.ps1').Content))\""
 }
 RUST_WINDOWS_COMMAND = "powershell.exe -NoProfile -Command \"& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/trisanghy/open-iptv-pro/main/scripts/install-windows-stable.ps1').Content)) -Edition rust\""
 TERMINAL_LABELS = {
+    "Bản Lab thử nghiệm, chưa có Stable.": "Experimental Lab build, not Stable.",
+    "Mac Apple Silicon: build từ mã nguồn mới nhất; có thể cần công cụ phát triển Apple và xác nhận quyền hệ thống.": "Apple Silicon Mac: builds latest source; Apple developer tools and system approval may be required.",
+    "Windows x64: tải bản CI mới nhất đã qua kiểm thử Windows, xác minh SHA-256, cài và mở app. Nếu chưa có token GitHub, tải ZIP qua trình duyệt rồi nhập đường dẫn.": "Windows x64: installs and opens the latest tested Windows CI build after SHA-256 verification. Without a GitHub token, download the ZIP in the browser and enter its path.",
+
     "Cài / cập nhật Mac": "Install / update Mac",
     "Cài / cập nhật Windows": "Install / update Windows",
     "Đóng": "Close",
@@ -200,12 +206,16 @@ def terminal_panel(name):
         win_commands += command_box(RUST_WINDOWS_COMMAND, "Rust/Tauri — Windows")
         rust_note = "<p>Rust chỉ cài được khi có bộ cài Stable tương ứng.</p>"
     def modal(platform, heading, intro, commands, note):
+        summary = "Tự tải Stable mới nhất, xác minh SHA-256, cài và mở ứng dụng."
+        if name == "open-media-player":
+            summary = "Bản Lab thử nghiệm, chưa có Stable."
+            note = "Mac Apple Silicon: build từ mã nguồn mới nhất; có thể cần công cụ phát triển Apple và xác nhận quyền hệ thống." if platform == "mac" else "Windows x64: tải bản CI mới nhất đã qua kiểm thử Windows, xác minh SHA-256, cài và mở app. Nếu chưa có token GitHub, tải ZIP qua trình duyệt rồi nhập đường dẫn."
         ident = f'install-{name}-{platform}'
         return (f'<dialog class="project-terminal" id="{ident}" aria-labelledby="{ident}-title">'
                 f'<div class="project-modal-head"><div><h3 id="{ident}-title">{esc(title)}</h3><small>{heading}</small></div>'
                 f'<button class="project-modal-close" type="button" data-project-modal-close aria-label="Đóng" autofocus>×</button></div>'
                 f'<p>{intro}</p>{commands}'
-                f'<p>Tự tải Stable mới nhất, xác minh SHA-256, cài và mở ứng dụng.</p><p>{note}</p>{rust_note}</dialog>')
+                f'<p>{summary}</p><p>{note}</p>{rust_note}</dialog>')
     return (f'<div class="project-install-actions">'
             f'<button class="btn" type="button" data-project-modal="install-{name}-mac" aria-haspopup="dialog">Cài / cập nhật Mac</button>'
             f'<button class="btn" type="button" data-project-modal="install-{name}-win" aria-haspopup="dialog">Cài / cập nhật Windows</button></div>'
@@ -250,7 +260,7 @@ def render(source, rows):
 <div class="project-card-head"><span class="project-icon"><svg viewBox="0 0 24 24" aria-hidden="true">{ICONS[icon]}</svg></span><div><h3>{esc(title)}</h3><small>{esc(platform)}</small></div></div>
 <div class="project-version">{status}</div><p>{esc(vi)}</p>{recent}
 <div class="project-actions">{download}<a class="btn" href="{url}">Xem mã nguồn</a></div>
-{terminal_panel(name) if stable else ""}
+{terminal_panel(name) if stable or name == "open-media-player" else ""}
 <div class="project-links">{extra}<a href="{url}/commits/{urllib.parse.quote(row["branch"], safe="/")}">Xem lịch sử cập nhật</a></div></article>''')
     section = '''<section class="section" id="du-an" aria-labelledby="projects-title">
 <div class="eyebrow">Kho dự án luôn cập nhật</div><h2 id="projects-title">Các dự án mã nguồn mở</h2>
@@ -325,6 +335,11 @@ def test():
     awake = terminal_panel("keep-screen-on-apps-schedule")
     assert "INSTALL_WINDOWS_STABLE.ps1" in awake and "INSTALL_MAC_STABLE.sh" in awake
     assert terminal_panel("new-project") == ""
+    media = terminal_panel("open-media-player")
+    assert "build-latest-mac.sh" in media and "install-latest-windows.ps1" in media
+    assert "Tự tải Stable mới nhất" not in media
+    assert "Bản Lab thử nghiệm" in media
+    assert "install-open-media-player-mac" in render(fixture, rows + [{"name":"open-media-player","description":"","branch":"experiment/open-media-player-lab","stable":None,"preview":None,"commits":[]}])
     assert "scripts/install-mac-stable.sh" in result
     assert result.count('id="du-an"') == 1 and result.count('href="#du-an"') == 2
     assert "/releases/tag/v1.2.3" in result and "/releases/tag/beta" not in result
