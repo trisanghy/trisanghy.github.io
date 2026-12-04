@@ -7226,13 +7226,37 @@ struct PlayerView: View {
             icon("sidebar.left","Toggle library"){sidebar.toggle()}
         }.padding(.horizontal,12).ompLayoutProbe("headerContent").frame(maxWidth:.infinity,maxHeight:.infinity).background(panel.opacity(musicBackdropActive ? 0.30:1))
     }
+    @MainActor private func restoreStartupContent() async {
+            guard ProcessInfo.processInfo.environment["CI"] != "true" else{return}
+            if state.externalOpenRevision != 0{revealExternalMedia();return}
+            if state.restorePinnedStartupVideo(){expandedPlayer=true;section="queue";return}
+            if slideshowAutoStart,state.restoreStartupSlideshow(source:slideshowStartupSource,interval:slideshowSeconds,random:slideshowRandom,loop:slideshowRepeat,pairPortraits:slideshowPairPortraits,effect:preferredSlideshowEffect){
+                expandedPlayer=true;section="queue"
+                if slideshowFullscreen{
+                    // Wait for the main window, not an optional settings sheet.
+                    for _ in 0..<20{
+                        guard !Task.isCancelled,state.slideshowRunning else{return}
+                        let candidate:NSWindow? = playerHostWindow ?? NSApp.mainWindow ?? NSApp.keyWindow
+                        if let window=candidate,window.isVisible,window.sheetParent == nil,window.attachedSheet == nil{
+                            ownsSlideshowFullscreen=true;enterPhotoFullscreen(window);break
+                        }
+                        try? await Task.sleep(nanoseconds:100_000_000)
+                    }
+                }
+                return
+            }
+            state.restoreSession()
+            if installed,!defaultPromptShown,!state.slideshowRunning{
+                defaultPromptShown=true;defaultPrompt=true
+            }
+    }
     private func configureBlendedTitleBar(_ window:NSWindow){
         guard !contentFullscreen,!window.styleMask.contains(.fullScreen),window.styleMask.contains(.titled),window.sheetParent==nil else{return}
         window.styleMask.insert(.fullSizeContentView)
         window.titlebarAppearsTransparent=true
         window.titlebarSeparatorStyle = .none
     }
-    var body: some View {
+    private var playerLayout: some View {
         GeometryReader { viewport in
             let width=viewport.size.width
             let height=viewport.size.height
@@ -7306,6 +7330,9 @@ struct PlayerView: View {
                 applyAlwaysOnTop(window);updateSpectrumRefreshRate()
             }
         }.allowsHitTesting(false))
+    }
+    private var playerWindowLifecycle: some View {
+        playerLayout
         .onChange(of:alwaysOnTop){_ in applyAlwaysOnTop()}
         .onReceive(NotificationCenter.default.publisher(for:NSWindow.didEnterFullScreenNotification)){note in
             if let window=note.object as? NSWindow,window === playerHostWindow{nativeWindowFullscreen=true}
@@ -7344,6 +7371,9 @@ struct PlayerView: View {
         .frame(minWidth:820,minHeight:540)
         .background(dark).preferredColorScheme(musicBackdropActive ? .dark:(theme == "Light Minimal" ? .light : .dark))
         .background(PlayerKeyboardBridge(handler:routeKey).allowsHitTesting(false))
+    }
+    private var playerContentLifecycle: some View {
+        playerWindowLifecycle
         .onChange(of:query){_ in clearMediaSelection()}
         .onChange(of:state.scanning){scanning in if !scanning{fileFacts.sizes.removeAll();fileFacts.dates.removeAll();fileFacts.visibleKey=""}}
         .onChange(of:state.onlineMetadata){enabled in if enabled{state.scheduleLibraryMetadata()}}
@@ -7360,29 +7390,10 @@ struct PlayerView: View {
         }
         .onChange(of:state.current == nil){empty in if !empty{expandedPlayer=true;section="queue";mediaFilter="all";folderFilter=""}}
         .onChange(of:state.externalOpenRevision){_ in revealExternalMedia()}
-        .task {
-            guard ProcessInfo.processInfo.environment["CI"] != "true" else{return}
-            if state.externalOpenRevision != 0{revealExternalMedia();return}
-            if state.restorePinnedStartupVideo(){expandedPlayer=true;section="queue";return}
-            if slideshowAutoStart,state.restoreStartupSlideshow(source:slideshowStartupSource,interval:slideshowSeconds,random:slideshowRandom,loop:slideshowRepeat,pairPortraits:slideshowPairPortraits,effect:preferredSlideshowEffect){
-                expandedPlayer=true;section="queue"
-                if slideshowFullscreen{
-                    // Wait for the main window, not an optional settings sheet.
-                    for _ in 0..<20{
-                        guard !Task.isCancelled,state.slideshowRunning else{return}
-                        if let window=playerHostWindow ?? NSApp.mainWindow ?? NSApp.keyWindow,window.isVisible,window.sheetParent==nil,window.attachedSheet==nil{
-                            ownsSlideshowFullscreen=true;enterPhotoFullscreen(window);break
-                        }
-                        try? await Task.sleep(nanoseconds:100_000_000)
-                    }
-                }
-                return
-            }
-            state.restoreSession()
-            if installed,!defaultPromptShown,!state.slideshowRunning{
-                defaultPromptShown=true;defaultPrompt=true
-            }
-        }
+        .task { await restoreStartupContent() }
+    }
+    var body: some View {
+        playerContentLifecycle
         .sheet(isPresented:$defaultPrompt) { defaultGroupSheet }
         .alert(I18n.text("Default media player"),isPresented:$showDefaultResult) {
             Button(I18n.text("OK"),role:.cancel) {}
