@@ -162,6 +162,16 @@ import Foundation
     precondition(LibraryTools.notchInset(contentTop:900,screenTop:900,safeTop:38)==38)
     precondition(LibraryTools.notchInset(contentTop:862,screenTop:900,safeTop:38)==0)
     precondition(LibraryTools.notchInset(contentTop:900,screenTop:900,safeTop:0)==0)
+    precondition(LibraryTools.notchInset(contentTop:880,screenTop:900,safeTop:38)==18)
+    precondition(LibraryTools.notchInset(contentTop:820,screenTop:900,safeTop:38)==0)
+    precondition(LibraryTools.notchInset(contentTop:1880,screenTop:1900,safeTop:38)==18)
+    let recItems=[OMPRecommendationItem(id:"a",kind:"music",affinity:"artist",favorite:false),OMPRecommendationItem(id:"b",kind:"music",affinity:"artist",favorite:true),OMPRecommendationItem(id:"c",kind:"music",affinity:"other",favorite:false)]
+    precondition(OMPRecommendations.rank(recItems,events:[],hour:22,current:nil).first=="b")
+    let recEvents=Array(repeating:OMPRecommendationEvent(id:"a",hour:22),count:20)
+    precondition(OMPRecommendations.rank(recItems,events:recEvents,hour:22,current:"a").first=="b")
+    precondition(!OMPRecommendations.rank(recItems,events:recEvents,hour:22,current:"a").contains("a"))
+    precondition(OMPRecommendations.rank([],events:recEvents,hour:22,current:nil).isEmpty)
+
     let styled=LibraryTools.styledSRT("1\n00:00:01,000 --> 00:00:03,000\nXin chào\n",font:"Arial",size:48,foreground:"FFFFFF",background:"000000",opacity:180,bold:true)
     precondition(styled?.contains("Dialogue: 0,0:00:01.00,0:00:03.00") == true)
     precondition(styled?.contains("Xin chào") == true)
