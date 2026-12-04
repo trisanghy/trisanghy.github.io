@@ -3543,15 +3543,23 @@ private struct OMPSpectrumView:View{
                 }
             }
     }
-    var body:some View{
-        TimelineView(.animation(minimumInterval:1.0/Double(max(1,refreshRate)),paused:reduceMotion)){
-            timeline in
-            Canvas{ctx,size in
-                let values=reduceMotion ? frames.target:frames.values(at:timeline.date.timeIntervalSinceReferenceDate)
-                let phase=reduceMotion ? 0:timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy:600)
-                Self.draw(ctx,size,levels:values,style:style,recordRim:recordRim,phase:phase)
+    @ViewBuilder private var animatedCanvas:some View{
+        if reduceMotion{
+            Canvas{ctx,size in Self.draw(ctx,size,levels:frames.target,style:style,recordRim:recordRim)}
+        }else if #available(macOS 14.0,*){
+            OMPSpectrumDisplayCanvas(frames:frames,style:style,recordRim:recordRim,refreshRate:refreshRate)
+        }else{
+            TimelineView(.animation(minimumInterval:1.0/Double(max(1,refreshRate)))){
+                timeline in
+                let time=timeline.date.timeIntervalSinceReferenceDate
+                Canvas{ctx,size in
+                    Self.draw(ctx,size,levels:frames.values(at:time),style:style,recordRim:recordRim,phase:time.truncatingRemainder(dividingBy:600))
+                }
             }
-        }.accessibilityHidden(true).allowsHitTesting(false)
+        }
+    }
+    var body:some View{
+        animatedCanvas.accessibilityHidden(true).allowsHitTesting(false)
         .task(id:state.current?.id){
             frames=OMPSpectrumFrames()
             var lastElapsed = -1.0
@@ -3599,6 +3607,81 @@ private struct OMPSpectrumFrames{
         return Self(from:current,target:next,start:time)
     }
 }
+// Native display link follows the NSView's current screen (including ProMotion).
+// The system may lower the actual callback rate for power or thermal reasons.
+@available(macOS 14.0,*)
+private final class OMPSpectrumDisplayClock:ObservableObject{
+    @Published var time=Date().timeIntervalSinceReferenceDate
+}
+@available(macOS 14.0,*)
+private struct OMPSpectrumDisplayCanvas:View{
+    let frames:OMPSpectrumFrames
+    let style:Int
+    let recordRim:Bool
+    let refreshRate:Int
+    @StateObject private var clock=OMPSpectrumDisplayClock()
+    var body:some View{
+        Canvas{ctx,size in
+            let time=clock.time
+            OMPSpectrumView.draw(ctx,size,levels:frames.values(at:time),style:style,recordRim:recordRim,phase:time.truncatingRemainder(dividingBy:600))
+        }.background(OMPSpectrumDisplayBridge(clock:clock,refreshRate:refreshRate).allowsHitTesting(false))
+    }
+}
+@available(macOS 14.0,*)
+private struct OMPSpectrumDisplayBridge:NSViewRepresentable{
+    let clock:OMPSpectrumDisplayClock
+    let refreshRate:Int
+    final class Host:NSView{
+        var moved:(()->Void)?
+        override func viewDidMoveToWindow(){
+            super.viewDidMoveToWindow()
+            moved?()
+        }
+    }
+    final class Coordinator:NSObject{
+        weak var host:Host?
+        weak var clock:OMPSpectrumDisplayClock?
+        var requestedRate=60
+        var appliedRate=0
+        var link:CADisplayLink?
+        @objc func tick(_ sender:CADisplayLink){
+            clock?.time=Date().timeIntervalSinceReferenceDate
+        }
+        func refresh(){
+            guard let host,host.window != nil else{stop();return}
+            if link==nil{
+                let newLink=host.displayLink(target:self,selector:#selector(tick(_:)))
+                link=newLink
+                appliedRate=0
+            }
+            guard let link else{return}
+            if appliedRate != requestedRate{
+                let maximum=Float(max(1,min(120,requestedRate)))
+                let minimum=min(60,maximum)
+                link.preferredFrameRateRange=CAFrameRateRange(minimum:minimum,maximum:maximum,preferred:maximum)
+                if appliedRate==0{link.add(to:.main,forMode:.common)}
+                appliedRate=requestedRate
+            }
+        }
+        func stop(){link?.invalidate();link=nil;appliedRate=0}
+    }
+    func makeCoordinator()->Coordinator{Coordinator()}
+    func makeNSView(context:Context)->Host{
+        let view=Host(frame:.zero)
+        let c=context.coordinator
+        c.host=view;c.clock=clock;c.requestedRate=refreshRate
+        view.moved={[weak c] in c?.refresh()}
+        return view
+    }
+    func updateNSView(_ view:Host,context:Context){
+        let c=context.coordinator
+        c.clock=clock;c.requestedRate=refreshRate;c.refresh()
+    }
+    static func dismantleNSView(_ view:Host,coordinator:Coordinator){
+        view.moved=nil;coordinator.stop()
+    }
+}
+
 private struct OMPSpectrumPreview:View{
     let style:Int
     static let levels:[Double]=(0..<64).map{i in
