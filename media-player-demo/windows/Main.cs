@@ -1544,18 +1544,20 @@ sealed class MainWindow:Window {
   var title=new TextBox{Text=SongTitle(item)};var artist=new TextBox{Text=SongArtist(item)};
   stack.Children.Add(new TextBlock{Text=I18n.T("Song title")});stack.Children.Add(title);stack.Children.Add(new TextBlock{Text=I18n.T("Artist")});stack.Children.Add(artist);
   stack.Children.Add(new TextBlock{Text=I18n.T("Search all artists and versions"),TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,8,0,4)});
+  var lyricQuery=new TextBox{Text=(title.Text+" "+artist.Text).Trim(),Margin=new Thickness(0,0,0,6)};stack.Children.Add(lyricQuery);
   var message=new TextBlock{TextWrapping=TextWrapping.Wrap};var results=new ListBox{Height=230,Visibility=Visibility.Collapsed};var timed=new CheckBox{Content=I18n.T("Use synced timestamps"),Foreground=ink,IsEnabled=false};
   var duration=current?.Location==item.Location?player.Length/1000.0:0;
   CancellationTokenSource? searchToken=null;
   async Task Search(){
-   if(string.IsNullOrWhiteSpace(title.Text))return;
+   var query=lyricQuery.Text.Trim();if(query.Length==0)return;
    searchToken?.Cancel();searchToken=new();var token=searchToken.Token;
    results.Items.Clear();timed.IsChecked=false;timed.IsEnabled=false;message.Text=I18n.T("Searching lyrics…");
-   try{var rows=await LyricsLookup.SearchManual(title.Text,artist.Text,duration,token);if(token.IsCancellationRequested)return;
+   try{var rows=await LyricsLookup.SearchManual(title.Text,artist.Text,duration,token,query);if(token.IsCancellationRequested)return;
     foreach(var row in rows)results.Items.Add(new ListBoxItem{Tag=row,Content=new TextBlock{Text=row.Title+" · "+row.Artist+"\n"+row.Album+" · "+Time((long)(row.Duration*1000))+" · "+I18n.T(row.HasTiming?"Synced lyrics":"Plain lyrics"),TextWrapping=TextWrapping.Wrap,Margin=new Thickness(4)}});
     results.Visibility=rows.Count>0?Visibility.Visible:Visibility.Collapsed;message.Text=rows.Count==0?I18n.T("No lyric versions found"):"";
    }catch when(token.IsCancellationRequested){}catch{message.Text=I18n.T("Lyric search failed");}
   }
+  lyricQuery.KeyDown+=(_,e)=>{if(e.Key==System.Windows.Input.Key.Enter){e.Handled=true;_=Search();}};
   var actions=new StackPanel{Orientation=Orientation.Horizontal};actions.Children.Add(B("Save",()=>{if(string.IsNullOrWhiteSpace(title.Text))return;prefs.MetadataOverrides[item.Location]=new[]{title.Text.Trim(),artist.Text.Trim()};prefs.Save();if(current?.Location==item.Location){enrichment?.Cancel();SetLyrics(new());_=Enrich(item,true);}Render();dialog.Close();}));actions.Children.Add(B("Find lyrics",()=>_=Search()));actions.Children.Add(B("Artwork",()=>EditCover(item,title.Text,artist.Text,dialog)));actions.Children.Add(B("Lyrics typography",ShowLyricTypography));stack.Children.Add(actions);stack.Children.Add(message);stack.Children.Add(results);stack.Children.Add(timed);
   stack.Children.Add(new TextBlock{Text=I18n.T("Other recordings may need lyric timing adjustments."),TextWrapping=TextWrapping.Wrap});
   var use=B("Use lyrics",()=>{if(results.SelectedItem is not ListBoxItem{Tag:ManualLyric row})return;var selection=new SelectedLyric(row,timed.IsChecked==true&&row.HasTiming);prefs.SelectedLyrics[item.Location]=selection;prefs.Save();if(current?.Location==item.Location){enrichment?.Cancel();ApplySelectedLyrics(selection);}dialog.Close();});use.IsEnabled=false;
