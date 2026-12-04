@@ -62,6 +62,30 @@
       ]
     },
     {
+      "name": "open-media-player",
+      "description": "Open Media Player - music, video, photos and IPTV",
+      "branch": "experiment/open-media-player-demo",
+      "stable": null,
+      "preview": null,
+      "commits": [
+        {
+          "sha": "36f774121b9451edcd5ceee2f98b1acc7446677b",
+          "subject": "Rename independent player source and CI paths, preserve preview version history",
+          "date": "2026-12-04"
+        },
+        {
+          "sha": "d99a8cf8aa93249c502a8d39e672d0dea74752fc",
+          "subject": "Document independent preview, bilingual setup and release policy",
+          "date": "2026-12-04"
+        },
+        {
+          "sha": "4434986c2956b3900e045d8e78b204429f5b28f5",
+          "subject": "Import Open Media Player from cd9d32c547d4861c1f5123aa2989273e490f6211 and rebind preview tooling",
+          "date": "2026-12-04"
+        }
+      ]
+    },
+    {
       "name": "open-iptv-pro",
       "description": "Open IPTV Pro — A powerful, beautifully designed IPTV player for Windows & macOS. Enjoy smarter streaming, seamless playback, intuitive channel management, EPG, FFmpeg, Timeshift, DVR, MultiView, AirPlay & more.",
       "branch": "main",
@@ -85,20 +109,6 @@
           "sha": "c44de0168ca4788d23b7387239f3ca38c363bc8c",
           "subject": "Synchronize approved Soft UI and Soft Gray preset across main Web, Electron and Rust renderers",
           "date": "2026-12-03"
-        }
-      ]
-    },
-    {
-      "name": "open-media-player",
-      "description": "Music, video, photos and IPTV for macOS and Windows. Development preview.",
-      "branch": "experiment/open-media-player-demo",
-      "stable": null,
-      "preview": null,
-      "commits": [
-        {
-          "sha": "36f774121b9451edcd5ceee2f98b1acc7446677b",
-          "subject": "Rename independent player source and CI paths, preserve preview version history",
-          "date": "2026-12-04"
         }
       ]
     }
