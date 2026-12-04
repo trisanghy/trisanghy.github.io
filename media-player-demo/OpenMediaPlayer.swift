@@ -3429,8 +3429,7 @@ private struct OMPSpectrumView:View{
     @State private var reader=OMPSpectrumReader()
     static let names=["Classic bars","Rounded bars","Mirror bars","Dot matrix","Segmented bars","Smooth wave","Twin waves","Frequency line","Filled wave","Radial spokes","Radial dots","Pulse ring","Orbit rings","Starburst","Skyline","Peak dots","Diagonal bars","Semicircle","Layered wave","Ribbon"]
     static let vietnamese=["Cột cổ điển","Cột bo tròn","Cột đối xứng","Ma trận chấm","Cột phân đoạn","Sóng mềm","Sóng đôi","Đường tần số","Sóng tô nền","Tia tròn","Chấm tròn","Vòng nhịp","Vòng đồng tâm","Tia sao","Đường chân trời","Chấm đỉnh","Cột nghiêng","Bán nguyệt","Sóng nhiều lớp","Dải lụa"]
-    var body:some View{
-        Canvas{ctx,size in
+    private func draw(_ ctx:GraphicsContext,_ size:CGSize){
             let w=size.width,h=size.height,n=levels.count
             guard w>0,h>0,n>1 else{return}
             let dx=w/CGFloat(n),mid=h/2,cx=w/2,ink=Color.white.opacity(0.78)
@@ -3449,7 +3448,12 @@ private struct OMPSpectrumView:View{
                 ctx.fill(Path(ellipseIn:CGRect(x:x-radius,y:y-radius,width:radius*2,height:radius*2)),with:.color(ink.opacity(opacity)))
             }
             func wave(_ scale:CGFloat,_ inverted:Bool=false,_ center:CGFloat)->[CGPoint]{
-                levels.enumerated().map{i,v in CGPoint(x:dx*(CGFloat(i)+0.5),y:center+(inverted ? 1 : -1)*CGFloat(v)*scale)}
+                levels.enumerated().map { entry -> CGPoint in
+                    let x:CGFloat=dx*(CGFloat(entry.offset)+0.5)
+                    let amplitude:CGFloat=CGFloat(entry.element)*scale
+                    let y:CGFloat=inverted ? center+amplitude:center-amplitude
+                    return CGPoint(x:x,y:y)
+                }
             }
             let radialRadius=max(1,min(h,w)*0.22)
             func radial(_ angle:Double,_ radius:CGFloat)->CGPoint{CGPoint(x:cx+CGFloat(cos(angle))*radius,y:mid+CGFloat(sin(angle))*radius)}
@@ -3475,7 +3479,8 @@ private struct OMPSpectrumView:View{
                 let maxR=max(radialRadius,min(h,w)*0.46)
                 var ring:[CGPoint]=[]
                 for (i,v) in levels.enumerated(){
-                    let angle=style==17 ? Double.pi+Double.pi*Double(i)/Double(n-1):2*Double.pi*Double(i)/Double(n)-Double.pi/2
+                    let angle:Double
+                    if style==17{angle=Double.pi+Double.pi*Double(i)/Double(n-1)}else{angle=2*Double.pi*Double(i)/Double(n)-Double.pi/2}
                     let a=radial(angle,style==13 ? 1:radialRadius)
                     let b=radial(angle,radialRadius+(maxR-radialRadius)*CGFloat(v))
                     ring.append(b)
@@ -3501,6 +3506,9 @@ private struct OMPSpectrumView:View{
                     }
                 }
             }
+    }
+    var body:some View{
+        Canvas{ctx,size in draw(ctx,size)
         }.accessibilityHidden(true).allowsHitTesting(false)
         .task(id:state.current?.id){
             levels=Array(repeating:0,count:32)
@@ -3510,7 +3518,11 @@ private struct OMPSpectrumView:View{
                     target=await reader.bands(url:url,time:state.elapsed)
                 }else{target=Array(repeating:0,count:32)}
                 guard !Task.isCancelled else{return}
-                let next=zip(levels,target).map{old,new in old*(new>old ? 0.25:0.62)+new*(new>old ? 0.75:0.38)}
+                var next:[Double]=[]
+                for (old,new) in zip(levels,target){
+                    let blend:Double=new>old ? 0.75:0.38
+                    next.append(old+(new-old)*blend)
+                }
                 if reduceMotion{levels=next}else{withAnimation(.linear(duration:0.075)){levels=next}}
                 try? await Task.sleep(nanoseconds:75_000_000)
             }
@@ -3537,7 +3549,9 @@ private struct OMPKeyBinding:Codable,Equatable{
     static let mask:NSEvent.ModifierFlags=[.control,.option,.shift,.command]
     var label:String{
         let flags=NSEvent.ModifierFlags(rawValue:modifiers)
-        return (flags.contains(.control) ? "⌃":"")+(flags.contains(.option) ? "⌥":"")+(flags.contains(.shift) ? "⇧":"")+(flags.contains(.command) ? "⌘":"")+key
+        var prefix=""
+        if flags.contains(.control){prefix+="⌃"};if flags.contains(.option){prefix+="⌥"};if flags.contains(.shift){prefix+="⇧"};if flags.contains(.command){prefix+="⌘"}
+        return prefix+key
     }
     func matches(_ event:NSEvent)->Bool{code==event.keyCode && modifiers==event.modifierFlags.intersection(Self.mask).rawValue}
     func conflicts(_ other:Self)->Bool{code==other.code && modifiers==other.modifiers}
