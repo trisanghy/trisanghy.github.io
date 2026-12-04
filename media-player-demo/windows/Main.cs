@@ -256,6 +256,17 @@ sealed class MainWindow:Window {
       search.Text="nbmt";if(!filteredMedia.Any(e=>e.Name.Contains("Những bức tranh màu")))throw new Exception("GUI typo search failed");
       search.Text="zzzzzz";if(filteredMedia.Count!=0)throw new Exception("GUI unrelated search failed");
       search.Clear();
+      // A genuinely deleted file is pruned, but an unavailable folder is preserved.
+      var fixtureRoot=Environment.GetEnvironmentVariable("OMP_LIBRARY_FIXTURE")!;
+      var deletedPath=Path.Combine(fixtureRoot,"Deleted fixture.wav");
+      var musicFixture=library.First(x=>x.Kind=="Music");
+      File.Copy(musicFixture.Uri.LocalPath,deletedPath,true);
+      var deleted=Entry.From(new Uri(deletedPath));
+      var unavailable=Entry.From(new Uri(Path.Combine(fixtureRoot,"Unavailable directory","Missing.wav")));
+      library.Add(deleted);queue.Add(deleted);prefs.Favorites.Add(deleted.Location);
+      File.Delete(deletedPath);
+      if(!ConfirmedMissing(deleted)||ConfirmedMissing(unavailable)||ConfirmedMissing(musicFixture))throw new Exception("Confirmed missing media policy");
+      if(!SkipMissingLocal(deleted)||library.Any(e=>e.Location==deleted.Location)||queue.Any(e=>e.Location==deleted.Location)||prefs.Favorites.Contains(deleted.Location))throw new Exception("Deleted media cleanup failed");
       if(library.FirstOrDefault(x=>x.Kind=="Photos") is Entry samplePhoto){
        PlayNow(samplePhoto);root.UpdateLayout();
        if(currentMode!="photo"||image.Source==null)throw new Exception("GUI photo decode failed");
@@ -263,7 +274,7 @@ sealed class MainWindow:Window {
        ResetPhotoView();if(photoScale.ScaleX!=1||photoRotation.Angle!=0)throw new Exception("GUI photo reset failed");
        CaptureHome("photo-win.png");Stop();ChangeSection("Home");
       }else throw new Exception("Photo fixture missing");
-      File.WriteAllText(Path.Combine(Path.GetDirectoryName(layoutPath)!,"library-ui-win.json"),JsonSerializer.Serialize(new{initialSearch=true,typoSearch=true,unrelatedSearch=true,photoDecode=true,photoZoom=true,photoReset=true}));
+      File.WriteAllText(Path.Combine(Path.GetDirectoryName(layoutPath)!,"library-ui-win.json"),JsonSerializer.Serialize(new{initialSearch=true,typoSearch=true,unrelatedSearch=true,photoDecode=true,photoZoom=true,photoReset=true,deletedMediaCleanup=true,unavailableMediaPreserved=true}));
       if(library.FirstOrDefault(x=>x.Kind=="Music") is Entry sampleSong){
        PlayNow(sampleSong);await Task.Delay(400);root.UpdateLayout();CaptureHome("music-win.png");
        bool originalEnabled=prefs.SpectrumEnabled,originalLyrics=lyricsShown;int originalStyle=prefs.SpectrumStyle;
@@ -280,6 +291,25 @@ sealed class MainWindow:Window {
         if(fullscreen||compactSpectrum.Visibility!=Visibility.Visible)throw new Exception("Fullscreen restoration failed");
         File.WriteAllText(Path.Combine(Path.GetDirectoryName(layoutPath)!,"music-ui-win.json"),JsonSerializer.Serialize(new{compactSpectrum=true,lyricsToggle=true,fullscreenSpectrum=true,toolbarHideRestore=true,fullscreenRestore=true}));
        }finally{if(fullscreen)ExitMusicFullscreen();prefs.SpectrumEnabled=originalEnabled;prefs.SpectrumStyle=originalStyle;lyricsShown=originalLyrics;UpdateLyricsVisibility();}
+       // Exercise real VLC transport on two local tracks without transition delays.
+       var tracks=library.Where(e=>e.Kind=="Music").Take(2).ToList();
+       if(tracks.Count!=2)throw new Exception("Two music fixtures required");
+       bool previousEffects=prefs.DisableEffects,previousShuffle=shuffle;var previousRepeat=prefs.RepeatMode;
+       try{
+        prefs.DisableEffects=true;shuffle=false;prefs.RepeatMode=RepeatMode.Off;
+        SetPlaybackList(tracks,tracks[0]);Play(tracks[0]);
+        async Task WaitPlaying(Entry expected){
+         var until=DateTime.UtcNow.AddSeconds(5);
+         while(DateTime.UtcNow<until){if(current?.Location==expected.Location&&player.IsPlaying)return;await Task.Delay(50);}
+         throw new Exception("VLC transport did not play "+expected.Name);
+        }
+        await WaitPlaying(tracks[0]);Next();await WaitPlaying(tracks[1]);Previous();await WaitPlaying(tracks[0]);
+        Toggle();var pauseUntil=DateTime.UtcNow.AddSeconds(3);
+        while(player.IsPlaying&&DateTime.UtcNow<pauseUntil)await Task.Delay(50);
+        if(player.IsPlaying||!userPausedPlayback)throw new Exception("Pause regression");
+        Toggle();await WaitPlaying(tracks[0]);
+        File.WriteAllText(Path.Combine(Path.GetDirectoryName(layoutPath)!,"transport-ui-win.json"),JsonSerializer.Serialize(new{next=true,previous=true,pause=true,resume=true}));
+       }finally{prefs.DisableEffects=previousEffects;shuffle=previousShuffle;prefs.RepeatMode=previousRepeat;}
        Stop();ChangeSection("Home");EditSong(sampleSong);
       }else throw new Exception("Music fixture missing");
       var originalTheme=prefs.Theme;try{prefs.Theme="Midnight Blue";ApplyTheme();Render();root.UpdateLayout();CaptureHome("home-win-midnight.png");}finally{prefs.Theme=originalTheme;ApplyTheme();Render();}
@@ -621,7 +651,7 @@ sealed class MainWindow:Window {
   int index=rows.FindIndex(e=>e.Location==item.Location);
   var following=index>=0?rows.Skip(index+1):Enumerable.Empty<Entry>();
   if(prefs.RepeatMode==RepeatMode.All&&index>0)following=following.Concat(rows.Take(index));
-  var next=following.FirstOrDefault(e=>!e.Uri.IsFile||File.Exists(e.Uri.LocalPath));
+  var next=following.FirstOrDefault(e=>(e.Kind!="IPTV / Streams"||SourceAccepted(e))&&(!e.Uri.IsFile||File.Exists(e.Uri.LocalPath)));
   PruneMissingLocal(new HashSet<string>{item.Location});CancelTrackTransition();
   if(next!=null)PlayNow(next);
   return true;
