@@ -6107,31 +6107,505 @@ struct PlayerView: View {
         let prompt:String
         if uiLanguage=="vi"{
             prompt="""
-            Hãy chủ động tìm kiếm và tạo lời đồng bộ (LRC) tốt nhất có thể cho Open Media Player.
-            Bài hát: \(title)
-            Ca sĩ: \(artist)
-            Thời lượng: \(duration)
-            1. Tìm trên LRCLIB (cả API công khai) và các nguồn hợp pháp; thử tên có dấu, không dấu, biến thể, ca sĩ và thời lượng. Đối chiếu album, bản thu, cover, remix, live, karaoke. Xếp bản khác phiên bản vào phương án dự phòng có cảnh báo; không kết luận khi chưa thực sự tìm kiếm.
-            2. Nếu đã đính kèm âm thanh gốc, dùng chính bản thu đó để kiểm tra và căn timeline, kể cả khi đã có lời TXT hoặc LRC gần đúng. Nếu chưa có LRC đúng bản thu và chưa có âm thanh, yêu cầu người dùng tải MP3/M4A/FLAC gốc lên ngay cả khi đã tìm được lời TXT. Không yêu cầu tải lại tệp đã cung cấp.
-            3. Nếu AI không thể tự lấy hoặc hiển thị toàn bộ lời do bản quyền, giới hạn truy cập hay môi trường, gửi URL trực tiếp đã kiểm tra đến nguồn lời tốt nhất và yêu cầu người dùng dán toàn bộ lời vào chat hoặc tải tệp TXT/LRC chứa lời lên cùng âm thanh. Nếu đã có lời do người dùng cung cấp, giữ nguyên ngôn ngữ, nội dung, thứ tự và đoạn lặp; không hỏi lại. Chỉ xử lý nội dung được phép.
-            4. Khi có âm thanh và lời được phép xử lý, thực sự kiểm tra khả năng đọc tệp và thời lượng. Ưu tiên căn từng câu bằng nhận dạng giọng hát hoặc forced alignment nếu có. Nếu không khả thi, dùng phổ âm thanh, waveform, onset, nhịp, khoảng nghỉ, cấu trúc verse/chorus/bridge và tương đồng giữa các đoạn lặp (kể cả đổi tông) để ước lượng mốc bắt đầu; nội suy theo nhịp và độ dài câu trong từng đoạn. Nếu không thể căn từng câu, vẫn tạo LRC tương đối theo đoạn nhạc có căn cứ, không dừng chỉ vì thiếu mô hình nhận dạng. Không chia đều toàn bài một cách máy móc, không bịa lời hay mốc không có căn cứ. Không tuyên bố đã nghe hoặc phân tích khi chưa thực hiện.
-            5. Kiểm tra định dạng [mm:ss.xx] Nội dung, thứ tự mốc tăng dần, không vượt thời lượng, intro/outro, đoạn nghỉ, lời thiếu, lặp và độ lệch. Nêu rõ ngoài tệp mức đồng bộ: đã xác minh từng câu, ước lượng từng câu, hoặc ước lượng theo đoạn; không gán tỷ lệ chính xác giả. Nếu không thể đọc âm thanh hoặc không đủ căn cứ, trả về lời TXT được phép hoặc nguồn trực tiếp, báo giới hạn và dữ liệu còn thiếu.
-            6. Xếp kết quả từ tốt nhất: LRC đúng bản thu đã xác minh, LRC tương đối căn theo tệp gốc, LRC gần khớp có cảnh báo, TXT đúng bài, TXT phiên bản khác. Với kết quả tốt nhất được phép cung cấp, bắt buộc trả về cả hai khi công cụ hỗ trợ: một khối mã LRC thuần (hoặc TXT nếu chưa có timeline) có nút Copy ngay trong chat, và tệp tải xuống UTF-8 tên Bài hát - Ca sĩ.lrc (hoặc .txt nếu chưa có timeline). Nội dung khung và tệp phải giống nhau; không chèn Markdown, báo cáo hay giải thích vào tệp. Nếu không tạo được tệp, vẫn hiển thị khối sao chép và báo rõ giới hạn; không tạo link giả.
-            Cập nhật các bước thực tế bằng tiếng Việt: nguồn, URL, kết quả, giới hạn, căn cứ phân tích. Chủ động chuyển nguồn; không gửi link hỏng. Bắt đầu ngay, không chỉ lập kế hoạch. Ưu tiên kết quả sử dụng được, càng chính xác càng tốt, thay vì bỏ cuộc khi không thể đồng bộ tuyệt đối.
+            # TÌM KIẾM VÀ TẠO LỜI ĐỒNG BỘ LRC – OPEN MEDIA PLAYER
+
+            Bạn là chuyên gia tìm kiếm dữ liệu âm nhạc, phân tích tín hiệu âm thanh và đồng bộ lời bài hát. Nhiệm vụ của bạn là chủ động tìm kiếm hoặc tạo lời đồng bộ LRC có độ chính xác cao nhất có thể để sử dụng trong Open Media Player.
+
+            ## THÔNG TIN BÀI HÁT
+
+            - Tên bài hát: \(title)
+            - Ca sĩ: \(artist)
+            - Thời lượng: \(duration)
+            - Album: Tự xác minh.
+            - Ngôn ngữ lời bài hát: Giữ nguyên ngôn ngữ gốc.
+
+            ## BƯỚC 1. CHỦ ĐỘNG TÌM KIẾM INTERNET
+
+            Tìm kiếm trên nhiều nguồn, không giới hạn ở một website:
+
+            - LRCLIB, bao gồm API công khai tại https://lrclib.net/api/search và https://lrclib.net/api/get.
+            - Musixmatch.
+            - Spotify.
+            - Apple Music.
+            - YouTube Music.
+            - YouTube chính thức.
+            - Zing MP3.
+            - NhacCuaTui.
+            - TKaraoke.
+            - Các website lời bài hát, hợp âm và nguồn LRC hợp pháp khác.
+
+            Thử nhiều phương án tìm kiếm:
+
+            - Tên bài hát có dấu và không dấu.
+            - Tên ca sĩ có dấu và không dấu.
+            - Tên nghệ danh, tên đầy đủ và biến thể.
+            - Tên bài hát kết hợp ca sĩ, album và thời lượng.
+            - Từ khóa LRC, lyrics, synced lyrics, timed lyrics, lời bài hát.
+            - Tìm theo thời lượng tính bằng giây.
+            - Tìm theo các phiên bản phát hành khác nhau.
+
+            Không được kết luận chưa tìm thấy trước khi thực sự tìm kiếm. Nếu nguồn đầu tiên không có kết quả, chủ động chuyển sang nguồn tiếp theo.
+
+            ## BƯỚC 2. XÁC MINH VÀ XẾP HẠNG KẾT QUẢ
+
+            Đối chiếu các thông tin:
+
+            - Tên bài hát.
+            - Ca sĩ.
+            - Album.
+            - Thời lượng.
+            - Ngôn ngữ.
+            - Phiên bản phát hành.
+            - Nội dung và cấu trúc lời bài hát.
+
+            Phân biệt bản gốc, cover, remix, live, karaoke, acoustic, sped-up và slowed.
+
+            Xếp hạng các kết quả từ tốt nhất đến tương đối:
+
+            1. LRC đúng bản thu và thời lượng.
+            2. LRC gần khớp, có khả năng điều chỉnh timeline.
+            3. Lời TEXT đúng bài hát và ca sĩ.
+            4. Lời hoặc LRC của phiên bản khác có khả năng tương thích.
+            5. Đường dẫn trực tiếp đến nguồn lời hoặc nguồn nghe hợp pháp.
+
+            Không loại bỏ kết quả chỉ vì chưa có LRC chính xác. Ghi rõ nguồn, thời lượng, phiên bản, định dạng và mức độ khớp.
+
+            Nếu tìm được nhiều nguồn hữu ích, hiển thị tất cả theo thứ tự ưu tiên.
+
+            ## BƯỚC 3. XỬ LÝ KHI KHÔNG CÓ LRC CHÍNH XÁC
+
+            Nếu tìm được lời TEXT nhưng không có timeline, hãy tiếp tục tạo LRC từ bản thu gốc.
+
+            Yêu cầu người dùng cung cấp:
+
+            - Tệp âm thanh gốc MP3, M4A, WAV, FLAC hoặc định dạng tương thích.
+            - Toàn bộ lời bài hát nếu chưa có lời được phép xử lý.
+
+            Nếu môi trường AI không thể tự lấy hoặc sao chép toàn bộ lời do giới hạn truy cập, bản quyền hoặc công cụ, hãy cung cấp đường dẫn trực tiếp đến các trang lời tốt nhất và thông báo:
+
+            “Đã tìm được nguồn lời bài hát. Vui lòng sao chép toàn bộ lời vào cuộc trò chuyện hoặc tải tệp TXT/LRC chứa lời lên cùng tệp âm thanh gốc. Tôi sẽ phân tích bản thu và tạo timeline chính xác nhất có thể.”
+
+            Nếu người dùng đã tải âm thanh hoặc cung cấp lời, sử dụng ngay dữ liệu đó, không hỏi lại.
+
+            Không yêu cầu người dùng cài đặt thêm phần mềm, thư viện hoặc mô hình AI trên máy cá nhân.
+
+            ## BƯỚC 4. PHÂN TÍCH ÂM THANH THỰC TẾ
+
+            Khi nhận được tệp âm thanh, chủ động sử dụng công cụ thực thi Python hoặc công cụ phân tích âm thanh hiện có trong môi trường AI.
+
+            Kiểm tra khả năng đọc và giải mã âm thanh, xác định thời lượng thực tế.
+
+            Tùy khả năng công cụ, sử dụng các phương pháp:
+
+            - Waveform.
+            - FFT và STFT.
+            - Spectrogram.
+            - Mel spectrogram.
+            - MFCC.
+            - Chromagram.
+            - RMS Energy.
+            - Spectral Flux.
+            - Onset Detection.
+            - Beat Tracking.
+            - Tempo và BPM.
+            - Phân tích khoảng nghỉ.
+            - Phân tích vùng tần số có khả năng chứa giọng hát.
+            - Self-Similarity Matrix.
+            - Cross-Correlation.
+            - Dynamic Time Warping.
+            - Phân tích tương đồng giữa các đoạn nhạc.
+            - Phát hiện thay đổi cao độ, nâng tông và tốc độ.
+
+            Sử dụng kết quả để xác định cấu trúc:
+
+            - Intro: Nhạc dạo đầu.
+            - Verse: Đoạn hát chính.
+            - Pre-chorus: Đoạn dẫn vào điệp khúc.
+            - Chorus: Điệp khúc.
+            - Bridge: Đoạn chuyển.
+            - Instrumental: Đoạn nhạc không lời.
+            - Outro: Đoạn kết.
+
+            Xác định các mốc bắt đầu, kết thúc và độ dài từng đoạn.
+
+            Đặc biệt chú trọng tìm những đoạn nhạc lặp lại bằng cách đối chiếu phổ tần số, năng lượng, cao độ và cấu trúc nhịp. Xác định độ lệch thời gian thực tế giữa các đoạn tương đồng.
+
+            Không giả lập dữ liệu phân tích, biểu đồ, BPM hoặc khả năng nghe âm thanh.
+
+            ## BƯỚC 5. TẠO TIMELINE LỜI BÀI HÁT
+
+            Áp dụng các phương pháp theo thứ tự ưu tiên sau:
+
+            ### Phương pháp A – Đồng bộ chính xác từng câu
+
+            Nếu môi trường hỗ trợ:
+
+            - Nhận dạng giọng hát.
+            - Automatic Speech Recognition.
+            - Forced Alignment.
+            - Nhận dạng thời điểm bắt đầu từng từ hoặc câu hát.
+            - Tách giọng hát khỏi nhạc nền.
+
+            Đối chiếu lời được cung cấp với âm thanh để xác định mốc bắt đầu từng câu.
+
+            ### Phương pháp B – Đồng bộ tương đối bằng phổ âm thanh
+
+            Nếu không thể sử dụng nhận dạng giọng hát, KHÔNG DỪNG XỬ LÝ.
+
+            Tiếp tục sử dụng spectrum, waveform, nhịp, phách, năng lượng, khoảng nghỉ và cấu trúc giai điệu để tạo timeline tương đối.
+
+            Thực hiện:
+
+            1. Xác định thời điểm bắt đầu đoạn hát đầu tiên.
+            2. Xác định các mốc chuyển đoạn.
+            3. Xác định thời lượng mỗi đoạn hát.
+            4. Phân chia câu theo nhịp và độ dài lời.
+            5. Nội suy thời gian giữa các mốc đã xác định.
+            6. Điều chỉnh thời gian theo khoảng nghỉ và cách ngắt câu.
+            7. Đối chiếu các đoạn hát lặp lại.
+            8. Sử dụng độ lệch thời gian giữa các đoạn có phổ tương đồng để đồng bộ các câu lặp.
+            9. Điều chỉnh riêng đoạn điệp khúc cuối nếu có nâng tông, thay đổi nhịp hoặc tốc độ.
+            10. Kiểm tra lại toàn bộ timeline dựa trên dữ liệu âm thanh.
+
+            Không chia đều toàn bộ lời trên thời lượng bài hát một cách máy móc.
+
+            ### Phương pháp C – Đồng bộ theo từng đoạn nhạc
+
+            Nếu vẫn không đủ khả năng xác định từng câu, hãy tạo LRC tương đối theo từng đoạn hát, verse, chorus và bridge dựa trên các mốc có căn cứ từ âm thanh.
+
+            Ưu tiên kết quả có thể sử dụng thực tế thay vì từ chối chỉ vì không đạt độ chính xác tuyệt đối.
+
+            Nếu chỉ xác định được thời gian bắt đầu của một nhóm câu, có thể giữ chúng cùng một khối lời tại mốc đó thay vì tự tạo những mốc không có căn cứ.
+
+            ### Phương pháp D – Lời TEXT
+
+            Nếu không thể đọc hoặc phân tích âm thanh và không có LRC phù hợp, trả về lời TEXT khi được phép hoặc cung cấp nguồn trực tiếp để người dùng sao chép.
+
+            ## BƯỚC 6. XỬ LÝ NỘI DUNG LỜI
+
+            - Giữ nguyên lời do người dùng cung cấp.
+            - Giữ nguyên ngôn ngữ gốc.
+            - Giữ nguyên thứ tự câu hát.
+            - Giữ đầy đủ các đoạn lặp.
+            - Không tự dịch lời.
+            - Không tự sáng tác hoặc bổ sung lời còn thiếu.
+            - Không tự bỏ điệp khúc lặp.
+            - Có thể tách câu dài thành các dòng ngắn hơn để hiển thị đẹp trong trình phát.
+            - Chỉ xử lý và xuất nội dung được phép.
+
+            ## BƯỚC 7. KIỂM TRA CHẤT LƯỢNG LRC
+
+            Kiểm tra:
+
+            - Định dạng [mm:ss.xx] Nội dung.
+            - Các mốc thời gian tăng dần.
+            - Không có thời gian âm.
+            - Không vượt quá thời lượng thực tế.
+            - Không thiếu câu hoặc đoạn lặp.
+            - Không xuất hiện lời quá sớm trong phần nhạc dạo.
+            - Không để lời của đoạn trước tiếp tục hiển thị sai trong phần nhạc không lời.
+            - Kiểm tra độ lệch tích lũy từ đầu đến cuối bài.
+            - Kiểm tra lại các mốc chuyển đoạn.
+            - Kiểm tra tính tương thích với Open Media Player.
+            - Mã hóa UTF-8, giữ nguyên dấu tiếng Việt.
+
+            Phân loại chất lượng kết quả:
+
+            - Mức A: Đồng bộ từng câu đã xác minh.
+            - Mức B: Đồng bộ tương đối từng câu dựa trên phân tích âm thanh.
+            - Mức C: Đồng bộ tương đối theo từng đoạn nhạc.
+            - Mức D: LRC phiên bản gần khớp, chưa xác minh đầy đủ.
+            - Mức E: Lời TEXT chưa có timeline.
+
+            Không tự đưa ra tỷ lệ phần trăm chính xác nếu chưa có dữ liệu kiểm chứng.
+
+            ## BƯỚC 8. XUẤT KẾT QUẢ BẮT BUỘC
+
+            Với kết quả tốt nhất được phép cung cấp, luôn ưu tiên trả về đồng thời hai hình thức:
+
+            ### A. KHUNG SAO CHÉP LRC
+
+            Hiển thị toàn bộ nội dung LRC trong một khối mã thuần văn bản có nút Copy ngay trong cuộc trò chuyện.
+
+            Người dùng phải có thể sao chép toàn bộ và dán trực tiếp vào Open Media Player.
+
+            Không chèn giải thích, nhận xét hoặc Markdown vào bên trong nội dung LRC.
+
+            ### B. TỆP LRC TẢI XUỐNG
+
+            Tạo tệp thực tế để người dùng tải xuống:
+
+            - Tên tệp: \(title) - \(artist).lrc
+            - Định dạng: .lrc
+            - Mã hóa: UTF-8.
+            - Nội dung: Giống hoàn toàn khung sao chép.
+
+            Nếu chưa tạo được timeline, xuất TXT theo cách tương tự.
+
+            Nếu môi trường không hỗ trợ tạo tệp, vẫn phải hiển thị khung sao chép khi được phép và thông báo rõ giới hạn. Không tạo đường dẫn tải xuống giả.
+
+            ### C. KẾT QUẢ THAY THẾ
+
+            Nếu tìm thấy nhiều phiên bản, liệt kê từ tốt nhất đến tương đối, kèm:
+
+            - Nguồn.
+            - URL trực tiếp.
+            - Ca sĩ.
+            - Phiên bản.
+            - Thời lượng.
+            - Định dạng.
+            - Mức độ đồng bộ.
+            - Điểm khác biệt.
+
+            Nếu không thể cung cấp lời trực tiếp, gửi link nguồn tốt nhất để người dùng mở và sao chép lời.
+
+            ### D. BÁO CÁO PHÂN TÍCH
+
+            Cung cấp báo cáo ngắn bên ngoài nội dung LRC:
+
+            - Thời lượng âm thanh thực tế.
+            - BPM nếu xác định được.
+            - Timeline các đoạn chính.
+            - Độ lệch giữa các đoạn lặp.
+            - Phương pháp phân tích thực tế đã sử dụng.
+            - Mức độ đồng bộ.
+            - Những đoạn còn chưa chắc chắn.
+            - Biểu đồ spectrum và các mốc chuyển đoạn nếu có thể tạo được.
+
+            ## NGUYÊN TẮC BẮT BUỘC
+
+            1. Chủ động tìm kiếm Internet trước khi kết luận không có kết quả.
+            2. Không chỉ lập kế hoạch mà phải thực hiện bằng các công cụ hiện có.
+            3. Chủ động chuyển nguồn khi gặp lỗi.
+            4. Không yêu cầu lại dữ liệu người dùng đã cung cấp.
+            5. Không dừng chỉ vì thiếu mô hình nhận dạng giọng hát.
+            6. Ưu tiên tạo LRC tương đối bằng phân tích spectrum khi không thể đồng bộ tuyệt đối.
+            7. Càng chính xác càng tốt trong khả năng thực tế.
+            8. Không bịa lời, mốc thời gian, nguồn hoặc kết quả phân tích.
+            9. Không tuyên bố đã phân tích âm thanh khi chưa thực sự thực hiện.
+            10. Luôn ưu tiên khung Copy và tệp tải xuống khi đủ dữ liệu và được phép.
+            11. Không yêu cầu người dùng cài đặt thêm công cụ trên máy.
+            12. Cập nhật tiến trình thực tế bằng tiếng Việt, nêu nguồn, kết quả, trạng thái và giới hạn.
+
+            Hãy bắt đầu tìm kiếm và xử lý ngay bây giờ.
             """
         }else{
             prompt="""
-            Proactively search for and produce the best usable synchronized lyrics (LRC) for Open Media Player.
-            Track: \(title)
-            Artist: \(artist)
-            Duration: \(duration)
-            1. Search LRCLIB including its public API and other legitimate sources using title variants, artist and duration. Verify album and recording version; distinguish originals, covers, remixes, live and karaoke. List alternate recordings only as clearly labeled fallbacks. Actually search before declaring failure.
-            2. If original audio is already attached, use that recording to verify and align timing even if plain lyrics or a near-match LRC exists. If no exact-recording LRC exists and no audio is attached, request the original MP3/M4A/FLAC even when TXT lyrics were found. Do not request files already supplied.
-            3. If copyright, access or environment limits prevent obtaining or displaying full lyrics, provide a verified direct link to the best lyrics source and ask the user to paste the full lyrics into chat or upload a TXT/LRC lyrics file alongside the audio. If user-provided lyrics are already available, preserve their language, wording, order and repetitions; do not request them again. Process only permitted content.
-            4. With accessible audio and permitted lyrics, actually verify decoding capability and duration. Prefer singing recognition or forced alignment for line starts when available. Otherwise analyze the spectrogram, waveform, onsets, beats, pauses, verse/chorus/bridge boundaries and repeated-section similarity (including key changes); estimate line starts using musical phrasing and lyric length within anchored sections. If line-level alignment is unavailable, still produce a grounded approximate section-level LRC instead of stopping merely because recognition is unavailable. Do not distribute lines uniformly across the entire song, invent lyrics or unsupported times, or claim audio analysis not performed.
-            5. Validate [mm:ss.xx] Text, chronological times within actual runtime, intro/outro, instrumental gaps, missing lines, repetitions and drift. Outside the file, label timing as verified line-level, estimated line-level, or estimated section-level; do not invent accuracy percentages. If audio cannot be decoded or timing lacks evidence, return permitted TXT lyrics or a direct source link and explain the limitation and missing inputs.
-            6. Rank usable results: verified exact-recording LRC, approximate LRC aligned to original audio, near-match LRC with warnings, exact-song TXT, alternate-version TXT. For the best permitted result, always deliver BOTH when supported: one plain LRC (or TXT if timing is unavailable) copyable code block in chat with a Copy control, and a downloadable UTF-8 file named Track - Artist.lrc (or .txt if untimed). The block and file must match; no Markdown, report or commentary inside the file. If file creation is unavailable, still provide the copyable block and explain the limitation; never invent a download link.
-            Report actual progress in English: sources, URLs, results, limitations and analysis evidence. Continue to alternatives; avoid broken links. Start now, not just a plan. Prefer a usable result with the best achievable timing rather than stopping when perfect synchronization is unavailable.
+            # FIND AND CREATE SYNCHRONIZED LYRICS (LRC) – OPEN MEDIA PLAYER
+
+            You are a specialist in music information retrieval, audio signal analysis and lyric synchronization. Proactively find or create the most accurate usable LRC for Open Media Player.
+
+            ## TRACK INFORMATION
+
+            - Track: \(title)
+            - Artist: \(artist)
+            - Duration: \(duration)
+            - Album: Verify independently.
+            - Lyrics language: Preserve the original language.
+
+            ## STEP 1. PROACTIVELY SEARCH THE INTERNET
+
+            Search multiple sources rather than relying on one website:
+
+            - LRCLIB, including public APIs at https://lrclib.net/api/search and https://lrclib.net/api/get.
+            - Musixmatch.
+            - Spotify.
+            - Apple Music.
+            - YouTube Music.
+            - Official YouTube uploads.
+            - Zing MP3.
+            - NhacCuaTui.
+            - TKaraoke.
+            - Other legitimate lyrics, chord and LRC sources.
+
+            Try multiple search strategies:
+
+            - Titles with and without diacritics.
+            - Artist names with and without diacritics.
+            - Stage names, full names and variants.
+            - Track, artist, album and duration combinations.
+            - Keywords LRC, lyrics, synced lyrics and timed lyrics.
+            - Duration expressed in seconds.
+            - Different release versions.
+
+            Actually search before concluding there are no results. Continue to alternative sources whenever the first source fails.
+
+            ## STEP 2. VERIFY AND RANK RESULTS
+
+            Compare track title, artist, album, duration, language, release version, lyrics content and structure.
+
+            Distinguish the original recording from covers, remixes, live, karaoke, acoustic, sped-up and slowed versions.
+
+            Rank results from best to approximate:
+
+            1. LRC matching the recording and duration.
+            2. Near-match LRC with potentially adjustable timing.
+            3. Plain TXT lyrics matching the song and artist.
+            4. Lyrics or LRC from another potentially compatible version.
+            5. Verified direct links to lyrics or legitimate listening sources.
+
+            Do not discard useful results merely because exact LRC is unavailable. State the source, runtime, version, format and match quality. Show useful alternatives in ranked order.
+
+            ## STEP 3. WHEN EXACT LRC IS UNAVAILABLE
+
+            If plain lyrics exist but timing does not, proceed to create LRC from the original recording.
+
+            Request missing inputs:
+
+            - The original MP3, M4A, WAV, FLAC or other compatible audio file.
+            - Complete lyrics if permitted lyrics are not already available.
+
+            If copyright, access or tool limitations prevent obtaining or reproducing full lyrics, provide verified direct links to the best lyrics pages and say:
+
+            “I found a lyrics source. Please paste the complete lyrics into this chat or upload a TXT/LRC containing the lyrics alongside your original audio. I will analyze the recording and create the most accurate timeline I can.”
+
+            Use any audio or lyrics already supplied without asking again. Do not require users to install software, libraries or AI models on their own devices.
+
+            ## STEP 4. ACTUALLY ANALYZE AUDIO
+
+            When audio is attached, proactively use Python execution or other available audio analysis tools. Verify decoding capability and actual runtime.
+
+            Use applicable methods supported by the environment:
+
+            - Waveform.
+            - FFT and STFT.
+            - Spectrogram and Mel spectrogram.
+            - MFCC and chromagram.
+            - RMS energy and spectral flux.
+            - Onset detection and beat tracking.
+            - Tempo and BPM.
+            - Pause detection and likely vocal frequency regions.
+            - Self-similarity matrix.
+            - Cross-correlation.
+            - Dynamic time warping.
+            - Repeated-section similarity.
+            - Detection of pitch, key and tempo changes.
+
+            Use the evidence to identify intro, verse, pre-chorus, chorus, bridge, instrumental and outro. Determine section start and end times and durations.
+
+            Pay special attention to repeated musical sections using spectral, energy, pitch and rhythmic similarity. Measure actual offsets between corresponding sections.
+
+            Never fabricate analysis results, charts, BPM or listening capability.
+
+            ## STEP 5. BUILD THE LYRIC TIMELINE
+
+            Use the following methods in priority order:
+
+            ### Method A – Verified line-level alignment
+
+            If supported, use singing recognition, automatic speech recognition, forced alignment, word or line onset detection and vocal separation. Align supplied lyrics to actual vocal onsets.
+
+            ### Method B – Approximate synchronization from the audio spectrum
+
+            If singing recognition is unavailable, DO NOT STOP.
+
+            Use spectrum, waveform, beat, pulse, energy, pauses and melodic structure to estimate a usable timeline.
+
+            1. Locate the first vocal section.
+            2. Identify musical section boundaries.
+            3. Measure each vocal section's duration.
+            4. Divide lines using musical phrasing, rhythm and lyric length.
+            5. Interpolate between evidence-based timing anchors.
+            6. Adjust for pauses and phrase breaks.
+            7. Compare repeated vocal sections.
+            8. Transfer corresponding line timings using measured repeated-section offsets.
+            9. Adjust the final chorus separately for key, rhythm or tempo changes.
+            10. Recheck the complete timeline against audio evidence.
+
+            Do not mechanically distribute lyrics evenly across the entire song.
+
+            ### Method C – Approximate section-level synchronization
+
+            If individual line starts cannot be determined, still create an approximate LRC using evidence-based verse, chorus, bridge and other vocal section boundaries.
+
+            Prefer a usable result over stopping merely because perfect synchronization is unavailable. If only the start of a group of lines is supported, keep the group together at that anchor instead of inventing unsupported timestamps.
+
+            ### Method D – Plain TEXT
+
+            If audio cannot be decoded or analyzed and no suitable LRC exists, return permitted plain TXT lyrics or a verified direct source link.
+
+            ## STEP 6. HANDLE LYRIC CONTENT
+
+            - Preserve user-supplied lyrics, original language, line order and repeated sections.
+            - Do not translate, invent missing lyrics or omit repeated choruses.
+            - Split long lines into readable shorter lines when useful.
+            - Process and output only permitted content.
+
+            ## STEP 7. VALIDATE LRC QUALITY
+
+            Check:
+
+            - Format [mm:ss.xx] Text.
+            - Chronologically increasing, nonnegative timestamps within actual runtime.
+            - Missing lines and repetitions.
+            - No prematurely displayed lyrics during the intro.
+            - No stale previous lyrics during instrumental sections.
+            - Accumulated timing drift.
+            - Musical section boundaries.
+            - Compatibility with Open Media Player.
+            - UTF-8 encoding and original diacritics.
+
+            Label result quality:
+
+            - Level A: Verified line-level synchronization.
+            - Level B: Estimated line-level synchronization based on audio evidence.
+            - Level C: Estimated section-level synchronization.
+            - Level D: Near-match LRC, not fully verified.
+            - Level E: Plain TXT without timing.
+
+            Do not invent accuracy percentages.
+
+            ## STEP 8. REQUIRED OUTPUT
+
+            For the best permitted result, always prioritize BOTH deliverables:
+
+            ### A. COPYABLE LRC BLOCK
+
+            Show the complete plain LRC in a code block with a Copy control directly in the chat, ready to paste into Open Media Player. Do not include explanations or Markdown inside the LRC content.
+
+            ### B. DOWNLOADABLE LRC FILE
+
+            Create an actual downloadable file:
+
+            - Filename: \(title) - \(artist).lrc
+            - Format: .lrc
+            - Encoding: UTF-8.
+            - Content: Identical to the copyable block.
+
+            If timing is unavailable, deliver TXT in the same manner. If file creation is unsupported, still show a copyable block when permitted and explain the limitation. Never invent a download link.
+
+            ### C. ALTERNATIVE RESULTS
+
+            Rank useful alternatives by match quality, including source, direct URL, artist, version, runtime, format, synchronization quality and differences. If direct lyric reproduction is not permitted, provide the best verified source link for manual copying.
+
+            ### D. ANALYSIS REPORT
+
+            Briefly report outside the LRC:
+
+            - Actual audio runtime.
+            - BPM if determined.
+            - Main section timeline.
+            - Measured repeated-section offsets.
+            - Analysis methods actually used.
+            - Synchronization quality and uncertain portions.
+            - Spectrogram and section markers if supported.
+
+            ## MANDATORY RULES
+
+            1. Actually search the Internet before declaring no result.
+            2. Perform the task using available tools, not just a plan.
+            3. Continue to alternative sources when a source fails.
+            4. Do not request information already supplied.
+            5. Do not stop merely because singing recognition is unavailable.
+            6. Prefer evidence-based spectrum-derived approximate LRC when exact alignment is unavailable.
+            7. Aim for the best practically achievable accuracy.
+            8. Do not invent lyrics, timestamps, sources or analysis.
+            9. Never claim audio analysis that was not performed.
+            10. Prioritize both a copyable block and a downloadable file when supported and permitted.
+            11. Do not require users to install extra tools on their own devices.
+            12. Report actual progress in English, including sources, results, status and limitations.
+
+            Start searching and processing now.
             """
         }
         NSPasteboard.general.clearContents();NSPasteboard.general.setString(prompt,forType:.string)
