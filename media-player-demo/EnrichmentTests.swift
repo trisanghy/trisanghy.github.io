@@ -3,6 +3,9 @@ import Foundation
  static func main() {
     let lines=EnrichmentTools.lrc("[offset:500]\n[00:01.50][00:03.00]Test\n[00:02.00]Second")
     precondition(lines.count==3 && lines[0].seconds==2 && lines[2].seconds==3.5)
+    precondition(OMPLyricExport.lrc(lines,offset:0.5)=="[00:01.50]Test\n[00:02.00]Second\n[00:03.00]Test")
+    precondition(OMPLyricExport.plain(lines,"")=="Test\nSecond\nTest")
+    precondition(OMPLyricExport.plain([],"Plain words")=="Plain words")
     precondition(EnrichmentTools.activeLine(lines,1)==nil)
     precondition(EnrichmentTools.activeLine(lines,2.5)==1)
     precondition(EnrichmentTools.activeLine(lines,8)==2)

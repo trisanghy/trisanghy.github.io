@@ -4,6 +4,19 @@ struct TimedLyric: Equatable {
     let seconds: Double
     let text: String
 }
+enum OMPLyricExport {
+    static func plain(_ lines:[TimedLyric],_ text:String)->String{
+        text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty ? lines.map{$0.text}.joined(separator:"\n"):text
+    }
+    static func lrc(_ lines:[TimedLyric],offset:Double)->String{
+        let shift=offset.isFinite ? offset:0
+        return lines.filter{$0.seconds.isFinite}.map{line in
+            let cs=Int((min(3599999,max(0,line.seconds-shift))*100).rounded())
+            let stamp=String(format:"[%02d:%02d.%02d]",cs/6000,(cs/100)%60,cs%100)
+            return stamp+line.text.components(separatedBy:.newlines).joined(separator:" ")
+        }.joined(separator:"\n")
+    }
+}
 struct OMPManualLyric: Codable, Identifiable {
     let id:String
     let title:String

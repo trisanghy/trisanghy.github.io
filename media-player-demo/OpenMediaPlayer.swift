@@ -7020,6 +7020,27 @@ struct PlayerView: View {
         OMPAlbumArtwork(size:size,cover:state.cover,accent:accent,panel:panel,record:true,spectrum:musicFullscreen && radialSpectrum && !showingTrackList ? AnyView(OMPSpectrumView(state:state,style:spectrumStyle,reduceMotion:reduceMotion,recordRim:true,refreshRate:spectrumRefreshRate)):nil)
             .animation(swipeSession.active || swipeHasOutgoing || swipeSession.pendingMusic != nil || reduceMotion ? nil:.easeInOut(duration:0.16),value:state.cover.map{ObjectIdentifier($0)})
     }
+    private var canExportLyrics:Bool{state.current?.kind == .music && (!state.lyrics.isEmpty || !state.plainLyrics.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)}
+    private func exportLyrics(timed:Bool){
+        guard canExportLyrics,let item=state.current,!timed || !state.lyrics.isEmpty else{return}
+        let text=timed ? OMPLyricExport.lrc(state.lyrics,offset:state.lyricOffset):OMPLyricExport.plain(state.lyrics,state.plainLyrics)
+        let ext=timed ? "lrc":"txt"
+        let panel=NSSavePanel()
+        let name=item.url.isFileURL ? item.url.deletingPathExtension().lastPathComponent:state.songDisplay(item)
+        panel.nameFieldStringValue=name+"."+ext
+        panel.allowedContentTypes=[UTType(filenameExtension:ext) ?? .plainText]
+        panel.canCreateDirectories=true
+        guard panel.runModal() == .OK,let url=panel.url else{return}
+        do{try text.write(to:url,atomically:true,encoding:.utf8)}
+        catch{let alert=NSAlert(error:error);alert.runModal()}
+    }
+    private var lyricExportMenu:some View{
+        Menu{
+            Button("LRC"){exportLyrics(timed:true)}.disabled(state.lyrics.isEmpty)
+            Button("TXT"){exportLyrics(timed:false)}
+        }label:{Label(I18n.text("Export lyrics"),systemImage:"square.and.arrow.up")}
+        .disabled(!canExportLyrics)
+    }
     private var lyricsCard:some View {
         VStack(alignment:.leading,spacing:10){
             if !state.lyrics.isEmpty {
@@ -7051,6 +7072,10 @@ struct PlayerView: View {
             }
             
         }.padding(16).frame(maxWidth:.infinity,maxHeight:.infinity)
+        .contextMenu{
+            Button(I18n.text("Export lyrics")+" (LRC)"){exportLyrics(timed:true)}.disabled(!canExportLyrics || state.lyrics.isEmpty)
+            Button(I18n.text("Export lyrics")+" (TXT)"){exportLyrics(timed:false)}.disabled(!canExportLyrics)
+        }
 
     }
     private var trackActions:some View {
@@ -8271,9 +8296,20 @@ struct PlayerView: View {
                 }
             }.padding(22).frame(width:440)
         }
-        .sheet(isPresented:$showEditMetadata) {
+        .overlay {
+            ZStack {
+                if showEditMetadata{
+                    ZStack{
+                        Color.black.opacity(0.45).contentShape(Rectangle())
+                            .onTapGesture{}
+                        GeometryReader{geometry in
+                            ScrollView{
             VStack(alignment:.leading,spacing:12) {
-                Text(I18n.text("Edit song information")).font(.headline)
+                HStack{
+                    Text(I18n.text("Edit song information")).font(.headline)
+                    Spacer()
+                    if editingSong?.id==state.current?.id{lyricExportMenu}
+                }
                 TextField(I18n.text("Song title"),text:$manualTitle).textFieldStyle(.roundedBorder)
                 TextField(I18n.text("Artist"),text:$manualArtist).textFieldStyle(.roundedBorder)
                 Picker("",selection:$editorTab){Text(I18n.text("Lyrics")).tag("lyrics");Text(I18n.text("Import lyrics")).tag("import");Text(I18n.text("Artwork")).tag("cover");Text(I18n.text("Lyrics typography")).tag("type")}.pickerStyle(.segmented)
@@ -8327,8 +8363,20 @@ struct PlayerView: View {
                     else if editorTab=="import"{Button(I18n.text("Use lyrics"),action:saveImportedLyrics).buttonStyle(.borderedProminent).disabled(importedLyricText.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)}
                     else{Button(I18n.text("Done")){showEditMetadata=false}.buttonStyle(.borderedProminent)}
                 }
-            }.padding(22).frame(width:560)
-                .onDisappear{manualLyricTask?.cancel();lyricSearching=false;coverTask?.cancel();coverBusy=false}
+            }.padding(22).frame(maxWidth:560,alignment:.leading)
+                            }.fixedSize(horizontal:false,vertical:true)
+                            .frame(maxWidth:min(560,max(1,geometry.size.width-40)),maxHeight:max(1,geometry.size.height-40))
+                            .background(Color(nsColor:.windowBackgroundColor),in:RoundedRectangle(cornerRadius:16))
+                            .overlay(RoundedRectangle(cornerRadius:16).strokeBorder(Color.secondary.opacity(0.22),lineWidth:1))
+                            .shadow(color:.black.opacity(0.32),radius:18,y:8)
+                            .frame(maxWidth:.infinity,maxHeight:.infinity)
+                        }
+                    }
+                    .onExitCommand{showEditMetadata=false}
+                    .onDisappear{manualLyricTask?.cancel();lyricSearching=false;coverTask?.cancel();coverBusy=false}
+                    .transition(.opacity)
+                }
+            }.animation(reduceMotion ? nil:.easeInOut(duration:0.18),value:showEditMetadata)
         }
         .sheet(isPresented:$showFolders){sourceManagerSheet(close:{showFolders=false})}
         .sheet(isPresented:$showMetadata) {

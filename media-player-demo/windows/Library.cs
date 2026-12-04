@@ -30,6 +30,14 @@ record Lyric(double Seconds,string Text);
 record Subtitle(int Id,string Name,string Language,string Release,int Downloads);
 enum RepeatMode{Off,All,One}
 static class Library {
+ public static string ExportLyrics(IEnumerable<Lyric> lines,string plain,bool timed,double offset=0){
+  if(!timed)return string.IsNullOrWhiteSpace(plain)?string.Join("\n",lines.Select(l=>l.Text)):plain;
+  if(!double.IsFinite(offset))offset=0;
+  return string.Join("\n",lines.Where(l=>double.IsFinite(l.Seconds)).Select(l=>{
+   long cs=(long)Math.Round(Math.Clamp(l.Seconds-offset,0,3599999)*100,MidpointRounding.AwayFromZero);
+   return $"[{cs/6000:00}:{cs/100%60:00}.{cs%100:00}]"+l.Text.Replace("\r"," ").Replace("\n"," ");
+  }));
+ }
  public static bool IsWithinFolder(Uri uri,string folder){
   if(!uri.IsFile)return false;
   try{var rel=Path.GetRelativePath(Path.GetFullPath(folder),Path.GetFullPath(uri.LocalPath));return !Path.IsPathRooted(rel)&&rel!=".."&&rel!="."&&!rel.StartsWith(".."+Path.DirectorySeparatorChar,StringComparison.Ordinal)&&!rel.StartsWith(".."+Path.AltDirectorySeparatorChar,StringComparison.Ordinal);}catch{return false;}
