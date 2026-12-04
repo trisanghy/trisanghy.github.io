@@ -3933,19 +3933,34 @@ private enum OMPPremiumSpectrum{
         let h=Double(size.height)
         let w=Double(size.width)
         let k=Double(layer)
-        return (0...count).map{i -> CGPoint in
-            let x=Double(i)/Double(count)
-            let value=level(levels,x)
-            let edge=0.48+0.52*sin(Double.pi*x)
-            let waveA=sin(x*Double.pi*(3.2+k*0.53)+phase*0.9+k*1.37)
-            let waveB=sin(x*Double.pi*7-phase*0.55+k*0.7)
-            let energy=min(1,pow(max(0,value*0.48+mean*0.22+bass*0.30),0.72)*1.35)*edge
-            let motion=waveA*0.68+waveB*0.32
+        var result=[CGPoint]()
+        result.reserveCapacity(count+1)
+        for i in 0...count {
+            let x:Double=Double(i)/Double(count)
+            let value:Double=level(levels,x)
+            let angle:Double=Double.pi*x
+            let edge:Double=0.48+0.52*sin(angle)
+            let frequency:Double=3.2+k*0.53
+            let phaseA:Double=phase*0.9+k*1.37
+            let phaseB:Double = -phase*0.55+k*0.7
+            let waveA:Double=sin(angle*frequency+phaseA)
+            let waveB:Double=sin(angle*7.0+phaseB)
+            let weighted:Double=value*0.48+mean*0.22+bass*0.30
+            let shaped:Double=pow(max(0.0,weighted),0.72)*1.35
+            let energy:Double=min(1.0,shaped)*edge
+            let motion:Double=waveA*0.68+waveB*0.32
             let y:Double
-            if mode==1{y=h*0.89-h*energy*(0.54+0.38*motion)-k*h*0.025}
-            else{y=h*(0.50+k*0.025)-h*energy*motion*(0.66-k*0.035)}
-            return CGPoint(x:w*x,y:max(h*0.025,min(h*0.94,y)))
+            if mode==1{
+                let lift:Double=h*energy*(0.54+0.38*motion)
+                y=h*0.89-lift-k*h*0.025
+            }else{
+                let lift:Double=h*energy*motion*(0.66-k*0.035)
+                y=h*(0.50+k*0.025)-lift
+            }
+            let boundedY:Double=max(h*0.025,min(h*0.94,y))
+            result.append(CGPoint(x:w*x,y:boundedY))
         }
+        return result
     }
     static func draw(_ ctx:GraphicsContext,_ size:CGSize,levels:[Double],style:Int,phase:Double){
         guard size.width>0,size.height>0,levels.count>1 else{return}

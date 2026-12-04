@@ -269,6 +269,11 @@ sealed class MainWindow:Window {
   if(lyricList.IsKeyboardFocusWithin && e.Key==System.Windows.Input.Key.Enter){if(!e.IsRepeat&&lyricList.SelectedItem is ListBoxItem{Tag:int index})SeekLyric(index);e.Handled=true;return;}
   if(lyricList.IsKeyboardFocusWithin&&(e.Key==System.Windows.Input.Key.Up||e.Key==System.Windows.Input.Key.Down))return;
   var focused=System.Windows.Input.Keyboard.FocusedElement;
+  // Enter in the library search opens the best result; do not intercept IME composition or other text fields.
+  if(ReferenceEquals(focused,search)&&browserOpen&&e.Key==System.Windows.Input.Key.Enter&&System.Windows.Input.Keyboard.Modifiers==System.Windows.Input.ModifierKeys.None){
+   if(!e.IsRepeat&&filteredMedia.Count>0)_=OpenChosen(filteredMedia[0]);
+   e.Handled=true;return;
+  }
   if(focused is System.Windows.Controls.Primitives.TextBoxBase or PasswordBox or ComboBox)return;
   var mods=System.Windows.Input.Keyboard.Modifiers;
   if((mods&(System.Windows.Input.ModifierKeys.Control|System.Windows.Input.ModifierKeys.Shift|System.Windows.Input.ModifierKeys.Windows))!=0)return;
@@ -649,7 +654,7 @@ sealed class MainWindow:Window {
   var favorites=new CheckBox{Content=I18n.T("Favorites"),Margin=new Thickness(8),Foreground=ink};row.Children.Add(favorites);
   var selected=new HashSet<string>(StringComparer.OrdinalIgnoreCase);var available=library.Concat(queue).Where(e=>e.Uri.IsFile&&(e.Kind is "Music" or "Videos" or "Photos")&&MediaVisible(e)).DistinctBy(e=>e.Location,StringComparer.OrdinalIgnoreCase).Where(e=>!collection.Entries.Any(x=>x.Location.Equals(e.Location,StringComparison.OrdinalIgnoreCase))).OrderBy(e=>e.Name,StringComparer.CurrentCultureIgnoreCase).ToList();
   var list=new ListBox();dock.Children.Add(list);var footer=new WrapPanel();DockPanel.SetDock(footer,Dock.Bottom);dock.Children.Insert(dock.Children.Count-1,footer);
-  IEnumerable<Entry> Visible()=>available.Where(e=>((string?)kind.SelectedValue=="All media"||e.Kind==(string?)kind.SelectedValue)&&(!favorites.IsChecked.GetValueOrDefault()||prefs.Favorites.Contains(e.Location))&&Library.Matches(e.Name+" "+(e.Kind=="Music"?SongTitle(e)+" "+SongArtist(e):""),searchBox.Text));
+  IEnumerable<Entry> Visible()=>available.Where(e=>((string?)kind.SelectedValue=="All media"||e.Kind==(string?)kind.SelectedValue)&&(!favorites.IsChecked.GetValueOrDefault()||prefs.Favorites.Contains(e.Location))).Select(e=>(entry:e,rank:Library.MatchRank(e.Name+" "+(e.Kind=="Music"?SongTitle(e)+" "+SongArtist(e):""),searchBox.Text))).Where(row=>row.rank.HasValue).OrderBy(row=>row.rank).Select(row=>row.entry);
   void Fill(){list.Items.Clear();foreach(var e in Visible()){var check=new CheckBox{Content=e.Name+" · "+I18n.T(e.Kind),IsChecked=selected.Contains(e.Location),Tag=e,Margin=new Thickness(4)};check.Checked+=(_,_)=>selected.Add(e.Location);check.Unchecked+=(_,_)=>selected.Remove(e.Location);list.Items.Add(check);}}
   searchBox.TextChanged+=(_,_)=>Fill();kind.SelectionChanged+=(_,_)=>Fill();favorites.Checked+=(_,_)=>Fill();favorites.Unchecked+=(_,_)=>Fill();
   row.Children.Add(B("Select all visible files",()=>{foreach(var item in Visible())selected.Add(item.Location);Fill();}));row.Children.Add(B("Clear selection",()=>{selected.Clear();Fill();}));
@@ -1015,7 +1020,7 @@ sealed class MainWindow:Window {
   var dock=new DockPanel{Margin=new Thickness(12)};win.Content=dock;var top=new StackPanel();DockPanel.SetDock(top,Dock.Top);dock.Children.Add(top);var query=new TextBox{Margin=new Thickness(4)};top.Children.Add(query);
   var all=library.Concat(queue).Concat(prefs.SlideshowMusic).Where(e=>e.Kind=="Music"&&e.Uri.IsFile&&File.Exists(e.Uri.LocalPath)&&MediaVisible(e)).DistinctBy(e=>e.Location).OrderBy(e=>e.Name,StringComparer.CurrentCultureIgnoreCase).ToList();
   var selected=prefs.SlideshowMusic.Select(e=>e.Location).ToHashSet();var list=new ListBox();var footer=new WrapPanel();DockPanel.SetDock(footer,Dock.Bottom);dock.Children.Add(footer);dock.Children.Add(list);
-  IEnumerable<Entry> Visible()=>all.Where(e=>Library.Matches(e.Name+" "+SongTitle(e)+" "+SongArtist(e),query.Text));
+  IEnumerable<Entry> Visible()=>all.Select(e=>(entry:e,rank:Library.MatchRank(e.Name+" "+SongTitle(e)+" "+SongArtist(e),query.Text))).Where(row=>row.rank.HasValue).OrderBy(row=>row.rank).Select(row=>row.entry);
   void Fill(){list.Items.Clear();foreach(var item in Visible()){var check=new CheckBox{Content=SongTitle(item)+" · "+SongArtist(item),IsChecked=selected.Contains(item.Location),Margin=new Thickness(4)};check.Checked+=(_,_)=>selected.Add(item.Location);check.Unchecked+=(_,_)=>selected.Remove(item.Location);list.Items.Add(check);}}
   query.TextChanged+=(_,_)=>Fill();footer.Children.Add(B("Select all visible files",()=>{foreach(var item in Visible())selected.Add(item.Location);Fill();}));footer.Children.Add(B("Clear selection",()=>{selected.Clear();Fill();}));
   footer.Children.Add(B("Import files",()=>{var picker=new OpenFileDialog{Multiselect=true,Filter=I18n.T("Music")+"|*.mp3;*.wav;*.flac;*.m4a;*.aac;*.ogg;*.opus;*.aiff;*.wma"};if(picker.ShowDialog(win)!=true)return;foreach(var path in picker.FileNames){var item=Entry.From(new Uri(Path.GetFullPath(path)));if(item.Kind!="Music")continue;if(!all.Any(e=>e.Location==item.Location))all.Add(item);selected.Add(item.Location);}Fill();}));
