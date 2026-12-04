@@ -6177,6 +6177,17 @@ struct PlayerView: View {
         NSPasteboard.general.clearContents();NSPasteboard.general.setString(prompt,forType:.string)
         copiedSubtitlePrompt=true
     }
+    private func copyMusicFile(_ item:MediaEntry){
+        guard item.kind == .music,item.url.isFileURL,FileManager.default.isReadableFile(atPath:item.url.path) else{
+            importedLyricMessage=I18n.text("Local music file is unavailable.")
+            return
+        }
+        let clipboard=NSPasteboard.general
+        clipboard.clearContents()
+        let copied=clipboard.writeObjects([item.url as NSURL])
+        copiedLyricPrompt=false
+        importedLyricMessage=I18n.text(copied ? "Music file copied. Paste into a chat that supports file attachments.":"Could not copy music file.")
+    }
     private func pickManualLyricFile(){
         let panel=NSOpenPanel()
         panel.allowedContentTypes=["lrc","srt","txt"].compactMap{UTType(filenameExtension:$0)} + [.plainText]
@@ -6223,7 +6234,8 @@ struct PlayerView: View {
             Text(I18n.text("Import an LRC, SRT or TXT file, or paste lyrics below.")).font(.caption).foregroundStyle(.secondary)
             HStack{
                 Button(action:pickManualLyricFile){Label(I18n.text("Choose lyrics file"),systemImage:"folder")}
-                Button{if let item=editingSong{copyLyricAIPrompt(item)}}label:{Label(I18n.text(copiedLyricPrompt ? "Prompt copied":"Copy AI lyrics prompt"),systemImage:copiedLyricPrompt ? "checkmark":"sparkles")}
+                Button{if let item=editingSong{copyLyricAIPrompt(item);importedLyricMessage=""}}label:{Label(I18n.text(copiedLyricPrompt ? "Prompt copied":"Copy AI lyrics prompt"),systemImage:copiedLyricPrompt ? "checkmark":"sparkles")}
+                Button{if let item=editingSong{copyMusicFile(item)}}label:{Label(I18n.text("Copy music file"),systemImage:"doc.on.doc")}.disabled(editingSong?.url.isFileURL != true)
                 Spacer()
             }
             TextEditor(text:$importedLyricText).font(.system(.body,design:.monospaced)).frame(minHeight:200,maxHeight:250)
