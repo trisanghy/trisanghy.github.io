@@ -527,7 +527,17 @@
       "Already assigned: ": "Already assigned: ",
       "Reserved system or exit shortcut.": "Reserved system or exit shortcut.",
       "Click a shortcut and press a key or combination. Esc cancels. Shortcuts work in the player window, not while typing.": "Click a shortcut and press a key or combination. Esc cancels. Shortcuts work in the player window, not while typing.",
-      "Lyrics timing": "Lyrics timing"
+      "Lyrics timing": "Lyrics timing",
+      "Import lyrics": "Import lyrics",
+      "Choose lyrics file": "Choose lyrics file",
+      "Copy AI lyrics prompt": "Copy AI lyrics prompt",
+      "Copy AI subtitle prompt": "Copy AI subtitle prompt",
+      "Prompt copied": "Prompt copied",
+      "Lyrics file is too large": "Lyrics file is too large",
+      "Invalid lyrics format": "Invalid lyrics format",
+      "Import an LRC, SRT or TXT file, or paste lyrics below.": "Import an LRC, SRT or TXT file, or paste lyrics below.",
+      "Attach the original media to your chosen AI, then paste the result or import the file.": "Attach the original media to your chosen AI, then paste the result or import the file.",
+      "Imported lyrics": "Imported lyrics"
     },
     "vi": {
       "Ready to play": "Sẵn sàng phát",
@@ -1041,7 +1051,17 @@
       "Already assigned: ": "Đã gán cho: ",
       "Reserved system or exit shortcut.": "Phím dành cho hệ thống hoặc thoát.",
       "Click a shortcut and press a key or combination. Esc cancels. Shortcuts work in the player window, not while typing.": "Bấm ô phím tắt rồi nhấn phím hoặc tổ hợp phím. Esc để hủy. Phím tắt chỉ hoạt động trong trình phát và không chặn nhập văn bản.",
-      "Lyrics timing": "Đồng bộ lời nhạc"
+      "Lyrics timing": "Đồng bộ lời nhạc",
+      "Import lyrics": "Nhập lời thủ công",
+      "Choose lyrics file": "Chọn tệp lời bài hát",
+      "Copy AI lyrics prompt": "Sao chép prompt AI tạo lời",
+      "Copy AI subtitle prompt": "Sao chép prompt AI tạo SRT",
+      "Prompt copied": "Đã sao chép prompt",
+      "Lyrics file is too large": "Tệp lời bài hát quá lớn",
+      "Invalid lyrics format": "Định dạng lời bài hát không hợp lệ",
+      "Import an LRC, SRT or TXT file, or paste lyrics below.": "Chọn tệp LRC, SRT, TXT hoặc dán lời bài hát vào bên dưới.",
+      "Attach the original media to your chosen AI, then paste the result or import the file.": "Đính kèm tệp gốc vào AI bạn chọn, sau đó nhập tệp hoặc dán kết quả.",
+      "Imported lyrics": "Lời nhập thủ công"
     },
     "es": {
       "Ready": "Listo",
