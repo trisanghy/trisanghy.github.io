@@ -3394,14 +3394,19 @@ private struct OMPCoverBackdrop:View{
 private actor OMPSpectrumReader{
     private var file:AVAudioFile?
     private var lastURL:URL?
+    private var pcmBuffer:AVAudioPCMBuffer?
+    private static let window:[Double]=(0..<2048).map{0.5-0.5*cos(2*Double.pi*Double($0)/2047)}
     func bands(url:URL,time:Double)->[Double]{
-        let count=32,n=2048
+        let count=64,n=2048
         let zero=Array(repeating:0.0,count:count)
         guard url.isFileURL,time.isFinite else{return zero}
-        if lastURL != url{lastURL=url;file=try? AVAudioFile(forReading:url)}
+        if lastURL != url{
+            lastURL=url;file=try? AVAudioFile(forReading:url);pcmBuffer=nil
+            if let file{pcmBuffer=AVAudioPCMBuffer(pcmFormat:file.processingFormat,frameCapacity:AVAudioFrameCount(n))}
+        }
         guard let file else{return zero}
         let rate=file.processingFormat.sampleRate
-        guard rate>0,file.length>0,let buffer=AVAudioPCMBuffer(pcmFormat:file.processingFormat,frameCapacity:AVAudioFrameCount(n)) else{return zero}
+        guard rate>0,file.length>0,let buffer=pcmBuffer else{return zero}
         file.framePosition=min(max(0,AVAudioFramePosition(time*rate)),max(0,file.length-1))
         do{try file.read(into:buffer,frameCount:AVAudioFrameCount(n))}catch{return zero}
         guard let pcm=buffer.floatChannelData,buffer.frameLength>0 else{return zero}
@@ -3410,7 +3415,7 @@ private actor OMPSpectrumReader{
         for j in 0..<length{
             var x=0.0
             for c in 0..<channels{x+=Double(pcm[c][j])}
-            samples[j]=x/Double(channels)*(0.5-0.5*cos(2*Double.pi*Double(j)/Double(n-1)))
+            samples[j]=x/Double(channels)*Self.window[j]
         }
         // Logarithmic Goertzel bands, normalized against PCM full scale.
         let upper=min(16000.0,rate*0.45)
@@ -3429,12 +3434,15 @@ private struct OMPSpectrumView:View{
     let style:Int
     let reduceMotion:Bool
     var recordRim=false
+    var refreshRate=60
     @OMPState private var frames=OMPSpectrumFrames()
     @OMPState private var reader=OMPSpectrumReader()
-    static let names=["Classic bars","Rounded bars","Mirror bars","Dot matrix","Segmented bars","Smooth wave","Twin waves","Frequency line","Filled wave","Radial spokes","Radial dots","Pulse ring","Orbit rings","Starburst","Skyline","Peak dots","Diagonal bars","Semicircle","Layered wave","Ribbon"]
-    static let vietnamese=["Cột cổ điển","Cột bo tròn","Cột đối xứng","Ma trận chấm","Cột phân đoạn","Sóng mềm","Sóng đôi","Đường tần số","Sóng tô nền","Tia tròn","Chấm tròn","Vòng nhịp","Vòng đồng tâm","Tia sao","Đường chân trời","Chấm đỉnh","Cột nghiêng","Bán nguyệt","Sóng nhiều lớp","Dải lụa"]
+    static let names=["Classic bars","Rounded bars","Mirror bars","Dot matrix","Segmented bars","Smooth wave","Twin waves","Frequency line","Filled wave","Radial spokes","Radial dots","Pulse ring","Orbit rings","Starburst","Skyline","Peak dots","Diagonal bars","Semicircle","Layered wave","Ribbon","Liquid glow","Crystal peaks","Ribbon mesh","Starlight dots","Soft mist","Mint flow","Studio glow bars"]
+    static let vietnamese=["Cột cổ điển","Cột bo tròn","Cột đối xứng","Ma trận chấm","Cột phân đoạn","Sóng mềm","Sóng đôi","Đường tần số","Sóng tô nền","Tia tròn","Chấm tròn","Vòng nhịp","Vòng đồng tâm","Tia sao","Đường chân trời","Chấm đỉnh","Cột nghiêng","Bán nguyệt","Sóng nhiều lớp","Dải lụa","Sóng lỏng phát sáng","Đỉnh pha lê","Lưới dải lụa","Sóng sao","Sương nhiều lớp","Lụa xanh mint","Cột sáng studio"]
     static func isRadial(_ style:Int)->Bool{[9,10,11,12,13,17].contains(style)}
-    static func draw(_ ctx:GraphicsContext,_ size:CGSize,levels:[Double],style:Int,recordRim:Bool=false){
+    static func isWide(_ style:Int)->Bool{style == 1 || (20...26).contains(style)}
+    static func draw(_ ctx:GraphicsContext,_ size:CGSize,levels:[Double],style:Int,recordRim:Bool=false,phase:Double=0){
+            if (20...26).contains(style){OMPPremiumSpectrum.draw(ctx,size,levels:levels,style:style,phase:phase);return}
             let w=size.width,h=size.height,n=levels.count
             guard w>0,h>0,n>1 else{return}
             let dx=w/CGFloat(n),mid=h/2,cx=w/2,ink=Color.white.opacity(0.78)
@@ -3482,7 +3490,7 @@ private struct OMPSpectrumView:View{
                 }else{line(p,1,1.1);for point in p{dot(point.x,point.y,1.6)}}
             case 9,10,11,12,13,17:
                 let maxR=max(radialRadius,min(h,w)*0.485)
-                let radialCount=64
+                let radialCount=96
                 var ring:[CGPoint]=[]
                 for i in 0..<radialCount{
                     let fraction=Double(i)/Double(radialCount)
@@ -3536,11 +3544,12 @@ private struct OMPSpectrumView:View{
             }
     }
     var body:some View{
-        TimelineView(.animation(minimumInterval:1.0/60.0,paused:reduceMotion)){
+        TimelineView(.animation(minimumInterval:1.0/Double(max(1,refreshRate)),paused:reduceMotion)){
             timeline in
             Canvas{ctx,size in
                 let values=reduceMotion ? frames.target:frames.values(at:timeline.date.timeIntervalSinceReferenceDate)
-                Self.draw(ctx,size,levels:values,style:style,recordRim:recordRim)
+                let phase=reduceMotion ? 0:timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy:600)
+                Self.draw(ctx,size,levels:values,style:style,recordRim:recordRim,phase:phase)
             }
         }.accessibilityHidden(true).allowsHitTesting(false)
         .task(id:state.current?.id){
@@ -3558,10 +3567,12 @@ private struct OMPSpectrumView:View{
                 if playing,let url=state.current?.url,state.current?.kind == .music{
                     let position=max(0,lastElapsed+min(0.20,max(0,now-anchor))*Double(state.speed))
                     target=await reader.bands(url:url,time:position)
-                }else{target=Array(repeating:0,count:32)}
+                }else{target=Array(repeating:0,count:64)}
                 guard !Task.isCancelled else{return}
                 frames=frames.retarget(target,at:Date().timeIntervalSinceReferenceDate)
-                try? await Task.sleep(nanoseconds:30_000_000)
+                let spent=max(0,Date().timeIntervalSinceReferenceDate-now)
+                let delay=max(0.004,0.020-spent)
+                try? await Task.sleep(nanoseconds:UInt64(delay*1_000_000_000))
             }
         }
     }
@@ -3571,11 +3582,11 @@ private struct OMPSpectrumView:View{
 // Canvas itself is not animatable; withAnimation around an array cannot
 // interpolate its paths. Keep continuity even when a decode arrives late.
 private struct OMPSpectrumFrames{
-    var from=Array(repeating:0.0,count:32)
-    var target=Array(repeating:0.0,count:32)
+    var from=Array(repeating:0.0,count:64)
+    var target=Array(repeating:0.0,count:64)
     var start=0.0
     func values(at time:Double)->[Double]{
-        let t=min(1,max(0,(time-start)/0.085))
+        let t=min(1,max(0,(time-start)/0.065))
         let eased=t*t*(3-2*t)
         return zip(from,target).map{pair in pair.0+(pair.1-pair.0)*eased}
     }
@@ -3590,9 +3601,9 @@ private struct OMPSpectrumFrames{
 }
 private struct OMPSpectrumPreview:View{
     let style:Int
-    static let levels:[Double]=(0..<32).map{i in
+    static let levels:[Double]=(0..<64).map{i in
         let x=Double(i)
-        let envelope=0.28+0.72*pow(sin(Double.pi*x/31),1.5)
+        let envelope=0.28+0.72*pow(sin(Double.pi*x/63),1.5)
         return envelope*(0.42+0.58*abs(sin(x*0.73)))
     }
     var body:some View{
@@ -3601,6 +3612,181 @@ private struct OMPSpectrumPreview:View{
     }
 }
 
+
+// Draw all seven presets with the same native Canvas for the preview and live
+// renderer. Phase only changes the shape of a nonzero PCM-driven envelope.
+private enum OMPPremiumSpectrum{
+    static let cyan=Color(red:0.19,green:0.81,blue:1)
+    static let blue=Color(red:0.22,green:0.39,blue:1)
+    static let violet=Color(red:0.70,green:0.27,blue:1)
+    static let pink=Color(red:1,green:0.22,blue:0.59)
+    static let amber=Color(red:1,green:0.65,blue:0.19)
+    static let mint=Color(red:0.36,green:0.81,blue:0.68)
+    static let green=Color(red:0.64,green:0.94,blue:0.25)
+    static func level(_ levels:[Double],_ x:Double)->Double{
+        let p=max(0,min(1,x))*Double(levels.count-1)
+        let i=Int(p),j=min(levels.count-1,i+1),f=p-Double(i)
+        return levels[i]+(levels[j]-levels[i])*f
+    }
+    static func curve(_ points:[CGPoint])->Path{
+        var p=Path()
+        guard let first=points.first else{return p}
+        p.move(to:first)
+        for i in 1..<points.count{
+            let a=points[i-1],b=points[i],m=(a.x+b.x)/2
+            p.addCurve(to:b,control1:CGPoint(x:m,y:a.y),control2:CGPoint(x:m,y:b.y))
+        }
+        return p
+    }
+    static func polygon(_ points:[CGPoint],base:CGFloat)->Path{
+        var p=curve(points)
+        if let last=points.last,let first=points.first{
+            p.addLine(to:CGPoint(x:last.x,y:base));p.addLine(to:CGPoint(x:first.x,y:base));p.closeSubpath()
+        }
+        return p
+    }
+    static func shade(_ colors:[Color],_ size:CGSize)->GraphicsContext.Shading{
+        .linearGradient(Gradient(colors:colors),startPoint:.zero,endPoint:CGPoint(x:size.width,y:size.height*0.28))
+    }
+    static func glow(_ ctx:GraphicsContext,_ path:Path,_ paint:GraphicsContext.Shading,_ width:CGFloat){
+        var soft=ctx
+        soft.addFilter(.blur(radius:4))
+        soft.stroke(path,with:paint,lineWidth:width*3)
+        ctx.stroke(path,with:paint,style:StrokeStyle(lineWidth:width,lineCap:.round,lineJoin:.round))
+    }
+    static func points(_ size:CGSize,_ levels:[Double],_ phase:Double,_ layer:Int,_ count:Int=96,_ mode:Int=0)->[CGPoint]{
+        let mean=levels.reduce(0,+)/Double(levels.count)
+        let h=Double(size.height)
+        let w=Double(size.width)
+        let k=Double(layer)
+        return (0...count).map{i -> CGPoint in
+            let x=Double(i)/Double(count)
+            let value=level(levels,x)
+            let edge=0.48+0.52*sin(Double.pi*x)
+            let waveA=sin(x*Double.pi*(3.2+k*0.53)+phase*0.9+k*1.37)
+            let waveB=sin(x*Double.pi*7-phase*0.55+k*0.7)
+            let energy=(value*0.62+mean*0.38)*edge
+            let motion=waveA*0.68+waveB*0.32
+            let y:Double
+            if mode==1{y=h*0.82-h*energy*(0.36+0.30*motion)-k*h*0.052}
+            else{y=h*(0.50+k*0.027)-h*energy*motion*(0.70-k*0.025)}
+            return CGPoint(x:w*x,y:y)
+        }
+    }
+    static func draw(_ ctx:GraphicsContext,_ size:CGSize,levels:[Double],style:Int,phase:Double){
+        guard size.width>0,size.height>0,levels.count>1 else{return}
+        switch style{
+        case 20:liquid(ctx,size,levels,phase)
+        case 21:crystal(ctx,size,levels)
+        case 22:ribbon(ctx,size,levels,phase,mintMode:false)
+        case 23:stars(ctx,size,levels,phase)
+        case 24:mist(ctx,size,levels,phase)
+        case 25:ribbon(ctx,size,levels,phase,mintMode:true)
+        case 26:bars(ctx,size,levels)
+        default:break
+        }
+    }
+    static func liquid(_ ctx:GraphicsContext,_ size:CGSize,_ levels:[Double],_ phase:Double){
+        let palette=[violet,cyan,mint,green,amber,pink,violet]
+        let base=size.height*0.90
+        for layer in (0..<4).reversed(){
+            let pts=points(size,levels,phase,layer,96,1)
+            let p=polygon(pts,base:base)
+            let alpha=0.14+Double(3-layer)*0.055
+            ctx.fill(p,with:shade(palette.map{$0.opacity(alpha)},size))
+            glow(ctx,curve(pts),shade(palette.map{$0.opacity(0.75)},size),layer==0 ? 1.8:0.65)
+        }
+        for layer in 0..<12{
+            let pts=points(size,levels,phase,layer%4,96,1).map{CGPoint(x:$0.x,y:$0.y+CGFloat(layer)*size.height*0.012)}
+            ctx.stroke(curve(pts),with:shade(palette.map{$0.opacity(0.12)},size),lineWidth:0.5)
+        }
+    }
+    static func crystal(_ ctx:GraphicsContext,_ size:CGSize,_ levels:[Double]){
+        let count=48,base=size.height*0.87,dx=size.width/CGFloat(count)
+        let colors=[cyan,blue,violet,pink,amber,pink,violet,cyan]
+        var outline=Path()
+        for i in 0...count{
+            let x=Double(i)/Double(count)
+            let value=level(levels,x)
+            let y=base-CGFloat(value)*size.height*0.78
+            let p=CGPoint(x:CGFloat(i)*dx,y:y)
+            if i==0{outline.move(to:p)}else{outline.addLine(to:p)}
+            if i<count{
+                let next=level(levels,Double(i+1)/Double(count))
+                let q=CGPoint(x:CGFloat(i+1)*dx,y:base-CGFloat(next)*size.height*0.78)
+                let c=colors[min(colors.count-1,i*colors.count/count)]
+                let foot=CGPoint(x:p.x+dx*0.56,y:base)
+                var face=Path();face.move(to:p);face.addLine(to:q);face.addLine(to:foot);face.closeSubpath()
+                ctx.fill(face,with:.color(c.opacity(0.39)))
+                ctx.stroke(face,with:.color(c.opacity(0.72)),lineWidth:0.65)
+                var side=Path();side.move(to:p);side.addLine(to:foot);side.addLine(to:CGPoint(x:p.x,y:base));side.closeSubpath()
+                ctx.fill(side,with:.color(c.opacity(0.18)))
+            }
+        }
+        glow(ctx,outline,shade(colors,size),1.2)
+    }
+    static func ribbon(_ ctx:GraphicsContext,_ size:CGSize,_ levels:[Double],_ phase:Double,mintMode:Bool){
+        let palette=mintMode ? [Color.white,mint,Color.white,mint]:[blue,cyan,violet,pink,amber,cyan]
+        for layer in 0..<3{
+            let main=points(size,levels,phase,layer,100)
+            for j in 0..<12{
+                let offset=CGFloat(j-6)*size.height*0.012
+                let strand=main.enumerated().map{entry -> CGPoint in
+                    let weight=CGFloat(sin(Double.pi*Double(entry.offset)/100))
+                    return CGPoint(x:entry.element.x,y:entry.element.y+offset*weight)
+                }
+                ctx.stroke(curve(strand),with:shade(palette.map{$0.opacity(mintMode ? 0.25:0.34)},size),lineWidth:0.6)
+            }
+            glow(ctx,curve(main),shade(palette,size),mintMode ? 0.9:1.6)
+        }
+    }
+    static func stars(_ ctx:GraphicsContext,_ size:CGSize,_ levels:[Double],_ phase:Double){
+        let palette=[blue,cyan,Color.white,cyan,blue]
+        for layer in 0..<4{
+            let pts=points(size,levels,phase,layer,100)
+            var dots=Path()
+            for (i,p) in pts.enumerated(){
+                let energy=level(levels,Double(i)/100)
+                let r=CGFloat(0.45+energy*1.15)
+                let box=CGRect(x:p.x-r,y:p.y-r,width:r*2,height:r*2)
+                dots.addEllipse(in:box)
+                if layer==0 && i%4==0{
+                    let height=CGFloat(energy)*size.height*0.13
+                    dots.addEllipse(in:CGRect(x:p.x-r/2,y:p.y-height,width:r,height:r))
+                }
+            }
+            var soft=ctx;soft.addFilter(.blur(radius:3));soft.fill(dots,with:shade(palette,size))
+            ctx.fill(dots,with:shade(palette.map{$0.opacity(0.86-Double(layer)*0.15)},size))
+        }
+    }
+    static func mist(_ ctx:GraphicsContext,_ size:CGSize,_ levels:[Double],_ phase:Double){
+        let colors=[blue.opacity(0.20),cyan.opacity(0.31),mint.opacity(0.38),cyan.opacity(0.24)]
+        for layer in (0..<4).reversed(){
+            let pts=points(size,levels,phase*0.55,layer,80,1)
+            let path=polygon(pts,base:size.height)
+            let c=colors[layer]
+            let paint=GraphicsContext.Shading.linearGradient(Gradient(colors:[c,.clear]),startPoint:.zero,endPoint:CGPoint(x:0,y:size.height))
+            ctx.fill(path,with:paint)
+            ctx.stroke(curve(pts),with:.color(c.opacity(0.9)),lineWidth:1)
+        }
+    }
+    static func bars(_ ctx:GraphicsContext,_ size:CGSize,_ levels:[Double]){
+        let count=levels.count,dx=size.width/CGFloat(count),base=size.height*0.76
+        let bw=max(1,min(7,dx*0.46))
+        var columns=Path(),reflection=Path()
+        for i in 0..<count{
+            let height=max(bw,CGFloat(levels[i])*size.height*0.68)
+            let x=CGFloat(i)*dx+(dx-bw)/2
+            columns.addRoundedRect(in:CGRect(x:x,y:base-height,width:bw,height:height),cornerSize:CGSize(width:bw/2,height:bw/2))
+            let rh=height*0.24
+            reflection.addRoundedRect(in:CGRect(x:x,y:base+3,width:bw,height:rh),cornerSize:CGSize(width:bw/2,height:bw/2))
+        }
+        let paint=shade([Color.white,cyan,Color.white,blue,cyan],size)
+        var soft=ctx;soft.addFilter(.blur(radius:5));soft.fill(columns,with:paint)
+        ctx.fill(columns,with:paint)
+        ctx.fill(reflection,with:.color(cyan.opacity(0.13)))
+    }
+}
 
 private enum OMPKeyAction:String,CaseIterable,Identifiable{
     case toggle,stop,back,forward,previous,next,fullscreen,volumeUp,volumeDown,mute,lyrics,spectrum
@@ -3754,7 +3940,9 @@ struct PlayerView: View {
     private var reduceMotion:Bool{systemReduceMotion || !effectsEnabled}
     @AppStorage("media.playerShortcuts.v1") private var shortcutData=Data()
     @AppStorage("media.spectrum.enabled") private var spectrumEnabled=true
-    @AppStorage("media.spectrum.style") private var spectrumStyle=0
+    @AppStorage("media.spectrum.style") private var spectrumStyle=1
+    @OMPState private var spectrumRefreshRate=60
+    private var wideSpectrum:Bool{spectrumEnabled && OMPSpectrumView.isWide(spectrumStyle)}
     @OMPState private var showSpectrumPicker=false
     private var radialSpectrum:Bool{spectrumEnabled && OMPSpectrumView.isRadial(spectrumStyle)}
     private var musicBackdropActive:Bool{state.current?.kind == .music && !browsing}
@@ -3769,12 +3957,18 @@ struct PlayerView: View {
     @AppStorage("media.cc.opacity") private var ccOpacity=0
     @AppStorage("media.cc.bold") private var ccBold=false
     private func refreshNotchInset(){
+        updateSpectrumRefreshRate()
         guard let window=videoFullscreenWindow ?? musicFullscreenWindow ?? playerHostWindow,let screen=window.screen,let content=window.contentView else{notchTop=0;return}
         if videoFullscreenFallback || musicFullscreenFallback{
             notchTop=max(0,screen.safeAreaInsets.top);return
         }
         let rect=window.convertToScreen(content.convert(content.bounds,to:nil))
         notchTop=CGFloat(LibraryTools.notchInset(contentTop:Double(rect.maxY),screenTop:Double(screen.frame.maxY),safeTop:Double(screen.safeAreaInsets.top)))
+    }
+    private func updateSpectrumRefreshRate(){
+        let screen=musicFullscreenWindow?.screen ?? playerHostWindow?.screen ?? NSScreen.main
+        let rate=screen?.maximumFramesPerSecond ?? 60
+        spectrumRefreshRate=max(1,min(120,rate>0 ? rate:60))
     }
     @OMPState private var showVideoSizing=false
     private func transportSymbol(_ name:String)->some View{
@@ -5585,7 +5779,7 @@ struct PlayerView: View {
             .animation(reduceMotion ? nil:.easeInOut(duration:0.24),value:state.cover.map{ObjectIdentifier($0)})
     }
     private func musicArtwork(_ size:CGFloat)->some View {
-        OMPAlbumArtwork(size:size,cover:state.cover,accent:accent,panel:panel,record:true,spectrum:radialSpectrum && !showingTrackList ? AnyView(OMPSpectrumView(state:state,style:spectrumStyle,reduceMotion:reduceMotion,recordRim:true)):nil)
+        OMPAlbumArtwork(size:size,cover:state.cover,accent:accent,panel:panel,record:true,spectrum:radialSpectrum && !showingTrackList ? AnyView(OMPSpectrumView(state:state,style:spectrumStyle,reduceMotion:reduceMotion,recordRim:true,refreshRate:spectrumRefreshRate)):nil)
             .animation(swipeSession.active || swipeHasOutgoing || swipeSession.pendingMusic != nil || reduceMotion ? nil:.easeInOut(duration:0.16),value:state.cover.map{ObjectIdentifier($0)})
     }
     private var lyricsCard:some View {
@@ -5635,10 +5829,14 @@ struct PlayerView: View {
     }
     private var spectrumPicker:some View{
         VStack(alignment:.leading,spacing:12){
-            Text(uiLanguage=="vi" ? "Kiểu Spectrum":"Spectrum style").font(.headline)
+            HStack{
+                Text(uiLanguage=="vi" ? "Kiểu Spectrum":"Spectrum style").font(.headline)
+                Spacer()
+                Text("\(spectrumRefreshRate) Hz").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            }
             ScrollView{
                 LazyVGrid(columns:[GridItem(.flexible(),spacing:9),GridItem(.flexible(),spacing:9)],spacing:9){
-                    ForEach(0..<OMPSpectrumView.names.count,id:\.self){i in
+                    ForEach([1,0]+Array(2..<OMPSpectrumView.names.count),id:\.self){i in
                         Button{
                             spectrumStyle=i;spectrumEnabled=true;showSpectrumPicker=false
                         }label:{
@@ -5654,13 +5852,18 @@ struct PlayerView: View {
                     }
                 }.padding(2)
             }.ompThinScrollIndicator()
-        }.padding(12).frame(width:380,height:440)
+        }.padding(12).frame(width:420,height:510)
     }
     private func playingPanel(video:Bool)->some View {
         GeometryReader{geo in
             let compact=geo.size.height<310
             let showCard=showLyrics && !video
-            let artSize=max(70,min(musicFullscreen ? 620:320,min(geo.size.height*(compact ? 0.37:0.56),geo.size.width*(showCard ? 0.34:0.52))))
+            let wide = !video && wideSpectrum
+            let stripHeight:CGFloat=wide ? min(geo.size.height*0.24,musicFullscreen ? 170:105):0
+            let reserve:CGFloat=wide && musicFullscreen ? 112:0
+            let usableHeight=max(100,geo.size.height-stripHeight-reserve)
+            let artSize=max(70,min(musicFullscreen ? 620:320,min(usableHeight*(compact ? 0.37:0.56),geo.size.width*(showCard ? 0.34:0.52))))
+            VStack(spacing:4){
             HStack(spacing:16){
                 ZStack{
                 swipePage(musicSize:artSize,musicCompact:compact){
@@ -5694,13 +5897,18 @@ struct PlayerView: View {
                     }
                 }.frame(maxWidth:.infinity,maxHeight:.infinity).clipped()
                     .animation(reduceMotion ? nil:.timingCurve(0.32,0.05,0.25,1,duration:0.36),value:showingTrackList)
-                if !showCard && !video && spectrumEnabled && !radialSpectrum{OMPSpectrumView(state:state,style:spectrumStyle,reduceMotion:reduceMotion).frame(width:max(100,geo.size.width*0.32),height:compact ? 50:100)}
+                if !showCard && !video && spectrumEnabled && !radialSpectrum && !wide{OMPSpectrumView(state:state,style:spectrumStyle,reduceMotion:reduceMotion,refreshRate:spectrumRefreshRate).frame(width:max(100,geo.size.width*0.32),height:compact ? 50:100)}
                 if showCard {
                     VStack(spacing:8){
                         lyricsCard
-                        if spectrumEnabled && !radialSpectrum{OMPSpectrumView(state:state,style:spectrumStyle,reduceMotion:reduceMotion).frame(height:compact ? 38:(musicFullscreen ? 100:64)).padding(.horizontal,16).padding(.bottom,musicFullscreen ? 120:4)}
+                        if spectrumEnabled && !radialSpectrum && !wide{OMPSpectrumView(state:state,style:spectrumStyle,reduceMotion:reduceMotion,refreshRate:spectrumRefreshRate).frame(height:compact ? 38:(musicFullscreen ? 100:64)).padding(.horizontal,16).padding(.bottom,musicFullscreen ? 120:4)}
                     }.frame(width:max(220,geo.size.width*(expandedLyrics ? 0.60:0.46)))
                 }
+            }.frame(maxHeight:.infinity)
+            if wide{
+                OMPSpectrumView(state:state,style:spectrumStyle,reduceMotion:reduceMotion,refreshRate:spectrumRefreshRate)
+                    .frame(height:stripHeight).padding(.bottom,reserve).padding(.horizontal,12)
+            }
             }.padding(compact ? 8:18)
         }.background(video ? AnyView(RadialGradient(colors:[panel.opacity(0.72),dark],center:.topLeading,startRadius:0,endRadius:700)):AnyView(Color.clear))
         .task(id:state.current?.id){
@@ -6672,7 +6880,7 @@ struct PlayerView: View {
         }
         .background(OMPLayoutTestWindow().allowsHitTesting(false))
         .background(OMPPhotoWindowReader{window in
-            if playerHostWindow !== window{playerHostWindow=window;nativeWindowFullscreen=window.styleMask.contains(.fullScreen);applyAlwaysOnTop(window)}
+            if playerHostWindow !== window{playerHostWindow=window;nativeWindowFullscreen=window.styleMask.contains(.fullScreen);applyAlwaysOnTop(window);updateSpectrumRefreshRate()}
         }.allowsHitTesting(false))
         .onChange(of:alwaysOnTop){_ in applyAlwaysOnTop()}
         .onReceive(NotificationCenter.default.publisher(for:NSWindow.didEnterFullScreenNotification)){note in
