@@ -6233,7 +6233,7 @@ struct PlayerView: View {
                     }
                 }
             }
-            if !coverMessage.isEmpty{Text(coverMessage).font(.caption).foregroundStyle(.secondary)}
+            if !coverMessage.isEmpty{Text(coverMessage).font(.caption).foregroundStyle(.secondary).lineLimit(1)}
             ScrollView{
                 LazyVGrid(columns:[GridItem(.adaptive(minimum:132),spacing:12)],spacing:12){
                     ForEach(coverResults){row in
@@ -6241,8 +6241,8 @@ struct PlayerView: View {
                             VStack(spacing:4){
                                 AsyncImage(url:row.thumbURL){image in image.resizable().scaledToFill()}placeholder:{Color.secondary.opacity(0.14)}
                                     .frame(width:124,height:124).clipped().clipShape(RoundedRectangle(cornerRadius:9))
-                                Text(row.title).font(.caption).lineLimit(1)
-                                Text(row.artist).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                                Text(row.title.isEmpty ? " ":row.title).font(.caption).lineLimit(1).frame(height:16)
+                                Text(row.artist.isEmpty ? " ":row.artist).font(.caption2).foregroundStyle(.secondary).lineLimit(1).frame(height:14)
                             }.frame(maxWidth:.infinity).padding(5).contentShape(Rectangle())
                         }.buttonStyle(OMPPressFadeStyle()).disabled(coverBusy)
                     }
@@ -6947,7 +6947,7 @@ struct PlayerView: View {
                 Button{if let item=editingSong{copyMusicFile(item)}}label:{Label(I18n.text("Copy music file"),systemImage:"doc.on.doc")}.disabled(editingSong?.url.isFileURL != true)
                 Spacer()
             }
-            TextEditor(text:$importedLyricText).font(.system(.body,design:.monospaced)).frame(minHeight:200,maxHeight:250)
+            TextEditor(text:$importedLyricText).font(.system(.body,design:.monospaced)).frame(minHeight:60,maxHeight:.infinity)
                 .overlay(RoundedRectangle(cornerRadius:6).strokeBorder(Color.secondary.opacity(0.25)))
             if !importedLyricMessage.isEmpty{Text(importedLyricMessage).font(.caption).foregroundStyle(.secondary)}
             if copiedLyricPrompt{Text((uiLanguage == "vi" ? "Dán prompt vào AI; đính kèm nhạc gốc để căn timeline. Nếu AI không thể tự lấy lời, dán lời hoặc tải TXT/LRC lên. Sao chép hoặc nhập tệp kết quả." : "Paste the prompt into your AI; attach original audio to align timing. If lyrics are unavailable to the AI, paste them or upload TXT/LRC. Copy or import the result.")).font(.caption).foregroundStyle(.secondary)}
@@ -6970,18 +6970,20 @@ struct PlayerView: View {
         GeometryReader{geometry in
             ZStack{
                 if showEditMetadata{
-                    Color.black.opacity(0.38).contentShape(Rectangle()).onTapGesture{}
-                    songEditorDialog
-                         .frame(width:min(editorTab=="cover" ? 860:620,max(1,geometry.size.width-40)),
-                               height:min(editorTab=="cover" ? 660:400,max(1,geometry.size.height-40)))
-                        .background(Color(nsColor:.windowBackgroundColor),in:RoundedRectangle(cornerRadius:16))
-                        .overlay{RoundedRectangle(cornerRadius:16).strokeBorder(Color.secondary.opacity(0.22),lineWidth:1)}
-                        .shadow(color:.black.opacity(0.30),radius:16,y:7)
-                        .transition(.opacity)
+                    ZStack{
+                        Color.black.opacity(0.38).contentShape(Rectangle()).onTapGesture{}
+                        songEditorDialog
+                            .frame(width:min(860,max(1,geometry.size.width-32)),
+                                   height:min(620,max(1,geometry.size.height-32)))
+                            .background(Color(nsColor:.windowBackgroundColor),in:RoundedRectangle(cornerRadius:16))
+                            .overlay{RoundedRectangle(cornerRadius:16).strokeBorder(Color.secondary.opacity(0.22),lineWidth:1).allowsHitTesting(false)}
+                            .shadow(color:.black.opacity(0.30),radius:16,y:7)
+                    }
+                    // Only the insertion/removal fades; tab selection never animates the host layout.
+                    .transition(reduceMotion ? .identity:.opacity.animation(.easeInOut(duration:0.18)))
                 }
             }
             .frame(maxWidth:.infinity,maxHeight:.infinity)
-            .animation(reduceMotion ? nil:.easeInOut(duration:0.18),value:showEditMetadata)
         }
         .allowsHitTesting(showEditMetadata)
     }
@@ -7000,10 +7002,13 @@ struct PlayerView: View {
             Group{
                 if editorTab=="cover"{
                     manualCoverPanel
+                }else if editorTab=="import"{
+                    manualLyricImportPanel
                 }else{
                     ScrollView{
                         songEditorTabContent.frame(maxWidth:.infinity,alignment:.topLeading)
                     }
+                    .ompThinScrollIndicator()
                 }
             }
             .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
@@ -7022,8 +7027,7 @@ struct PlayerView: View {
         }
     }
     @ViewBuilder private var songEditorTabContent:some View{
-        if editorTab=="import"{manualLyricImportPanel}
-        else if editorTab=="type"{lyricTypographyControls(standalone:false)}
+        if editorTab=="type"{lyricTypographyControls(standalone:false)}
         else{songEditorLyricsSearch}
     }
     private var songEditorLyricsSearch:some View{
