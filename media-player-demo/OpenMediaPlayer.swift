@@ -1665,8 +1665,9 @@ final class PlayerState: ObservableObject {
         history=savedHistory
         rebuildSourceVisibility()
         enqueue(streamSources.flatMap{$0.entries})
+        if folderPaths.isEmpty && ProcessInfo.processInfo.environment["CI"] != "true"{rescan()}
         scanTimer = Timer.scheduledTimer(withTimeInterval:60,repeats:true) { [weak self] _ in
-            guard let self,self.autoRefresh,!self.scanning,!self.folderPaths.isEmpty,ProcessInfo.processInfo.environment["CI"] != "true" else{return}
+            guard let self,self.autoRefresh,!self.scanning,ProcessInfo.processInfo.environment["CI"] != "true" else{return}
             self.rescan()
         }
         let playbackTimer=Timer(timeInterval:0.15,repeats:true){[weak self] _ in self?.refresh()}
@@ -1751,7 +1752,9 @@ final class PlayerState: ObservableObject {
         case .playing: if status != "Playing · libVLC"{status="Playing · libVLC"}
         case .paused: if status != "Paused"{status="Paused"}
         case .opening, .buffering: if status != "Buffering…"{status="Buffering…"}
-        case .error: if status != "libVLC could not play this media"{status="libVLC could not play this media"}
+        case .error:
+            if let item=current,Self.confirmedMissing(item){loadNow(item);return}
+            if status != "libVLC could not play this media"{status="libVLC could not play this media"}
         case .ended: if status != "Finished"{status="Finished"}
         case .stopped: if status != "Stopped"{status="Stopped"}
         default: break
@@ -1859,12 +1862,69 @@ final class PlayerState: ObservableObject {
         folderPaths = Array(Set(folderPaths + Self.defaultMediaFolders())).sorted()
         UserDefaults.standard.set(folderPaths,forKey:"media.scanFolders"); rescan()
     }
+    // Only prune confirmed missing local files. A failed decoder, an offline
+    // volume, or a denied directory listing is not proof of deletion.
+    private static func confirmedMissing(_ item:MediaEntry)->Bool{
+        guard item.url.isFileURL else{return false}
+        let url=item.url.standardizedFileURL
+        let fm=FileManager.default
+        do{_ = try fm.attributesOfItem(atPath:url.path);return false}
+        catch{
+            let e=error as NSError
+            guard e.domain == NSCocoaErrorDomain,
+                  e.code == NSFileNoSuchFileError || e.code == NSFileReadNoSuchFileError else{return false}
+        }
+        // Require the containing directory to be accessible and the name absent.
+        // Preserve entries on disconnected drives or inaccessible folders.
+        let parent=url.deletingLastPathComponent()
+        guard let names=try? fm.contentsOfDirectory(atPath:parent.path) else{return false}
+        return !names.contains(url.lastPathComponent)
+    }
+    private func pruneMissingLocal(_ ids:Set<String>){
+        guard !ids.isEmpty else{return}
+        if let pendingTrack,ids.contains(pendingTrack.id){cancelTrackTransition()}
+        if let current,ids.contains(current.id){stop()}
+        if let photoMusic,ids.contains(photoMusic.id){stopPhotoMusic()}
+        if slideshowRows.contains(where:{ids.contains($0.id)}){stopSlideshow()}
+        library.removeAll{ids.contains($0.id)}
+        items.removeAll{ids.contains($0.id)}
+        playbackList.removeAll{ids.contains($0.id)}
+        playedBack.removeAll{ids.contains($0.id)}
+        playedForward.removeAll{ids.contains($0.id)}
+        photoMusicQueue.removeAll{ids.contains($0.id)}
+        history.removeAll{ids.contains($0.id)}
+        savedHistory.removeAll{ids.contains($0.id)}
+        for i in savedPlaylists.indices where savedPlaylists[i].entries.contains(where:{ids.contains($0.id)}){
+            savedPlaylists[i].entries.removeAll{ids.contains($0.id)}
+        }
+        favorites.subtract(ids)
+        if let startupVideo,ids.contains(startupVideo.id){setStartupVideo(nil)}
+        for id in ids{indexedFacts.removeValue(forKey:id);resumePositions.removeValue(forKey:id);OMPMediaThumbnail.invalidate(id)}
+        let defaults=UserDefaults.standard
+        defaults.set(Array(favorites),forKey:"media.favorites")
+        defaults.set(resumePositions,forKey:"media.resumePositions")
+        if let data=try? JSONEncoder().encode(savedHistory){defaults.set(data,forKey:"media.history")}
+        if let data=defaults.data(forKey:"media.lastSession"),
+           let entry=try? JSONDecoder().decode(MediaEntry.self,from:data),ids.contains(entry.id){
+            defaults.removeObject(forKey:"media.lastSession")
+            defaults.removeObject(forKey:"media.lastSessionPosition")
+        }
+        if let data=defaults.data(forKey:"media.slideshow.lastPhotos.v1"),
+           let rows=try? JSONDecoder().decode([MediaEntry].self,from:data),
+           let cleaned=try? JSONEncoder().encode(rows.filter{!ids.contains($0.id)}){
+            defaults.set(cleaned,forKey:"media.slideshow.lastPhotos.v1")
+        }
+        status=I18n.text("Removed from playlist")
+    }
     func rescan() {
         let generation=UUID(); scanGeneration=generation; scanning=true
         let roots=folderPaths.map{URL(fileURLWithPath:$0,isDirectory:true)}
         let excluded=hiddenFolders
+        let remembered=OMPPlaylistTools.unique(library+items+playbackList+history+savedHistory+savedPlaylists.flatMap{$0.entries}+(current.map{[$0]} ?? [])+(startupVideo.map{[$0]} ?? []))
         DispatchQueue.global(qos:.utility).async { [weak self] in
             let found=LibraryTools.scan(roots,excluding:excluded)
+            let foundIDs=Set(found.map(\.id))
+            let missing=Set(remembered.filter{!foundIDs.contains($0.id) && Self.confirmedMissing($0)}.map(\.id))
             let facts=Dictionary(uniqueKeysWithValues:found.map{($0.id,OMPCachedFile.read($0))})
             let snapshot=OMPLibrarySnapshot(roots:roots.map(\.path).sorted(),excluded:excluded.sorted(),entries:found,facts:facts)
             DispatchQueue.main.async {
@@ -1876,6 +1936,7 @@ final class PlayerState: ObservableObject {
                         for (id,old) in self.indexedFacts where facts[id] != old{OMPMediaThumbnail.invalidate(id);self.artRevisions[id,default:0]+=1}
                         self.indexedFacts=facts;self.library=found
                     }
+                    self.pruneMissingLocal(missing)
                     self.scanning=false
                     if changed || self.warmupTask==nil{self.warmThumbnails()}
                     self.status="Library: \(found.count) items";self.scheduleLibraryMetadata()
@@ -2129,6 +2190,17 @@ final class PlayerState: ObservableObject {
     }
     private func loadNow(_ item:MediaEntry,restartFromBeginning:Bool=false){
         guard item.kind != .streams || sourceVisibility.allows(item) else{return}
+        if Self.confirmedMissing(item){
+            let rows=navigationList(item)
+            let index=rows.firstIndex(where:{$0.id==item.id})
+            let following=index.map{Array(rows.dropFirst($0+1))} ?? []
+            let candidates=following + (repeatMode == .all ? Array(rows.prefix(index ?? 0)):[])
+            let next=candidates.first{ !$0.url.isFileURL || FileManager.default.fileExists(atPath:$0.url.path) }
+            pruneMissingLocal(Set([item.id]))
+            cancelTrackTransition()
+            if let next{loadNow(next)}
+            return
+        }
         if casting,castPhotoMode != (item.kind == .photos){disconnectCast(resumeLocal:item.kind == .photos)}
         if item.kind == .photos{
             preserveMusicForPhotos()
