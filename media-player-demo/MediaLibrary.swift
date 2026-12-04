@@ -59,14 +59,14 @@ struct OMPRecommendationItem{
 enum OMPRecommendations{
     static func rank(_ rows:[OMPRecommendationItem],events:[OMPRecommendationEvent],hour:Int,current:String?,limit:Int=12)->[String]{
         var unique=Set<String>()
-        let items=rows.filter{unique.insert($0.id).inserted && $0.id != current}
+        let items=rows.filter{unique.insert($0.id).inserted}
         guard !items.isEmpty,limit>0 else{return []}
-        let byID=rows.reduce(into:[String:OMPRecommendationItem]()){$0[$1.id]=$1}
+        let byID=Dictionary(uniqueKeysWithValues:items.map{($0.id,$0)})
         var kindCounts:[String:Double]=[:],itemCounts:[String:Double]=[:],affinityCounts:[String:Double]=[:],total=0.0
         for (index,event) in events.prefix(500).enumerated(){
             guard let item=byID[event.id] else{continue}
-            let distance=abs(hour-event.hour)
-            let samePeriod=event.hour>=0 && min(distance,24-distance)<=3
+            let distance=abs(max(0,min(23,hour))-max(0,min(23,event.hour)))
+            let samePeriod=(0...23).contains(event.hour) && min(distance,24-distance)<=3
             let weight=pow(0.997,Double(index))*(samePeriod ? 1.65:1)
             kindCounts[item.kind,default:0]+=weight;itemCounts[item.id,default:0]+=weight
             if !item.affinity.isEmpty{affinityCounts[item.kind+"|"+item.affinity,default:0]+=weight}
@@ -84,7 +84,7 @@ enum OMPRecommendations{
             let conditional=(itemCounts[item.id,default:0]+priors[item.id,default:1])/(kindCounts[item.kind,default:0]+kindPriors[item.kind,default:1])
             return category*conditional*(recent.contains(item.id) ? 0.42:1)
         }
-        let ordered=items.sorted{let a=score($0),b=score($1);return abs(a-b)>1e-12 ? a>b:$0.id<$1.id}
+        let ordered=items.filter{$0.id != current}.sorted{let a=score($0),b=score($1);return abs(a-b)>1e-12 ? a>b:$0.id<$1.id}
         return Array(ordered.prefix(limit)).map(\.id)
     }
 }
