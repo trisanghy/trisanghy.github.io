@@ -2,7 +2,7 @@
 # Build current experimental source, run from a temporary bundle, clean on exit.
 set -euo pipefail
 export LC_ALL=C
-printf '%s\n' 'Open Media Player — LOCAL SOURCE BUILD ONLY / launcher v10 — try or install from source'
+printf '%s\n' 'Open Media Player — LOCAL SOURCE BUILD ONLY / launcher v11 — try or install from source'
 mode="${1:-try}"
 echo "Requested mode: $mode"
 [[ "$mode" == try || "$mode" == install || "$mode" == list ]] || { echo "Usage: build-latest-mac.sh [try|install|list] [commit|latest] [installed-app-path]" >&2; exit 2; }
@@ -145,6 +145,36 @@ test "$(/usr/libexec/PlistBuddy -c 'Print OMPSourceSHA' "$app/Contents/Info.plis
 /usr/bin/codesign --verify --deep --strict "$app"
 version="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist")"
 if [[ "$mode" == try ]]; then
+  # Only replace running preview copies after the new executable and signature
+  # have been verified. Other applications and unrelated VLC instances are safe.
+  cat > "$work/replace-running.swift" <<'SWIFT'
+import AppKit
+import Foundation
+let newBundle = URL(fileURLWithPath: CommandLine.arguments[1]).resolvingSymlinksInPath().standardizedFileURL.path
+let identifier = "org.openprojects.mediaplayer.preview"
+let apps = NSWorkspace.shared.runningApplications.filter { app in
+    app.bundleIdentifier == identifier &&
+    app.executableURL?.lastPathComponent == "OpenMediaPlayer" &&
+    app.bundleURL?.resolvingSymlinksInPath().standardizedFileURL.path != newBundle
+}
+for app in apps { _ = app.terminate() }
+let gracefulDeadline = Date().addingTimeInterval(2)
+while apps.contains(where: { !$0.isTerminated }) && Date() < gracefulDeadline {
+    RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+}
+for app in apps where !app.isTerminated { _ = app.forceTerminate() }
+let forceDeadline = Date().addingTimeInterval(5)
+while apps.contains(where: { !$0.isTerminated }) && Date() < forceDeadline {
+    RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+}
+if apps.contains(where: { !$0.isTerminated }) {
+    fputs("Cannot close the previous preview. New build was not launched.\n", stderr)
+    exit(1)
+}
+print("Previous preview copies closed: \(apps.count)")
+SWIFT
+  echo "New build verified. Closing previous Open Media Player preview copies..."
+  /usr/bin/xcrun swift "$work/replace-running.swift" "$app"
   echo "Launching local source build $version ($sha). Quit with Command-Q to clean all temporary build files."
   /usr/bin/open -n -W "$app"
   echo "Application exited; removing temporary source and app."
