@@ -3307,8 +3307,9 @@ private struct OMPThinScrollProbe: NSViewRepresentable {
     func updateNSView(_ view:Probe,context:Context){}
 }
 private extension View {
-    func ompThinScrollIndicator()->some View {
-        background(OMPThinScrollProbe().frame(width:0,height:0).allowsHitTesting(false))
+    @ViewBuilder func ompThinScrollIndicator(enabled:Bool=true)->some View {
+        if enabled{background(OMPThinScrollProbe().frame(width:0,height:0).allowsHitTesting(false))}
+        else{self}
     }
 }
 // A common optical grid, not an SF Symbol point-size approximation.
@@ -3581,6 +3582,7 @@ private struct OMPTimedLyricsView: View, Equatable {
     let lines:[TimedLyric]
     let active:Int?
     let canSeek:Bool
+    let hideScroller:Bool
     let accent:Color
     let seek:(Int)->Void
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
@@ -3588,12 +3590,12 @@ private struct OMPTimedLyricsView: View, Equatable {
     private var reduceMotion:Bool{systemReduceMotion || !effectsEnabled}
     @OMPState private var hover:Int?
     static func ==(lhs:Self,rhs:Self)->Bool {
-        lhs.songID==rhs.songID && lhs.lines==rhs.lines && lhs.active==rhs.active && lhs.canSeek==rhs.canSeek && lhs.accent==rhs.accent && lhs.typography==rhs.typography
+        lhs.songID==rhs.songID && lhs.lines==rhs.lines && lhs.active==rhs.active && lhs.canSeek==rhs.canSeek && lhs.hideScroller==rhs.hideScroller && lhs.accent==rhs.accent && lhs.typography==rhs.typography
     }
     var body:some View {
         GeometryReader{geo in
             ScrollViewReader{proxy in
-                ScrollView{
+                ScrollView(.vertical,showsIndicators:!hideScroller){
                     // Lyrics are a short document; stable eager layout avoids
                     // estimated lazy row heights jumping while scrollTo animates.
                     VStack(alignment:.leading,spacing:3){
@@ -3616,7 +3618,7 @@ private struct OMPTimedLyricsView: View, Equatable {
                              .onHover{hover=$0 ? i:nil}.id(i)
                              .help(I18n.text("Seek to lyric"))
                         }
-                    }.padding(.top,min(48,max(0,geo.size.height/2-24))).padding(.bottom,max(0,geo.size.height/2-24)).ompThinScrollIndicator()
+                    }.padding(.top,min(48,max(0,geo.size.height/2-24))).padding(.bottom,max(0,geo.size.height/2-24)).ompThinScrollIndicator(enabled:!hideScroller)
                 }
                 .onAppear{if let active{proxy.scrollTo(active,anchor:.center)}}
                 .onChange(of:songID){_ in
@@ -7267,9 +7269,9 @@ struct PlayerView: View {
     private var lyricsCard:some View {
         VStack(alignment:.leading,spacing:10){
             if !state.lyrics.isEmpty {
-                OMPTimedLyricsView(typography:lyricTypography,songID:state.current?.id ?? "",lines:state.lyrics,active:state.activeLyric,canSeek:state.canSeek,accent:accent,seek:state.seekLyric).equatable()
+                OMPTimedLyricsView(typography:lyricTypography,songID:state.current?.id ?? "",lines:state.lyrics,active:state.activeLyric,canSeek:state.canSeek,hideScroller:musicFullscreen,accent:accent,seek:state.seekLyric).equatable()
             }else if !state.plainLyrics.isEmpty {
-                ScrollView{
+                ScrollView(.vertical,showsIndicators:!musicFullscreen){
                     Text(state.plainLyrics)
                         .font(lyricTypography.font)
                         .lineSpacing(CGFloat(lyricTypography.spacing))
@@ -7277,7 +7279,7 @@ struct PlayerView: View {
                         .fixedSize(horizontal:false,vertical:true)
                         .frame(maxWidth:.infinity,alignment:lyricTypography.alignment)
                         .foregroundStyle(.secondary)
-                        .padding(.horizontal,8).padding(.vertical,12).ompThinScrollIndicator()
+                        .padding(.horizontal,8).padding(.vertical,12).ompThinScrollIndicator(enabled:!musicFullscreen)
                 }
             }else if state.loadingSongInfo{
                 Spacer(minLength:0);ProgressView().controlSize(.small).frame(maxWidth:.infinity);Spacer(minLength:0)
@@ -7356,9 +7358,10 @@ struct PlayerView: View {
             let visualHeight:CGFloat=geo.size.height*heightRatio
             let reserve:CGFloat=wide ? min(122,geo.size.height*0.20):0
             let spectrumBottom:CGFloat=musicControlsVisible ? reserve:0
-            // Reserve the transport's 106pt height, 16pt bottom inset and a safety gap.
-            // Keep the lyric viewport identical while the controls fade in/out.
-            let lyricBottomClearance:CGFloat=musicFullscreen && !video ? 134:0
+            // Use the highest possible spectrum envelope, including its raised
+            // position when transport controls are visible. Never chase each audio peak.
+            let spectrumEnvelope:CGFloat=wide ? visualHeight*1.32+reserve+8:0
+            let lyricBottomClearance:CGFloat=musicFullscreen && !video ? max(134,spectrumEnvelope):0
             let usableHeight=max(100,geo.size.height-(musicFullscreen ? 95:0))
             let artSize=max(70,min(musicFullscreen ? 620:320,min(usableHeight*(compact ? 0.37:0.56),geo.size.width*(showCard ? 0.34:0.52))))
             ZStack(alignment:.bottom){
