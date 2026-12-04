@@ -30,6 +30,11 @@ record Lyric(double Seconds,string Text);
 record Subtitle(int Id,string Name,string Language,string Release,int Downloads);
 enum RepeatMode{Off,All,One}
 static class Library {
+ public static List<Entry> SearchPlayback(IEnumerable<Entry> entries,Entry item){
+  var rows=entries.Where(e=>e.Kind==item.Kind).DistinctBy(e=>e.Location).ToList();
+  int index=rows.FindIndex(e=>e.Location==item.Location);
+  return index<0?new[]{item}.Concat(rows).ToList():rows.Skip(index).Concat(rows.Take(index)).ToList();
+ }
  public static string ExportLyrics(IEnumerable<Lyric> lines,string plain,bool timed,double offset=0){
   if(!timed)return string.IsNullOrWhiteSpace(plain)?string.Join("\n",lines.Select(l=>l.Text)):plain;
   if(!double.IsFinite(offset))offset=0;

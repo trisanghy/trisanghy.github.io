@@ -5935,7 +5935,7 @@ struct PlayerView: View {
         case "recent":entries=state.history
         case "favorites":entries=(state.library+state.items).filter{state.favorites.contains($0.id)}
         case "playlists","streams":return managementRows
-        default:entries=state.library+state.items
+        default:entries=state.library+state.items+state.enabledStreamSources.flatMap{$0.entries}
         }
         var seen=Set<String>(), ranks=[String:Int]()
         let filtered=entries.filter{item in
@@ -5998,9 +5998,18 @@ struct PlayerView: View {
         let list=visible
         let chosen=single.map{[$0]} ?? list.filter{selectedMedia.contains($0.id)}
         guard let first=chosen.first else{return}
+        let searching = !query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
+        var context=chosen.count>1 ? chosen:list
+        if searching && chosen.count==1{
+            let allRows=state.library+state.items+state.enabledStreamSources.flatMap{$0.entries}
+            let sorted=allRows.filter{state.isVisibleInLibrary($0)}.sorted{
+                state.mediaDisplay($0).localizedStandardCompare(state.mediaDisplay($1)) == .orderedAscending
+            }
+            context=OMPPlaylistTools.searchPlayback(sorted,starting:first)
+        }
         state.enqueue(chosen)
-        state.select(first,context:chosen.count>1 ? chosen:list)
-        clearMediaSelection()
+        state.select(first,context:context)
+        query="";clearMediaSelection()
         expandedPlayer=true;section="queue";mediaFilter="all";folderFilter=""
     }
     private var sections:[String] { ["home","queue","recent","favorites"]+MediaKind.allCases.map(\.rawValue) }
@@ -8245,7 +8254,14 @@ struct PlayerView: View {
     }
     private var playerContentLifecycle: some View {
         playerWindowLifecycle
-        .onChange(of:query){_ in clearMediaSelection()}
+        .onChange(of:query){value in
+            clearMediaSelection()
+            guard !value.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else{return}
+            // Search the whole library without interrupting the media already playing.
+            if section != "home" || expandedPlayer || mediaFilter != "all" || !folderFilter.isEmpty{
+                changeSection("home")
+            }
+        }
         .onChange(of:state.scanning){scanning in if !scanning{fileFacts.sizes.removeAll();fileFacts.dates.removeAll();fileFacts.visibleKey=""}}
         .onChange(of:state.onlineMetadata){enabled in if enabled{state.scheduleLibraryMetadata()}}
         .onChange(of:horizontalMediaSwipe){enabled in if !enabled{completePendingMusicSwipe();cancelMediaSwipe()}}

@@ -50,6 +50,12 @@ struct OMPSavedPlaylist: Codable, Identifiable, Equatable {
     var entries:[MediaEntry]=[]
 }
 enum OMPPlaylistTools {
+    // Searching selects a starting item, not a one-result playback queue.
+    static func searchPlayback(_ entries:[MediaEntry],starting item:MediaEntry)->[MediaEntry]{
+        let rows=unique(entries.filter{$0.kind==item.kind})
+        guard let index=rows.firstIndex(where:{$0.id==item.id}) else{return [item]+rows}
+        return Array(rows[index...])+Array(rows[..<index])
+    }
     static func collectionFiles(_ entries:[MediaEntry],selectedIDs:[String],existingIDs:Set<String>=[])->[MediaEntry]{
         let candidates=unique(entries.filter{[MediaKind.music,.video,.photos].contains($0.kind) && $0.url.isFileURL && !existingIDs.contains($0.id)})
         let byID=Dictionary(uniqueKeysWithValues:candidates.map{($0.id,$0)})
