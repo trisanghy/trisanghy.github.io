@@ -1437,7 +1437,33 @@ final class PlayerState: ObservableObject {
     @Published var lyrics: [TimedLyric] = []
     @Published var plainLyrics = ""
     @Published var loadingSongInfo=false
-    @Published var lyricOffset: Double = 0
+    @Published private(set) var lyricOffset: Double = 0
+    @Published private(set) var subtitleOffset: Double = 0
+    private var lyricOffsets = UserDefaults.standard.dictionary(forKey:"media.lyricOffsets.v1") as? [String:Double] ?? [:]
+    private var subtitleOffsets = UserDefaults.standard.dictionary(forKey:"media.subtitleOffsets.v1") as? [String:Double] ?? [:]
+    private func restoreTiming(_ item:MediaEntry){
+        lyricOffset = item.kind == .music ? (lyricOffsets[item.id] ?? 0) : 0
+        subtitleOffset = item.kind == .video ? (subtitleOffsets[item.id] ?? 0) : 0
+    }
+    func adjustLyricTiming(_ delta:Double,reset:Bool=false){
+        guard let item=current,item.kind == .music else{return}
+        lyricOffset = reset ? 0 : max(-3600,min(3600,lyricOffset+delta))
+        if lyricOffset == 0{lyricOffsets.removeValue(forKey:item.id)}else{lyricOffsets[item.id]=lyricOffset}
+        UserDefaults.standard.set(lyricOffsets,forKey:"media.lyricOffsets.v1")
+    }
+    func adjustSubtitleTiming(_ delta:Double,reset:Bool=false){
+        guard let item=current,item.kind == .video else{return}
+        subtitleOffset = reset ? 0 : max(-3600,min(3600,subtitleOffset+delta))
+        if subtitleOffset == 0{subtitleOffsets.removeValue(forKey:item.id)}else{subtitleOffsets[item.id]=subtitleOffset}
+        UserDefaults.standard.set(subtitleOffsets,forKey:"media.subtitleOffsets.v1")
+        applySubtitleTiming()
+    }
+    private func applySubtitleTiming(){
+        guard current?.kind == .video,subtitleOffset.isFinite else{return}
+        // Match lyrics: positive offset advances the text; VLC delay uses the opposite sign.
+        let delay = Int((-subtitleOffset*1_000_000).rounded())
+        if player.currentVideoSubTitleDelay != delay{player.currentVideoSubTitleDelay=delay}
+    }
     @Published private(set) var seekTarget:Double?
     private var seekDeadline=Date.distantPast
     private var seekFadeTimer:Timer?
@@ -1716,6 +1742,7 @@ final class PlayerState: ObservableObject {
         }
         if playing,current?.kind == .video,selectedSubtitle.isEmpty,let local=localSubtitles.first,!autoSubtitleAttempted{autoSubtitleAttempted=true;attachSubtitle(local)}
         let state = player.state
+        if state == .playing || state == .paused{applySubtitleTiming()}
         if ProcessInfo.processInfo.environment["MEDIA_SMOKE_REPORT"] != nil, !smokeRecorded {
             smokeTicks += 1
             if smokeTicks % 4 == 1 { NSLog("VLC smoke state=%@ time=%f duration=%f playing=%@ video=%@ drawable=%@ track=%d tracks=%@ size=%@", String(describing:state),elapsed,duration,String(playing),String(player.hasVideoOut),String(describing:player.drawable),player.currentVideoTrackIndex,String(describing:player.videoTrackIndexes),NSStringFromSize(player.videoSize)) }
@@ -2033,7 +2060,6 @@ final class PlayerState: ObservableObject {
         return rows
     }()
     private func applySelectedLyrics(_ selection:OMPSelectedLyric){
-        lyricOffset=0
         lyrics=selection.timed ? EnrichmentTools.lrc(selection.result.synced):[]
         plainLyrics=selection.result.displayText
         loadingSongInfo=false
@@ -2133,7 +2159,7 @@ final class PlayerState: ObservableObject {
         pendingResume = !restartFromBeginning && restoreLastPosition && item.kind == .video && item.url.isFileURL ? resumePositions[item.id] : nil
         enrichmentTask?.cancel(); subtitleTask?.cancel()
         loadingSongInfo=item.kind == .music
-        cover=(item.kind == .music ? (OMPSongArt.load(item.id) ?? OMPSongArt.loadFallback(item.id)):nil) ?? OMPMediaThumbnail.cached(item.id);lyrics=[];plainLyrics="";lyricOffset=0;subtitleChoices=[];localSubtitles=[];selectedSubtitle="";metadataStatus="";artist=savedSong(item.id).flatMap{$0.count>1 ? $0[1]:nil} ?? "";trackTitle=savedSong(item.id)?.first ?? EnrichmentTools.cleanTitle(item.url)
+        cover=(item.kind == .music ? (OMPSongArt.load(item.id) ?? OMPSongArt.loadFallback(item.id)):nil) ?? OMPMediaThumbnail.cached(item.id);lyrics=[];plainLyrics="";restoreTiming(item);subtitleChoices=[];localSubtitles=[];selectedSubtitle="";metadataStatus="";artist=savedSong(item.id).flatMap{$0.count>1 ? $0[1]:nil} ?? "";trackTitle=savedSong(item.id)?.first ?? EnrichmentTools.cleanTitle(item.url)
         seekTarget=nil;playbackGeneration = UUID(); pendingVideo = false
         softwareDecode = (item.kind == .video && item.url.isFileURL && !casting) || ProcessInfo.processInfo.environment["MEDIA_SMOKE_REPORT"] != nil
         videoOutputDeadline = nil; videoOutputRetryPosition = nil; outputFailureReported=false
@@ -2398,7 +2424,7 @@ final class PlayerState: ObservableObject {
             }
         }
         let code=player.addPlaybackSlave(target,type:.subtitle,enforce:true)
-        if code==0{subtitleSourceURL=url;selectedSubtitle=url.lastPathComponent;metadataStatus="Subtitle loaded"}
+        if code==0{subtitleSourceURL=url;selectedSubtitle=url.lastPathComponent;metadataStatus="Subtitle loaded";applySubtitleTiming()}
         else{metadataStatus="VLC could not attach subtitle (\(code))"}
     }
     func downloadSubtitle(_ choice:SubtitleChoice) {
@@ -4402,6 +4428,16 @@ struct PlayerView: View {
                     transportPopoverRow("Import subtitles"){showTransportCC=false;DispatchQueue.main.async{pickSubtitleFile()}}
                     transportPopoverRow(copiedSubtitlePrompt ? "Prompt copied":"Copy AI subtitle prompt"){copySubtitleAIPrompt()}
                     transportPopoverRow("Subtitle appearance"){showTransportCC=false;showSubtitles=true}
+                    Divider()
+                    if state.current?.kind == .video{
+                        Text(uiLanguage == "vi" ? "Đồng bộ phụ đề":"Subtitle timing")
+                        HStack{
+                            Button("− 0.5s"){state.adjustSubtitleTiming(-0.5)}
+                            Spacer()
+                            Button("+ 0.5s"){state.adjustSubtitleTiming(0.5)}
+                        }
+                        HStack{Text(String(format:"%+.1f s",state.subtitleOffset)).monospacedDigit().foregroundStyle(.secondary);Spacer();Button(uiLanguage == "vi" ? "Đặt lại":"Reset"){state.adjustSubtitleTiming(0,reset:true)}}
+                    }
                     Divider()
                     transportPopoverRow("Off"){state.disableSubtitles();showTransportCC=false}
                 }.padding(8).frame(width:220)
@@ -7562,9 +7598,10 @@ struct PlayerView: View {
                                     HStack{
                                         Text(uiLanguage == "vi" ? "Đồng bộ lời":"Lyrics timing")
                                         Spacer()
-                                        Button("− 0.5s"){state.lyricOffset-=0.5}
-                                        Button("+ 0.5s"){state.lyricOffset+=0.5}
+                                        Button("− 0.5s"){state.adjustLyricTiming(-0.5)}
+                                        Button("+ 0.5s"){state.adjustLyricTiming(0.5)}
                                     }
+                                    HStack{Text(String(format:"%+.1f s",state.lyricOffset)).monospacedDigit().foregroundStyle(.secondary);Spacer();Button(uiLanguage == "vi" ? "Đặt lại":"Reset"){state.adjustLyricTiming(0,reset:true)}}
                                     Divider()
                                 }
                                 if state.current?.kind == .video{transportPopoverRow("Subtitles"){showTransportOptions=false;showSubtitles=true}}
