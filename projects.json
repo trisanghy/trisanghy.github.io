@@ -72,18 +72,18 @@
       },
       "commits": [
         {
-          "sha": "557d8da579db5b665da90b110bb285a9c0bccd29",
-          "subject": "Reduce library scroll stalls with local hover, coalesced position writes and background thumbnail decoding",
+          "sha": "4b6a96bc4d397c786cce7cf9b8a2212fee31bac5",
+          "subject": "Remove video viewport padding and distribute transport rows across adjustable height",
           "date": "2026-12-04"
         },
         {
-          "sha": "bb5ecf5e155dee4f8ecdfa553d0c7794dec31ac0",
-          "subject": "Unify playlist and IPTV backgrounds and cards with shared library theme",
+          "sha": "ca55234120d9b770b7d57ce9e7fdd0ac729b92e2",
+          "subject": "Fix paused music seek; copy local media files; add independent transport bar height controls",
           "date": "2026-12-04"
         },
         {
-          "sha": "7635300d6359703674e36a6573ab7d52fe55320a",
-          "subject": "archive: Open Media Player test evidence [skip ci]",
+          "sha": "c9db56fafea853950c096026fa74549e726b32ee",
+          "subject": "Read portable embedded lyrics from music files on Windows",
           "date": "2026-12-04"
         }
       ]
