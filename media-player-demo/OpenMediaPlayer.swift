@@ -5933,7 +5933,7 @@ struct PlayerView: View {
         guard let item=editingSong else{return}
         let panel=NSOpenPanel()
         panel.allowedContentTypes=[.image];panel.allowsMultipleSelection=false;panel.canChooseDirectories=false
-        guard panel.runModal()==.OK,let url=panel.url,let image=NSImage(contentsOf:url) else{return}
+        guard panel.runModal() == .OK, let url=panel.url, let image=NSImage(contentsOf:url) else{return}
         coverTask?.cancel();coverBusy=false
         do{try state.setManualArtwork(image,item);editorCover=image;coverMessage=I18n.text("Artwork saved")}
         catch{coverMessage=error.localizedDescription}
