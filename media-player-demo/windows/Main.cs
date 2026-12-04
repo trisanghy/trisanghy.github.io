@@ -37,7 +37,8 @@ static class Program {
    var imported=MainWindow.ParseImportedLyrics("1\n00:00:02,500 --> 00:00:04,000\nTest","Test","Artist",10);if(imported==null||!imported.HasTiming||Library.Lrc(imported.Synced)[0].Seconds!=2.5)throw new Exception("Manual SRT to LRC");
    if(Library.TitleYear(new Uri(Path.Combine(root,"Example.Movie.2022.1080p.mkv"))).Title!="Example Movie")throw new Exception("Title");
    if(!Library.Matches("Điện ảnh Việt Nam","dien anh viet")||!Library.Resumable(15,60)||Library.Resumable(58,60))throw new Exception("Search/resume");
-   if(!Library.Matches("Những bức tranh màu","nbtm")||!Library.Matches("01_Những-bức tranh màu.mp3","N B T M")||!Library.Matches("Đường về nhà","dvn")||!Library.Matches("Những bức tranh màu","nhung buc")||Library.Matches("Những bức tranh màu","ntm")||Library.Matches("Những bức tranh màu","nbtx"))throw new Exception("Word-initial search");
+   if(!Library.Matches("Những bức tranh màu","nbtm")||!Library.Matches("01_Những-bức tranh màu.mp3","N B T M")||!Library.Matches("Đường về nhà","dvn")||!Library.Matches("Những bức tranh màu","nhung buc")||Library.Matches("Những bức tranh màu","ntm")||Library.MatchRank("Những bức tranh màu","nbtx")!=1)throw new Exception("Word-initial search");
+   if(Library.MatchRank("Những bức tranh màu","nbmt")!=1||Library.MatchRank("Những bức tranh màu","nbtm")!=0||Library.MatchRank("Những bức tranh màu","nhugn buc")!=1||Library.MatchRank("Những bức tranh màu","nhung bucc")!=1||Library.MatchRank("Những bức tranh màu","nhung bc")!=null||Library.Matches("Những bức tranh màu","zzzz")||Library.MatchRank("Đường về nhà","duon ve nha")!=1)throw new Exception("Typo-tolerant search");
    if(LyricsLookup.Key("Chưa Bao Giờ")!="chua bao gio"||LyricsLookup.Artist("Trung Quan Idol")!="trung quan"||LyricsLookup.Clean("01 - Chưa Bao Giờ (Official Audio).mp3")!="Chưa Bao Giờ"||LyricsLookup.Similarity("chua bao gio","chua bao go")<.85)throw new Exception("Fuzzy Vietnamese lyrics");
    using(var sample=JsonDocument.Parse("{\"trackName\":\"Chưa Bao Giờ\",\"artistName\":\"Trung Quân\",\"duration\":245,\"plainLyrics\":\"test\"}")){
     var titles=LyricsLookup.Titles("Chua Bao Gio","Chua Bao Gio_Official Audio","Trung Quan Idol");
@@ -690,8 +691,15 @@ sealed class MainWindow:Window {
   foreach(var pair in navButtons)pair.Value.Background=pair.Key==section?selectionAccent:Brushes.Transparent;
   foreach(var pair in filters)pair.Value.Background=pair.Key==mediaFilter?accent:softAccent;
   IEnumerable<Entry> visible=section switch{"Now playing"=>queue,"Recently played"=>history,"Favorites"=>library.Concat(queue).Where(x=>prefs.Favorites.Contains(x.Location)),"IPTV / Streams"=>EnabledSources().SelectMany(s=>s.Entries).Concat(library.Where(x=>x.Kind=="IPTV / Streams"&&x.Uri.IsFile&&sourceScope.Length==0&&folderFilter.Length==0&& !prefs.StreamSources.Any(s=>s.Entries.Any(e=>e.Location==x.Location)))),"Playlists"=>library.Concat(queue).Where(x=>x.Kind==section),_=>library.Concat(queue)};
-  var filtered=visible.DistinctBy(x=>x.Location).Where(x=>(mediaFilter=="All media"||x.Kind==mediaFilter)&&MediaVisible(x)&&InsideFolder(x)&&Library.Matches(x.Name+" "+(x.Kind=="Music"?SongTitle(x)+" "+SongArtist(x):"")+" "+x.Group+" "+(x.Uri.IsFile?Path.GetDirectoryName(x.Uri.LocalPath):""),search.Text));
+  var ranks=new Dictionary<string,int>();var query=search.Text;
+  var filtered=visible.DistinctBy(x=>x.Location).Where(x=>{
+   if(!(mediaFilter=="All media"||x.Kind==mediaFilter)||!MediaVisible(x)||!InsideFolder(x))return false;
+   if(query.Length==0)return true;
+   var rank=Library.MatchRank(x.Name+" "+(x.Kind=="Music"?SongTitle(x)+" "+SongArtist(x):"")+" "+x.Group+" "+(x.Uri.IsFile?Path.GetDirectoryName(x.Uri.LocalPath):""),query);
+   if(rank==null)return false;ranks[x.Location]=rank.Value;return true;
+  });
   filteredMedia=(sortMedia=="Size"?(sortDescending?filtered.OrderByDescending(x=>Facts(x).size):filtered.OrderBy(x=>Facts(x).size)):sortMedia=="Date modified"?(sortDescending?filtered.OrderByDescending(x=>Facts(x).date):filtered.OrderBy(x=>Facts(x).date)):sortDescending?filtered.OrderByDescending(SongTitle,StringComparer.CurrentCultureIgnoreCase):filtered.OrderBy(SongTitle,StringComparer.CurrentCultureIgnoreCase)).ThenBy(x=>x.Location,StringComparer.Ordinal).ToList();
+  if(query.Length>0)filteredMedia=filteredMedia.OrderBy(x=>ranks.GetValueOrDefault(x.Location)).ToList();
   chosenIds.IntersectWith(filteredMedia.Select(x=>x.Location));folderCaption.Text=sourceScope.Length>0?EnabledSources().FirstOrDefault(s=>s.Location==sourceScope)?.Name??sourceScope:folderFilter;folderCaption.Visibility=folderCaption.Text.Length==0?Visibility.Collapsed:Visibility.Visible;
   renderingSelection=true;entries.Items.Clear();var panelFactory=new FrameworkElementFactory(gridMedia?typeof(WrapPanel):typeof(VirtualizingStackPanel));entries.ItemsPanel=new ItemsPanelTemplate(panelFactory);ScrollViewer.SetHorizontalScrollBarVisibility(entries,ScrollBarVisibility.Disabled);
   foreach(var item in filteredMedia.Take(mediaLimit)){var cell=MakeMediaCard(item);entries.Items.Add(cell);cell.IsSelected=chosenIds.Contains(item.Location);}

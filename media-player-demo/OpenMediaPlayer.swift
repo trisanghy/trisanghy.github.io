@@ -5833,13 +5833,17 @@ struct PlayerView: View {
         case "playlists","streams":return managementRows
         default:entries=state.library+state.items
         }
-        var seen=Set<String>()
+        var seen=Set<String>(), ranks=[String:Int]()
         let filtered=entries.filter{item in
-            seen.insert(item.id).inserted && state.isVisibleInLibrary(item) && (mediaFilter=="all" || item.kind.rawValue==mediaFilter) &&
-            (folderFilter.isEmpty || (item.url.isFileURL && item.url.standardizedFileURL.path.hasPrefix(folderFilter.hasSuffix("/") ? folderFilter:folderFilter+"/"))) &&
-            (query.isEmpty || LibraryTools.matches(item.name+" "+state.mediaDisplay(item)+" "+(item.kind == .music ? state.songArtist(item):"")+" "+(item.group ?? "")+" "+item.url.deletingLastPathComponent().path,query))
+            guard seen.insert(item.id).inserted && state.isVisibleInLibrary(item) && (mediaFilter=="all" || item.kind.rawValue==mediaFilter) &&
+            (folderFilter.isEmpty || (item.url.isFileURL && item.url.standardizedFileURL.path.hasPrefix(folderFilter.hasSuffix("/") ? folderFilter:folderFilter+"/"))) else{return false}
+            if query.isEmpty{return true}
+            guard let rank=LibraryTools.matchRank(item.name+" "+state.mediaDisplay(item)+" "+(item.kind == .music ? state.songArtist(item):"")+" "+(item.group ?? "")+" "+item.url.deletingLastPathComponent().path,query) else{return false}
+            ranks[item.id]=rank;return true
         }
         let sorted=filtered.sorted{a,b in
+            let ar=ranks[a.id] ?? 0,br=ranks[b.id] ?? 0
+            if ar != br{return ar<br}
             if mediaSort=="Date modified"{
                 let lhs=mediaFileDate(a),rhs=mediaFileDate(b)
                 if lhs != rhs{return mediaSortDescending ? lhs>rhs:lhs<rhs}

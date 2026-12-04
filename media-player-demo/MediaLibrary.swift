@@ -405,17 +405,61 @@ enum LibraryTools {
     static func normalized(_ text:String)->String {
         text.folding(options:[.caseInsensitive,.diacriticInsensitive,.widthInsensitive],locale:Locale(identifier:"en_US_POSIX")).replacingOccurrences(of:"đ",with:"d")
     }
-    static func matches(_ text:String,_ query:String)->Bool {
-        let haystack=normalized(text), needle=normalized(query).trimmingCharacters(in:.whitespacesAndNewlines)
-        if needle.isEmpty || haystack.contains(needle){return true}
-        // Match contiguous word initials, including filename separators and Vietnamese diacritics.
-        let parts=needle.split(whereSeparator:{ !$0.isLetter && !$0.isNumber })
-        guard !parts.isEmpty, parts.count==1 || parts.allSatisfy({$0.count==1}) else{return false}
-        let abbreviation=parts.joined()
-        guard abbreviation.count>=2 else{return false}
-        let initials=String(haystack.split(whereSeparator:{ !$0.isLetter && !$0.isNumber }).compactMap{ $0.first })
-        return initials.contains(abbreviation)
+    // One insertion, deletion, substitution or adjacent transposition.
+    private static func oneTypo(_ lhs:String,_ rhs:String)->Bool {
+        let a=Array(lhs), b=Array(rhs)
+        guard abs(a.count-b.count)<=1 else{return false}
+        if a.count==b.count {
+            var differences:[Int]=[]
+            for i in a.indices where a[i] != b[i]{differences.append(i);if differences.count>2{return false}}
+            if differences.count<=1{return true}
+            let i=differences[0],j=differences[1]
+            return j==i+1 && a[i]==b[j] && a[j]==b[i]
+        }
+        let short=a.count<b.count ? a:b, long=a.count<b.count ? b:a
+        var i=0,j=0,skipped=false
+        while i<short.count && j<long.count{
+            if short[i]==long[j]{i+=1;j+=1}
+            else if skipped{return false}
+            else{skipped=true;j+=1}
+        }
+        return true
     }
+    // 0 = literal/initial match, 1 = one likely typo, nil = unrelated.
+    static func matchRank(_ text:String,_ query:String)->Int? {
+        let haystack=normalized(text), needle=normalized(query).trimmingCharacters(in:.whitespacesAndNewlines)
+        if needle.isEmpty || haystack.contains(needle){return 0}
+        let words=haystack.split(whereSeparator:{ !$0.isLetter && !$0.isNumber }).map(String.init)
+        let parts=needle.split(whereSeparator:{ !$0.isLetter && !$0.isNumber }).map(String.init)
+        guard !parts.isEmpty,!words.isEmpty else{return nil}
+        if parts.count==1 || parts.allSatisfy({$0.count==1}){
+            let abbreviation=parts.joined()
+            let initials=String(words.compactMap{ $0.first })
+            if abbreviation.count>=2 && initials.contains(abbreviation){return 0}
+            // Short acronyms are too ambiguous for fuzzy matching.
+            if abbreviation.count>=4 && abbreviation.count<=32{
+                for length in (abbreviation.count-1)...(abbreviation.count+1) where length<=words.count{
+                    for start in 0...(words.count-length){
+                        let candidate=String(words[start..<(start+length)].compactMap{$0.first})
+                        if oneTypo(candidate,abbreviation){return 1}
+                    }
+                }
+            }
+        }
+        guard parts.count<=words.count, parts.joined().count>=4 else{return nil}
+        for start in 0...(words.count-parts.count){
+            var errors=0,valid=true
+            for (offset,part) in parts.enumerated(){
+                let word=words[start+offset]
+                if word==part{continue}
+                if errors==0 && part.count>=3 && word.count>=3 && oneTypo(word,part){errors+=1}
+                else{valid=false;break}
+            }
+            if valid{return errors}
+        }
+        return nil
+    }
+    static func matches(_ text:String,_ query:String)->Bool { matchRank(text,query) != nil }
     static func resumable(_ seconds:Double,_ duration:Double)->Bool {
         seconds.isFinite && duration.isFinite && seconds >= 5 && duration > 15 && seconds < duration - 8
     }

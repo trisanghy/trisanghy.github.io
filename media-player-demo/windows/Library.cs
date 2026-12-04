@@ -51,17 +51,48 @@ static class Library {
  public static List<Entry> ShuffleCandidates(IEnumerable<Entry> entries,Entry current,bool mixed=false)=>entries.Where(e=>(mixed||e.Kind==current.Kind)&&e.Location!=current.Location).DistinctBy(e=>e.Location).ToList();
 
  public static string Normalized(string text)=>string.Concat(text.ToLowerInvariant().Replace('đ','d').Normalize(System.Text.NormalizationForm.FormD).Where(c=>System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c)!=System.Globalization.UnicodeCategory.NonSpacingMark)).Normalize(System.Text.NormalizationForm.FormC);
- public static bool Matches(string text,string query){
-  var haystack=Normalized(text);var needle=Normalized(query).Trim();
-  if(needle.Length==0||haystack.Contains(needle,StringComparison.Ordinal))return true;
-  // Match contiguous word initials, including filename separators and Vietnamese diacritics.
-  var parts=Regex.Matches(needle,@"[\p{L}\p{N}]+").Cast<Match>().Select(m=>m.Value).ToArray();
-  if(parts.Length==0||(parts.Length>1&&parts.Any(p=>p.Length!=1)))return false;
-  var abbreviation=string.Concat(parts);
-  if(abbreviation.Length<2)return false;
-  var initials=string.Concat(Regex.Matches(haystack,@"[\p{L}\p{N}]+").Cast<Match>().Select(m=>m.Value[0]));
-  return initials.Contains(abbreviation,StringComparison.Ordinal);
+ // One insertion, deletion, substitution or adjacent transposition.
+ static bool OneTypo(string a,string b){
+  if(Math.Abs(a.Length-b.Length)>1)return false;
+  if(a.Length==b.Length){
+   int first=-1,second=-1;
+   for(int i=0;i<a.Length;i++)if(a[i]!=b[i]){if(first<0)first=i;else if(second<0)second=i;else return false;}
+   return second<0||(second==first+1&&a[first]==b[second]&&a[second]==b[first]);
+  }
+  if(a.Length>b.Length)(a,b)=(b,a);
+  int x=0,y=0;bool skipped=false;
+  while(x<a.Length&&y<b.Length){if(a[x]==b[y]){x++;y++;}else if(skipped)return false;else{skipped=true;y++;}}
+  return true;
  }
+ // 0 = literal/initial match, 1 = one likely typo, null = unrelated.
+ public static int? MatchRank(string text,string query){
+  var haystack=Normalized(text);var needle=Normalized(query).Trim();
+  if(needle.Length==0||haystack.Contains(needle,StringComparison.Ordinal))return 0;
+  var words=Regex.Matches(haystack,@"[\p{L}\p{N}]+").Cast<Match>().Select(m=>m.Value).ToArray();
+  var parts=Regex.Matches(needle,@"[\p{L}\p{N}]+").Cast<Match>().Select(m=>m.Value).ToArray();
+  if(parts.Length==0||words.Length==0)return null;
+  if(parts.Length==1||parts.All(p=>p.Length==1)){
+   var abbreviation=string.Concat(parts);var initials=string.Concat(words.Select(w=>w[0]));
+   if(abbreviation.Length>=2&&initials.Contains(abbreviation,StringComparison.Ordinal))return 0;
+   if(abbreviation.Length>=4&&abbreviation.Length<=32)
+    for(int length=abbreviation.Length-1;length<=abbreviation.Length+1&&length<=initials.Length;length++)
+     for(int start=0;start<=initials.Length-length;start++)
+      if(OneTypo(initials.Substring(start,length),abbreviation))return 1;
+  }
+  if(parts.Length>words.Length||parts.Sum(p=>p.Length)<4)return null;
+  for(int start=0;start<=words.Length-parts.Length;start++){
+   int errors=0;bool valid=true;
+   for(int i=0;i<parts.Length;i++){
+    var word=words[start+i];var part=parts[i];
+    if(word==part)continue;
+    if(errors==0&&part.Length>=3&&word.Length>=3&&OneTypo(word,part))errors++;
+    else{valid=false;break;}
+   }
+   if(valid)return errors;
+  }
+  return null;
+ }
+ public static bool Matches(string text,string query)=>MatchRank(text,query)!=null;
  public static bool Resumable(double seconds,double duration)=>double.IsFinite(seconds)&&double.IsFinite(duration)&&seconds>=5&&duration>15&&seconds<duration-8;
 
  public static bool Network(Uri u)=>new[]{"http","https","rtsp","rtmp","rtmps"}.Contains(u.Scheme)&&!string.IsNullOrEmpty(u.Host)&&string.IsNullOrEmpty(u.UserInfo);
