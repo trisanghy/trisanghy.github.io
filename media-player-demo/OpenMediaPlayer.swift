@@ -5912,6 +5912,7 @@ struct PlayerView: View {
     @OMPState private var importedLyricMessage=""
     @OMPState private var copiedLyricPrompt=false
     @OMPState private var copiedSubtitlePrompt=false
+    @OMPState private var lyricQuery=""
     @OMPState private var coverQuery=""
     @OMPState private var coverResults:[OMPManualCover]=[]
     @OMPState private var coverTask:Task<Void,Never>?
@@ -7018,12 +7019,14 @@ struct PlayerView: View {
         }
     }
     private func searchManualLyrics(){
+        let query=lyricQuery.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !query.isEmpty,!lyricSearching else{return}
         manualLyricTask?.cancel()
         lyricResults=[];lyricSelectedID=nil;lyricSearchMessage="";lyricSearching=true
         let title=manualTitle,artist=manualArtist,duration=editingSong?.id==state.current?.id ? state.duration:0
         manualLyricTask=Task { @MainActor in
             do{
-                let results=try await EnrichmentTools.manualLyrics(title:title,artist:artist,duration:duration)
+                let results=try await EnrichmentTools.manualLyrics(title:title,artist:artist,duration:duration,searchQuery:query)
                 guard !Task.isCancelled else{return}
                 lyricResults=results;lyricSearchMessage=results.isEmpty ? "No lyric versions found":""
             }catch{guard !Task.isCancelled else{return};lyricSearchMessage="Lyric search failed"}
@@ -7096,13 +7099,15 @@ struct PlayerView: View {
     }
     private var songEditorLyricsSearch:some View{
         VStack(alignment:.leading,spacing:10){
+            TextField(I18n.text("Search all artists and versions"),text:$lyricQuery)
+                .textFieldStyle(.roundedBorder).onSubmit{searchManualLyrics()}
             HStack{
-                Text(I18n.text("Search all artists and versions")).font(.caption).foregroundStyle(.secondary)
-                Spacer()
-                if lyricSearching{ProgressView().controlSize(.small)}
                 Button(I18n.text("Find lyrics"),action:searchManualLyrics)
                     .buttonStyle(.borderedProminent)
-                    .disabled(manualTitle.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || lyricSearching)
+                    .disabled(lyricQuery.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || lyricSearching)
+                if lyricSearching{ProgressView().controlSize(.small)}
+                Text(I18n.text("Search all artists and versions")).font(.caption).foregroundStyle(.secondary)
+                Spacer()
             }
             if !lyricSearchMessage.isEmpty{Text(I18n.text(lyricSearchMessage)).font(.caption)}
             if !lyricResults.isEmpty{
@@ -7169,7 +7174,7 @@ struct PlayerView: View {
     }
     private func openSongEditor(_ item:MediaEntry){
         guard item.kind == .music else{return}
-        manualLyricTask?.cancel();lyricResults=[];lyricSelectedID=nil;lyricSearching=false;lyricSearchMessage="";editingSong=item;manualTitle=state.songDisplay(item);manualArtist=state.songArtist(item);coverTask?.cancel();coverBusy=false;coverResults=[];coverMessage="";coverQuery=manualTitle+" "+manualArtist;editorCover=state.current?.id==item.id ? state.cover:nil;editorTab="lyrics";importedLyricText="";importedLyricMessage="";copiedLyricPrompt=false;showEditMetadata=true
+        manualLyricTask?.cancel();lyricResults=[];lyricSelectedID=nil;lyricSearching=false;lyricSearchMessage="";editingSong=item;manualTitle=state.songDisplay(item);manualArtist=state.songArtist(item);coverTask?.cancel();coverBusy=false;coverResults=[];coverMessage="";coverQuery=manualTitle+" "+manualArtist;lyricQuery=coverQuery.trimmingCharacters(in:.whitespacesAndNewlines);editorCover=state.current?.id==item.id ? state.cover:nil;editorTab="lyrics";importedLyricText="";importedLyricMessage="";copiedLyricPrompt=false;showEditMetadata=true
     }
     @ViewBuilder private func songMenu(_ item:MediaEntry,play:(()->Void)?=nil)->some View{
         Button(I18n.text("Play")){if let play{play()}else{openMediaSelection(item)}}
