@@ -3325,8 +3325,8 @@ private struct OMPTimedLyricsView: View, Equatable {
                                     .fixedSize(horizontal:false,vertical:true)
                                     .padding(.horizontal,10).padding(.vertical,CGFloat(5+typography.spacing*2/3))
                                     .frame(maxWidth:.infinity,alignment:typography.alignment)
-                                    .foregroundStyle(selected ? Color.primary:Color.secondary)
-                                    .background(selected ? Color.primary.opacity(0.10):(hover==i ? Color.primary.opacity(0.045):Color.clear),in:RoundedRectangle(cornerRadius:8))
+                                    .fontWeight(selected ? .semibold:nil)
+                                    .foregroundStyle(selected ? Color.primary:Color.secondary.opacity(0.78))
                                     .animation(reduceMotion ? nil:.easeInOut(duration:0.22),value:selected)
                                     .contentShape(Rectangle())
                             }.buttonStyle(OMPPressFadeStyle()).disabled(!canSeek)
@@ -3355,6 +3355,169 @@ private final class OMPFileFacts {
     var sizes:[String:Int64]=[:]
     var dates:[String:Date]=[:]
 }
+
+private struct OMPCoverBackdrop:View{
+    let cover:NSImage?
+    let songID:String?
+    let reduceMotion:Bool
+    @State private var retained:NSImage?
+    var body:some View{
+        GeometryReader{geo in
+            ZStack{
+                Color(white:0.075)
+                if let image=retained{
+                    Image(nsImage:image).resizable().scaledToFill()
+                        .frame(width:geo.size.width,height:geo.size.height)
+                        .clipped().scaleEffect(1.24).blur(radius:85,opaque:true)
+                        .id(ObjectIdentifier(image)).transition(.opacity)
+                }
+                Color.black.opacity(0.48)
+                LinearGradient(colors:[.black.opacity(0.10),.black.opacity(0.32)],startPoint:.top,endPoint:.bottom)
+            }.frame(width:geo.size.width,height:geo.size.height).clipped()
+                .animation(reduceMotion ? nil:.easeInOut(duration:1.15),value:retained.map{ObjectIdentifier($0)})
+        }.allowsHitTesting(false).accessibilityHidden(true)
+        .onAppear{retained=cover}
+        .onChange(of:cover.map{ObjectIdentifier($0)}){_ in if let cover{retained=cover}}
+        .task(id:songID){
+            if let cover{retained=cover;return}
+            try? await Task.sleep(nanoseconds:1_500_000_000)
+            if !Task.isCancelled,cover==nil{retained=nil}
+        }
+    }
+}
+
+// Decode local PCM independently of VLC; no microphone permission, no synthetic
+// animation. Unsupported formats and remote streams remain at rest.
+private actor OMPSpectrumReader{
+    private var file:AVAudioFile?
+    private var lastURL:URL?
+    func bands(url:URL,time:Double)->[Double]{
+        let count=32,n=2048
+        let zero=Array(repeating:0.0,count:count)
+        guard url.isFileURL,time.isFinite else{return zero}
+        if lastURL != url{lastURL=url;file=try? AVAudioFile(forReading:url)}
+        guard let file else{return zero}
+        let rate=file.processingFormat.sampleRate
+        guard rate>0,file.length>0,let buffer=AVAudioPCMBuffer(pcmFormat:file.processingFormat,frameCapacity:AVAudioFrameCount(n)) else{return zero}
+        file.framePosition=min(max(0,AVAudioFramePosition(time*rate)),max(0,file.length-1))
+        do{try file.read(into:buffer,frameCount:AVAudioFrameCount(n))}catch{return zero}
+        guard let pcm=buffer.floatChannelData,buffer.frameLength>0 else{return zero}
+        let length=Int(buffer.frameLength),channels=max(1,Int(buffer.format.channelCount))
+        var samples=Array(repeating:0.0,count:n)
+        for j in 0..<length{
+            var x=0.0
+            for c in 0..<channels{x+=Double(pcm[c][j])}
+            samples[j]=x/Double(channels)*(0.5-0.5*cos(2*Double.pi*Double(j)/Double(n-1)))
+        }
+        // Logarithmic Goertzel bands, normalized against PCM full scale.
+        let upper=min(16000.0,rate*0.45)
+        return (0..<count).map{i in
+            let hz=45*pow(upper/45,Double(i)/Double(count-1))
+            let coeff=2*cos(2*Double.pi*hz/rate)
+            var q1=0.0,q2=0.0
+            for x in samples{let q=x+coeff*q1-q2;q2=q1;q1=q}
+            let amplitude=sqrt(max(0,q1*q1+q2*q2-coeff*q1*q2))*4/Double(n)
+            return min(1,max(0,(20*log10(max(0.000001,amplitude))+65)/65))
+        }
+    }
+}
+private struct OMPSpectrumView:View{
+    @ObservedObject var state:PlayerState
+    let style:Int
+    let reduceMotion:Bool
+    @State private var levels=Array(repeating:0.0,count:32)
+    @State private var reader=OMPSpectrumReader()
+    static let names=["Classic bars","Rounded bars","Mirror bars","Dot matrix","Segmented bars","Smooth wave","Twin waves","Frequency line","Filled wave","Radial spokes","Radial dots","Pulse ring","Orbit rings","Starburst","Skyline","Peak dots","Diagonal bars","Semicircle","Layered wave","Ribbon"]
+    static let vietnamese=["Cột cổ điển","Cột bo tròn","Cột đối xứng","Ma trận chấm","Cột phân đoạn","Sóng mềm","Sóng đôi","Đường tần số","Sóng tô nền","Tia tròn","Chấm tròn","Vòng nhịp","Vòng đồng tâm","Tia sao","Đường chân trời","Chấm đỉnh","Cột nghiêng","Bán nguyệt","Sóng nhiều lớp","Dải lụa"]
+    var body:some View{
+        Canvas{ctx,size in
+            let w=size.width,h=size.height,n=levels.count
+            guard w>0,h>0,n>1 else{return}
+            let dx=w/CGFloat(n),mid=h/2,cx=w/2,ink=Color.white.opacity(0.78)
+            func line(_ points:[CGPoint],_ opacity:Double=1,_ width:CGFloat=1.6){
+                guard let first=points.first else{return}
+                var path=Path();path.move(to:first)
+                for p in points.dropFirst(){path.addLine(to:p)}
+                ctx.stroke(path,with:.color(ink.opacity(opacity)),style:StrokeStyle(lineWidth:width,lineCap:.round,lineJoin:.round))
+            }
+            func rect(_ x:CGFloat,_ y:CGFloat,_ bw:CGFloat,_ bh:CGFloat,_ rounded:Bool=false,_ opacity:Double=1){
+                let r=CGRect(x:x,y:y,width:max(0,bw),height:max(0,bh))
+                let p=rounded ? Path(roundedRect:r,cornerRadius:min(bw/2,3)):Path(r)
+                ctx.fill(p,with:.color(ink.opacity(opacity)))
+            }
+            func dot(_ x:CGFloat,_ y:CGFloat,_ radius:CGFloat,_ opacity:Double=1){
+                ctx.fill(Path(ellipseIn:CGRect(x:x-radius,y:y-radius,width:radius*2,height:radius*2)),with:.color(ink.opacity(opacity)))
+            }
+            func wave(_ scale:CGFloat,_ inverted:Bool=false,_ center:CGFloat)->[CGPoint]{
+                levels.enumerated().map{i,v in CGPoint(x:dx*(CGFloat(i)+0.5),y:center+(inverted ? 1 : -1)*CGFloat(v)*scale)}
+            }
+            let radialRadius=max(1,min(h,w)*0.22)
+            func radial(_ angle:Double,_ radius:CGFloat)->CGPoint{CGPoint(x:cx+CGFloat(cos(angle))*radius,y:mid+CGFloat(sin(angle))*radius)}
+            switch style{
+            case 5,6,7,8,18,19:
+                let p=wave(h*0.76,false,h*0.90)
+                if style==5{
+                    var path=Path();path.move(to:p[0])
+                    for i in 1..<p.count{let a=p[i-1],b=p[i],m=(a.x+b.x)/2;path.addCurve(to:b,control1:CGPoint(x:m,y:a.y),control2:CGPoint(x:m,y:b.y))}
+                    ctx.stroke(path,with:.color(ink),style:StrokeStyle(lineWidth:2,lineCap:.round))
+                }else if style==6{
+                    line(wave(h*0.43,false,mid));line(wave(h*0.43,true,mid),0.65)
+                }else if style==8 || style==19{
+                    var area=Path();area.move(to:CGPoint(x:p[0].x,y:h))
+                    for point in p{area.addLine(to:point)}
+                    area.addLine(to:CGPoint(x:p[n-1].x,y:h));area.closeSubpath()
+                    ctx.fill(area,with:.color(ink.opacity(0.14)));line(p)
+                    if style==19{line(wave(h*0.45,false,h*0.92),0.6);line(wave(h*0.26,false,h*0.94),0.3)}
+                }else if style==18{
+                    for k in 1...4{line(wave(h*CGFloat(k)*0.17,false,h*0.90),Double(k)*0.22)}
+                }else{line(p,1,1.1);for point in p{dot(point.x,point.y,1.6)}}
+            case 9,10,11,12,13,17:
+                let maxR=max(radialRadius,min(h,w)*0.46)
+                var ring:[CGPoint]=[]
+                for (i,v) in levels.enumerated(){
+                    let angle=style==17 ? Double.pi+Double.pi*Double(i)/Double(n-1):2*Double.pi*Double(i)/Double(n)-Double.pi/2
+                    let a=radial(angle,style==13 ? 1:radialRadius)
+                    let b=radial(angle,radialRadius+(maxR-radialRadius)*CGFloat(v))
+                    ring.append(b)
+                    if style==10{dot(b.x,b.y,2)}
+                    if style==9 || style==13 || style==17{line([a,b],1,style==13 ? 1:2)}
+                }
+                if style==11 || style==12{
+                    if let first=ring.first{line(ring+[first],1,2)}
+                    if style==12{for k in 1...2{let r=radialRadius*CGFloat(k)/3;ctx.stroke(Path(ellipseIn:CGRect(x:cx-r,y:mid-r,width:2*r,height:2*r)),with:.color(ink.opacity(0.38)),lineWidth:1)}}
+                }
+            default:
+                for (i,v) in levels.enumerated(){
+                    let x=dx*CGFloat(i)+dx*0.2,bw=dx*0.6,bh=max(1,CGFloat(v)*h*0.88)
+                    switch style{
+                    case 1:rect(x,h-bh,bw,bh,true)
+                    case 2:rect(x,mid-bh/2,bw,bh,true)
+                    case 3:for k in 0..<Int(v*9)+1{dot(x+bw/2,h-4-CGFloat(k)*h/10,min(2,bw/2))}
+                    case 4:for k in 0..<Int(v*8)+1{rect(x,h-CGFloat(k+1)*h/9,bw,h/11)}
+                    case 14:rect(x,h-bh,dx*0.86,bh,false,0.54);rect(x,h-bh,dx*0.86,1)
+                    case 15:rect(x,h-bh,bw,bh,false,0.35);dot(x+bw/2,h-bh-2,2)
+                    case 16:line([CGPoint(x:x,y:h),CGPoint(x:x+dx*0.6,y:h-bh)],1,max(1,bw*0.5))
+                    default:rect(x,h-bh,bw,bh)
+                    }
+                }
+            }
+        }.accessibilityHidden(true).allowsHitTesting(false)
+        .task(id:state.current?.id){
+            levels=Array(repeating:0,count:32)
+            while !Task.isCancelled{
+                let target:[Double]
+                if state.playing,let url=state.current?.url,state.current?.kind == .music{
+                    target=await reader.bands(url:url,time:state.elapsed)
+                }else{target=Array(repeating:0,count:32)}
+                guard !Task.isCancelled else{return}
+                let next=zip(levels,target).map{old,new in old*(new>old ? 0.25:0.62)+new*(new>old ? 0.75:0.38)}
+                if reduceMotion{levels=next}else{withAnimation(.linear(duration:0.075)){levels=next}}
+                try? await Task.sleep(nanoseconds:75_000_000)
+            }
+        }
+    }
+}
+
 private final class OMPFullscreenIdle{var last=0.0;var mouse=NSPoint(x:-1,y:-1)}
 struct PlayerView: View {
     @OMPState private var fileFacts=OMPFileFacts()
@@ -3365,6 +3528,9 @@ struct PlayerView: View {
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @AppStorage("media.effectsEnabled") private var effectsEnabled=true
     private var reduceMotion:Bool{systemReduceMotion || !effectsEnabled}
+    @AppStorage("media.spectrum.enabled") private var spectrumEnabled=true
+    @AppStorage("media.spectrum.style") private var spectrumStyle=0
+    private var musicBackdropActive:Bool{state.current?.kind == .music && !browsing}
     @OMPState private var expandedPlayer = false
     @AppStorage("media.videoSizing") private var videoSizing="fit"
     @AppStorage("media.avoidNotch") private var avoidNotch=true
@@ -5057,7 +5223,7 @@ struct PlayerView: View {
                     }.padding(12).frame(maxWidth:.infinity,alignment:.leading).ompThinScrollIndicator()
             }.frame(maxHeight:.infinity)
             Text(I18n.text("{0} items · {1} scanned",String(visible.count),String(state.library.count))).font(.caption2).foregroundStyle(.secondary).lineLimit(1).padding(12)
-        }.frame(width:218).frame(maxHeight:.infinity).background(panel.opacity(0.70)).clipped()
+        }.frame(width:218).frame(maxHeight:.infinity).background(panel.opacity(musicBackdropActive ? 0.30:0.70)).clipped()
     }
 
     private func mediaListRow(_ item: MediaEntry) -> some View {
@@ -5219,14 +5385,23 @@ struct PlayerView: View {
             }
             
         }.padding(16).frame(maxWidth:.infinity,maxHeight:.infinity)
-            .background(panel.opacity(0.76),in:RoundedRectangle(cornerRadius:14))
-            .overlay(RoundedRectangle(cornerRadius:14).strokeBorder(Color.primary.opacity(0.075),lineWidth:1).allowsHitTesting(false))
+
     }
     private var trackActions:some View {
         HStack(spacing:7){
             icon(state.current.map{state.favorites.contains($0.id)} == true ? "heart.fill":"heart","Favorites"){if let item=state.current{state.toggleFavorite(item)}}
             icon("list.bullet","Show media list",action:toggleTrackList)
             icon("pencil","Edit song information",action:openSongEditor)
+            icon(spectrumEnabled ? "waveform":"waveform.slash",uiLanguage == "vi" ? "Bật/tắt Spectrum":"Toggle spectrum"){spectrumEnabled.toggle()}
+                .opacity(spectrumEnabled ? 1:0.52)
+            Menu{
+                ForEach(0..<OMPSpectrumView.names.count,id:\.self){i in
+                    Button{ spectrumStyle=i;spectrumEnabled=true }label:{
+                        if spectrumStyle==i{Label(uiLanguage == "vi" ? OMPSpectrumView.vietnamese[i]:OMPSpectrumView.names[i],systemImage:"checkmark")}
+                        else{Text(uiLanguage == "vi" ? OMPSpectrumView.vietnamese[i]:OMPSpectrumView.names[i])}
+                    }
+                }
+            }label:{Image(systemName:"chevron.down").font(.system(size:10,weight:.semibold))}.menuStyle(.borderlessButton).fixedSize().help(uiLanguage == "vi" ? "Kiểu Spectrum":"Spectrum style")
         }
     }
     private func playingPanel(video:Bool)->some View {
@@ -5267,11 +5442,15 @@ struct PlayerView: View {
                     }
                 }.frame(maxWidth:.infinity,maxHeight:.infinity).clipped()
                     .animation(reduceMotion ? nil:.timingCurve(0.32,0.05,0.25,1,duration:0.36),value:showingTrackList)
+                if !showCard && !video && spectrumEnabled{OMPSpectrumView(state:state,style:spectrumStyle,reduceMotion:reduceMotion).frame(width:max(100,geo.size.width*0.32),height:compact ? 50:100)}
                 if showCard {
-                    lyricsCard.frame(width:max(220,geo.size.width*(expandedLyrics ? 0.60:0.46)))
+                    VStack(spacing:8){
+                        lyricsCard
+                        if spectrumEnabled{OMPSpectrumView(state:state,style:spectrumStyle,reduceMotion:reduceMotion).frame(height:compact ? 38:(musicFullscreen ? 100:64)).padding(.horizontal,16).padding(.bottom,musicFullscreen ? 70:4)}
+                    }.frame(width:max(220,geo.size.width*(expandedLyrics ? 0.60:0.46)))
                 }
             }.padding(compact ? 8:18)
-        }.background(RadialGradient(colors:[panel.opacity(0.72),dark],center:.topLeading,startRadius:0,endRadius:700))
+        }.background(video ? AnyView(RadialGradient(colors:[panel.opacity(0.72),dark],center:.topLeading,startRadius:0,endRadius:700)):AnyView(Color.clear))
         .task(id:state.current?.id){
             guard !video else{return}
             try? await Task.sleep(nanoseconds:250_000_000)
@@ -5679,7 +5858,7 @@ struct PlayerView: View {
     }
     private var displayPanel: some View {
                     ZStack {
-                        dark
+                        if !musicBackdropActive{dark}
                         if let photo=state.photo {
                             if state.slideshowRunning{slideshowBackground}
                             else if photoFullscreen{Color.black}
@@ -5823,7 +6002,7 @@ struct PlayerView: View {
                 HStack(spacing:3){transportIcon(state.volume==0 ? "speaker.slash":"speaker.wave.2","Mute"){state.volume=state.volume==0 ? 0.8:0};Slider(value:$state.volume,in:0...1).tint(accent)}
             }.frame(width:state.current?.kind == .photos ? 267:(isVideo ? 288:174))
         }.padding(.horizontal,12).padding(.vertical,8).ompLayoutProbe("transportContent")
-            .background(panel.opacity(0.87),in:RoundedRectangle(cornerRadius:14))
+            .background(panel.opacity(musicBackdropActive ? 0.40:0.87),in:RoundedRectangle(cornerRadius:14))
             .overlay(RoundedRectangle(cornerRadius:14).strokeBorder(Color.primary.opacity(0.075),lineWidth:1).allowsHitTesting(false)).padding(8)
     }
 
@@ -6165,7 +6344,7 @@ struct PlayerView: View {
                 icon("gearshape","Settings"){showMetadata=true}
             }
             icon("sidebar.left","Toggle library"){sidebar.toggle()}
-        }.padding(.horizontal,12).ompLayoutProbe("headerContent").frame(maxWidth:.infinity,maxHeight:.infinity).background(panel)
+        }.padding(.horizontal,12).ompLayoutProbe("headerContent").frame(maxWidth:.infinity,maxHeight:.infinity).background(panel.opacity(musicBackdropActive ? 0.30:1))
     }
     var body: some View {
         GeometryReader { viewport in
@@ -6190,6 +6369,7 @@ struct PlayerView: View {
                 if !musicFullscreen{playbackControls.opacity(contentFullscreen ? 0:1).allowsHitTesting(!contentFullscreen).frame(width:width,height:transportHeight).ompLayoutProbe("transport").clipped()}
                 
             }.frame(width:width,height:height,alignment:.top).ompLayoutProbe("viewport").coordinateSpace(name:"ompViewport").clipped()
+                .background{if musicBackdropActive{OMPCoverBackdrop(cover:state.cover,songID:state.current?.id,reduceMotion:reduceMotion)}}
         }
         .ignoresSafeArea(.container,edges:(videoFullscreenFallback || musicFullscreenFallback) ? .all:[])
         .transaction{tx in
@@ -6263,7 +6443,7 @@ struct PlayerView: View {
             }
         }
         .frame(minWidth:820,minHeight:540)
-        .background(dark).preferredColorScheme(theme == "Light Minimal" ? .light : .dark)
+        .background(dark).preferredColorScheme(musicBackdropActive ? .dark:(theme == "Light Minimal" ? .light : .dark))
         .background(PlayerKeyboardBridge(handler:routeKey).allowsHitTesting(false))
         .onChange(of:query){_ in clearMediaSelection()}
         .onChange(of:state.scanning){scanning in if !scanning{fileFacts.sizes.removeAll();fileFacts.dates.removeAll();fileFacts.visibleKey=""}}
