@@ -46,12 +46,17 @@ struct OMPSelectedLyric:Codable {
 }
 enum EnrichmentTools {
     // Explicit manual search: artist and duration are ranking hints, never filters.
-    static func manualLyrics(title:String,artist:String,duration:Double) async throws -> [OMPManualLyric] {
+    static func manualLyrics(title:String,artist:String,duration:Double,searchQuery:String?=nil) async throws -> [OMPManualLyric] {
         let title=title.trimmingCharacters(in:.whitespacesAndNewlines)
-        guard !title.isEmpty else{return []}
-        var queries=[title]
-        let normalized=songKey(title)
-        if !normalized.isEmpty,normalized != title{queries.append(normalized)}
+        let query=(searchQuery ?? title).trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !query.isEmpty else{return []}
+        let defaultQuery=(title+" "+artist).trimmingCharacters(in:.whitespacesAndNewlines)
+        let isDefault=searchQuery==nil || query==defaultQuery || query==title
+        let rankTitle=isDefault ? title:query
+        var queries=[query]
+        if isDefault,!title.isEmpty,!queries.contains(title){queries.append(title)}
+        let normalized=songKey(rankTitle)
+        if !normalized.isEmpty,!queries.contains(normalized){queries.append(normalized)}
         var found:[String:OMPManualLyric]=[:]
         var succeeded=false
         for query in queries {
@@ -66,7 +71,7 @@ enum EnrichmentTools {
         }
         guard succeeded else{throw URLError(.cannotLoadFromNetwork)}
         func rank(_ x:OMPManualLyric)->Double{
-            similarity(songKey(title),songKey(x.title))*100 + similarity(artistKey(artist),artistKey(x.artist))*15 +
+            max(similarity(songKey(rankTitle),songKey(x.title)),similarity(songKey(rankTitle),songKey(x.title+" "+x.artist)))*100 + similarity(artistKey(artist),artistKey(x.artist))*15 +
             (duration>0 && x.duration>0 ? max(0,10-abs(duration-x.duration)):0) + (x.hasTiming ? 2:0)
         }
         return Array(found.values.sorted{rank($0)>rank($1)}.prefix(60))
