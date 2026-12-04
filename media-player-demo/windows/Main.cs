@@ -68,6 +68,10 @@ static class Program {
    var restoredSource=JsonSerializer.Deserialize<StreamSource>(JsonSerializer.Serialize(source));
    if(restoredSource==null||restoredSource.Location!=source.Location||!restoredSource.Entries.SequenceEqual(playlist))throw new Exception("IPTV source persistence");
    var snap=new QuarterTurnSnap();if(snap.Step(80,6)!=90||snap.Step(90,5)!=90||snap.Step(90,5)!=90||snap.Step(90,4)!=91)throw new Exception("Rotation snap");
+   var recItems=new[]{new RecommendationItem("a","music","artist",false),new RecommendationItem("b","music","artist",true),new RecommendationItem("c","music","other",false)};
+   if(Recommendations.Rank(recItems,Array.Empty<RecommendationEvent>(),22,null).First()!="b")throw new Exception("Recommendation prior");
+   var recEvents=Enumerable.Repeat(new RecommendationEvent("a",22),20);
+   if(Recommendations.Rank(recItems,recEvents,22,"a").First()!="b"||Recommendations.Rank(recItems,recEvents,22,"a").Contains("a"))throw new Exception("Recommendation exclusion");
    Console.WriteLine("Windows library regression PASS");
   }finally{Directory.Delete(root,true);}
  }
