@@ -1087,6 +1087,34 @@ final class PlayerState: ObservableObject {
         guard panel.runModal() == .OK else{return}
         add(panel.urls,playFirst:false)
     }
+    @Published var showRecommendations=UserDefaults.standard.object(forKey:"media.recommendations.visible") as? Bool ?? true{
+        didSet{UserDefaults.standard.set(showRecommendations,forKey:"media.recommendations.visible")}
+    }
+    private var recommendationEvents:[OMPRecommendationEvent]={
+        guard let data=UserDefaults.standard.data(forKey:"media.recommendations.events"),let events=try? JSONDecoder().decode([OMPRecommendationEvent].self,from:data) else{return []}
+        return Array(events.prefix(500))
+    }()
+    private func recordRecommendationOpen(_ item:MediaEntry){
+        guard showRecommendations,ProcessInfo.processInfo.environment["CI"] != "true",item.kind != .playlists else{return}
+        recommendationEvents.insert(OMPRecommendationEvent(id:item.id,hour:Calendar.current.component(.hour,from:Date())),at:0)
+        recommendationEvents=Array(recommendationEvents.prefix(500))
+        if let data=try? JSONEncoder().encode(recommendationEvents){UserDefaults.standard.set(data,forKey:"media.recommendations.events")}
+    }
+    func recommendedMedia(kind:MediaKind?=nil,excluding:Set<String>=[])->[MediaEntry]{
+        let rows=OMPPlaylistTools.unique(library+items+enabledStreamSources.flatMap{$0.entries}).filter{
+            $0.kind != .playlists && isVisibleInLibrary($0) && (!$0.url.isFileURL || FileManager.default.fileExists(atPath:$0.url.path))
+        }
+        let features=rows.map{item in
+            let artist=item.kind == .music ? songArtist(item):""
+            let affinity=artist.isEmpty ? (item.group ?? (item.url.isFileURL ? item.url.deletingLastPathComponent().path:"")):artist
+            return OMPRecommendationItem(id:item.id,kind:item.kind.rawValue,affinity:affinity.lowercased(),favorite:favorites.contains(item.id))
+        }
+        let seen=Set(recommendationEvents.map(\.id))
+        let old=OMPPlaylistTools.unique(history+savedHistory).filter{!seen.contains($0.id)}.map{OMPRecommendationEvent(id:$0.id,hour:-1)}
+        let ranked=OMPRecommendations.rank(features,events:recommendationEvents+old,hour:Calendar.current.component(.hour,from:Date()),current:current?.id,limit:features.count)
+        let byID=Dictionary(uniqueKeysWithValues:rows.map{($0.id,$0)})
+        return Array(ranked.compactMap{byID[$0]}.filter{(kind==nil || $0.kind==kind) && !excluding.contains($0.id)}.prefix(12))
+    }
     @Published var history: [MediaEntry] = [] {didSet{libraryRevision &+= 1}}
     @Published var library: [MediaEntry] = [] {didSet{libraryRevision &+= 1}}
     @Published var favorites: Set<String> = Set(UserDefaults.standard.stringArray(forKey:"media.favorites") ?? []) {didSet{libraryRevision &+= 1}}
@@ -2228,6 +2256,7 @@ final class PlayerState: ObservableObject {
                 playing=false;elapsed=0;duration=0;pendingResume=nil
                 status=photo == nil ? "Cannot open image":"Photo"
                 history.removeAll{$0.id==item.id};history.insert(item,at:0)
+                recordRecommendationOpen(item)
                 if ProcessInfo.processInfo.environment["CI"] != "true"{
                     savedHistory.removeAll{$0.id==item.id};savedHistory.insert(item,at:0);savedHistory=Array(savedHistory.prefix(200))
                     if let data=try? JSONEncoder().encode(savedHistory){UserDefaults.standard.set(data,forKey:"media.history")}
@@ -2261,6 +2290,7 @@ final class PlayerState: ObservableObject {
         current = item
         if ProcessInfo.processInfo.environment["CI"] != "true",let data=try? JSONEncoder().encode(item),item.url.isFileURL{UserDefaults.standard.set(data,forKey:"media.lastSession");UserDefaults.standard.set(pendingResume ?? 0,forKey:"media.lastSessionPosition")}
         history.removeAll { $0.id == item.id }; history.insert(item, at: 0)
+        recordRecommendationOpen(item)
         if ProcessInfo.processInfo.environment["CI"] != "true",item.url.isFileURL {
             savedHistory.removeAll{$0.id==item.id};savedHistory.insert(item,at:0)
             savedHistory=Array(savedHistory.prefix(200))
@@ -7674,6 +7704,7 @@ struct PlayerView: View {
                 loginAndWindowOptions
                 Divider()
                 settingsToggle("Auto-refresh library every minute",value:$state.autoRefresh)
+                settingsToggle("Show recommendations button","Local Bayesian model. History and preferences stay on this device; no data is shared.",value:$state.showRecommendations)
                 Divider()
                 settingsAction{Button(I18n.text("Make default media player…")){showMetadata=false;DispatchQueue.main.asyncAfter(deadline:.now()+0.4){defaultPrompt=true}}}
             }.padding(14).background(panel,in:RoundedRectangle(cornerRadius:12))
@@ -7820,6 +7851,74 @@ struct PlayerView: View {
         let sha = Bundle.main.object(forInfoDictionaryKey:"OMPSourceSHA") as? String ?? "unknown"
         return [I18n.text("LIBVLC PREVIEW"),version,String(sha.prefix(8))].joined(separator:"  ·  ")
     }
+    @OMPState private var showRecommendationsPanel=false
+    @OMPState private var recommendationKind:MediaKind?=nil
+    @OMPState private var recommendationRows:[MediaEntry]=[]
+    @OMPState private var recommendationExcluded:Set<String>=[]
+    private func refreshRecommendations(rotate:Bool=false){
+        if rotate{recommendationExcluded.formUnion(recommendationRows.map(\.id))}else{recommendationExcluded=[]}
+        recommendationRows=state.recommendedMedia(kind:recommendationKind,excluding:recommendationExcluded)
+        if recommendationRows.isEmpty && !recommendationExcluded.isEmpty{
+            recommendationExcluded=[];recommendationRows=state.recommendedMedia(kind:recommendationKind)
+        }
+    }
+    private var recommendationsPanel:some View{
+        VStack(alignment:.leading,spacing:10){
+            HStack{
+                Label(I18n.text("What to watch today?"),systemImage:"sparkles").font(.headline)
+                Spacer()
+                Button{refreshRecommendations(rotate:true)}label:{Image(systemName:"arrow.clockwise")}.buttonStyle(.plain).help(I18n.text("More recommendations"))
+            }
+            Label(I18n.text("Local Bayesian model. History and preferences stay on this device; no data is shared."),systemImage:"lock.shield")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+            HStack(spacing:4){
+                ForEach(["all","video","music","photos","streams"],id:\.self){key in
+                    let kind=MediaKind(rawValue:key)
+                    Button{recommendationKind=kind;refreshRecommendations()}label:{
+                        Text(I18n.text(kind?.label ?? "All media")).font(.caption).lineLimit(1).padding(5)
+                            .background(recommendationKind==kind ? accent.opacity(0.20):Color.clear,in:RoundedRectangle(cornerRadius:6))
+                    }.buttonStyle(.plain)
+                }
+            }
+            if recommendationRows.isEmpty{
+                Text(I18n.text("No recommendations yet. Add media to your library.")).font(.caption).foregroundStyle(.secondary).padding(.vertical,16)
+            }else{
+                ScrollView{
+                    VStack(spacing:4){
+                        ForEach(recommendationRows){item in
+                            Button{
+                                showRecommendationsPanel=false
+                                state.select(item,context:recommendationRows.filter{$0.kind==item.kind})
+                                query="";clearMediaSelection();expandedPlayer=true;section="queue";mediaFilter="all";folderFilter=""
+                            }label:{
+                                HStack(spacing:10){
+                                    Image(systemName:item.kind.icon).foregroundStyle(accent).frame(width:34,height:34).background(accent.opacity(0.12),in:RoundedRectangle(cornerRadius:7))
+                                    VStack(alignment:.leading,spacing:3){
+                                        Text(state.mediaDisplay(item)).lineLimit(1)
+                                        Text(I18n.text(state.favorites.contains(item.id) ? "Favorites":item.kind.label)).font(.caption).foregroundStyle(.secondary)
+                                    }
+                                    Spacer(minLength:4)
+                                    Image(systemName:"play.circle").foregroundStyle(accent)
+                                }.padding(6).contentShape(Rectangle())
+                            }.buttonStyle(OMPPressFadeStyle())
+                        }
+                    }.ompThinScrollIndicator()
+                }.frame(maxHeight:380)
+            }
+        }.padding(14).frame(width:390)
+    }
+    private func recommendationButton(compact:Bool)->some View{
+        Button{
+            recommendationKind=nil;refreshRecommendations();showRecommendationsPanel.toggle()
+        }label:{
+            HStack(spacing:5){
+                Image(systemName:"sparkles")
+                if !compact{Text(I18n.text("What to watch today?")).lineLimit(1)}
+            }.padding(.horizontal,8).frame(height:32).background(accent.opacity(0.12),in:RoundedRectangle(cornerRadius:9))
+        }.buttonStyle(OMPPressFadeStyle()).help(I18n.text("What to watch today?"))
+            .accessibilityLabel(I18n.text("What to watch today?"))
+            .popover(isPresented:$showRecommendationsPanel,arrowEdge:.bottom){recommendationsPanel}
+    }
     private func header(compact:Bool)->some View {
         HStack(spacing:8) {
             ZStack { RoundedRectangle(cornerRadius:10).fill(LinearGradient(colors:[.cyan,accent],startPoint:.topLeading,endPoint:.bottomTrailing)); Image(systemName:"play.fill").foregroundStyle(.white) }.frame(width:34,height:34)
@@ -7828,6 +7927,7 @@ struct PlayerView: View {
             }
             HStack(spacing:6){Image(systemName:"magnifyingglass").foregroundStyle(.secondary);TextField(I18n.text("Search library"),text:$query).textFieldStyle(.plain)}
                 .padding(8).background(accent.opacity(0.10),in:RoundedRectangle(cornerRadius:10)).frame(minWidth:110,maxWidth:420)
+            if state.showRecommendations{recommendationButton(compact:compact)}
             Spacer(minLength:0)
             if compact {
                 icon("gearshape","Settings"){showMetadata=true}
