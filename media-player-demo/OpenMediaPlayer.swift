@@ -3378,7 +3378,7 @@ private struct OMPCoverBackdrop:View{
         }.allowsHitTesting(false).accessibilityHidden(true)
         .onAppear{retained=cover}
         .onChange(of:cover.map{ObjectIdentifier($0)}){_ in if let cover{retained=cover}}
-        .task(id:songID){
+        .task(id:"\(songID ?? ""):\(cover.map{ObjectIdentifier($0).hashValue} ?? 0)"){
             if let cover{retained=cover;return}
             try? await Task.sleep(nanoseconds:1_500_000_000)
             if !Task.isCancelled,cover==nil{retained=nil}
@@ -5392,7 +5392,7 @@ struct PlayerView: View {
             icon(state.current.map{state.favorites.contains($0.id)} == true ? "heart.fill":"heart","Favorites"){if let item=state.current{state.toggleFavorite(item)}}
             icon("list.bullet","Show media list",action:toggleTrackList)
             icon("pencil","Edit song information",action:openSongEditor)
-            icon(spectrumEnabled ? "waveform":"waveform.slash",uiLanguage == "vi" ? "Bật/tắt Spectrum":"Toggle spectrum"){spectrumEnabled.toggle()}
+            icon(spectrumEnabled ? "waveform":"waveform.path",uiLanguage == "vi" ? "Bật/tắt Spectrum":"Toggle spectrum"){spectrumEnabled.toggle()}
                 .opacity(spectrumEnabled ? 1:0.52)
             Menu{
                 ForEach(0..<OMPSpectrumView.names.count,id:\.self){i in
