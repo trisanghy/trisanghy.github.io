@@ -7196,6 +7196,12 @@ struct PlayerView: View {
             icon("sidebar.left","Toggle library"){sidebar.toggle()}
         }.padding(.horizontal,12).ompLayoutProbe("headerContent").frame(maxWidth:.infinity,maxHeight:.infinity).background(panel.opacity(musicBackdropActive ? 0.30:1))
     }
+    private func configureBlendedTitleBar(_ window:NSWindow){
+        guard !contentFullscreen,!window.styleMask.contains(.fullScreen),window.styleMask.contains(.titled),window.sheetParent==nil else{return}
+        window.styleMask.insert(.fullSizeContentView)
+        window.titlebarAppearsTransparent=true
+        window.titlebarSeparatorStyle = .none
+    }
     var body: some View {
         GeometryReader { viewport in
             let width=viewport.size.width
@@ -7219,9 +7225,18 @@ struct PlayerView: View {
                 if !musicFullscreen{playbackControls.opacity(contentFullscreen ? 0:1).allowsHitTesting(!contentFullscreen).frame(width:width,height:transportHeight).ompLayoutProbe("transport").clipped()}
                 
             }.frame(width:width,height:height,alignment:.top).ompLayoutProbe("viewport").coordinateSpace(name:"ompViewport").clipped()
-                .background{if musicBackdropActive{OMPCoverBackdrop(cover:state.cover,songID:state.current?.id,reduceMotion:reduceMotion)}}
         }
         .ignoresSafeArea(.container,edges:(videoFullscreenFallback || musicFullscreenFallback) ? .all:[])
+        // The content respects the native title-bar safe area; only its backdrop
+        // extends underneath the title and traffic-light buttons.
+        .background{
+            if musicBackdropActive{
+                OMPCoverBackdrop(cover:state.cover,songID:state.current?.id,reduceMotion:reduceMotion)
+                    .ignoresSafeArea(.container,edges:.top)
+            }else{
+                dark.ignoresSafeArea(.container,edges:.top)
+            }
+        }
         .transaction{tx in
             if reduceMotion{tx.animation=nil;tx.disablesAnimations=true}
         }
@@ -7255,7 +7270,11 @@ struct PlayerView: View {
         }
         .background(OMPLayoutTestWindow().allowsHitTesting(false))
         .background(OMPPhotoWindowReader{window in
-            if playerHostWindow !== window{playerHostWindow=window;nativeWindowFullscreen=window.styleMask.contains(.fullScreen);applyAlwaysOnTop(window);updateSpectrumRefreshRate()}
+            if playerHostWindow !== window{
+                playerHostWindow=window;nativeWindowFullscreen=window.styleMask.contains(.fullScreen)
+                configureBlendedTitleBar(window)
+                applyAlwaysOnTop(window);updateSpectrumRefreshRate()
+            }
         }.allowsHitTesting(false))
         .onChange(of:alwaysOnTop){_ in applyAlwaysOnTop()}
         .onReceive(NotificationCenter.default.publisher(for:NSWindow.didEnterFullScreenNotification)){note in
@@ -7307,7 +7326,7 @@ struct PlayerView: View {
             }
             if photoFullscreen,let window=notification.object as? NSWindow,window === photoFullscreenWindow{photoFullscreen=false;photoControlsVisible=false;photoControlsHover=false;NSCursor.setHiddenUntilMouseMoves(false);ownsPhotoWindowFullscreen=false;ownsSlideshowFullscreen=false;photoFullscreenWindow=nil;photoWindowSnapshot=nil;photoFullscreenRequest=UUID()}
             if musicFullscreen,let window=notification.object as? NSWindow,window === musicFullscreenWindow{resetMusicFullscreenState()}
-            if let window=notification.object as? NSWindow,window === playerHostWindow{nativeWindowFullscreen=false;applyAlwaysOnTop(window)}
+            if let window=notification.object as? NSWindow,window === playerHostWindow{nativeWindowFullscreen=false;configureBlendedTitleBar(window);applyAlwaysOnTop(window)}
         }
         .onChange(of:state.current == nil){empty in if !empty{expandedPlayer=true;section="queue";mediaFilter="all";folderFilter=""}}
         .onChange(of:state.externalOpenRevision){_ in revealExternalMedia()}
