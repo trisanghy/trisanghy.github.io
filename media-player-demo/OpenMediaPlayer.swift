@@ -6041,6 +6041,7 @@ struct PlayerView: View {
         }else if state.current != nil { state.toggle() }
     }
     private func routeKey(_ event:NSEvent)->Bool {
+        if showEditMetadata{if event.keyCode==53{closeSongEditor();return true};return false}
         if showSpectrumPicker{if event.keyCode==53{showSpectrumPicker=false;return true};return false}
         if showCastPicker{
             if event.keyCode==53{showCastPicker=false;return true}
@@ -6932,7 +6933,7 @@ struct PlayerView: View {
     private func saveImportedLyrics(){
         guard let item=editingSong,let result=importedLyricResult(importedLyricText) else{importedLyricMessage=I18n.text("Invalid lyrics format");return}
         state.selectManualLyrics(item,result:result,timed:result.hasTiming)
-        showEditMetadata=false
+        closeSongEditor()
     }
     private var manualLyricImportPanel:some View{
         VStack(alignment:.leading,spacing:10){
@@ -6962,9 +6963,137 @@ struct PlayerView: View {
             lyricSearching=false
         }
     }
+    private var songEditorOverlay:some View{
+        GeometryReader{geometry in
+            ZStack{
+                if showEditMetadata{
+                    Color.black.opacity(0.38).contentShape(Rectangle()).onTapGesture{}
+                    songEditorDialog
+                        .frame(width:min(620,max(1,geometry.size.width-40)),
+                               height:min(400,max(1,geometry.size.height-40)))
+                        .background(Color(nsColor:.windowBackgroundColor),in:RoundedRectangle(cornerRadius:16))
+                        .overlay{RoundedRectangle(cornerRadius:16).strokeBorder(Color.secondary.opacity(0.22),lineWidth:1)}
+                        .shadow(color:.black.opacity(0.30),radius:16,y:7)
+                        .transition(.opacity)
+                }
+            }
+            .frame(maxWidth:.infinity,maxHeight:.infinity)
+            .animation(reduceMotion ? nil:.easeInOut(duration:0.18),value:showEditMetadata)
+        }
+        .allowsHitTesting(showEditMetadata)
+    }
+    private var songEditorDialog:some View{
+        VStack(alignment:.leading,spacing:10){
+            Text(I18n.text("Edit song information")).font(.headline)
+            TextField(I18n.text("Song title"),text:$manualTitle).textFieldStyle(.roundedBorder)
+            TextField(I18n.text("Artist"),text:$manualArtist).textFieldStyle(.roundedBorder)
+            Picker("",selection:$editorTab){
+                Text(I18n.text("Lyrics")).tag("lyrics")
+                Text(I18n.text("Import lyrics")).tag("import")
+                Text(I18n.text("Artwork")).tag("cover")
+                Text(I18n.text("Lyrics typography")).tag("type")
+            }.pickerStyle(.segmented)
+            Divider()
+            ScrollView{
+                songEditorTabContent.frame(maxWidth:.infinity,alignment:.topLeading)
+            }
+            .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
+            .clipped()
+            Divider()
+            songEditorFooter
+        }
+        .padding(20)
+        .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
+        .transaction{tx in tx.animation=nil;tx.disablesAnimations=true}
+        .onExitCommand{closeSongEditor()}
+        .onChange(of:editorTab){tab in
+            if tab=="cover",editorCover==nil,let item=editingSong{
+                editorCover=OMPSongArt.load(item.id)
+            }
+        }
+    }
+    @ViewBuilder private var songEditorTabContent:some View{
+        if editorTab=="import"{manualLyricImportPanel}
+        else if editorTab=="cover"{manualCoverPanel}
+        else if editorTab=="type"{lyricTypographyControls(standalone:false)}
+        else{songEditorLyricsSearch}
+    }
+    private var songEditorLyricsSearch:some View{
+        VStack(alignment:.leading,spacing:10){
+            HStack{
+                Text(I18n.text("Search all artists and versions")).font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                if lyricSearching{ProgressView().controlSize(.small)}
+                Button(I18n.text("Find lyrics"),action:searchManualLyrics)
+                    .buttonStyle(.borderedProminent)
+                    .disabled(manualTitle.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || lyricSearching)
+            }
+            if !lyricSearchMessage.isEmpty{Text(I18n.text(lyricSearchMessage)).font(.caption)}
+            if !lyricResults.isEmpty{
+                LazyVStack(alignment:.leading,spacing:5){
+                    ForEach(lyricResults){row in songEditorLyricRow(row)}
+                }
+                if let row=lyricResults.first(where:{$0.id==lyricSelectedID}){
+                    Toggle(I18n.text("Use synced timestamps"),isOn:$lyricUseTiming).disabled(!row.hasTiming)
+                    Text(I18n.text("Other recordings may need lyric timing adjustments.")).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+    private func songEditorLyricRow(_ row:OMPManualLyric)->some View{
+        Button{
+            lyricSelectedID=row.id
+            let length=editingSong?.id==state.current?.id ? state.duration:0
+            lyricUseTiming=row.hasTiming && length>0 && row.duration>0 && abs(length-row.duration)<=4 && EnrichmentTools.artistKey(row.artist)==EnrichmentTools.artistKey(manualArtist)
+        }label:{
+            HStack{
+                VStack(alignment:.leading,spacing:4){
+                    Text(row.title).font(.headline)
+                    Text(row.artist+(row.album.isEmpty ? "":" · "+row.album)).font(.caption)
+                    Text(time(row.duration)+" · "+I18n.text(row.hasTiming ? "Synced lyrics":"Plain lyrics")).font(.caption2)
+                }
+                Spacer()
+                if lyricSelectedID==row.id{Image(systemName:"checkmark.circle.fill").foregroundStyle(accent)}
+            }
+            .padding(9)
+            .frame(maxWidth:.infinity,alignment:.leading)
+            .background(lyricSelectedID==row.id ? accent.opacity(0.15):Color.secondary.opacity(0.06),in:RoundedRectangle(cornerRadius:8))
+            .contentShape(Rectangle())
+        }.buttonStyle(OMPPressFadeStyle())
+    }
+    private var songEditorFooter:some View{
+        HStack(spacing:8){
+            Button(I18n.text("Cancel"),action:closeSongEditor)
+            if editingSong?.id==state.current?.id{lyricExportMenu}
+            Spacer(minLength:4)
+            Button(I18n.text("Save")){
+                if let item=editingSong{state.editMetadata(item,title:manualTitle,artist:manualArtist)}
+                closeSongEditor()
+            }.disabled(manualTitle.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+            if editorTab=="lyrics"{
+                Button(I18n.text("Use lyrics")){
+                    if let item=editingSong,let row=lyricResults.first(where:{$0.id==lyricSelectedID}){
+                        state.selectManualLyrics(item,result:row,timed:lyricUseTiming)
+                    }
+                    closeSongEditor()
+                }.buttonStyle(.borderedProminent).disabled(lyricSelectedID==nil)
+            }else if editorTab=="import"{
+                Button(I18n.text("Use lyrics"),action:saveImportedLyrics)
+                    .buttonStyle(.borderedProminent)
+                    .disabled(importedLyricText.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+            }
+        }
+    }
+    private func closeSongEditor(){
+        showEditMetadata=false
+        manualLyricTask?.cancel()
+        coverTask?.cancel()
+        lyricSearching=false
+        coverBusy=false
+    }
     private func openSongEditor(_ item:MediaEntry){
         guard item.kind == .music else{return}
-        manualLyricTask?.cancel();lyricResults=[];lyricSelectedID=nil;lyricSearching=false;lyricSearchMessage="";editingSong=item;manualTitle=state.songDisplay(item);manualArtist=state.songArtist(item);coverTask?.cancel();coverBusy=false;coverResults=[];coverMessage="";coverQuery=manualTitle+" "+manualArtist;editorCover=OMPSongArt.load(item.id) ?? (state.current?.id==item.id ? state.cover:nil);editorTab="lyrics";importedLyricText="";importedLyricMessage="";copiedLyricPrompt=false;showEditMetadata=true
+        manualLyricTask?.cancel();lyricResults=[];lyricSelectedID=nil;lyricSearching=false;lyricSearchMessage="";editingSong=item;manualTitle=state.songDisplay(item);manualArtist=state.songArtist(item);coverTask?.cancel();coverBusy=false;coverResults=[];coverMessage="";coverQuery=manualTitle+" "+manualArtist;editorCover=state.current?.id==item.id ? state.cover:nil;editorTab="lyrics";importedLyricText="";importedLyricMessage="";copiedLyricPrompt=false;showEditMetadata=true
     }
     @ViewBuilder private func songMenu(_ item:MediaEntry,play:(()->Void)?=nil)->some View{
         Button(I18n.text("Play")){if let play{play()}else{openMediaSelection(item)}}
@@ -8320,88 +8449,8 @@ struct PlayerView: View {
                 }
             }.padding(22).frame(width:440)
         }
-        .overlay {
-            ZStack {
-                if showEditMetadata{
-                    ZStack{
-                        Color.black.opacity(0.45).contentShape(Rectangle())
-                            .onTapGesture{}
-                        GeometryReader{geometry in
-                            ScrollView{
-            VStack(alignment:.leading,spacing:12) {
-                HStack{
-                    Text(I18n.text("Edit song information")).font(.headline)
-                    Spacer()
-                    if editingSong?.id==state.current?.id{lyricExportMenu}
-                }
-                TextField(I18n.text("Song title"),text:$manualTitle).textFieldStyle(.roundedBorder)
-                TextField(I18n.text("Artist"),text:$manualArtist).textFieldStyle(.roundedBorder)
-                Picker("",selection:$editorTab){Text(I18n.text("Lyrics")).tag("lyrics");Text(I18n.text("Import lyrics")).tag("import");Text(I18n.text("Artwork")).tag("cover");Text(I18n.text("Lyrics typography")).tag("type")}.pickerStyle(.segmented)
-                if editorTab=="import"{manualLyricImportPanel}
-                else if editorTab=="cover"{manualCoverPanel}
-                else if editorTab=="type"{lyricTypographyControls(standalone:false)}
-                else{
-                Text(I18n.text("Search all artists and versions")).font(.caption).foregroundStyle(.secondary)
-                HStack{
-                    Button(I18n.text("Save")){if let item=editingSong{state.editMetadata(item,title:manualTitle,artist:manualArtist)};showEditMetadata=false}
-                    Spacer()
-                    if lyricSearching{ProgressView().controlSize(.small)}
-                    Button(I18n.text("Find lyrics"),action:searchManualLyrics).buttonStyle(.borderedProminent)
-                }.disabled(manualTitle.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
-                if !lyricSearchMessage.isEmpty{Text(I18n.text(lyricSearchMessage)).font(.caption)}
-                if !lyricResults.isEmpty {
-                    ScrollView{
-                        LazyVStack(alignment:.leading,spacing:5){
-                            ForEach(lyricResults){row in
-                                Button{
-                                    lyricSelectedID=row.id
-                                    let length=editingSong?.id==state.current?.id ? state.duration:0
-                                    lyricUseTiming=row.hasTiming && length>0 && row.duration>0 && abs(length-row.duration)<=4 && EnrichmentTools.artistKey(row.artist)==EnrichmentTools.artistKey(manualArtist)
-                                }label:{
-                                    HStack{
-                                        VStack(alignment:.leading,spacing:4){
-                                            Text(row.title).font(.headline)
-                                            Text(row.artist+(row.album.isEmpty ? "":" · "+row.album)).font(.caption)
-                                            Text(time(row.duration)+" · "+I18n.text(row.hasTiming ? "Synced lyrics":"Plain lyrics")).font(.caption2)
-                                        }
-                                        Spacer()
-                                        if lyricSelectedID==row.id{Image(systemName:"checkmark.circle.fill").foregroundStyle(accent)}
-                                    }.padding(9).frame(maxWidth:.infinity,alignment:.leading).background(lyricSelectedID==row.id ? accent.opacity(0.15):Color.secondary.opacity(0.06),in:RoundedRectangle(cornerRadius:8)).contentShape(Rectangle())
-                                }.buttonStyle(OMPPressFadeStyle())
-                            }
-                        }
-                    }.frame(height:230)
-                    if let row=lyricResults.first(where:{$0.id==lyricSelectedID}){
-                        Toggle(I18n.text("Use synced timestamps"),isOn:$lyricUseTiming).disabled(!row.hasTiming)
-                        Text(I18n.text("Other recordings may need lyric timing adjustments.")).font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                }
-                HStack{
-                    Button(I18n.text("Cancel")){showEditMetadata=false}
-                    Spacer()
-                    if editorTab=="lyrics"{Button(I18n.text("Use lyrics")){
-                        if let item=editingSong,let row=lyricResults.first(where:{$0.id==lyricSelectedID}){state.selectManualLyrics(item,result:row,timed:lyricUseTiming)}
-                        showEditMetadata=false
-                    }.buttonStyle(.borderedProminent).disabled(lyricSelectedID==nil)}
-                    else if editorTab=="import"{Button(I18n.text("Use lyrics"),action:saveImportedLyrics).buttonStyle(.borderedProminent).disabled(importedLyricText.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)}
-                    else{Button(I18n.text("Done")){showEditMetadata=false}.buttonStyle(.borderedProminent)}
-                }
-            }.padding(22).frame(maxWidth:560,alignment:.leading)
-                            }.fixedSize(horizontal:false,vertical:true)
-                            .frame(maxWidth:min(560,max(1,geometry.size.width-40)),maxHeight:max(1,geometry.size.height-40))
-                            .background(Color(nsColor:.windowBackgroundColor),in:RoundedRectangle(cornerRadius:16))
-                            .overlay(RoundedRectangle(cornerRadius:16).strokeBorder(Color.secondary.opacity(0.22),lineWidth:1))
-                            .shadow(color:.black.opacity(0.32),radius:18,y:8)
-                            .frame(maxWidth:.infinity,maxHeight:.infinity)
-                        }
-                    }
-                    .onExitCommand{showEditMetadata=false}
-                    .onDisappear{manualLyricTask?.cancel();lyricSearching=false;coverTask?.cancel();coverBusy=false}
-                    .transition(.opacity)
-                }
-            }.animation(reduceMotion ? nil:.easeInOut(duration:0.18),value:showEditMetadata)
-        }
+        .allowsHitTesting(!showEditMetadata)
+        .overlay { songEditorOverlay }
         .sheet(isPresented:$showFolders){sourceManagerSheet(close:{showFolders=false})}
         .sheet(isPresented:$showMetadata) {
             metadataSheet.environment(\.locale,Locale(identifier:uiLanguage))
