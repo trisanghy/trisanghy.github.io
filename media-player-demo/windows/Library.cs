@@ -184,6 +184,8 @@ sealed class Preferences {
  public HashSet<string> DisabledStreamSources{get;set;}=new();
  public bool AlwaysOnTop{get;set;}
  public bool DisableEffects{get;set;}
+ public bool SpectrumEnabled{get;set;}=true;
+ public int SpectrumStyle{get;set;}=1;
  public bool KeepDisplayAwake{get;set;}=true;
  public bool KeepDisplayAwakeForMusic{get;set;}
  public string LibrarySort{get;set;}="Name";
