@@ -3360,7 +3360,7 @@ private struct OMPCoverBackdrop:View{
     let cover:NSImage?
     let songID:String?
     let reduceMotion:Bool
-    @State private var retained:NSImage?
+    @OMPState private var retained:NSImage?
     var body:some View{
         GeometryReader{geo in
             ZStack{
@@ -3425,8 +3425,8 @@ private struct OMPSpectrumView:View{
     @ObservedObject var state:PlayerState
     let style:Int
     let reduceMotion:Bool
-    @State private var levels=Array(repeating:0.0,count:32)
-    @State private var reader=OMPSpectrumReader()
+    @OMPState private var levels=Array(repeating:0.0,count:32)
+    @OMPState private var reader=OMPSpectrumReader()
     static let names=["Classic bars","Rounded bars","Mirror bars","Dot matrix","Segmented bars","Smooth wave","Twin waves","Frequency line","Filled wave","Radial spokes","Radial dots","Pulse ring","Orbit rings","Starburst","Skyline","Peak dots","Diagonal bars","Semicircle","Layered wave","Ribbon"]
     static let vietnamese=["Cột cổ điển","Cột bo tròn","Cột đối xứng","Ma trận chấm","Cột phân đoạn","Sóng mềm","Sóng đôi","Đường tần số","Sóng tô nền","Tia tròn","Chấm tròn","Vòng nhịp","Vòng đồng tâm","Tia sao","Đường chân trời","Chấm đỉnh","Cột nghiêng","Bán nguyệt","Sóng nhiều lớp","Dải lụa"]
     private func draw(_ ctx:GraphicsContext,_ size:CGSize){
@@ -3587,15 +3587,15 @@ private struct OMPKeyBinding:Codable,Equatable{
 private struct OMPShortcutSettings:View{
     @Binding var data:Data
     let vi:Bool
-    @State private var recording:OMPKeyAction?
-    @State private var choosing:OMPKeyAction?
-    @State private var monitor:Any?
-    @State private var message=""
-    @State private var chosenCode:UInt16=49
-    @State private var ctrl=false
-    @State private var opt=false
-    @State private var shift=false
-    @State private var cmd=false
+    @OMPState private var recording:OMPKeyAction?
+    @OMPState private var choosing:OMPKeyAction?
+    @OMPState private var monitor:Any?
+    @OMPState private var message=""
+    @OMPState private var chosenCode:UInt16=49
+    @OMPState private var ctrl=false
+    @OMPState private var opt=false
+    @OMPState private var shift=false
+    @OMPState private var cmd=false
     private var bindings:[String:OMPKeyBinding]{OMPKeyBinding.decode(data)}
     private func tr(_ en:String,_ vn:String)->String{vi ? vn:en}
     private func write(_ value:[String:OMPKeyBinding]){if let bytes=try? JSONEncoder().encode(value){data=bytes}}
