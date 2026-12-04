@@ -191,9 +191,10 @@ static class LyricsLookup {
   if(ts<(a.Length==0?.99:.82)||(a.Length==0?(!known||diff>4):ars<.78)||known&&diff>Math.Max(12,duration*.08))return null;
   return ts*60+ars*30+(known?Math.Max(0,10-diff):0)+(synced?.5:0);
  }
- public static async Task<List<ManualLyric>> SearchManual(string title,string artist,double duration,CancellationToken token){
-  title=title.Trim();if(title.Length==0)return new();var found=new Dictionary<string,ManualLyric>();bool success=false;
-  foreach(var q in new[]{title,Key(title)}.Where(x=>x.Length>0).Distinct()){
+ public static async Task<List<ManualLyric>> SearchManual(string title,string artist,double duration,CancellationToken token,string? searchQuery=null){
+  title=title.Trim();var query=(searchQuery??title).Trim();if(query.Length==0)return new();var found=new Dictionary<string,ManualLyric>();bool success=false;
+  bool isDefault=searchQuery==null||query==(title+" "+artist).Trim()||query==title;var rankTitle=isDefault?title:query;
+  foreach(var q in new[]{query,isDefault?title:"",Key(rankTitle)}.Where(x=>x.Length>0).Distinct()){
    token.ThrowIfCancellationRequested();
    try{using var data=await Providers.Json(Providers.Query("https://lrclib.net/api/search",("q",q)),token);if(data.RootElement.ValueKind!=JsonValueKind.Array)continue;success=true;
     foreach(var row in data.RootElement.EnumerateArray()){
@@ -206,7 +207,7 @@ static class LyricsLookup {
    }catch when(!token.IsCancellationRequested){}
   }
   if(!success)throw new IOException("Lyric search failed");
-  return found.Values.OrderByDescending(x=>Similarity(Key(title),Key(x.Title))*100+Similarity(Artist(artist),Artist(x.Artist))*15+(duration>0&&x.Duration>0?Math.Max(0,10-Math.Abs(duration-x.Duration)):0)+(x.HasTiming?2:0)).Take(60).ToList();
+  return found.Values.OrderByDescending(x=>Math.Max(Similarity(Key(rankTitle),Key(x.Title)),Similarity(Key(rankTitle),Key(x.Title+" "+x.Artist)))*100+Similarity(Artist(artist),Artist(x.Artist))*15+(duration>0&&x.Duration>0?Math.Max(0,10-Math.Abs(duration-x.Duration)):0)+(x.HasTiming?2:0)).Take(60).ToList();
  }
  public static async Task<JsonElement?> Find(string title,string file,string artist,string album,double duration,CancellationToken token){
   var titles=Titles(title,file,artist);if(titles.Length==0)return null;
