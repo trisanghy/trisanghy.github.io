@@ -6075,9 +6075,12 @@ struct PlayerView: View {
         GeometryReader{geo in
             let compact=geo.size.height<310
             let showCard=showLyrics && !video
-            let wide = !video && wideSpectrum
+            // All non-radial presets share a full-width bottom strip.
+            let wide = !video && spectrumEnabled && !radialSpectrum
             let stripHeight:CGFloat=wide ? min(geo.size.height*0.24,musicFullscreen ? 170:105):0
-            let reserve:CGFloat=wide && musicFullscreen ? 112:0
+            // Keep the content layout fixed; only the visualizer slides.
+            let reserve:CGFloat=wide && musicFullscreen ? min(112,max(0,geo.size.height*0.20)):0
+            let spectrumSlide:CGFloat=musicFullscreen && !musicControlsVisible ? max(0,reserve-4):0
             let usableHeight=max(100,geo.size.height-stripHeight-reserve)
             let artSize=max(70,min(musicFullscreen ? 620:320,min(usableHeight*(compact ? 0.37:0.56),geo.size.width*(showCard ? 0.34:0.52))))
             VStack(spacing:4){
@@ -6124,7 +6127,10 @@ struct PlayerView: View {
             }.frame(maxHeight:.infinity)
             if wide{
                 OMPSpectrumView(state:state,style:spectrumStyle,reduceMotion:reduceMotion,refreshRate:spectrumRefreshRate)
-                    .frame(height:stripHeight).padding(.bottom,reserve).padding(.horizontal,12)
+                    .frame(height:stripHeight)
+                    .offset(y:spectrumSlide)
+                    .animation(reduceMotion ? nil:.easeInOut(duration:0.23),value:musicControlsVisible)
+                    .padding(.bottom,reserve).padding(.horizontal,12)
             }
             }.padding(compact ? 8:18)
         }.background(video ? AnyView(RadialGradient(colors:[panel.opacity(0.72),dark],center:.topLeading,startRadius:0,endRadius:700)):AnyView(Color.clear))
