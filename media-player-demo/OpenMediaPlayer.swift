@@ -6235,20 +6235,23 @@ struct PlayerView: View {
             }
             if !coverMessage.isEmpty{Text(coverMessage).font(.caption).foregroundStyle(.secondary)}
             ScrollView{
-                LazyVGrid(columns:[GridItem(.adaptive(minimum:112),spacing:9)],spacing:9){
+                LazyVGrid(columns:[GridItem(.adaptive(minimum:132),spacing:12)],spacing:12){
                     ForEach(coverResults){row in
                         Button{applyManualCover(row)}label:{
                             VStack(spacing:4){
                                 AsyncImage(url:row.thumbURL){image in image.resizable().scaledToFill()}placeholder:{Color.secondary.opacity(0.14)}
-                                    .frame(width:104,height:104).clipped().clipShape(RoundedRectangle(cornerRadius:7))
+                                    .frame(width:124,height:124).clipped().clipShape(RoundedRectangle(cornerRadius:9))
                                 Text(row.title).font(.caption).lineLimit(1)
                                 Text(row.artist).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                             }.frame(maxWidth:.infinity).padding(5).contentShape(Rectangle())
                         }.buttonStyle(OMPPressFadeStyle()).disabled(coverBusy)
                     }
                 }
-            }.frame(height:260)
+            }
+            .ompThinScrollIndicator()
+            .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
         }
+        .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
     }
     private func openManualLyricEditor(){
         guard let item=state.current,item.kind == .music else{return}
@@ -6969,8 +6972,8 @@ struct PlayerView: View {
                 if showEditMetadata{
                     Color.black.opacity(0.38).contentShape(Rectangle()).onTapGesture{}
                     songEditorDialog
-                        .frame(width:min(620,max(1,geometry.size.width-40)),
-                               height:min(400,max(1,geometry.size.height-40)))
+                         .frame(width:min(editorTab=="cover" ? 860:620,max(1,geometry.size.width-40)),
+                               height:min(editorTab=="cover" ? 660:400,max(1,geometry.size.height-40)))
                         .background(Color(nsColor:.windowBackgroundColor),in:RoundedRectangle(cornerRadius:16))
                         .overlay{RoundedRectangle(cornerRadius:16).strokeBorder(Color.secondary.opacity(0.22),lineWidth:1)}
                         .shadow(color:.black.opacity(0.30),radius:16,y:7)
@@ -6994,8 +6997,14 @@ struct PlayerView: View {
                 Text(I18n.text("Lyrics typography")).tag("type")
             }.pickerStyle(.segmented)
             Divider()
-            ScrollView{
-                songEditorTabContent.frame(maxWidth:.infinity,alignment:.topLeading)
+            Group{
+                if editorTab=="cover"{
+                    manualCoverPanel
+                }else{
+                    ScrollView{
+                        songEditorTabContent.frame(maxWidth:.infinity,alignment:.topLeading)
+                    }
+                }
             }
             .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
             .clipped()
@@ -7014,7 +7023,6 @@ struct PlayerView: View {
     }
     @ViewBuilder private var songEditorTabContent:some View{
         if editorTab=="import"{manualLyricImportPanel}
-        else if editorTab=="cover"{manualCoverPanel}
         else if editorTab=="type"{lyricTypographyControls(standalone:false)}
         else{songEditorLyricsSearch}
     }
