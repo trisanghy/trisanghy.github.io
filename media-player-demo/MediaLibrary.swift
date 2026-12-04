@@ -405,7 +405,17 @@ enum LibraryTools {
     static func normalized(_ text:String)->String {
         text.folding(options:[.caseInsensitive,.diacriticInsensitive,.widthInsensitive],locale:Locale(identifier:"en_US_POSIX")).replacingOccurrences(of:"đ",with:"d")
     }
-    static func matches(_ text:String,_ query:String)->Bool { query.isEmpty || normalized(text).contains(normalized(query)) }
+    static func matches(_ text:String,_ query:String)->Bool {
+        let haystack=normalized(text), needle=normalized(query).trimmingCharacters(in:.whitespacesAndNewlines)
+        if needle.isEmpty || haystack.contains(needle){return true}
+        // Match contiguous word initials, including filename separators and Vietnamese diacritics.
+        let parts=needle.split(whereSeparator:{ !$0.isLetter && !$0.isNumber })
+        guard !parts.isEmpty, parts.count==1 || parts.allSatisfy({$0.count==1}) else{return false}
+        let abbreviation=parts.joined()
+        guard abbreviation.count>=2 else{return false}
+        let initials=String(haystack.split(whereSeparator:{ !$0.isLetter && !$0.isNumber }).compactMap{ $0.first })
+        return initials.contains(abbreviation)
+    }
     static func resumable(_ seconds:Double,_ duration:Double)->Bool {
         seconds.isFinite && duration.isFinite && seconds >= 5 && duration > 15 && seconds < duration - 8
     }

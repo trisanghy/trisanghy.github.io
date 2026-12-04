@@ -51,7 +51,17 @@ static class Library {
  public static List<Entry> ShuffleCandidates(IEnumerable<Entry> entries,Entry current,bool mixed=false)=>entries.Where(e=>(mixed||e.Kind==current.Kind)&&e.Location!=current.Location).DistinctBy(e=>e.Location).ToList();
 
  public static string Normalized(string text)=>string.Concat(text.ToLowerInvariant().Replace('đ','d').Normalize(System.Text.NormalizationForm.FormD).Where(c=>System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c)!=System.Globalization.UnicodeCategory.NonSpacingMark)).Normalize(System.Text.NormalizationForm.FormC);
- public static bool Matches(string text,string query)=>Normalized(text).Contains(Normalized(query),StringComparison.Ordinal);
+ public static bool Matches(string text,string query){
+  var haystack=Normalized(text);var needle=Normalized(query).Trim();
+  if(needle.Length==0||haystack.Contains(needle,StringComparison.Ordinal))return true;
+  // Match contiguous word initials, including filename separators and Vietnamese diacritics.
+  var parts=Regex.Matches(needle,@"[\p{L}\p{N}]+").Cast<Match>().Select(m=>m.Value).ToArray();
+  if(parts.Length==0||(parts.Length>1&&parts.Any(p=>p.Length!=1)))return false;
+  var abbreviation=string.Concat(parts);
+  if(abbreviation.Length<2)return false;
+  var initials=string.Concat(Regex.Matches(haystack,@"[\p{L}\p{N}]+").Cast<Match>().Select(m=>m.Value[0]));
+  return initials.Contains(abbreviation,StringComparison.Ordinal);
+ }
  public static bool Resumable(double seconds,double duration)=>double.IsFinite(seconds)&&double.IsFinite(duration)&&seconds>=5&&duration>15&&seconds<duration-8;
 
  public static bool Network(Uri u)=>new[]{"http","https","rtsp","rtmp","rtmps"}.Contains(u.Scheme)&&!string.IsNullOrEmpty(u.Host)&&string.IsNullOrEmpty(u.UserInfo);

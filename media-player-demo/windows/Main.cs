@@ -37,6 +37,7 @@ static class Program {
    var imported=MainWindow.ParseImportedLyrics("1\n00:00:02,500 --> 00:00:04,000\nTest","Test","Artist",10);if(imported==null||!imported.HasTiming||Library.Lrc(imported.Synced)[0].Seconds!=2.5)throw new Exception("Manual SRT to LRC");
    if(Library.TitleYear(new Uri(Path.Combine(root,"Example.Movie.2022.1080p.mkv"))).Title!="Example Movie")throw new Exception("Title");
    if(!Library.Matches("Điện ảnh Việt Nam","dien anh viet")||!Library.Resumable(15,60)||Library.Resumable(58,60))throw new Exception("Search/resume");
+   if(!Library.Matches("Những bức tranh màu","nbtm")||!Library.Matches("01_Những-bức tranh màu.mp3","N B T M")||!Library.Matches("Đường về nhà","dvn")||!Library.Matches("Những bức tranh màu","nhung buc")||Library.Matches("Những bức tranh màu","ntm")||Library.Matches("Những bức tranh màu","nbtx"))throw new Exception("Word-initial search");
    if(LyricsLookup.Key("Chưa Bao Giờ")!="chua bao gio"||LyricsLookup.Artist("Trung Quan Idol")!="trung quan"||LyricsLookup.Clean("01 - Chưa Bao Giờ (Official Audio).mp3")!="Chưa Bao Giờ"||LyricsLookup.Similarity("chua bao gio","chua bao go")<.85)throw new Exception("Fuzzy Vietnamese lyrics");
    using(var sample=JsonDocument.Parse("{\"trackName\":\"Chưa Bao Giờ\",\"artistName\":\"Trung Quân\",\"duration\":245,\"plainLyrics\":\"test\"}")){
     var titles=LyricsLookup.Titles("Chua Bao Gio","Chua Bao Gio_Official Audio","Trung Quan Idol");
