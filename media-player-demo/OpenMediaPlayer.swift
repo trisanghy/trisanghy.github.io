@@ -3606,9 +3606,10 @@ private struct OMPTimedLyricsView: View, Equatable {
                                     .lineSpacing(CGFloat(typography.spacing))
                                     .fixedSize(horizontal:false,vertical:true)
                                     .padding(.horizontal,10).padding(.vertical,CGFloat(5+typography.spacing*2/3))
+                                    // Selection changes only opacity, never font metrics or wrapping.
                                     .frame(maxWidth:.infinity,alignment:typography.alignment)
-                                    .fontWeight(selected ? .semibold:nil)
-                                    .foregroundStyle(selected ? Color.primary:Color.secondary.opacity(0.78))
+                                    .foregroundStyle(Color.primary)
+                                    .opacity(selected ? 1.0:0.48)
                                     .animation(reduceMotion ? nil:.easeInOut(duration:0.22),value:selected)
                                     .contentShape(Rectangle())
                             }.buttonStyle(OMPPressFadeStyle()).disabled(!canSeek)
