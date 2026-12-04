@@ -151,12 +151,48 @@ private typealias OMPState<Value> = SwiftUI.State<Value>
         return nil
     }
 }
+
+private struct OMPManualCover:Identifiable{
+    let id:String
+    let title:String
+    let artist:String
+    let thumbURL:URL
+    let fullURL:URL
+    static func search(_ query:String)async throws->[Self]{
+        var results:[Self]=[]
+        var seen=Set<String>()
+        for country in ["vn","us"]{
+            guard !Task.isCancelled else{return []}
+            guard let url=EnrichmentTools.url("https://itunes.apple.com/search",[("term",query),("entity","song"),("country",country),("limit","30")]) else{continue}
+            let response=try await EnrichmentTools.json(url)
+            for row in response["results"] as? [[String:Any]] ?? []{
+                guard let raw=row["artworkUrl100"] as? String,let thumb=URL(string:raw),thumb.scheme=="https",seen.insert(raw).inserted else{continue}
+                let full=URL(string:raw.replacingOccurrences(of:"100x100",with:"600x600")) ?? thumb
+                results.append(Self(id:raw,title:row["trackName"] as? String ?? row["collectionName"] as? String ?? "",artist:row["artistName"] as? String ?? "",thumbURL:thumb,fullURL:full))
+            }
+            if results.count>=24{break}
+        }
+        return Array(results.prefix(36))
+    }
+}
+
 private enum OMPSongArt {
     static func file(_ id:String)->URL {
         let hash=SHA256.hash(data:Data(id.utf8)).map{String(format:"%02x",$0)}.joined()
         return FileManager.default.urls(for:.cachesDirectory,in:.userDomainMask)[0].appendingPathComponent("OpenMediaPlayer/SongArtwork",isDirectory:true).appendingPathComponent(hash+".jpg")
     }
-    static func load(_ id:String)->NSImage?{NSImage(contentsOf:file(id))}
+    static func manualFile(_ id:String)->URL{
+        let name=file(id).lastPathComponent
+        return FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("OpenMediaPlayer/ManualArtwork",isDirectory:true).appendingPathComponent(name)
+    }
+    static func hasManual(_ id:String)->Bool{FileManager.default.fileExists(atPath:manualFile(id).path)}
+    static func load(_ id:String)->NSImage?{NSImage(contentsOf:manualFile(id)) ?? NSImage(contentsOf:file(id))}
+    static func saveManual(_ image:NSImage,_ id:String)throws{
+        guard let tiff=image.tiffRepresentation,let bitmap=NSBitmapImageRep(data:tiff),let data=bitmap.representation(using:.jpeg,properties:[.compressionFactor:0.88]) else{throw CocoaError(.fileWriteUnknown)}
+        let url=manualFile(id)
+        try FileManager.default.createDirectory(at:url.deletingLastPathComponent(),withIntermediateDirectories:true)
+        try data.write(to:url,options:.atomic)
+    }
     static func save(_ image:NSImage,_ id:String){
         let url=file(id)
         guard let tiff=image.tiffRepresentation,let bitmap=NSBitmapImageRep(data:tiff),let data=bitmap.representation(using:.jpeg,properties:[.compressionFactor:0.82]),data.count<=4*1024*1024 else{return}
@@ -1620,11 +1656,17 @@ final class PlayerState: ObservableObject {
                 videoOutputRetryPosition = nil
                 seek(position)
             }
-        } else if let deadline = videoOutputDeadline, Date() >= deadline, playing,
+        } else if let deadline = videoOutputDeadline, Date() >= deadline,!userPausedPlayback,
                   let item = current, item.kind == .video, item.url.isFileURL {
             videoOutputDeadline = nil
-            if !useFrameOutput {
-                videoOutputRetryPosition = elapsed
+            if useFrameOutput && !outputFailureReported{
+                outputFailureReported=true;videoOutputRetryPosition=max(elapsed,pendingResume ?? 0)
+                cancelSeekFade();observedPlayback=false;lastPlayingPosition=0;lastPlayingLength=0;resetEndDetection();player.stop()
+                frameOutput.detach(player);useFrameOutput=false;softwareDecode=false
+                player.drawable=nativeDrawable;player.media=makeMedia(item);pendingVideo=true;startVideoIfReady();return
+            }
+            if !useFrameOutput && !outputFailureReported {
+                outputFailureReported=true;videoOutputRetryPosition = elapsed
                 cancelSeekFade();observedPlayback=false;lastPlayingPosition=0;lastPlayingLength=0;resetEndDetection();player.stop()
                 player.drawable = nil
                 useFrameOutput = frameOutput.attach(player)
@@ -1860,7 +1902,14 @@ final class PlayerState: ObservableObject {
     }
     func artworkRevision(_ id:String)->Int{artRevisions[id] ?? 0}
     private func rememberArtwork(_ image:NSImage,_ item:MediaEntry){
+        guard !OMPSongArt.hasManual(item.id) else{return}
         OMPSongArt.save(image,item.id);OMPMediaThumbnail.remember(image,id:item.id)
+        artRevisions[item.id,default:0]+=1
+        if current?.id==item.id{cover=image}
+    }
+    func setManualArtwork(_ image:NSImage,_ item:MediaEntry)throws{
+        try OMPSongArt.saveManual(image,item.id)
+        OMPMediaThumbnail.remember(image,id:item.id)
         artRevisions[item.id,default:0]+=1
         if current?.id==item.id{cover=image}
     }
@@ -2055,7 +2104,7 @@ final class PlayerState: ObservableObject {
         loadingSongInfo=item.kind == .music
         cover=(item.kind == .music ? OMPSongArt.load(item.id):nil) ?? OMPMediaThumbnail.cached(item.id);lyrics=[];plainLyrics="";lyricOffset=0;subtitleChoices=[];localSubtitles=[];selectedSubtitle="";metadataStatus="";artist=savedSong(item.id).flatMap{$0.count>1 ? $0[1]:nil} ?? "";trackTitle=savedSong(item.id)?.first ?? EnrichmentTools.cleanTitle(item.url)
         seekTarget=nil;playbackGeneration = UUID(); pendingVideo = false
-        softwareDecode = ProcessInfo.processInfo.environment["MEDIA_SMOKE_REPORT"] != nil
+        softwareDecode = (item.kind == .video && item.url.isFileURL && !casting) || ProcessInfo.processInfo.environment["MEDIA_SMOKE_REPORT"] != nil
         videoOutputDeadline = nil; videoOutputRetryPosition = nil; outputFailureReported=false
         resetEndDetection();player.stop()
         frameOutput.detach(player)
@@ -2078,10 +2127,10 @@ final class PlayerState: ObservableObject {
             player.media=nil
             return
         }
-        if item.kind != .music && ProcessInfo.processInfo.environment["MEDIA_SMOKE_REPORT"] != nil {
+        if item.kind != .music && !casting && softwareDecode {
             player.drawable = nil
             useFrameOutput = frameOutput.attach(player)
-            if !useFrameOutput { player.drawable = nativeDrawable }
+            if !useFrameOutput { player.drawable = nativeDrawable;softwareDecode=false }
         }
         player.media = makeMedia(item)
         if item.kind == .music || casting {
@@ -2363,8 +2412,9 @@ final class PlayerState: ObservableObject {
         cancelTrackTransition()
         if endHandled,let current{restartFromBeginning(current);return}
         if player.isPlaying { userPausedPlayback=true;player.pause() }
-        else if pendingVideo { startVideoIfReady() }
-        else { userPausedPlayback=false;audioClockChanged=Date();player.play();player.rate = speed }
+        else if pendingVideo { userPausedPlayback=false;startVideoIfReady() }
+        else if let item=current,item.kind == .video,player.state == .error{load(item)}
+        else { userPausedPlayback=false;audioClockChanged=Date();if current?.kind == .video{videoOutputDeadline=Date().addingTimeInterval(5)};player.play();player.rate = speed }
     }
     var canSeek:Bool {duration>0 && player.isSeekable}
     func seek(_ seconds: Double) {
@@ -5497,7 +5547,8 @@ struct PlayerView: View {
     private var lyricTypography:OMPLyricTypography{
         OMPLyricTypography(size:min(36,max(12,lyricFontSize)),spacing:min(24,max(0,lyricLineSpacing)),bold:lyricBold,centered:lyricCentered,family:lyricFontFamily)
     }
-    private var lyricTypographyPanel:some View{
+    private var lyricTypographyPanel:some View{lyricTypographyControls(standalone:true)}
+    private func lyricTypographyControls(standalone:Bool)->some View{
         VStack(alignment:.leading,spacing:13){
             Text(I18n.text("Lyrics typography")).font(.headline)
             Picker(I18n.text("Font style"),selection:$lyricFontFamily){
@@ -5515,8 +5566,8 @@ struct PlayerView: View {
                 .multilineTextAlignment(lyricTypography.textAlignment)
                 .frame(maxWidth:.infinity,alignment:lyricTypography.alignment)
                 .padding(10).background(Color.secondary.opacity(0.1),in:RoundedRectangle(cornerRadius:8))
-            HStack{Button(I18n.text("Reset typography")){lyricFontSize=16;lyricLineSpacing=9;lyricBold=false;lyricCentered=false;lyricFontFamily="system"};Spacer();Button(I18n.text("Done")){showLyricTypography=false}.buttonStyle(.borderedProminent)}
-        }.padding(20).frame(width:340)
+            HStack{Button(I18n.text("Reset typography")){lyricFontSize=16;lyricLineSpacing=9;lyricBold=false;lyricCentered=false;lyricFontFamily="system"};Spacer();if standalone{Button(I18n.text("Done")){showLyricTypography=false}.buttonStyle(.borderedProminent)}}
+        }.padding(standalone ? 20:0).frame(width:standalone ? 340:nil)
     }
     @OMPState private var expandedLyrics = false
     @OMPState private var showEditMetadata = false
@@ -5533,6 +5584,13 @@ struct PlayerView: View {
     @OMPState private var lyricSelectedID:String?
     @OMPState private var lyricUseTiming=false
     @OMPState private var manualLyricTask:Task<Void,Never>?
+    @OMPState private var coverQuery=""
+    @OMPState private var coverResults:[OMPManualCover]=[]
+    @OMPState private var coverTask:Task<Void,Never>?
+    @OMPState private var coverBusy=false
+    @OMPState private var coverMessage=""
+    @OMPState private var editorTab="lyrics"
+    @OMPState private var editorCover:NSImage?
     @OMPState private var url = ""
     private var accent: Color {
         switch theme {case "Midnight Blue":return Color(red:0.42,green:0.65,blue:0.93);case "Forest Green":return Color(red:0.55,green:0.78,blue:0.67);case "Pure Black":return .white;case "Light Minimal":return Color(red:0.45,green:0.28,blue:0.75);default:return Color(red:0.63,green:0.66,blue:0.80)}
@@ -5700,7 +5758,16 @@ struct PlayerView: View {
             }
         }
         switch event.keyCode {
-        case 53: if musicFullscreen{leaveMusicFullscreen();return true};if photoFullscreen{if state.slideshowRunning{state.stopSlideshow()};leavePhotoFullscreen();return true};if state.slideshowRunning{state.stopSlideshow();return true};if videoFullscreen{leaveVideoFullscreen();return true};if nativeWindowFullscreen || playerHostWindow?.styleMask.contains(.fullScreen) == true{toggleFullscreen();return true};return false
+        case 53:
+            if musicFullscreen{leaveMusicFullscreen();return true}
+            if photoFullscreen{if state.slideshowRunning{state.stopSlideshow()};leavePhotoFullscreen();return true}
+            if state.slideshowRunning{state.stopSlideshow()}
+            if videoFullscreen{leaveVideoFullscreen();return true}
+            if !browsing,let item=state.current{
+                showingTrackList=false;changeSection(item.kind.rawValue);keyboardItemID=item.id;return true
+            }
+            if nativeWindowFullscreen || playerHostWindow?.styleMask.contains(.fullScreen) == true{toggleFullscreen();return true}
+            return false
         case 29,82: if !browsing && (isVideo || state.current?.kind == .photos){resetMediaViewport();return true};return false
         case 36,76: if !event.isARepeat{if photoFullscreen{slideshowAction()}else if videoFullscreen || musicFullscreen{state.toggle()}else{playSelected()}};return true
         case 125: if browsing{moveItem(1);return true};return false
@@ -5777,6 +5844,73 @@ struct PlayerView: View {
     }
     private var trackName:String {state.trackTitle.isEmpty ? state.current?.name ?? I18n.text("Ready to play.") : state.trackTitle}
     private func openSongEditor(){if let item=state.current{openSongEditor(item)}}
+    private func searchManualCover(){
+        let query=coverQuery.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !query.isEmpty else{return}
+        coverTask?.cancel();coverResults=[];coverMessage="";coverBusy=true
+        coverTask=Task{ @MainActor in
+            do{
+                let rows=try await OMPManualCover.search(query)
+                guard !Task.isCancelled else{return}
+                coverResults=rows;coverMessage=rows.isEmpty ? (uiLanguage=="vi" ? "Không tìm thấy ảnh":"No artwork found"):""
+            }catch{guard !Task.isCancelled else{return};coverMessage=error.localizedDescription}
+            coverBusy=false
+        }
+    }
+    private func applyManualCover(_ row:OMPManualCover){
+        guard let item=editingSong else{return}
+        coverTask?.cancel();coverBusy=true;coverMessage=""
+        coverTask=Task{ @MainActor in
+            do{
+                let data=try await EnrichmentTools.request(row.fullURL,limit:12*1024*1024)
+                guard !Task.isCancelled,editingSong?.id==item.id else{return}
+                guard let image=NSImage(data:data) else{throw CocoaError(.fileReadCorruptFile)}
+                try state.setManualArtwork(image,item);editorCover=image
+                coverMessage=uiLanguage=="vi" ? "Đã lưu ảnh bìa":"Artwork saved"
+            }catch{guard !Task.isCancelled else{return};coverMessage=error.localizedDescription}
+            coverBusy=false
+        }
+    }
+    private func chooseManualCover(){
+        guard let item=editingSong else{return}
+        let panel=NSOpenPanel()
+        panel.allowedContentTypes=[.image];panel.allowsMultipleSelection=false;panel.canChooseDirectories=false
+        guard panel.runModal()==.OK,let url=panel.url,let image=NSImage(contentsOf:url) else{return}
+        coverTask?.cancel();coverBusy=false
+        do{try state.setManualArtwork(image,item);editorCover=image;coverMessage=uiLanguage=="vi" ? "Đã lưu ảnh bìa":"Artwork saved"}
+        catch{coverMessage=error.localizedDescription}
+    }
+    private var manualCoverPanel:some View{
+        VStack(alignment:.leading,spacing:10){
+            HStack(spacing:12){
+                if let editorCover{Image(nsImage:editorCover).resizable().scaledToFill().frame(width:82,height:82).clipped().clipShape(RoundedRectangle(cornerRadius:8))}
+                else{Image(systemName:"music.note").font(.title).frame(width:82,height:82).background(Color.secondary.opacity(0.1),in:RoundedRectangle(cornerRadius:8))}
+                VStack(alignment:.leading,spacing:8){
+                    TextField(uiLanguage=="vi" ? "Từ khóa ảnh bìa":"Artwork keywords",text:$coverQuery).textFieldStyle(.roundedBorder).onSubmit{searchManualCover()}
+                    HStack{
+                        Button(uiLanguage=="vi" ? "Tìm ảnh":"Search artwork",action:searchManualCover).buttonStyle(.borderedProminent).disabled(coverBusy)
+                        Button(uiLanguage=="vi" ? "Tải ảnh từ máy":"Choose local image",action:chooseManualCover)
+                        if coverBusy{ProgressView().controlSize(.small)}
+                    }
+                }
+            }
+            if !coverMessage.isEmpty{Text(coverMessage).font(.caption).foregroundStyle(.secondary)}
+            ScrollView{
+                LazyVGrid(columns:[GridItem(.adaptive(minimum:112),spacing:9)],spacing:9){
+                    ForEach(coverResults){row in
+                        Button{applyManualCover(row)}label:{
+                            VStack(spacing:4){
+                                AsyncImage(url:row.thumbURL){image in image.resizable().scaledToFill()}placeholder:{Color.secondary.opacity(0.14)}
+                                    .frame(width:104,height:104).clipped().clipShape(RoundedRectangle(cornerRadius:7))
+                                Text(row.title).font(.caption).lineLimit(1)
+                                Text(row.artist).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                            }.frame(maxWidth:.infinity).padding(5).contentShape(Rectangle())
+                        }.buttonStyle(OMPPressFadeStyle()).disabled(coverBusy)
+                    }
+                }
+            }.frame(height:260)
+        }
+    }
     private func searchManualLyrics(){
         manualLyricTask?.cancel()
         lyricResults=[];lyricSelectedID=nil;lyricSearchMessage="";lyricSearching=true
@@ -5792,7 +5926,7 @@ struct PlayerView: View {
     }
     private func openSongEditor(_ item:MediaEntry){
         guard item.kind == .music else{return}
-        manualLyricTask?.cancel();lyricResults=[];lyricSelectedID=nil;lyricSearching=false;lyricSearchMessage="";editingSong=item;manualTitle=state.songDisplay(item);manualArtist=state.songArtist(item);showEditMetadata=true
+        manualLyricTask?.cancel();lyricResults=[];lyricSelectedID=nil;lyricSearching=false;lyricSearchMessage="";editingSong=item;manualTitle=state.songDisplay(item);manualArtist=state.songArtist(item);coverTask?.cancel();coverBusy=false;coverResults=[];coverMessage="";coverQuery=manualTitle+" "+manualArtist;editorCover=OMPSongArt.load(item.id) ?? (state.current?.id==item.id ? state.cover:nil);editorTab="lyrics";showEditMetadata=true
     }
     @ViewBuilder private func songMenu(_ item:MediaEntry,play:(()->Void)?=nil)->some View{
         Button(I18n.text("Play")){if let play{play()}else{openMediaSelection(item)}}
@@ -5831,7 +5965,7 @@ struct PlayerView: View {
                                 }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
                             }.buttonStyle(OMPPressFadeStyle())
                             icon(state.favorites.contains(item.id) ? "heart.fill":"heart","Favorites"){state.toggleFavorite(item)}.opacity(hoveredItemID==item.id || state.favorites.contains(item.id) ? 1:0)
-                        }.padding(5).background(state.current?.id==item.id ? accent.opacity(0.24):panel.opacity(0.8),in:RoundedRectangle(cornerRadius:9))
+                        }.padding(5).background(state.current?.id==item.id ? Color.white.opacity(0.14):Color.clear,in:RoundedRectangle(cornerRadius:9))
                         .onHover{inside in if inside{if !OMPScrollActivity.busy{hoveredItemID=item.id}}else if hoveredItemID==item.id{hoveredItemID=nil}}
                         .contextMenu{songMenu(item)}.id(item.id)
                     }}.ompThinScrollIndicator()
@@ -5843,7 +5977,7 @@ struct PlayerView: View {
                 }
                 .transaction{tx in tx.animation=nil;tx.disablesAnimations=true}
             }.frame(maxHeight:.infinity)
-        }.padding(12).frame(maxWidth:.infinity,maxHeight:.infinity).background(panel,in:RoundedRectangle(cornerRadius:16))
+        }.padding(12).frame(maxWidth:.infinity,maxHeight:.infinity).background(Color.black.opacity(0.12),in:RoundedRectangle(cornerRadius:16))
     }
     private func artwork(_ size:CGFloat)->some View {
         ZStack{
@@ -6536,8 +6670,6 @@ struct PlayerView: View {
                                 if state.current?.kind == .music{
                                     Toggle(I18n.text("Lyrics"),isOn:$showLyrics)
                                     Toggle(uiLanguage == "vi" ? "Mở rộng lời nhạc":"Expand lyrics",isOn:$expandedLyrics)
-                                    transportPopoverRow("Find lyrics"){showTransportOptions=false;DispatchQueue.main.async{openSongEditor()}}
-                                    transportPopoverRow("Lyrics typography"){showTransportOptions=false;DispatchQueue.main.async{showLyricTypography=true}}
                                     HStack{
                                         Text(uiLanguage == "vi" ? "Đồng bộ lời":"Lyrics timing")
                                         Spacer()
@@ -7078,6 +7210,10 @@ struct PlayerView: View {
                 Text(I18n.text("Edit song information")).font(.headline)
                 TextField(I18n.text("Song title"),text:$manualTitle).textFieldStyle(.roundedBorder)
                 TextField(I18n.text("Artist"),text:$manualArtist).textFieldStyle(.roundedBorder)
+                Picker("",selection:$editorTab){Text(I18n.text("Lyrics")).tag("lyrics");Text(uiLanguage=="vi" ? "Ảnh bìa":"Artwork").tag("cover");Text(I18n.text("Lyrics typography")).tag("type")}.pickerStyle(.segmented)
+                if editorTab=="cover"{manualCoverPanel}
+                else if editorTab=="type"{lyricTypographyControls(standalone:false)}
+                else{
                 Text(I18n.text("Search all artists and versions")).font(.caption).foregroundStyle(.secondary)
                 HStack{
                     Button(I18n.text("Save")){if let item=editingSong{state.editMetadata(item,title:manualTitle,artist:manualArtist)};showEditMetadata=false}
@@ -7113,16 +7249,18 @@ struct PlayerView: View {
                         Text(I18n.text("Other recordings may need lyric timing adjustments.")).font(.caption).foregroundStyle(.secondary)
                     }
                 }
+                }
                 HStack{
                     Button(I18n.text("Cancel")){showEditMetadata=false}
                     Spacer()
-                    Button(I18n.text("Use lyrics")){
+                    if editorTab=="lyrics"{Button(I18n.text("Use lyrics")){
                         if let item=editingSong,let row=lyricResults.first(where:{$0.id==lyricSelectedID}){state.selectManualLyrics(item,result:row,timed:lyricUseTiming)}
                         showEditMetadata=false
-                    }.buttonStyle(.borderedProminent).disabled(lyricSelectedID==nil)
+                    }.buttonStyle(.borderedProminent).disabled(lyricSelectedID==nil)}
+                    else{Button(I18n.text("Done")){showEditMetadata=false}.buttonStyle(.borderedProminent)}
                 }
-            }.padding(22).frame(width:540)
-                .onDisappear{manualLyricTask?.cancel();lyricSearching=false}
+            }.padding(22).frame(width:560)
+                .onDisappear{manualLyricTask?.cancel();lyricSearching=false;coverTask?.cancel();coverBusy=false}
         }
         .sheet(isPresented:$showFolders){sourceManagerSheet(close:{showFolders=false})}
         .sheet(isPresented:$showMetadata) {
