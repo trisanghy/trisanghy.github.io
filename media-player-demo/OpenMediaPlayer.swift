@@ -1931,19 +1931,19 @@ final class PlayerState: ObservableObject {
         }catch{status=error.localizedDescription}
     }
     func artworkRevision(_ id:String)->Int{artRevisions[id] ?? 0}
-    private func rememberArtwork(_ image:NSImage,_ item:MediaEntry){
+    @MainActor private func rememberArtwork(_ image:NSImage,_ item:MediaEntry){
         guard !OMPSongArt.hasManual(item.id) else{return}
         OMPSongArt.save(image,item.id);OMPMediaThumbnail.rememberSongArtwork(image,id:item.id)
         artRevisions[item.id,default:0]+=1
         if current?.id==item.id{cover=image}
     }
-    func setManualArtwork(_ image:NSImage,_ item:MediaEntry)throws{
+    @MainActor func setManualArtwork(_ image:NSImage,_ item:MediaEntry)throws{
         try OMPSongArt.saveManual(image,item.id)
         OMPMediaThumbnail.rememberSongArtwork(image,id:item.id)
         artRevisions[item.id,default:0]+=1
         if current?.id==item.id{cover=image}
     }
-    private func rememberArtistArtwork(_ image:NSImage,_ item:MediaEntry){
+    @MainActor private func rememberArtistArtwork(_ image:NSImage,_ item:MediaEntry){
         // Do not persist a portrait as an exact song cover; retry exact art later.
         guard OMPSongArt.load(item.id)==nil else{return}
         OMPSongArt.saveFallback(image,item.id)
@@ -2199,12 +2199,12 @@ final class PlayerState: ObservableObject {
               view.bounds.width > 1, view.bounds.height > 1 else {return}
         beginPlayback()
     }
-    private func refreshPlayingArtwork(_ item:MediaEntry,title:String,artist:String,duration:Double) async {
+    @MainActor private func refreshPlayingArtwork(_ item:MediaEntry,title:String,artist:String,duration:Double) async {
         guard OMPSongArt.load(item.id)==nil,current?.id==item.id,onlineMetadata,!Task.isCancelled else{return}
         if let image=await OMPCoverLookup.find(title:title,artist:artist,filename:item.name,duration:duration),
            current?.id==item.id,onlineMetadata,!Task.isCancelled{rememberArtwork(image,item)}
     }
-    private func refreshPlayingPortrait(_ item:MediaEntry,artist:String) async {
+    @MainActor private func refreshPlayingPortrait(_ item:MediaEntry,artist:String) async {
         guard cover==nil,current?.id==item.id,onlineMetadata,!Task.isCancelled else{return}
         if let image=await OMPCoverLookup.artistFallback(artist),current?.id==item.id,onlineMetadata,!Task.isCancelled{
             rememberArtistArtwork(image,item)
@@ -6056,7 +6056,7 @@ struct PlayerView: View {
             coverBusy=false
         }
     }
-    private func chooseManualCover(){
+    @MainActor private func chooseManualCover(){
         guard let item=editingSong else{return}
         let panel=NSOpenPanel()
         panel.allowedContentTypes=[.image];panel.allowsMultipleSelection=false;panel.canChooseDirectories=false
