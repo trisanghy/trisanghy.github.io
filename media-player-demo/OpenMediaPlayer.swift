@@ -650,6 +650,30 @@ private final class OMPPhotoWindowAnchor:NSView{
         if let window{DispatchQueue.main.async{[weak self,weak window] in if let window{self?.report?(window)}}}
     }
 }
+// Measure the actual SwiftUI viewport before custom padding.
+private final class OMPNotchViewportAnchor:NSView{
+    var report:((OMPNotchViewportAnchor)->Void)?
+    func publish(){DispatchQueue.main.async{[weak self] in guard let self,self.window != nil else{return};self.report?(self)}}
+    override func viewDidMoveToWindow(){super.viewDidMoveToWindow();publish()}
+    override func setFrameSize(_ size:NSSize){super.setFrameSize(size);publish()}
+    override func setFrameOrigin(_ point:NSPoint){super.setFrameOrigin(point);publish()}
+    override func hitTest(_ point:NSPoint)->NSView?{nil}
+    func overlap()->CGFloat{
+        guard let window,let screen=window.screen,bounds.height>0 else{return 0}
+        let viewport=window.convertToScreen(convert(bounds,to:nil))
+        return CGFloat(LibraryTools.notchInset(contentTop:Double(viewport.maxY),screenTop:Double(screen.frame.maxY),safeTop:Double(screen.safeAreaInsets.top)))
+    }
+}
+private final class OMPNotchViewportReference{
+    weak var anchor:OMPNotchViewportAnchor?
+}
+private struct OMPNotchViewportProbe:NSViewRepresentable{
+    var report:(OMPNotchViewportAnchor)->Void
+    func makeNSView(context:Context)->OMPNotchViewportAnchor{
+        let view=OMPNotchViewportAnchor(frame:.zero);view.report=report;return view
+    }
+    func updateNSView(_ view:OMPNotchViewportAnchor,context:Context){view.report=report;view.publish()}
+}
 private struct OMPPhotoWindowReader:NSViewRepresentable{
     var report:(NSWindow)->Void
     func makeNSView(context:Context)->OMPPhotoWindowAnchor{
@@ -4426,6 +4450,7 @@ struct PlayerView: View {
     @AppStorage("media.videoSizing") private var videoSizing="fit"
     @AppStorage("media.avoidNotch") private var avoidNotch=true
     @OMPState private var notchTop:CGFloat=0
+    @OMPState private var notchViewport=OMPNotchViewportReference()
     @AppStorage("media.cc.font") private var ccFont="Helvetica Neue"
     @AppStorage("media.cc.size") private var ccSize=48
     @AppStorage("media.cc.foreground") private var ccForeground="FFFFFF"
@@ -4434,12 +4459,12 @@ struct PlayerView: View {
     @AppStorage("media.cc.bold") private var ccBold=false
     private func refreshNotchInset(){
         updateSpectrumRefreshRate()
-        guard let window=videoFullscreenWindow ?? musicFullscreenWindow ?? playerHostWindow,let screen=window.screen,let content=window.contentView else{notchTop=0;return}
-        if videoFullscreenFallback || musicFullscreenFallback{
-            notchTop=max(0,screen.safeAreaInsets.top);return
-        }
-        let rect=window.convertToScreen(content.convert(content.bounds,to:nil))
-        notchTop=CGFloat(LibraryTools.notchInset(contentTop:Double(rect.maxY),screenTop:Double(screen.frame.maxY),safeTop:Double(screen.safeAreaInsets.top)))
+        notchViewport.anchor?.publish()
+    }
+    private func readNotchViewport(_ anchor:OMPNotchViewportAnchor){
+        notchViewport.anchor=anchor
+        let value=anchor.overlap()
+        if abs(notchTop-value)>0.25{notchTop=value}
     }
     private func updateSpectrumRefreshRate(){
         let screen=musicFullscreenWindow?.screen ?? playerHostWindow?.screen ?? NSScreen.main
@@ -5173,7 +5198,7 @@ struct PlayerView: View {
                     }
             }
             if videoFullscreen{fullscreenToolbar}
-        }.padding(.top,videoFullscreen && avoidNotch ? notchTop:0).background(.black).padding(videoFullscreen ? 0:6)
+        }.background(.black).padding(videoFullscreen ? 0:6)
         .task(id:videoFullscreen){
             guard videoFullscreen else{return}
             refreshNotchInset()
@@ -7400,7 +7425,6 @@ struct PlayerView: View {
                         }
                         else if state.current?.kind == .music {
                             playingPanel(video:false)
-                                .padding(.top,musicFullscreen && avoidNotch ? notchTop:0)
                                 .overlay(alignment:.bottom){if musicFullscreen{musicControlOverlay}}
                         }
                         else if state.current?.kind == .photos { Text(I18n.text("Unable to open this photo")).foregroundStyle(.secondary) }
@@ -7704,6 +7728,7 @@ struct PlayerView: View {
                 loginAndWindowOptions
                 Divider()
                 settingsToggle("Auto-refresh library every minute",value:$state.autoRefresh)
+                settingsToggle("Avoid display notch",value:$avoidNotch)
                 settingsToggle("Show recommendations button","Local Bayesian model. History and preferences stay on this device; no data is shared.",value:$state.showRecommendations)
                 Divider()
                 settingsAction{Button(I18n.text("Make default media player…")){showMetadata=false;DispatchQueue.main.asyncAfter(deadline:.now()+0.4){defaultPrompt=true}}}
@@ -7972,7 +7997,8 @@ struct PlayerView: View {
     private var playerLayout: some View {
         GeometryReader { viewport in
             let width=viewport.size.width
-            let height=viewport.size.height
+            let safeTop=avoidNotch ? min(notchTop,viewport.size.height):0
+            let height=max(0,viewport.size.height-safeTop)
             let headerHeight:CGFloat=contentFullscreen ? 0:56
             let transportHeight:CGFloat=contentFullscreen ? 0:106
             let contentHeight=max(0,height-headerHeight-transportHeight)
@@ -7991,8 +8017,9 @@ struct PlayerView: View {
                 }.frame(width:width,height:contentHeight).clipped()
                 if !musicFullscreen{playbackControls.opacity(contentFullscreen ? 0:1).allowsHitTesting(!contentFullscreen).frame(width:width,height:transportHeight).ompLayoutProbe("transport").clipped()}
                 
-            }.frame(width:width,height:height,alignment:.top).ompLayoutProbe("viewport").coordinateSpace(name:"ompViewport").clipped()
+            }.frame(width:width,height:height,alignment:.top).padding(.top,safeTop).ompLayoutProbe("viewport").coordinateSpace(name:"ompViewport").clipped()
         }
+        .background(OMPNotchViewportProbe(report:readNotchViewport).allowsHitTesting(false))
         .ignoresSafeArea(.container,edges:(videoFullscreenFallback || musicFullscreenFallback) ? .all:[])
         // The content respects the native title-bar safe area; only its backdrop
         // extends underneath the title and traffic-light buttons.
@@ -8053,8 +8080,12 @@ struct PlayerView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for:NSWindow.didChangeScreenNotification)){_ in refreshNotchInset()}
         .onReceive(NotificationCenter.default.publisher(for:NSWindow.didResizeNotification)){note in
-            if let window=note.object as? NSWindow,window === playerHostWindow,(videoFullscreen || musicFullscreen){refreshNotchInset()}
+            if let window=note.object as? NSWindow,window === playerHostWindow{refreshNotchInset()}
         }
+        .onReceive(NotificationCenter.default.publisher(for:NSWindow.didMoveNotification)){note in
+            if let window=note.object as? NSWindow,window === playerHostWindow{refreshNotchInset()}
+        }
+        .onReceive(NotificationCenter.default.publisher(for:NSApplication.didChangeScreenParametersNotification)){_ in refreshNotchInset()}
         .onChange(of:showMetadata){shown in if shown{refreshLoginItem()}}
         .onReceive(NotificationCenter.default.publisher(for:NSApplication.didBecomeActiveNotification)){_ in refreshLoginItem()}
         .onReceive(NotificationCenter.default.publisher(for:NSApplication.didResignActiveNotification)){_ in
@@ -8106,7 +8137,7 @@ struct PlayerView: View {
             }
             if photoFullscreen,let window=notification.object as? NSWindow,window === photoFullscreenWindow{photoFullscreen=false;photoControlsVisible=false;photoControlsHover=false;NSCursor.setHiddenUntilMouseMoves(false);ownsPhotoWindowFullscreen=false;ownsSlideshowFullscreen=false;photoFullscreenWindow=nil;photoWindowSnapshot=nil;photoFullscreenRequest=UUID()}
             if musicFullscreen,let window=notification.object as? NSWindow,window === musicFullscreenWindow{resetMusicFullscreenState()}
-            if let window=notification.object as? NSWindow,window === playerHostWindow{nativeWindowFullscreen=false;configureBlendedTitleBar(window);applyAlwaysOnTop(window)}
+            if let window=notification.object as? NSWindow,window === playerHostWindow{nativeWindowFullscreen=false;configureBlendedTitleBar(window);applyAlwaysOnTop(window);refreshNotchInset()}
         }
         .onChange(of:state.current == nil){empty in if !empty{expandedPlayer=true;section="queue";mediaFilter="all";folderFilter=""}}
         .onChange(of:state.externalOpenRevision){_ in revealExternalMedia()}
