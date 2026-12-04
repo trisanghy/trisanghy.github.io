@@ -7356,6 +7356,9 @@ struct PlayerView: View {
             let visualHeight:CGFloat=geo.size.height*heightRatio
             let reserve:CGFloat=wide ? min(122,geo.size.height*0.20):0
             let spectrumBottom:CGFloat=musicControlsVisible ? reserve:0
+            // Reserve the transport's 106pt height, 16pt bottom inset and a safety gap.
+            // Keep the lyric viewport identical while the controls fade in/out.
+            let lyricBottomClearance:CGFloat=musicFullscreen && !video ? 134:0
             let usableHeight=max(100,geo.size.height-(musicFullscreen ? 95:0))
             let artSize=max(70,min(musicFullscreen ? 620:320,min(usableHeight*(compact ? 0.37:0.56),geo.size.width*(showCard ? 0.34:0.52))))
             ZStack(alignment:.bottom){
@@ -7403,8 +7406,26 @@ struct PlayerView: View {
                 if showCard {
                     VStack(spacing:8){
                         lyricsCard
+                            .frame(maxWidth:.infinity,maxHeight:.infinity)
+                            .clipped()
+                            .mask{
+                                if musicFullscreen{
+                                    GeometryReader{maskGeo in
+                                        let fade=min(1,CGFloat(28)/max(1,maskGeo.size.height))
+                                        LinearGradient(stops:[
+                                            .init(color:.white,location:0),
+                                            .init(color:.white,location:max(0,1-fade)),
+                                            .init(color:.clear,location:1)
+                                        ],startPoint:.top,endPoint:.bottom)
+                                    }
+                                }else{Color.white}
+                            }
                         if smallSpectrum{OMPSpectrumView(state:state,style:spectrumStyle,reduceMotion:reduceMotion,refreshRate:spectrumRefreshRate).frame(height:compact ? 34:64).padding(.horizontal,12).padding(.bottom,4)}
-                    }.frame(width:max(220,geo.size.width*(expandedLyrics ? 0.60:0.46)))
+                    }
+                    .frame(width:max(220,geo.size.width*(expandedLyrics ? 0.60:0.46)))
+                    .frame(maxHeight:.infinity)
+                    .clipped()
+                    .padding(.bottom,lyricBottomClearance)
                 }
             }.padding(compact ? 8:18).frame(maxWidth:.infinity,maxHeight:.infinity).zIndex(1)
             }.frame(width:geo.size.width,height:geo.size.height)
