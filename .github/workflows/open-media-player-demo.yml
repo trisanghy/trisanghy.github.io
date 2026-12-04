@@ -219,6 +219,7 @@ jobs:
             ${{ runner.temp }}/layout-win.png
             ${{ runner.temp }}/home-win.png
             ${{ runner.temp }}/home-win-midnight.png
+            ${{ runner.temp }}/lyrics-editor-win.png
             ${{ runner.temp }}/windows-crash.log
             ${{ runner.temp }}/windows-stderr.log
             ${{ runner.temp }}/windows-stdout.log
