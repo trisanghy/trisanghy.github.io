@@ -6872,7 +6872,7 @@ struct PlayerView: View {
             try fm.createDirectory(at:folder,withIntermediateDirectories:true)
             let promptFile=folder.appendingPathComponent("AI-prompt.txt")
             try prompt.write(to:promptFile,atomically:true,encoding:.utf8)
-            var files=[item.url]
+            var files=[promptFile,item.url]
             let sidecars=EnrichmentTools.sidecars(item.url,extensions:["txt","srt","lrc"]).filter{
                 fm.isReadableFile(atPath:$0.path) && (try? $0.resourceValues(forKeys:[.isRegularFileKey]).isRegularFile)==true
             }
@@ -6895,8 +6895,7 @@ struct PlayerView: View {
                 let url=folder.appendingPathComponent(stem+".current-lyrics.lrc")
                 try synced.write(to:url,atomically:true,encoding:.utf8);files.append(url)
             }
-            let lyricCount=files.count-1
-            files.append(promptFile)
+            let lyricCount=files.count-2
             // Publish both text and file representations in one pasteboard transaction.
             let items:[NSPasteboardItem]=files.enumerated().map{index,url in
                 let row=NSPasteboardItem()
@@ -7006,14 +7005,12 @@ struct PlayerView: View {
             Text(I18n.text("Import an LRC, SRT or TXT file, or paste lyrics below.")).font(.caption).foregroundStyle(.secondary)
             HStack{
                 Button(action:pickManualLyricFile){Label(I18n.text("Choose lyrics file"),systemImage:"folder")}
-                Button{if let item=editingSong{copyLyricAIPrompt(item);importedLyricMessage=""}}label:{Label(I18n.text(copiedLyricPrompt ? "Prompt copied":"Copy AI lyrics prompt"),systemImage:copiedLyricPrompt ? "checkmark":"sparkles")}
-                Button{if let item=editingSong{copyMusicFile(item)}}label:{Label(I18n.text("Copy music file"),systemImage:"doc.on.doc")}.disabled(editingSong?.url.isFileURL != true)
+                Button{
+                    if let item=editingSong{copyLyricsPackage(item)}
+                }label:{Label(I18n.text("Copy prompt + music + lyrics"),systemImage:"doc.on.doc.fill")}
+                    .buttonStyle(.borderedProminent).disabled(editingSong?.url.isFileURL != true)
                 Spacer()
             }
-            Button{
-                if let item=editingSong{copyLyricsPackage(item)}
-            }label:{Label(I18n.text("Copy prompt + music + lyrics"),systemImage:"doc.on.doc.fill")}
-                .buttonStyle(.borderedProminent).disabled(editingSong?.url.isFileURL != true)
             TextEditor(text:$importedLyricText).font(.system(.body,design:.monospaced)).frame(minHeight:60,maxHeight:.infinity)
                 .overlay(RoundedRectangle(cornerRadius:6).strokeBorder(Color.secondary.opacity(0.25)))
             if !importedLyricMessage.isEmpty{Text(importedLyricMessage).font(.caption).foregroundStyle(.secondary)}
