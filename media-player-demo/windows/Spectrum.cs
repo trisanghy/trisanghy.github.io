@@ -15,7 +15,7 @@ sealed class SpectrumReader : IDisposable {
  public float[] Bands=>Volatile.Read(ref bands);
  public void Update(double seconds,bool playing){Volatile.Write(ref position,Math.Max(0,seconds));Volatile.Write(ref active,playing?1:0);}
  public void Open(string? path){
-  job?.Cancel();job=null;Volatile.Write(ref bands,new float[64]);Update(0,false);
+  try{job?.Cancel();}catch(ObjectDisposedException){}job=null;Volatile.Write(ref bands,new float[64]);Update(0,false);
   if(string.IsNullOrEmpty(path)||!File.Exists(path))return;
   var source=new CancellationTokenSource();job=source;
   _=Task.Run(async()=>{
@@ -24,7 +24,7 @@ sealed class SpectrumReader : IDisposable {
     int channels=reader.WaveFormat.Channels,rate=reader.WaveFormat.SampleRate,n=2048;
     var samples=new float[n*channels];var fft=new Complex[n];var win=Enumerable.Range(0,n).Select(i=>.5-.5*Math.Cos(2*Math.PI*i/(n-1))).ToArray();
     while(!source.IsCancellationRequested){
-     if(Volatile.Read(ref active)==0){Volatile.Write(ref bands,new float[64]);await Task.Delay(80,source.Token);continue;}
+     if(Volatile.Read(ref active)==0){if(!source.IsCancellationRequested)Volatile.Write(ref bands,new float[64]);await Task.Delay(80,source.Token);continue;}
      var t=Math.Min(reader.TotalTime.TotalSeconds,Volatile.Read(ref position));reader.CurrentTime=TimeSpan.FromSeconds(t);
      int read=reader.Read(samples,0,samples.Length);
      for(int i=0;i<n;i++){double value=0;for(int c=0;c<channels;c++){int j=i*channels+c;if(j<read)value+=samples[j];}fft[i]=new Complex(value/channels*win[i],0);}
