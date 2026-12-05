@@ -72,19 +72,19 @@
       },
       "commits": [
         {
-          "sha": "4b6a96bc4d397c786cce7cf9b8a2212fee31bac5",
-          "subject": "Remove video viewport padding and distribute transport rows across adjustable height",
-          "date": "2026-12-04"
+          "sha": "1298e6046b4e96e693d887b79c5578817f9bd331",
+          "subject": "Use explicit Core Foundation mutable data bridge for JPEG artwork",
+          "date": "2026-12-05"
         },
         {
-          "sha": "ca55234120d9b770b7d57ce9e7fdd0ac729b92e2",
-          "subject": "Fix paused music seek; copy local media files; add independent transport bar height controls",
-          "date": "2026-12-04"
+          "sha": "7b3d6004903c64792065b07d671c2a1fb9b16c1a",
+          "subject": "Detect AirPlay output changes, refresh stable JPEG artwork and expose metadata diagnostics",
+          "date": "2026-12-05"
         },
         {
-          "sha": "c9db56fafea853950c096026fa74549e726b32ee",
-          "subject": "Read portable embedded lyrics from music files on Windows",
-          "date": "2026-12-04"
+          "sha": "4ec6ec353625ddeee9bd4d1e6957bfdd2a604d58",
+          "subject": "Remove duplicate AirPlay display settings row from TV lyrics menu",
+          "date": "2026-12-05"
         }
       ]
     },
