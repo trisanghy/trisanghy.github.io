@@ -72,18 +72,18 @@
       },
       "commits": [
         {
-          "sha": "1298e6046b4e96e693d887b79c5578817f9bd331",
-          "subject": "Use explicit Core Foundation mutable data bridge for JPEG artwork",
+          "sha": "682d12a61e676cbe63205323042c2b190a27b4fd",
+          "subject": "archive: Open Media Player test evidence [skip ci]",
           "date": "2026-12-05"
         },
         {
-          "sha": "7b3d6004903c64792065b07d671c2a1fb9b16c1a",
-          "subject": "Detect AirPlay output changes, refresh stable JPEG artwork and expose metadata diagnostics",
+          "sha": "cb6a98b37ddc7b887a142a5564e79f8ea7885066",
+          "subject": "Validate 0.10.0 with eight-language documentation and exact-build Mac/Windows screenshot galleries [verify release]",
           "date": "2026-12-05"
         },
         {
-          "sha": "4ec6ec353625ddeee9bd4d1e6957bfdd2a604d58",
-          "subject": "Remove duplicate AirPlay display settings row from TV lyrics menu",
+          "sha": "66e2717f24996fbf6e44c48f6f1f881868ab95ab",
+          "subject": "Capture a real macOS music player window with synthetic local audio and timed lyrics",
           "date": "2026-12-05"
         }
       ]
