@@ -14,6 +14,10 @@
 
 Các link sẽ hoạt động sau khi CI thành công. Không tạo GitHub Release chung của repo.
 
+## 0.4.35 — Lịch phát và tạm dừng riêng
+
+Thêm hành động Phát và Tạm dừng riêng vào Lịch tự động, giữ nguyên hành động Phát / tạm dừng và các lịch cũ. Lệnh chỉ thực hiện khi loa đã chọn là đầu ra mặc định và bộ điều khiển media tương thích.
+
 ## 0.4.34 — Sửa âm lượng khi loa đã kết nối trước khi mở app
 
 Thanh âm lượng Mac ưu tiên CoreAudio HAL với đầu ra Bluetooth, dùng Standard Additions dự phòng. Khi loa UE đã chọn trùng đầu ra mặc định, thao tác chỉnh mức âm lượng Mac đồng thời gửi mức tương ứng qua RFCOMM trực tiếp, đọc lại âm lượng firmware. Hủy lệnh chờ nếu đổi đầu ra hoặc loa. Hai mức âm lượng được đồng bộ khi chỉnh Mac trên đúng loa này; đầu ra khác vẫn điều khiển riêng. Không tự ngắt kết nối hay khởi động lại loa. Cần kiểm chứng trên loa thật.
