@@ -36,6 +36,13 @@ assert 'value == requested' in src
 # Physical volume never substitutes HAL readback for actual firmware volume.
 assert 'Physical speaker volume is always read and verified through LWACP.' in src
 assert 'audioVolumePreferredTarget' not in src
+# Off or disconnected uses neutral chrome, artwork and accent without changing saved finish.
+assert 'grayscaleAppearance ? 0x505050 : selectedFinish.fabric' in src
+assert 'grayscaleAppearance ? 0x303030 : selectedFinish.cap' in src
+assert 'grayscaleAppearance ? 0 : 1' in src
+assert '.onChange(of: grayscaleAppearance) { _ in refreshDockIcon() }' in src
+assert 'queuedPower == false || classicPowerOff' in src
+
 assert 'self.volumeNeedsHandshake.insert(target)' in src
 assert 'volumeNeedsHandshake.remove(classicSelected)' in src
 assert '"· " + controller.endpointName' in src
@@ -111,6 +118,12 @@ for i in UInt8(0)...UInt8(31) {
 }
 assert(DirectVolumeRequest.unmute(17).desired(from: 0) == 17)
 assert(DirectVolumeRequest.unmute(nil).desired(from: 0) == nil)
+assert(PowerPolicy.grayscaleAppearance(connected: false, evidence: .unknown, turningOff: false))
+assert(PowerPolicy.grayscaleAppearance(connected: false, evidence: .onRequested, turningOff: false))
+assert(PowerPolicy.grayscaleAppearance(connected: true, evidence: .offRequested, turningOff: false))
+assert(PowerPolicy.grayscaleAppearance(connected: true, evidence: .unknown, turningOff: true))
+assert(!PowerPolicy.grayscaleAppearance(connected: true, evidence: .unknown, turningOff: false))
+
 assert(SoundCommandPlan.setting(true) == [3,1,0x65,1])
 assert(SoundCommandPlan.followUp(false) == nil)
 assert(SoundCommandPlan.followUp(true) == [4,1,0x6c,0x60,0xc0])
