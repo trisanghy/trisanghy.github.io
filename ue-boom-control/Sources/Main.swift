@@ -14,6 +14,7 @@ import ServiceManagement
 private let languageKey = "uiLanguage.v1"
 private let startHiddenKey = "startHidden.v1"
 private let menuBarIconKey = "showMenuBarIcon.v1"
+private let hideDockIconKey = "hideDockIcon.v1"
 private let defaultSpeakerFinish = "tropical"
 private var vietnamese: Bool { (captureMode ? captureArg("--language") : UserDefaults.standard.string(forKey: languageKey)) == "vi" }
 private func L(_ vi: String, _ en: String) -> String { vietnamese ? vi : en }
@@ -3181,6 +3182,32 @@ private final class StartupPreferences: ObservableObject {
     }
 }
 
+// Accessory activation policy hides only the running Dock icon; the app
+// bundle stays a regular installed application discoverable by Finder/Spotlight.
+private enum DockVisibilityPolicy {
+    static func apply(hidden: Bool) {
+        guard !captureMode else { return }
+        let policy: NSApplication.ActivationPolicy = hidden ? .accessory : .regular
+        if NSApp.activationPolicy() != policy {
+            _ = NSApp.setActivationPolicy(policy)
+        }
+    }
+}
+private final class UEBoomApplicationDelegate: NSObject, NSApplicationDelegate {
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        // Finder, Spotlight, Launchpad and open send a reopen event to a running app.
+        // Bring the existing main window back even without Dock or menu bar icons.
+        if let window = sender.windows.first(where: { $0.title == "UE Boom Control" && $0.canBecomeKey }) {
+            sender.unhide(nil)
+            if window.isMiniaturized { window.deminiaturize(nil) }
+            window.makeKeyAndOrderFront(nil)
+            sender.activate(ignoringOtherApps: true)
+            return false
+        }
+        return true
+    }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+}
 // Hide once per process launch, not whenever a window reappears.
 private final class StartupWindowPolicy {
     static let shared = StartupWindowPolicy()
@@ -3189,7 +3216,14 @@ private final class StartupWindowPolicy {
         guard !captureMode, !applied else { return }
         applied = true
         if UserDefaults.standard.bool(forKey: startHiddenKey) {
-            NSApp.hide(nil)
+            if UserDefaults.standard.bool(forKey: hideDockIconKey) {
+                // Keep the main scene and its schedule polling alive.
+                for window in NSApp.windows where window.title == "UE Boom Control" {
+                    window.orderOut(nil)
+                }
+            } else {
+                NSApp.hide(nil)
+            }
         }
     }
 }
@@ -3212,6 +3246,7 @@ struct ContentView: View {
     @AppStorage(languageKey) private var language = "en"
     @AppStorage(startHiddenKey) private var startHidden = false
     @AppStorage(menuBarIconKey) private var showMenuBarIcon = true
+    @AppStorage(hideDockIconKey) private var hideDockIcon = false
     @AppStorage("speakerImageSize.v1") private var speakerImageSize = 100
     private var speakerImagePercent: Int {
         SpeakerImageSizing.normalized((captureMode ? captureArg("--speaker-size").flatMap { Int($0) } : nil) ?? speakerImageSize)
@@ -3569,7 +3604,7 @@ struct ContentView: View {
                 Toggle(L("Ẩn khi khởi động", "Start hidden"), isOn: $startHidden)
                     .labelsHidden().toggleStyle(.switch).controlSize(.small)
             }.font(.system(size: 11))
-                .help(L("Ẩn cửa sổ khi mở app; mở lại từ Dock hoặc biểu tượng thanh menu nếu đang bật.", "Hide the window on launch; reopen from the Dock or menu bar icon if enabled."))
+                .help(L("Ẩn cửa sổ khi mở app; mở lại từ Spotlight, Finder, Dock hoặc thanh menu nếu đang bật.", "Hide the window on launch; reopen via Spotlight, Finder, Dock or the menu bar if enabled."))
             Divider()
             soundRow
             Divider()
@@ -3637,6 +3672,7 @@ struct ContentView: View {
                     if appearanceState.expanded { appearanceSettings }
                     speakerSizeSettings
                     menuBarIconSettings
+                    dockIconSettings
                     advancedSettings
                     aboutSettings
                 }.padding(2)
@@ -3660,6 +3696,18 @@ struct ContentView: View {
                 .labelsHidden().toggleStyle(.switch).controlSize(.small)
         }.padding(9).background(RoundedRectangle(cornerRadius: 8).fill(panel))
             .help(L("Ẩn hoặc hiện biểu tượng UE Boom Control trên thanh menu macOS. Không ảnh hưởng Dock hay kết nối loa.", "Show or hide UE Boom Control in the macOS menu bar. Does not affect the Dock or speaker connection."))
+    }
+    private var dockIconSettings: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 8) {
+                Label(L("Ẩn biểu tượng Dock", "Hide Dock icon"), systemImage: "dock.rectangle")
+                Spacer(minLength: 4)
+                Toggle(L("Ẩn biểu tượng Dock", "Hide Dock icon"), isOn: $hideDockIcon)
+                    .labelsHidden().toggleStyle(.switch).controlSize(.small)
+            }
+            Text(L("App vẫn chạy nền; mở lại bằng Spotlight hoặc Finder. Có thể ẩn cả biểu tượng thanh menu.", "The app keeps running; reopen via Spotlight or Finder. The menu bar icon may also be hidden."))
+                .font(.caption2).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true)
+        }.padding(9).background(RoundedRectangle(cornerRadius: 8).fill(panel))
     }
     private var advancedSettings: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -4052,7 +4100,10 @@ struct ContentView: View {
         .onChange(of: grayscaleAppearance) { _ in refreshDockIcon() }
         .onAppear {
             guard !captureMode else { return }
-            DispatchQueue.main.async { StartupWindowPolicy.shared.apply() }
+            DispatchQueue.main.async {
+                DockVisibilityPolicy.apply(hidden: hideDockIcon)
+                StartupWindowPolicy.shared.apply()
+            }
             startupPreferences.refresh()
             model.pauseMediaBeforePowerOff = { [weak media = media] completion in
                 media?.pauseForSpeakerPowerOff(completion: completion) ?? false
@@ -4072,6 +4123,7 @@ struct ContentView: View {
             localMediaKeys.start(media: media, volume: speakerVolume, model: model)
             media.refresh(); media.checkHelper(); media.refreshNowPlaying(); refreshVolumeEndpoints(); refreshSpeakerPhoto()
         }
+        .onChange(of: hideDockIcon) { hidden in DockVisibilityPolicy.apply(hidden: hidden) }
         .onDisappear { localMediaKeys.stop() }
         .onChange(of: appearanceState.productPhotos.keys.sorted()) { _ in refreshDockIcon() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in if !captureMode { startupPreferences.refresh(); media.checkHelper(); media.refreshNowPlaying(); macVolume.refresh() } }
@@ -4108,6 +4160,7 @@ struct ContentView: View {
     }
 }
 struct UEBoomControlApp: App {
+    @NSApplicationDelegateAdaptor(UEBoomApplicationDelegate.self) private var appDelegate
     @AppStorage(menuBarIconKey) private var showMenuBarIcon = true
     var body: some Scene {
         Window("UE Boom Control", id: "main") { ContentView() }.windowResizability(.contentSize)
