@@ -331,7 +331,6 @@ final class DirectVolumeSession: NSObject {
     private var relativeFrom: UInt8?
     private var relativeExpected: UInt8?
     private var relativeStalls = 0
-    private var overrideTarget: UInt8?
     private var relativeUnavailable = false
     private var writeOpcode: UInt8 = 0x8D
     private var buffer = [UInt8]()
@@ -464,10 +463,8 @@ final class DirectVolumeSession: NSObject {
     // New user targets replace old ones on the same channel. Never interrupt
     // a transmitted step; the next confirmed read determines its direction.
     func retarget(_ target: UInt8) -> Bool {
-        guard case .set = action, state.phase != .finished,
-              stage == 0 || relativeMode else { return false }
-        overrideTarget = target
-        if requested != nil { requested = target }
+        guard case .set = action, state.phase == .waiting, relativeMode else { return false }
+        requested = target
         report("RFCOMM updated latest target: \(target)/31")
         return true
     }
@@ -556,7 +553,7 @@ final class DirectVolumeSession: NSObject {
             report(L("Mức hiện tại của loa: \(describe(value))", "Current speaker level: \(describe(value))"))
             initial = value
             if case .read = action { finish(true, L("Đọc âm lượng loa thành công.", "Speaker volume read successfully.")); return }
-            guard let next = overrideTarget ?? action.desired(from: value) else { finish(false, L("Chưa có mức trước khi tắt tiếng; chỉnh thanh âm lượng để bật lại.", "No saved level; move the slider to unmute.")); return }
+            guard let next = action.desired(from: value) else { finish(false, L("Chưa có mức trước khi tắt tiếng; chỉnh thanh âm lượng để bật lại.", "No saved level; move the slider to unmute.")); return }
             if next == value { finish(true, L("Đã ở mức yêu cầu hoặc chạm giới hạn.", "Already at requested level or limit.")); return }
             confirmed = nil // do not present the old read as verified after a write
             requested = next
@@ -663,7 +660,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     private var audioVolumeInFlight = false
     private var audioVolumeCancelled = false
     private var audioVolumePreferredTarget: String?
-    private var refreshedVolumeServiceTarget: String?
+    private var retargetedVolume = false
     private var passiveVolumeRead = false
     @Published private var queuedPower: Bool?
     @Published private var classicPowerOff = false
@@ -806,7 +803,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
             wakeSent = false
             if powerEvidence == .onRequested { powerEvidence = .unknown }
         } else if lastClassicConnected {
-            audioVolumePreferredTarget = nil; refreshedVolumeServiceTarget = nil
+            audioVolumePreferredTarget = nil
             // Losing the Mac connection does not mean that the speaker is off.
             if powerEvidence != .offRequested { powerEvidence = .unknown }
             // Keep the last sent request; disconnect is not evidence of a sound-setting change.
@@ -866,8 +863,9 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         classicSession = session; session.start()
     }
     func retargetDirectVolume(_ level: UInt8) -> Bool {
-        guard queuedPower == nil, queuedSound == nil else { return false }
-        return volumeSession?.retarget(level) == true
+        guard queuedPower == nil, queuedSound == nil, volumeSession?.retarget(level) == true else { return false }
+        retargetedVolume = true
+        return true
     }
     var directVolumeReady: Bool { queuedPower == nil && queuedSound == nil && ready && !working && !scanning && !wakeSent && !actionCooling && confirmedConnected && activeClassic != nil }
     @discardableResult
@@ -881,6 +879,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         passiveVolumeRead = isRead
         classicBusy = true
         audioVolumeCancelled = false
+        retargetedVolume = false
         func finish(_ ok: Bool, _ message: String, _ level: UInt8?, _ initial: UInt8?) {
             self.classicBusy = false; self.volumeSession = nil; self.passiveVolumeRead = false
             self.audioVolumeInFlight = false
@@ -925,7 +924,6 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
                 finish(false, L("Kết nối đã thay đổi.", "Connection changed."), nil, nil); return
             }
             let refreshService = retriedOpen
-            if refreshService { self.refreshedVolumeServiceTarget = target }
             let session = DirectVolumeSession(device: device, action: request, refreshService: refreshService, report: { [weak self] line in
                 self?.log(L("Âm lượng BOOM: \(line)", "BOOM volume: \(line)"))
             }, completion: { [weak self] ok, message, level, initial in
@@ -941,7 +939,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
                 }
                 // Fallback only for a confirmed no-effect write, not an unknown
                 // result or a partial adjustment; preserve the original target.
-                if !ok, !isRead, !triedAudio, self.ready, self.classicSelected == target,
+                if !ok, !isRead, !triedAudio, !self.retargetedVolume, self.ready, self.classicSelected == target,
                    self.queuedPower == nil, self.audioConnected,
                    let initial = initial, let level = level, initial == level,
                    let desired = request.desired(from: initial), desired != level {
