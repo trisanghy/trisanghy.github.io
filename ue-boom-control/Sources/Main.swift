@@ -2231,30 +2231,81 @@ private struct VolumeHotspotFeedback: ButtonStyle {
 }
 private let appBackgroundColor = Color(red: 0.095, green: 0.10, blue: 0.16)
 
+// An opaque, mouse-transparent tint behind the native traffic lights.
+// Do not replace the titlebar or the native window buttons.
+private final class TitlebarTintView: NSView {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
 final class WindowChromeView: NSView {
     private weak var configuredWindow: NSWindow?
+    private weak var titlebarTint: TitlebarTintView?
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
     var themeColor = NSColor(srgbRed: 0.095, green: 0.10, blue: 0.16, alpha: 1)
+
+    private func tintNativeTitlebar(_ window: NSWindow) {
+        guard let button = window.standardWindowButton(.closeButton) else { return }
+        // Locate the full-width titlebar container via the public native button,
+        // rather than depending on private AppKit class names.
+        var child: NSView = button
+        while let parent = child.superview {
+            let bounds = parent.bounds
+            if bounds.width >= window.frame.width * 0.85,
+               bounds.height >= button.bounds.height, bounds.height <= 100 {
+                let tint: TitlebarTintView
+                if let existing = titlebarTint, existing.superview === parent {
+                    tint = existing
+                } else {
+                    titlebarTint?.removeFromSuperview()
+                    tint = TitlebarTintView(frame: bounds)
+                    tint.autoresizingMask = [.width, .height]
+                    tint.wantsLayer = true
+                    parent.addSubview(tint, positioned: .below, relativeTo: child)
+                    titlebarTint = tint
+                }
+                tint.frame = bounds
+                tint.layer?.backgroundColor = themeColor.cgColor
+                return
+            }
+            child = parent
+        }
+        // Full-size transparent titlebars can instead reveal the window's background.
+        titlebarTint?.removeFromSuperview()
+        titlebarTint = nil
+    }
+
     func applyIfPossible() {
         guard let window = window else { return }
-        window.backgroundColor = themeColor
-        window.titlebarAppearsTransparent = true
-        guard configuredWindow !== window else { return }
-        configuredWindow = window
-        window.styleMask.insert(.fullSizeContentView)
+        if configuredWindow !== window {
+            configuredWindow = window
+            window.appearance = NSAppearance(named: .darkAqua)
+            window.isMovableByWindowBackground = false
+        }
+        if !window.styleMask.contains(.fullSizeContentView) {
+            window.styleMask.insert(.fullSizeContentView)
+        }
         window.isOpaque = true
         window.backgroundColor = themeColor
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         window.titlebarSeparatorStyle = .none
-        window.isMovableByWindowBackground = false
-        window.appearance = NSAppearance(named: .darkAqua)
+        tintNativeTitlebar(window)
     }
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        NotificationCenter.default.removeObserver(self)
+        titlebarTint?.removeFromSuperview(); titlebarTint = nil
         configuredWindow = nil
+        if let window = window {
+            NotificationCenter.default.addObserver(self, selector: #selector(windowChromeChanged(_:)), name: NSWindow.didBecomeKeyNotification, object: window)
+            NotificationCenter.default.addObserver(self, selector: #selector(windowChromeChanged(_:)), name: NSWindow.didResignKeyNotification, object: window)
+            NotificationCenter.default.addObserver(self, selector: #selector(windowChromeChanged(_:)), name: NSWindow.didResizeNotification, object: window)
+        }
         DispatchQueue.main.async { [weak self] in self?.applyIfPossible() }
     }
+    @objc private func windowChromeChanged(_ notification: Notification) {
+        DispatchQueue.main.async { [weak self] in self?.applyIfPossible() }
+    }
+    deinit { NotificationCenter.default.removeObserver(self) }
 }
 struct WindowChromeConfigurator: NSViewRepresentable {
     let themeColor: NSColor
@@ -2683,7 +2734,7 @@ struct ContentView: View {
             .popover(isPresented: $model.advanced, arrowEdge: .bottom) { settingsPanel.preferredColorScheme(.dark) }
 
         }.padding(.horizontal, 22).frame(height: 58)
-            .background(Color(nsColor: chromeColor).opacity(0.32))
+            .background(Color(nsColor: chromeColor))
     }
 
     private var speakerPanel: some View {
