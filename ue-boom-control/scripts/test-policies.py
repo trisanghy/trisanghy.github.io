@@ -4,6 +4,10 @@ from pathlib import Path
 import tempfile, subprocess
 src=(Path(__file__).resolve().parents[1]/'Sources/Main.swift').read_text()
 assert 'return send(19) { _ in completion() }' in src
+assert 'Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString")' in src
+assert 'Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion")' in src
+assert 'https://github.com/trisanghy' in src and 'https://trisanghy.github.io/' in src
+assert 'aboutSettings' in src
 assert 'preferHAL: isMac && actual.bluetooth' in src
 assert 'OutputControl.isDefaultEndpoint(id, uid: uid)' in src
 assert 'if let check = draftRouteGuard, !check()' in src
