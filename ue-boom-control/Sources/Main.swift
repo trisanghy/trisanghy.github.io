@@ -2726,7 +2726,8 @@ private enum ApprovedSpeakerArt {
         return dir.appendingPathComponent(id + ".png")
     }
     static func validatedImage(_ data: Data) -> NSImage? {
-        guard data.count > 8, data.count < 2_000_000,
+        // Approved PNGs are not subject to a compressed file-size cap.
+        guard data.count > 8,
               data.prefix(8).elementsEqual([137,80,78,71,13,10,26,10] as [UInt8]),
               let source = CGImageSourceCreateWithData(data as CFData, nil),
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
