@@ -2466,12 +2466,89 @@ private struct PressFeedback: ButtonStyle {
             .animation(.easeOut(duration: 0.13), value: configuration.isPressed)
     }
 }
-private struct VolumeHotspotFeedback: ButtonStyle {
-    @Environment(\.speakerAccent) private var violet
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.overlay(RoundedRectangle(cornerRadius: 5).fill(violet.opacity(configuration.isPressed ? 0.35 : 0)).allowsHitTesting(false))
-            .scaleEffect(configuration.isPressed ? 0.94 : 1)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+// Coordinates in the approved transparent PNG canvas, not the surrounding card.
+// Scale the canvas exactly as SwiftUI's scaledToFit does.
+private enum SpeakerHotspotLayout {
+    static func rect(image: CGSize, canvas: CGSize, up: Bool) -> CGRect {
+        guard image.width > 0, image.height > 0, canvas.width > 0, canvas.height > 0 else { return .zero }
+        let scale = min(canvas.width / image.width, canvas.height / image.height)
+        let w = image.width * scale, h = image.height * scale
+        let left = (canvas.width - w) / 2, top = (canvas.height - h) / 2
+        // The vertical minus is centered at ~43.5%, not 50% of the image.
+        // Leave a small gap between the two targets to prevent accidental presses.
+        let width = w * (up ? 0.43 : 0.28)
+        let height = h * (up ? 0.195 : 0.185)
+        let center = top + h * (up ? 0.235 : 0.435)
+        return CGRect(x: left + (w - width) / 2, y: center - height / 2, width: width, height: height)
+    }
+}
+private final class VolumeHoldRepeater: ObservableObject {
+    @Published private(set) var pressed = false
+    private var tracking = false
+    private var work: DispatchWorkItem?
+    private var generation = UUID()
+    func update(inside: Bool, enabled: Bool, step: @escaping () -> Void, canRepeat: @escaping () -> Bool) {
+        guard inside, enabled else {
+            stop(resetTracking: false)
+            tracking = true
+            return
+        }
+        guard !tracking else { return }
+        tracking = true; pressed = true
+        step()
+        schedule(after: 0.35, step: step, canRepeat: canRepeat)
+    }
+    private func schedule(after delay: Double, step: @escaping () -> Void, canRepeat: @escaping () -> Bool) {
+        let token = generation
+        let next = DispatchWorkItem { [weak self] in
+            guard let self = self, self.generation == token, self.pressed else { return }
+            // Also stop if mouse-up was consumed by a native window or popover.
+            guard NSApp.isActive, (NSEvent.pressedMouseButtons & 1) != 0, canRepeat() else {
+                self.stop(resetTracking: false); return
+            }
+            step()
+            self.schedule(after: 0.18, step: step, canRepeat: canRepeat)
+        }
+        work = next
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: next)
+    }
+    func stop(resetTracking: Bool = true) {
+        generation = UUID(); work?.cancel(); work = nil
+        if pressed { pressed = false }
+        if resetTracking { tracking = false }
+    }
+    deinit { work?.cancel() }
+}
+private struct VolumeHoldHotspot: View {
+    @Environment(\.speakerAccent) private var accent
+    @StateObject private var hold = VolumeHoldRepeater()
+    let up: Bool
+    let enabled: Bool
+    let visible: Bool
+    let size: CGSize
+    let step: () -> Void
+    let canRepeat: () -> Bool
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 5).fill(visible ? Color.black.opacity(0.65) : Color.white.opacity(0.001))
+            if visible { Image(systemName: up ? "plus" : "minus").foregroundStyle(.white) }
+            RoundedRectangle(cornerRadius: 5).fill(accent.opacity(hold.pressed ? 0.28 : 0))
+        }
+        .frame(width: size.width, height: size.height)
+        .contentShape(Rectangle())
+        .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .local)
+            .onChanged { event in
+                let inside = CGRect(origin: .zero, size: size).contains(event.location)
+                hold.update(inside: inside, enabled: enabled, step: step, canRepeat: canRepeat)
+            }
+            .onEnded { _ in hold.stop() })
+        .onChange(of: enabled) { value in if !value { hold.stop(resetTracking: false) } }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in hold.stop() }
+        .onDisappear { hold.stop() }
+        .help(up ? L("Bấm hoặc giữ để tăng âm lượng loa", "Click or hold to increase speaker volume") : L("Bấm hoặc giữ để giảm âm lượng loa", "Click or hold to decrease speaker volume"))
+        .accessibilityLabel(up ? L("Tăng âm lượng loa", "Speaker volume up") : L("Giảm âm lượng loa", "Speaker volume down"))
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { if enabled { step() } }
     }
 }
 private let appBackgroundColor = Color(red: 0.095, green: 0.10, blue: 0.16)
@@ -3135,15 +3212,18 @@ struct ContentView: View {
     private var speakerImageButton: some View {
         ZStack {
             speakerPowerImage
-            if isBoom3 && appearanceState.loadedSpeakerPhoto == nil && selectedArtwork != nil && (ApprovedSpeakerArt.ids.contains(selectedFinish.id) || ProductPhotoCatalog.frontal.contains(selectedFinish.id)) {
-                volumeHotspot(true).position(x: 90, y: 56)
-                volumeHotspot(false).position(x: 90, y: 123)
+            if isBoom3 && appearanceState.loadedSpeakerPhoto == nil, let art = selectedArtwork,
+               ApprovedSpeakerArt.ids.contains(selectedFinish.id) {
+                let canvas = CGSize(width: 180, height: 248.4)
+                let plus = SpeakerHotspotLayout.rect(image: art.size, canvas: canvas, up: true)
+                let minus = SpeakerHotspotLayout.rect(image: art.size, canvas: canvas, up: false)
+                volumeHotspot(true, size: plus.size).position(x: plus.midX, y: plus.midY).id(selectedFinish.id + "-up")
+                volumeHotspot(false, size: minus.size).position(x: minus.midX, y: minus.midY).id(selectedFinish.id + "-down")
             } else if isBoom3 {
                 VStack(spacing: 6) {
-                    Button { speakerVolume.step(true) } label: { Image(systemName: "plus").frame(width: 24,height: 24) }.buttonStyle(PressFeedback())
-                    Button { speakerVolume.step(false) } label: { Image(systemName: "minus").frame(width: 24,height: 24) }.buttonStyle(PressFeedback())
-                }.foregroundStyle(.white).background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 6))
-                    .disabled(!speakerVolume.canVolume).position(x: 164,y: 124)
+                    volumeHotspot(true, size: CGSize(width: 24, height: 24), visible: true)
+                    volumeHotspot(false, size: CGSize(width: 24, height: 24), visible: true)
+                }.position(x: 164,y: 124)
             }
             if let notice = speakerVolume.boundary {
                 Text(notice).font(.system(size: 9, weight: .semibold)).foregroundStyle(.white)
@@ -3154,12 +3234,16 @@ struct ContentView: View {
         .scaleEffect(speakerVolume.boundary == nil ? 1 : 1.04)
         .animation(.spring(response: 0.22, dampingFraction: 0.55), value: speakerVolume.boundary)
     }
-    private func volumeHotspot(_ up: Bool) -> some View {
-        Button { speakerVolume.step(up) } label: {
-            RoundedRectangle(cornerRadius: 5).fill(Color.white.opacity(0.001)).frame(width: 57.6, height: 52.2).contentShape(Rectangle())
-        }.buttonStyle(VolumeHotspotFeedback()).disabled(!speakerVolume.canVolume)
-            .help(up ? L("Tăng âm lượng loa một nấc", "Speaker volume up one step") : L("Giảm âm lượng loa một nấc", "Speaker volume down one step"))
-            .accessibilityLabel(up ? L("Tăng âm lượng loa", "Speaker volume up") : L("Giảm âm lượng loa", "Speaker volume down"))
+    private func volumeHotspot(_ up: Bool, size: CGSize, visible: Bool = false) -> some View {
+        VolumeHoldHotspot(up: up, enabled: connected && speakerVolume.canVolume && !grayscaleAppearance, visible: visible, size: size,
+            step: { if model.confirmedConnected && !model.grayscaleAppearance && speakerVolume.canVolume { speakerVolume.step(up) } },
+            canRepeat: {
+                model.confirmedConnected && !model.grayscaleAppearance && speakerVolume.canVolume &&
+                (up ? speakerVolume.volume < 1 : speakerVolume.volume > 0)
+            })
+            // While connected, an unavailable volume target must never fall through
+            // to the underlying power button. When disconnected, tap the image to wake.
+            .allowsHitTesting(connected)
     }
     private var speakerPowerImage: some View {
         Button { model.togglePower() } label: {
