@@ -16,6 +16,11 @@ assert 'model.working && !model.batteryReading ? L("Đang xử lý…"' not in s
 for required in ['SpeakerFinish.all', 'speakerFinishes.v1', 'speakerPhotos.v1', 'writeAttempts < 3', 'writeRequested()', 'handleResponseTimeout()', 'readRetries < 1', 'send([0x03, 0x01, 0x8D, target])']:
     assert required in src, required
 assert src.count('group: "studio")') == 6
+# Standalone macOS 27 SDK uses a State macro plugin not shipped in some CLT installs.
+assert '@State ' not in src
+assert 'class SpeakerAppearanceState: ObservableObject' in src
+assert '@StateObject private var appearanceState = SpeakerAppearanceState()' in src
+assert 'appearanceState.speakerFinishes[appearanceKey] = finish.id' in src
 def section(start,end):
     return src[src.index(start):src.index(end,src.index(start))]
 code='import Foundation\nprivate let vietnamese = false\nprivate func L(_ vi: String, _ en: String) -> String { en }\n'

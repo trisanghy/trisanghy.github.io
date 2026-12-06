@@ -2332,13 +2332,16 @@ private struct PairedSpeakerRow: View {
             .disabled(isBusy)
     }
 }
+// Reference-type storage avoids SwiftUI.StateMacro on SDK 27+ standalone CLT.
+private final class SpeakerAppearanceState: ObservableObject {
+    @Published var speakerFinishes: [String: String] = UserDefaults.standard.dictionary(forKey: "speakerFinishes.v1") as? [String: String] ?? [:]
+    @Published var speakerPhotos: [String: String] = UserDefaults.standard.dictionary(forKey: "speakerPhotos.v1") as? [String: String] ?? [:]
+    @Published var loadedSpeakerPhoto: NSImage?
+    @Published var photoMessage = ""
+}
 struct ContentView: View {
     @AppStorage(languageKey) private var language = "en"
-    @State private var speakerFinishes: [String: String] = UserDefaults.standard.dictionary(forKey: "speakerFinishes.v1") as? [String: String] ?? [:]
-    @State private var speakerPhotos: [String: String] = UserDefaults.standard.dictionary(forKey: "speakerPhotos.v1") as? [String: String] ?? [:]
-    @State private var photoRevision = UUID()
-    @State private var loadedSpeakerPhoto: NSImage?
-    @State private var photoMessage = ""
+    @StateObject private var appearanceState = SpeakerAppearanceState()
     @StateObject private var model = Controller()
     @StateObject private var media = SystemMediaController()
     @StateObject private var speakerVolume = DirectSpeakerVolumeController()
@@ -2348,16 +2351,16 @@ struct ContentView: View {
     private let volumeClock = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
     private var connected: Bool { model.confirmedConnected }
     private var appearanceKey: String { model.classicSelected.isEmpty ? "default" : model.classicSelected }
-    private var selectedFinish: SpeakerFinish { SpeakerFinish.resolve(speakerFinishes[appearanceKey] ?? "night") }
+    private var selectedFinish: SpeakerFinish { SpeakerFinish.resolve(appearanceState.speakerFinishes[appearanceKey] ?? "night") }
     private func chooseFinish(_ finish: SpeakerFinish) {
-        speakerFinishes[appearanceKey] = finish.id
-        UserDefaults.standard.set(speakerFinishes, forKey: "speakerFinishes.v1")
-        if let old = speakerPhotos.removeValue(forKey: appearanceKey) { SpeakerPhotoStore.remove(old) }
-        UserDefaults.standard.set(speakerPhotos, forKey: "speakerPhotos.v1")
-        loadedSpeakerPhoto = nil; photoRevision = UUID(); photoMessage = ""
+        appearanceState.speakerFinishes[appearanceKey] = finish.id
+        UserDefaults.standard.set(appearanceState.speakerFinishes, forKey: "speakerFinishes.v1")
+        if let old = appearanceState.speakerPhotos.removeValue(forKey: appearanceKey) { SpeakerPhotoStore.remove(old) }
+        UserDefaults.standard.set(appearanceState.speakerPhotos, forKey: "speakerPhotos.v1")
+        appearanceState.loadedSpeakerPhoto = nil; appearanceState.photoMessage = ""
     }
     private func refreshSpeakerPhoto() {
-        loadedSpeakerPhoto = captureMode ? nil : speakerPhotos[appearanceKey].flatMap { SpeakerPhotoStore.image($0) }
+        appearanceState.loadedSpeakerPhoto = captureMode ? nil : appearanceState.speakerPhotos[appearanceKey].flatMap { SpeakerPhotoStore.image($0) }
     }
     private func importSpeakerPhoto() {
         let panel = NSOpenPanel()
@@ -2368,11 +2371,11 @@ struct ContentView: View {
             guard size > 0, size <= 25_000_000, let image = NSImage(contentsOf: url),
                   image.size.width > 0, image.size.height > 0 else { throw CocoaError(.fileReadCorruptFile) }
             let filename = try SpeakerPhotoStore.save(image)
-            if let old = speakerPhotos.updateValue(filename, forKey: appearanceKey) { SpeakerPhotoStore.remove(old) }
-            UserDefaults.standard.set(speakerPhotos, forKey: "speakerPhotos.v1")
-            loadedSpeakerPhoto = SpeakerPhotoStore.image(filename); photoRevision = UUID()
-            photoMessage = L("Đã lưu ảnh riêng của loa.", "Custom speaker photo saved.")
-        } catch { photoMessage = L("Không đọc được ảnh (tối đa 25 MB).", "Cannot read image (maximum 25 MB).") }
+            if let old = appearanceState.speakerPhotos.updateValue(filename, forKey: appearanceKey) { SpeakerPhotoStore.remove(old) }
+            UserDefaults.standard.set(appearanceState.speakerPhotos, forKey: "speakerPhotos.v1")
+            appearanceState.loadedSpeakerPhoto = SpeakerPhotoStore.image(filename)
+            appearanceState.photoMessage = L("Đã lưu ảnh riêng của loa.", "Custom speaker photo saved.")
+        } catch { appearanceState.photoMessage = L("Không đọc được ảnh (tối đa 25 MB).", "Cannot read image (maximum 25 MB).") }
     }
     private var canAct: Bool { model.ready && !model.working && !model.scanning && !model.actionCooling && model.activeClassic != nil }
     private func info(_ title: String, _ value: String, icon: String) -> some View {
@@ -2431,7 +2434,7 @@ struct ContentView: View {
     private var speakerImageButton: some View {
         ZStack {
             speakerPowerImage
-            if isBoom3 && loadedSpeakerPhoto == nil {
+            if isBoom3 && appearanceState.loadedSpeakerPhoto == nil {
                 volumeHotspot(true).position(x: 93.6, y: 66.6)
                 volumeHotspot(false).position(x: 93.6, y: 120.6)
             } else if isBoom3 {
@@ -2459,7 +2462,7 @@ struct ContentView: View {
     }
     private var speakerPowerImage: some View {
         Button { model.togglePower() } label: {
-            SpeakerArt(connected: connected, isBoom3: isBoom3, finish: selectedFinish, photo: loadedSpeakerPhoto)
+            SpeakerArt(connected: connected, isBoom3: isBoom3, finish: selectedFinish, photo: appearanceState.loadedSpeakerPhoto)
                 .contentShape(Rectangle())
         }
         .buttonStyle(PressFeedback())
@@ -2639,9 +2642,9 @@ struct ContentView: View {
                 .font(.caption).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true)
             HStack {
                 Button(L("Nhập ảnh loa thật…", "Import real speaker photo…")) { importSpeakerPhoto() }.buttonStyle(.bordered)
-                if loadedSpeakerPhoto != nil { Button(L("Dùng hình dựng", "Use illustration")) { chooseFinish(selectedFinish) }.buttonStyle(.borderless) }
+                if appearanceState.loadedSpeakerPhoto != nil { Button(L("Dùng hình dựng", "Use illustration")) { chooseFinish(selectedFinish) }.buttonStyle(.borderless) }
             }
-            if !photoMessage.isEmpty { Text(photoMessage).font(.caption).foregroundStyle(muted) }
+            if !appearanceState.photoMessage.isEmpty { Text(appearanceState.photoMessage).font(.caption).foregroundStyle(muted) }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) {
                 ForEach(SpeakerFinish.all) { finish in
                     Button { chooseFinish(finish) } label: {
@@ -2650,8 +2653,8 @@ struct ContentView: View {
                             Text(finish.name).font(.system(size: 9, weight: .medium)).lineLimit(2).multilineTextAlignment(.center).frame(height: 24)
                             if finish.group == "studio" { Text("myBOOM").font(.system(size: 8)).foregroundStyle(muted) }
                         }.frame(maxWidth: .infinity).padding(4)
-                            .background(RoundedRectangle(cornerRadius: 7).fill(violet.opacity(finish.id == selectedFinish.id && loadedSpeakerPhoto == nil ? 0.23 : 0.04)))
-                            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(finish.id == selectedFinish.id && loadedSpeakerPhoto == nil ? violet : Color.white.opacity(0.10), lineWidth: 1))
+                            .background(RoundedRectangle(cornerRadius: 7).fill(violet.opacity(finish.id == selectedFinish.id && appearanceState.loadedSpeakerPhoto == nil ? 0.23 : 0.04)))
+                            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(finish.id == selectedFinish.id && appearanceState.loadedSpeakerPhoto == nil ? violet : Color.white.opacity(0.10), lineWidth: 1))
                     }.buttonStyle(PressFeedback()).accessibilityLabel(finish.name)
                 }
             }

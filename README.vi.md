@@ -38,6 +38,10 @@ Chỉ dùng cho app lấy từ repo của bạn. Lệnh kiểm tra định danh/
 
 Cần Mac Apple Silicon và Apple Command Line Tools. Tải đúng commit mới nhất trên nhánh, build app và DMG, xác minh, cài đặt và mở app, có cơ chế khôi phục bản trước nếu lỗi. Tự xóa thư mục nguồn, file build, DMG tạm; giữ cấu hình và lịch.
 
+## Sửa tương thích build — 0.4.29
+
+Khắc phục lỗi build trên macOS 27.2 dùng Command Line Tools (Swift 6.4.2): chuyển trạng thái màu/ảnh sang ObservableObject, Published và StateObject thay cho macro State thiếu plugin. Giữ nguyên cấu hình, ảnh, màu và cơ chế thử lại âm lượng. CI macOS 15 không thay thế kiểm thử SDK mới.
+
 ## Phiên bản màu loa và xác nhận âm lượng — 0.4.28
 
 Cài đặt có 20 mẫu BOOM 3: Night Black, Lagoon Blue, Sunset Red, Ultraviolet Purple, Forest Green, Seashell Peach, Denim, Cloud, Storm, Jungle Grey, Moon, Dusk, Unicorn, Raincloud, Jungle Bell, NY Kitty, Frozen Kingdom, Marble Marvel, Blue Dreams, Berry Fun. Hình dựng vải loa sắc nét theo độ phân giải màn hình, màu tham khảo, không phải ảnh chính hãng hoặc bản sao chính xác họa tiết myBOOM. Cho nhập ảnh thật (tối đa 25 MB) của bất kỳ bản đặt riêng nào, lưu cục bộ theo từng loa. Với ảnh riêng, nút +/- hiển thị riêng để không lệch vị trí bấm. Không đổi mức hỗ trợ giao thức của các đời UE khác.
