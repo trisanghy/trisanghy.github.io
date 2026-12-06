@@ -164,7 +164,7 @@ def collect():
                     raise
                 commits = []
             def release_data(r):
-                return {"tag": r.get("tag_name", ""), "date": (r.get("published_at") or "")[:10]} if r else None
+                return {"tag": r.get("tag_name", ""), "date": (r.get("published_at") or "")[:10], "assets": [a["name"] for a in r.get("assets", []) if isinstance(a.get("name"), str)]} if r else None
             changes = []
             for commit in commits:
                 sha = commit.get("sha", "")
@@ -192,12 +192,22 @@ def command_box(command, label=""):
     title = f'<p><strong>{esc(label)}</strong></p>' if label else ""
     return f'<div class="project-command">{title}<code>{esc(command)}</code><button class="btn" type="button" data-project-terminal-copy>Sao chép lệnh</button><span class="project-terminal-output" aria-live="polite"></span></div>'
 
-def terminal_panel(name):
+def terminal_panel(name, stable=None):
     mac = MAC_INSTALL_COMMANDS.get(name)
     win = WINDOWS_INSTALL_COMMANDS.get(name)
     if not mac or not win:
         return ""
     title = KNOWN[name][0]
+    if name == "open-media-player" and stable:
+        tag = stable.get("tag", "")
+        if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag):
+            return ""
+        # Later versions advertise their own commands, never install an old tag.
+        if tag != "v0.10.2":
+            return '<div class="project-install-actions"><a class="btn" href="https://github.com/trisanghy/open-media-player/releases/tag/'+esc(tag)+'">Tải Stable</a></div>'
+        pin = "75c59fc97a0bd39674590b40c9e12f3bcfbed996" if any("-mac-x86_64-" in a for a in stable.get("assets", [])) else "f1ff7261ffca0bccf47b0592c6059095c785445b"
+        mac = mac.replace("experiment/open-media-player-lab/open-media-player/build-latest-mac.sh?ts=$(date +%s)", pin+"/installers/install-v0.10.2-mac.sh").replace(" install'", "'")
+        win = win.replace("experiment/open-media-player-lab/open-media-player/install-latest-windows.ps1", "f1ff7261ffca0bccf47b0592c6059095c785445b/installers/install-v0.10.2-windows.ps1")
     mac_commands = command_box(mac, "Electron — macOS" if name == "open-iptv-pro" else "")
     win_commands = command_box(win, "Electron — Windows" if name == "open-iptv-pro" else "")
     rust_note = ""
@@ -207,9 +217,11 @@ def terminal_panel(name):
         rust_note = "<p>Rust chỉ cài được khi có bộ cài Stable tương ứng.</p>"
     def modal(platform, heading, intro, commands, note):
         summary = "Tự tải Stable mới nhất, xác minh SHA-256, cài và mở ứng dụng."
-        if name == "open-media-player":
+        if name == "open-media-player" and not stable:
             summary = "Bản Lab thử nghiệm, chưa có Stable."
             note = "Mac Apple Silicon: build từ mã nguồn mới nhất; có thể cần công cụ phát triển Apple và xác nhận quyền hệ thống." if platform == "mac" else "Windows x64: tải bản CI mới nhất đã qua kiểm thử Windows, xác minh SHA-256, cài và mở app. Nếu chưa có token GitHub, tải ZIP qua trình duyệt rồi nhập đường dẫn."
+        if name == "open-media-player" and stable:
+            note = ("macOS: tải DMG Stable đúng kiến trúc đã phát hành; không cần Xcode." if platform == "mac" else "Windows x64: tải ZIP Stable, không cần GitHub token hoặc .NET riêng.")
         ident = f'install-{name}-{platform}'
         return (f'<dialog class="project-terminal" id="{ident}" aria-labelledby="{ident}-title">'
                 f'<div class="project-modal-head"><div><h3 id="{ident}-title">{esc(title)}</h3><small>{heading}</small></div>'
@@ -244,8 +256,6 @@ def render(source, rows):
         status = '<span class="project-state">' + ("Bản Stable" if stable else "Chưa có Stable") + '</span>'
         if stable:
             status += '<strong>' + esc(stable["tag"]) + '</strong>'
-        elif name == "open-media-player":
-            status += '<span>CI 0.10.0 · macOS / Windows</span><strong>0.10.0 RC</strong>'
         elif preview:
             status += '<span>Bản thử nghiệm</span><strong>' + esc(preview["tag"]) + '</strong>'
         else:
@@ -258,14 +268,13 @@ def render(source, rows):
         recent = ('<details class="project-changes"><summary>Cập nhật gần đây</summary><ul>' + "".join(changes) + '</ul></details>') if changes else ""
         download = f'<a class="btn primary" href="{url}/releases/tag/{urllib.parse.quote(stable["tag"], safe="")}">Tải Stable</a>' if stable else ""
         extra = f'<a href="{esc(guide)}">' + ("Mở Web" if name == "open-iptv-pro" else "Hướng dẫn") + '</a>' if guide else ""
-        if name == "open-media-player" and not stable:
-            extra += '<a href="https://github.com/trisanghy/open-media-player/actions/runs/47593729188">CI 0.10.0</a>'
-            extra += '<a href="https://github.com/trisanghy/open-media-player/blob/experiment/open-media-player-lab/README.md">0.10.0 · README</a>'
+        if name == "open-media-player":
+            extra += f'<a href="{url}/actions">CI</a><a href="{url}/blob/main/README.md">README</a>'
         cards.append(f'''<article class="card project-card">
 <div class="project-card-head"><span class="project-icon"><svg viewBox="0 0 24 24" aria-hidden="true">{ICONS[icon]}</svg></span><div><h3>{esc(title)}</h3><small>{esc(platform)}</small></div></div>
 <div class="project-version">{status}</div><p>{esc(vi)}</p>{recent}
 <div class="project-actions">{download}<a class="btn" href="{url}">Xem mã nguồn</a></div>
-{terminal_panel(name) if stable or name == "open-media-player" else ""}
+{terminal_panel(name, stable) if stable or name == "open-media-player" else ""}
 <div class="project-links">{extra}<a href="{url}/commits/{urllib.parse.quote(row["branch"], safe="/")}">Xem lịch sử cập nhật</a></div></article>''')
     section = '''<section class="section" id="du-an" aria-labelledby="projects-title">
 <div class="eyebrow">Kho dự án luôn cập nhật</div><h2 id="projects-title">Các dự án mã nguồn mở</h2>
@@ -351,6 +360,10 @@ def test():
     assert "&lt;script&gt;alert(1)&lt;/script&gt;" in result and "<script>alert(1)</script>" not in result
     assert "&lt;unsafe&gt;" in result and "new-project" in result
     assert "projectLocales" in result and "public-project-styles" in result
+    media_stable = terminal_panel("open-media-player", {"tag":"v0.10.2","assets":[]})
+    assert "install-v0.10.2-mac.sh" in media_stable and "install-v0.10.2-windows.ps1" in media_stable
+    assert "build-latest-mac.sh" not in media_stable and "Bản Lab thử nghiệm" not in media_stable
+    assert "install-v0.10.2-mac.sh" not in terminal_panel("open-media-player", {"tag":"v0.10.3"})
     print("PASS overlay, release policy, escaping, automatic unknown project, navigation")
 
 def main():
@@ -373,6 +386,17 @@ def main():
             if not any(row["name"] == "open-iptv-pro" for row in rows):
                 raise ValueError("Missing primary cached project") from exc
             print("::warning::GitHub metadata refresh failed; preserving last verified project snapshot:", exc)
+        # Refresh releases independently; a failure for another project cannot
+        # freeze every Stable badge at the cached catalog version.
+        for row in rows:
+            try:
+                latest = api("/repos/"+OWNER+"/"+row["name"]+"/releases/latest", missing=True)
+                if latest and not latest.get("draft") and not latest.get("prerelease"):
+                    tag = latest.get("tag_name", "")
+                    if tag:
+                        row["stable"] = {"tag": tag, "date": (latest.get("published_at") or "")[:10], "assets": [a["name"] for a in latest.get("assets", []) if isinstance(a.get("name"), str)]}
+            except (urllib.error.URLError, TimeoutError) as exc:
+                print("::warning::Release refresh unavailable for "+row["name"]+":", exc)
         index = args.site / "index.html"
         output = render(index.read_text(encoding="utf-8"), rows)
         index.write_text(output, encoding="utf-8")
