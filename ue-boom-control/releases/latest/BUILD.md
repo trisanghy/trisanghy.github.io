@@ -1,7 +1,7 @@
-Version: 0.4.33
+Version: 0.4.36
 
-Source commit: 1f48a4da0628bc32c27de7939399a73c3638fbd4
+Source commit: c3b17ce6fb3f06c5afbe7c32bf297a80de7067d6
 
-CI run: https://github.com/trisanghy/trisanghy.github.io/actions/runs/47620877263
+CI run: https://github.com/trisanghy/trisanghy.github.io/actions/runs/47622667367
 
 Apple Silicon, ad-hoc signed, not notarized. Build and disk-image verification passed; screenshot capture is tracked separately. No physical Bluetooth test.
