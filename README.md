@@ -14,6 +14,10 @@ A native SwiftUI utility for controlling a paired Ultimate Ears BOOM 3 from a Ma
 
 These links become available after a successful CI build. No repository-wide GitHub Release is created.
 
+## 0.4.37 — Adjustable speaker image size
+
+Settings includes five persistent image sizes (100%, 125%, 135%, 150%, 170%). The original 100% is the default. Artwork preserves its aspect ratio and volume touch targets follow the fitted image. Sizes above 125% increase the window height to keep the name, battery and controls separate.
+
 ## 0.4.36 — About and installed version
 
 Settings displays the running application's bundle version and build number, with clickable developer GitHub and website links in About.
