@@ -15,6 +15,11 @@
       },
       "commits": [
         {
+          "sha": "119d314623466d11a9a4bd0c0a38e067fc3494ec",
+          "subject": "docs: add open-source notices and branch audit status [skip ci]",
+          "date": "2026-12-06"
+        },
+        {
           "sha": "e5917c0f8504fbb429b2372a8074c6e975a7c912",
           "subject": "fix(macOS): recover utility window focus and move periodic sync I/O off main thread",
           "date": "2026-12-03"
@@ -22,11 +27,6 @@
         {
           "sha": "83eddf97cf197fbedc9591c12de8ce6e1c04e452",
           "subject": "docs: clarify user guidance and product descriptions",
-          "date": "2026-12-03"
-        },
-        {
-          "sha": "598939b12afdd1117ed7b17e9f45043eb727e720",
-          "subject": "docs: clarify technical guidance for readers",
           "date": "2026-12-03"
         }
       ]
@@ -45,18 +45,18 @@
       },
       "commits": [
         {
+          "sha": "eaa6ae1486c1934a291f0aea42706d8dbc91dd0a",
+          "subject": "license: retain Go runtime BSD copyright and terms [skip ci]",
+          "date": "2026-12-06"
+        },
+        {
+          "sha": "748b22648f96934fac11bc7864127449aac7efe9",
+          "subject": "docs: add open-source notices and branch audit status [skip ci]",
+          "date": "2026-12-06"
+        },
+        {
           "sha": "3cffd3e5c1a6a6218bc4d9cfd4814e5378314262",
           "subject": "docs: clarify technical guidance for readers",
-          "date": "2026-12-03"
-        },
-        {
-          "sha": "7f6ca888da1db1e0a63dc575d3d9893d17191fa4",
-          "subject": "docs: make localized introduction more natural",
-          "date": "2026-12-03"
-        },
-        {
-          "sha": "1e15c0b6bfc4b254568b178c468eda195eab52e9",
-          "subject": "docs: improve reader-facing language",
           "date": "2026-12-03"
         }
       ]
@@ -72,19 +72,19 @@
       },
       "commits": [
         {
-          "sha": "682d12a61e676cbe63205323042c2b190a27b4fd",
-          "subject": "archive: Open Media Player test evidence [skip ci]",
-          "date": "2026-12-05"
+          "sha": "ad3d83278b86fd466338d3f7c16f5030272a182a",
+          "subject": "docs: synchronize verified release candidate status [skip ci]",
+          "date": "2026-12-06"
         },
         {
-          "sha": "cb6a98b37ddc7b887a142a5564e79f8ea7885066",
-          "subject": "Validate 0.10.0 with eight-language documentation and exact-build Mac/Windows screenshot galleries [verify release]",
-          "date": "2026-12-05"
+          "sha": "1078339d8c56cf91af055e5b7a911107f409b880",
+          "subject": "docs: synchronize verified release candidate status [skip ci]",
+          "date": "2026-12-06"
         },
         {
-          "sha": "66e2717f24996fbf6e44c48f6f1f881868ab95ab",
-          "subject": "Capture a real macOS music player window with synthetic local audio and timed lyrics",
-          "date": "2026-12-05"
+          "sha": "c83b0bf6e12a806d6e28efb7132412860bfecb84",
+          "subject": "docs: synchronize verified release candidate status [skip ci]",
+          "date": "2026-12-06"
         }
       ]
     },
@@ -99,18 +99,18 @@
       "preview": null,
       "commits": [
         {
+          "sha": "a2ef832d0b9a701b69efecd3d6c99023ea9b5cca",
+          "subject": "license: archive upstream license reference collection [skip ci]",
+          "date": "2026-12-06"
+        },
+        {
+          "sha": "48697ec9b3388c9d192665b36152993c1e201f7e",
+          "subject": "docs: record branch-specific open-source dependency inventory [skip ci]",
+          "date": "2026-12-06"
+        },
+        {
           "sha": "55568476af63eed8fb45903d33f37b9b93c8a95d",
           "subject": "Add screenshot regression for 1210 channels, original colors and Soft Gray",
-          "date": "2026-12-03"
-        },
-        {
-          "sha": "fc0e290969c60c7badf62bc197c83812551b2ee0",
-          "subject": "Fix Soft Gray cascade, compact player layout and tiny scroll indicators",
-          "date": "2026-12-03"
-        },
-        {
-          "sha": "c44de0168ca4788d23b7387239f3ca38c363bc8c",
-          "subject": "Synchronize approved Soft UI and Soft Gray preset across main Web, Electron and Rust renderers",
           "date": "2026-12-03"
         }
       ]
