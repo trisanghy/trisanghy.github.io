@@ -7,7 +7,7 @@ A native SwiftUI utility for controlling a paired Ultimate Ears BOOM 3 from a Ma
 [CI builds](https://github.com/trisanghy/trisanghy.github.io/actions) · [Branch DMG files](https://github.com/trisanghy/trisanghy.github.io/tree/ue-boom-control/ue-boom-control/releases/latest) · [Source](ue-boom-control/Sources/Main.swift) · [Bluetooth protocol and engineering notes](ue-boom-control/docs/PROTOCOL.en.md)
 
 <!-- UE_BUILD_BEGIN -->
-**First CI: ARM64 DMG built and verified; branch publication blocked by screenshot timeout.** [Run and build artifact](https://github.com/trisanghy/trisanghy.github.io/actions/runs/47586784477). A corrected workflow is being tested.
+**Latest successful branch build: 0.4.25** · [CI](https://github.com/trisanghy/trisanghy.github.io/actions/runs/47587828035) · Source `bc8efb0ce20c`
 <!-- UE_BUILD_END -->
 
 [Download ARM64 DMG](https://github.com/trisanghy/trisanghy.github.io/raw/refs/heads/ue-boom-control/ue-boom-control/releases/latest/UE-Boom-Control-arm64.dmg) · [SHA-256](ue-boom-control/releases/latest/SHA256SUMS.txt) · [Build provenance](ue-boom-control/releases/latest/BUILD.md)
@@ -60,7 +60,16 @@ Audio-source takeover, firmware update and EQ control are not implemented. They 
 CI captures the **actual built SwiftUI views**, in an isolated capture mode with explicitly labeled sample data. These are not design mockups and do not establish hardware connectivity. CI publishes the gallery only after every image is generated and validated. A verified DMG can be published independently of a screenshot failure. [Screenshot build provenance](ue-boom-control/screenshots/BUILD.md). If the first run has not succeeded, image links may not yet resolve.
 
 <!-- UE_GALLERY_BEGIN -->
-No verified UI gallery has been published yet. CI will insert the complete 16-image gallery here after capture succeeds.
+| English | Vietnamese |
+|---|---|
+| ![main English](ue-boom-control/screenshots/main-en.png) | ![main Vietnamese](ue-boom-control/screenshots/main-vi.png) |
+| ![speaker English](ue-boom-control/screenshots/speaker-en.png) | ![speaker Vietnamese](ue-boom-control/screenshots/speaker-vi.png) |
+| ![device English](ue-boom-control/screenshots/device-en.png) | ![device Vietnamese](ue-boom-control/screenshots/device-vi.png) |
+| ![paired English](ue-boom-control/screenshots/paired-en.png) | ![paired Vietnamese](ue-boom-control/screenshots/paired-vi.png) |
+| ![actions English](ue-boom-control/screenshots/actions-en.png) | ![actions Vietnamese](ue-boom-control/screenshots/actions-vi.png) |
+| ![media English](ue-boom-control/screenshots/media-en.png) | ![media Vietnamese](ue-boom-control/screenshots/media-vi.png) |
+| ![schedule English](ue-boom-control/screenshots/schedule-en.png) | ![schedule Vietnamese](ue-boom-control/screenshots/schedule-vi.png) |
+| ![settings English](ue-boom-control/screenshots/settings-en.png) | ![settings Vietnamese](ue-boom-control/screenshots/settings-vi.png) |
 <!-- UE_GALLERY_END -->
 
 ## Build and CI

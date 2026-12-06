@@ -7,7 +7,7 @@
 [CI](https://github.com/trisanghy/trisanghy.github.io/actions) · [Tệp DMG trên nhánh](https://github.com/trisanghy/trisanghy.github.io/tree/ue-boom-control/ue-boom-control/releases/latest) · [Mã nguồn](ue-boom-control/Sources/Main.swift) · [Giao thức chi tiết](ue-boom-control/docs/PROTOCOL.vi.md)
 
 <!-- UE_BUILD_BEGIN -->
-**CI đầu tiên đã build và xác minh DMG ARM64; chưa đăng lên nhánh do timeout chụp ảnh.** [Run và artifact](https://github.com/trisanghy/trisanghy.github.io/actions/runs/47586784477). Đang kiểm thử workflow đã sửa.
+**Bản CI thành công mới nhất trên nhánh: 0.4.25** · [CI](https://github.com/trisanghy/trisanghy.github.io/actions/runs/47587828035) · Source `bc8efb0ce20c`
 <!-- UE_BUILD_END -->
 
 [Tải DMG ARM64](https://github.com/trisanghy/trisanghy.github.io/raw/refs/heads/ue-boom-control/ue-boom-control/releases/latest/UE-Boom-Control-arm64.dmg) · [SHA-256](ue-boom-control/releases/latest/SHA256SUMS.txt) · [Thông tin bản build](ue-boom-control/releases/latest/BUILD.md)
@@ -60,7 +60,16 @@ Chưa có lệnh giành quyền phát, chỉnh EQ và cập nhật firmware đã
 Ảnh chụp do CI render từ app thật, với dữ liệu minh họa được ghi nhãn (không phải loa thật). Xem [mã nguồn tạo ảnh](ue-boom-control/scripts/capture.sh) và [commit ảnh](ue-boom-control/screenshots/BUILD.md).
 
 <!-- UE_GALLERY_BEGIN -->
-Chưa có bộ ảnh đã xác minh trên nhánh. CI sẽ chèn đủ 16 ảnh sau khi chụp thành công.
+| Chức năng | Giao diện tiếng Việt |
+|---|---|
+| Toàn cảnh | ![Toàn cảnh](ue-boom-control/screenshots/main-vi.png) |
+| Loa và nguồn | ![Loa và nguồn](ue-boom-control/screenshots/speaker-vi.png) |
+| Thông tin | ![Thông tin](ue-boom-control/screenshots/device-vi.png) |
+| Ghép đôi | ![Ghép đôi](ue-boom-control/screenshots/paired-vi.png) |
+| Tác vụ nhanh | ![Tác vụ nhanh](ue-boom-control/screenshots/actions-vi.png) |
+| Media và âm lượng | ![Media và âm lượng](ue-boom-control/screenshots/media-vi.png) |
+| Lịch tự động | ![Lịch tự động](ue-boom-control/screenshots/schedule-vi.png) |
+| Cài đặt | ![Cài đặt](ue-boom-control/screenshots/settings-vi.png) |
 <!-- UE_GALLERY_END -->
 
 ## Build và phát hành
