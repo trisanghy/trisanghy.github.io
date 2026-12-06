@@ -7,11 +7,43 @@
       "branch": "main",
       "stable": {
         "tag": "v0.2.7",
-        "date": "2026-12-02"
+        "date": "2026-12-02",
+        "assets": [
+          "macos-screenshot.png",
+          "OpenClipboardPro-i686-portable.zip",
+          "OpenClipboardPro-i686.exe",
+          "OpenClipboardPro-universal.dmg",
+          "OpenClipboardPro-universal.dmg.sha256",
+          "OpenClipboardPro-x86_64-portable.zip",
+          "OpenClipboardPro-x86_64.exe",
+          "SHA256SUMS.txt",
+          "windows-i686.png",
+          "windows-note-i686.png",
+          "windows-note-x86_64.png",
+          "windows-queue-i686.png",
+          "windows-queue-x86_64.png",
+          "windows-x86_64.png"
+        ]
       },
       "preview": {
         "tag": "v0.2.7-rc.1",
-        "date": "2026-12-02"
+        "date": "2026-12-02",
+        "assets": [
+          "macos-screenshot.png",
+          "OpenClipboardPro-i686-portable.zip",
+          "OpenClipboardPro-i686.exe",
+          "OpenClipboardPro-universal.dmg",
+          "OpenClipboardPro-universal.dmg.sha256",
+          "OpenClipboardPro-x86_64-portable.zip",
+          "OpenClipboardPro-x86_64.exe",
+          "SHA256SUMS.txt",
+          "windows-i686.png",
+          "windows-note-i686.png",
+          "windows-note-x86_64.png",
+          "windows-queue-i686.png",
+          "windows-queue-x86_64.png",
+          "windows-x86_64.png"
+        ]
       },
       "commits": [
         {
@@ -37,11 +69,135 @@
       "branch": "main",
       "stable": {
         "tag": "v2.0.2",
-        "date": "2026-12-02"
+        "date": "2026-12-02",
+        "assets": [
+          "00-wide-schedule.png",
+          "00-wide-screen.png",
+          "00-wide-settings.png",
+          "01-action-button-local-paint.png",
+          "01-after-rapid-tabs.png",
+          "01-idle.png",
+          "01-maximized.png",
+          "01-power-editor.png",
+          "01-reopened.png",
+          "01-restored.png",
+          "01-schedule-expanded-lists.png",
+          "01-wide-schedule.png",
+          "01-wide-screen.png",
+          "01-wide-settings.png",
+          "02-power-card-compact.png",
+          "02-power-card-wide-lang-0.png",
+          "02-power-card-wide-lang-1.png",
+          "02-power-card-wide-lang-2.png",
+          "02-power-card-wide-light.png",
+          "02-preset-120.png",
+          "02-preset-15.png",
+          "02-preset-30.png",
+          "02-preset-60.png",
+          "03-custom-188.png",
+          "04-countdown.png",
+          "05-stopped.png",
+          "06-adjust.png",
+          "07-unlimited.png",
+          "08-invalid-duration.png",
+          "09-expired.png",
+          "10-empty-schedule.png",
+          "11-missing-app.png",
+          "12-app-selected.png",
+          "12-picker-installed.png",
+          "12-picker-list.png",
+          "12-picker-loading.png",
+          "12-picker-running.png",
+          "12-picker-search-empty.png",
+          "13-edit-cancelled.png",
+          "13-edit-form.png",
+          "13-edit-saved.png",
+          "13-first-selected.png",
+          "13-open-added.png",
+          "13-two-schedules.png",
+          "14-delete-second.png",
+          "14-deleted.png",
+          "14-history-scroll.png",
+          "15-past-date.png",
+          "16-open-scheduled.png",
+          "17-open-result.png",
+          "18-close-scheduled.png",
+          "19-close-warning.png",
+          "20-close-result.png",
+          "21-restart-scheduled.png",
+          "21-shutdown-scheduled.png",
+          "21-sleep-scheduled.png",
+          "22-restart-warning.png",
+          "22-shutdown-warning.png",
+          "22-sleep-warning.png",
+          "23-restart-cancelled.png",
+          "23-shutdown-cancelled.png",
+          "23-sleep-cancelled.png",
+          "24-restart-intercepted.png",
+          "24-shutdown-intercepted.png",
+          "24-sleep-intercepted.png",
+          "25-repeat-1.png",
+          "25-repeat-2.png",
+          "26-missed.png",
+          "27-language-0.png",
+          "27-language-1.png",
+          "27-language-2.png",
+          "28-theme-0.png",
+          "28-theme-1.png",
+          "28-theme-2.png",
+          "29-light-screen.png",
+          "30-light-schedule.png",
+          "31-login-on.png",
+          "32-login-off.png",
+          "33-tray-start.png",
+          "34-tray-reopen.png",
+          "Keep-Screen-On-2.0.2-amd64-Portable.exe",
+          "Keep-Screen-On-2.0.2-amd64-Portable.zip",
+          "Keep-Screen-On-2.0.2-amd64-Setup.exe",
+          "Keep-Screen-On-2.0.2-arm64-Portable.exe",
+          "Keep-Screen-On-2.0.2-arm64-Portable.zip",
+          "Keep-Screen-On-2.0.2-arm64-Setup.exe",
+          "Keep-Screen-On-2.0.2-mac-universal.dmg",
+          "Keep-Screen-On-2.0.2-mac-universal.zip",
+          "macos-schedule.png",
+          "macos-screen.png",
+          "macos-settings.png",
+          "macos-state.json",
+          "macos-visual.json",
+          "macos.json",
+          "SHA256SUMS.txt",
+          "win32-schedule.png",
+          "win32-screen.png",
+          "win32-settings.png",
+          "windows-state.json",
+          "windows-visual.json",
+          "windows.json"
+        ]
       },
       "preview": {
         "tag": "v2.0.0-legacy.1",
-        "date": "2026-12-01"
+        "date": "2026-12-01",
+        "assets": [
+          "Keep-Screen-On-2.0.0-legacy.1-386-Portable.exe",
+          "Keep-Screen-On-2.0.0-legacy.1-386-Portable.zip",
+          "Keep-Screen-On-2.0.0-legacy.1-386-Setup.exe",
+          "Keep-Screen-On-2.0.0-legacy.1-amd64-Portable.exe",
+          "Keep-Screen-On-2.0.0-legacy.1-amd64-Portable.zip",
+          "Keep-Screen-On-2.0.0-legacy.1-amd64-Setup.exe",
+          "legacy-386-target-386-integration.json",
+          "legacy-386-target-amd64-integration.json",
+          "legacy-386-visual.json",
+          "legacy-386-win32-schedule.png",
+          "legacy-386-win32-screen.png",
+          "legacy-386-win32-settings.png",
+          "legacy-amd64-target-386-integration.json",
+          "legacy-amd64-target-amd64-integration.json",
+          "legacy-amd64-visual.json",
+          "legacy-amd64-win32-schedule.png",
+          "legacy-amd64-win32-screen.png",
+          "legacy-amd64-win32-settings.png",
+          "SHA256SUMS.txt"
+        ]
       },
       "commits": [
         {
@@ -65,25 +221,38 @@
       "name": "open-media-player",
       "description": "Open Media Player - music, video, photos and IPTV",
       "branch": "experiment/open-media-player-lab",
-      "stable": null,
+      "stable": {
+        "tag": "v0.10.2",
+        "date": "2026-12-06",
+        "assets": [
+          "LICENSE.txt",
+          "OpenMediaPlayer-0.10.2-dependency-evidence.zip",
+          "OpenMediaPlayer-0.10.2-mac-arm64-abddbed0.dmg",
+          "OpenMediaPlayer-0.10.2-windows-x64.zip",
+          "REDISTRIBUTION-STATUS.md",
+          "SHA256SUMS.txt",
+          "THIRD_PARTY.md"
+        ]
+      },
       "preview": {
         "tag": "v0.9.226-preview.1",
-        "date": "2026-12-04"
+        "date": "2026-12-04",
+        "assets": []
       },
       "commits": [
         {
-          "sha": "d0de333082d93694246c68633504ebe2ac85aa38",
-          "subject": "audit: verify improved Windows evidence and runtime notice packaging [verify release]",
+          "sha": "86bc0374f7ba16dff4706c1c0f5fd1734e37d568",
+          "subject": "archive: Open Media Player test evidence [skip ci]",
           "date": "2026-12-06"
         },
         {
-          "sha": "f84788cb88c2578f6c30aabad0f96307dac0dfff",
-          "subject": "ci: retain resolved .NET runtime pack notices before inventory [skip ci]",
+          "sha": "681b4895ec4985962ffda97d1bf73edb8f4c0c4a",
+          "subject": "release(mac): build Universal 2, test on ARM and Intel, add both verified DMGs to v0.10.2",
           "date": "2026-12-06"
         },
         {
-          "sha": "d230c1c578faf21ed507ff6547299906ba545ffa",
-          "subject": "build: collect exact .NET runtime pack legal notices from resolved versions [skip ci]",
+          "sha": "75c59fc97a0bd39674590b40c9e12f3bcfbed996",
+          "subject": "build: allow native Intel local source updater",
           "date": "2026-12-06"
         }
       ]
@@ -94,24 +263,32 @@
       "branch": "main",
       "stable": {
         "tag": "v4.23.76",
-        "date": "2026-11-21"
+        "date": "2026-11-21",
+        "assets": [
+          "Open-IPTV-Pro-4.23.76-mac-arm64.dmg",
+          "Open-IPTV-Pro-4.23.76-mac-x64.dmg",
+          "Open-IPTV-Pro-4.23.76-x64.exe",
+          "Open-IPTV-Pro-Setup-4.23.76-x64.exe",
+          "OpenIPTVPro_Source_v4.23.76.zip",
+          "SHA256SUMS.txt"
+        ]
       },
       "preview": null,
       "commits": [
         {
-          "sha": "a2ef832d0b9a701b69efecd3d6c99023ea9b5cca",
-          "subject": "license: archive upstream license reference collection [skip ci]",
+          "sha": "1ee5d470334c4a827a03c52fd311f5f949c3193c",
+          "subject": "Docs only: announce Web Online Borderless update 2026-12-06",
           "date": "2026-12-06"
         },
         {
-          "sha": "48697ec9b3388c9d192665b36152993c1e201f7e",
-          "subject": "docs: record branch-specific open-source dependency inventory [skip ci]",
+          "sha": "eb74fa981a0b69beaf469c3c0e7a6c00bf382c76",
+          "subject": "Docs only: announce Web Online Borderless update 2026-12-06",
           "date": "2026-12-06"
         },
         {
-          "sha": "55568476af63eed8fb45903d33f37b9b93c8a95d",
-          "subject": "Add screenshot regression for 1210 channels, original colors and Soft Gray",
-          "date": "2026-12-03"
+          "sha": "30913e82360061722622e277b92dd8eb8cffad40",
+          "subject": "audit: record target-specific distribution risks and exact upstream references [skip ci]",
+          "date": "2026-12-06"
         }
       ]
     }
