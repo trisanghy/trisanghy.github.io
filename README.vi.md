@@ -40,7 +40,7 @@ Lệnh cũ nay tải DMG CI đã kiểm chứng mới nhất thay vì tải toà
 
 ## Ảnh sản phẩm và trạng thái nguồn — 0.4.30
 
-Danh sách gồm đúng 20 mẫu PNG minh họa đã duyệt, với thumbnail trong suốt đóng gói sẵn. Chỉ lưu ảnh gốc đang chọn trên ổ đĩa, dùng lại khi mở app. Chuyển mẫu mới hủy lượt tải cũ, xóa ảnh gốc trước đó và tải ảnh mới. Nếu thiếu thumbnail, tự tạo ảnh PNG trong suốt 256 px từ ảnh gốc. Cache tải về kiểu cũ được dọn riêng; ảnh nhập riêng vẫn được bảo toàn. Nếu mất mạng, dùng thumbnail và cho phép tải lại. Nền bốn mẫu Love, Sunset Red, Berry Pink và Ultraviolet Purple giảm độ bão hòa 25% so với gốc.
+Danh sách gồm đúng 20 mẫu PNG minh họa đã duyệt, với thumbnail trong suốt có sẵn trong app. Khi mở app, đọc ảnh gốc đang chọn trên ổ đĩa, chỉ tải nếu thiếu hoặc hỏng. Khi đổi mẫu, hủy lượt tải trước, lưu thành công ảnh gốc mới rồi xóa ảnh gốc cũ. Nếu tải thất bại, giữ file cũ và hiển thị thumbnail của mẫu đang chọn. Không tạo lại thumbnail lúc chạy app. Ảnh nhập riêng được bảo toàn. Nền bốn mẫu Love, Sunset Red, Berry Pink và Ultraviolet Purple giảm độ bão hòa 25% so với gốc.
 
 | Phiên bản | Nguồn ảnh |
 |---|---|
