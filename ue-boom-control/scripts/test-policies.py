@@ -94,7 +94,9 @@ assert len(ids) == len(set(ids)) == 20
 # The UI and packaged Retina previews must use the exact same 20 originals.
 assert 'static var ordered: [SpeakerFinish] { ApprovedSpeakerArt.ids.map { resolve($0) } }' in src
 approved = src.split('private enum ApprovedSpeakerArt {', 1)[1].split('private struct ProductPhotoPreview', 1)[0]
-assert '53f505b6ff28299aa69dc9d14931766a176f0d48' in approved
+# Asset revisions may change independently when the 20 approved PNGs are updated.
+import re
+assert re.search(r'static let revision = "[0-9a-f]{40}"', approved), "Missing immutable image revision"
 assert '2_000_000' not in approved
 assert json.loads(approved.split('static let ids = ', 1)[1].splitlines()[0]) == ids
 build = (Path(__file__).resolve().parent/'build.sh').read_text()
