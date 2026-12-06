@@ -10,6 +10,9 @@ app="$work/UE Boom Control.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$ROOT/Resources/Info.plist" "$app/Contents/Info.plist"
 cp "$ROOT/Resources/"{SpeakerArt.png,AppIcon.icns} "$app/Contents/Resources/"
+if [[ -d "$ROOT/Resources/Approved Art" ]]; then
+  ditto "$ROOT/Resources/Approved Art" "$app/Contents/Resources/Approved Art"
+fi
 for lang in en vi; do
   mkdir -p "$app/Contents/Resources/$lang.lproj"
   cp "$ROOT/Resources/$lang.lproj/InfoPlist.strings" "$app/Contents/Resources/$lang.lproj/"
