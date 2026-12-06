@@ -62,14 +62,7 @@ assert 'audioVolumePreferredTarget' not in src
 assert 'if wakeSent { wakeSent = false }' in src
 assert 'speakerVolume.refresh(allowPassiveRead: !model.advanced)' in src
 assert 'if !model.advanced { model.pollBatteryIfDue() }' in src
-assert src.count('Timer.publish(every: 1, tolerance: 0.1, on: .main, in: .common)') == 2
-assert 'Timer.publish(every: 2, tolerance: 0.2, on: .main, in: .common)' in src
-assert '@StateObject private var pollClocks = PollClockState()' in src
-poll_state = src.split('private final class PollClockState:',1)[1].split('struct ContentView:',1)[0]
-assert '@Published' not in poll_state
-for name in ['lastConnectionPoll','lastVolumePoll','lastMediaPoll']:
-    assert f'var {name} = Date.distantPast' in poll_state
-    assert f'pollClocks.{name} = now' in src
+assert 'Timer.publish(every: 1, on: .main, in: .common)' in src
 
 # Off or disconnected uses neutral chrome and accent; the main speaker retains its color at reduced brightness.
 assert 'grayscaleAppearance ? 0x505050 : ThemeBackgroundPalette.softened(selectedFinish.fabric, finishID: selectedFinish.id)' in src
@@ -117,30 +110,21 @@ for required in ['static let all: [SpeakerFinish]', 'ApprovedSpeakerArt.ids.map 
 assert src.count('group: "studio")') == 6
 # Standalone macOS 27 SDK uses a State macro plugin not shipped in some CLT installs.
 assert '@State ' not in src
+assert 'central = CBCentralManager(delegate: self, queue: .main)' in src
+assert 'func refreshClassic(quiet: Bool = false) {' in src
+assert 'Timer.publish(every: 1, on: .main, in: .common)' in src
+assert 'DockVisibilityPolicy' not in src
+assert 'PollClockState' not in src
+assert 'func startBluetooth()' not in src
+assert 'MenuBarExtra("UE Boom Control", systemImage: "speaker.wave.2")' in src
+assert '@Published var advancedExpanded = false' in src
+assert 'appearanceState.advancedExpanded.toggle()' in src
 assert 'class SpeakerAppearanceState: ObservableObject' in src
 assert '@StateObject private var appearanceState = SpeakerAppearanceState()' in src
 assert 'appearanceState.speakerFinishes[appearanceKey] = finish.id' in src
 assert 'FinishArtwork' not in src
 assert 'class SpeakerAppearanceState: ObservableObject' in src
 assert '@Published var expanded = false' in src
-assert '@Published var advancedExpanded = false' in src
-assert 'appearanceState.advancedExpanded.toggle()' in src
-assert 'appearanceState.advancedExpanded = false' in src
-assert 'MenuBarExtra("UE Boom Control", systemImage: "speaker.wave.2", isInserted: $showMenuBarIcon)' in src
-assert src.count('@AppStorage(menuBarIconKey) private var showMenuBarIcon = true') == 2
-assert '@AppStorage(hideDockIconKey) private var hideDockIcon = false' in src
-assert '(hidden && permitted) ? .accessory : .regular' in src
-assert 'guard CBManager.authorization == .allowedAlways else { return }' in src
-assert 'model.startBluetooth()' in src
-assert 'model.requestBluetoothPermission()' in src
-assert 'classicDiscoveryQueue.async' in src
-assert 'Privacy_Bluetooth' in src
-assert 'NSApp.setActivationPolicy(policy)' in src
-assert 'applicationShouldHandleReopen' in src
-assert 'window.makeKeyAndOrderFront(nil)' in src
-assert 'window.orderOut(nil)' in src
-assert '@NSApplicationDelegateAdaptor(UEBoomApplicationDelegate.self)' in src
-assert '.onChange(of: hideDockIcon)' in src
 assert 'var powerTransition: String?' in src
 assert 'ProductPhotoCatalog.sources' not in src
 # Asset regression: all 20 actual PNGs must be present, and the picker must never bulk-fetch originals.
@@ -180,7 +164,7 @@ for id in ids:
 assert 'ApprovedSpeakerArt.thumbnail(finish.id)' in src
 assert 'ApprovedSpeakerArt.fullURL(id)' in src
 # Full artwork is reused from disk, and bundled thumbnails are never generated at runtime.
-loader = src.split('private final class SpeakerAppearanceState:', 1)[1].split('// Local-only media shortcuts.', 1)[0]
+loader = src.split('private final class SpeakerAppearanceState:', 1)[1].split('// Local-only arrow shortcuts.', 1)[0]
 assert 'configuration.urlCache = nil' in loader
 assert 'configuration.requestCachePolicy = .reloadIgnoringLocalCacheData' in loader
 assert 'download?.cancel()' in loader

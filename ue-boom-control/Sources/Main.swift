@@ -13,8 +13,6 @@ import ServiceManagement
 
 private let languageKey = "uiLanguage.v1"
 private let startHiddenKey = "startHidden.v1"
-private let menuBarIconKey = "showMenuBarIcon.v1"
-private let hideDockIconKey = "hideDockIcon.v1"
 private let defaultSpeakerFinish = "tropical"
 private var vietnamese: Bool { (captureMode ? captureArg("--language") : UserDefaults.standard.string(forKey: languageKey)) == "vi" }
 private func L(_ vi: String, _ en: String) -> String { vietnamese ? vi : en }
@@ -56,21 +54,8 @@ struct AudioMatchPolicy {
             return String(compact[a..<compact.index(a, offsetBy: 2)])
         }
         let variants = [compact, pairs.joined(separator: ":"), pairs.joined(separator: "-"), pairs.joined(separator: "_")]
-        // MAC tokens are ASCII; use literal UTF-8 matching with the same
-        // hexadecimal boundaries as the former regex, without compiling regexes.
-        let bytes = Array(uid.lowercased().utf8)
-        func hex(_ byte: UInt8) -> Bool { (48...57).contains(byte) || (97...102).contains(byte) }
         return variants.contains { value in
-            let token = Array(value.utf8)
-            guard bytes.count >= token.count else { return false }
-            for start in 0...(bytes.count - token.count) {
-                let end = start + token.count
-                guard (start == 0 || !hex(bytes[start - 1])),
-                      (end == bytes.count || !hex(bytes[end])),
-                      bytes[start..<end].elementsEqual(token) else { continue }
-                return true
-            }
-            return false
+            uid.lowercased().range(of: "(?<![0-9a-f])" + value + "(?![0-9a-f])", options: .regularExpression) != nil
         }
     }
     static func matches(_ speaker: ClassicSpeaker, outputs: [BluetoothAudioOutput], paired: [ClassicSpeaker]) -> Bool {
@@ -673,8 +658,6 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     @Published private(set) var audioConnectedIDs = Set<String>()
     private var audioReadInProgress = false
     private var audioReadGeneration = UUID()
-    private var lastAudioOutputs: [BluetoothAudioOutput]?
-    private var lastAudioPaired: [ClassicSpeaker]?
     private var pairedSnapshot: [ClassicSpeaker] = []
     var pairedForVolume: [ClassicSpeaker] { pairedSnapshot }
     private var submittedPower = false
@@ -777,26 +760,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
             return
         }
         if let s = UserDefaults.standard.string(forKey: "speaker"), let id = UUID(uuidString: s) { selected = id; devices = [Speaker(id: id, name: UserDefaults.standard.string(forKey: "speakerName") ?? L("Loa đã lưu", "Saved speaker"), rssi: nil)] }
-    }
-    // Request Bluetooth only after a normal window can host the system prompt.
-    func startBluetooth() {
-        guard !captureMode, central == nil else { return }
-        central = CBCentralManager(delegate: self, queue: .main, options: [CBCentralManagerOptionShowPowerAlertKey: true])
-    }
-    func requestBluetoothPermission() {
-        guard !captureMode else { return }
-        if CBManager.authorization == .denied || CBManager.authorization == .restricted {
-            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Bluetooth") {
-                NSWorkspace.shared.open(url)
-            }
-        } else if central == nil {
-            startBluetooth()
-        } else if central.state == .poweredOff {
-            if let url = URL(string: "x-apple.systempreferences:com.apple.BluetoothSettings") { NSWorkspace.shared.open(url) }
-        } else if !ready {
-            // An existing central manager owns the pending OS authorization.
-            say(L("Đang chờ macOS cấp quyền Bluetooth.", "Waiting for macOS Bluetooth authorization."))
-        }
+        central = CBCentralManager(delegate: self, queue: .main)
     }
     @discardableResult
     private func beginUserAction(_ name: String, cooldown: Double = 0.55) -> Bool {
@@ -820,47 +784,25 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         let ap = a.hint || Self.isUE(a.name), bp = b.hint || Self.isUE(b.name)
         if ap != bp { return ap }; return (a.rssi ?? -999) > (b.rssi ?? -999)
     } }
-    private let classicDiscoveryQueue = DispatchQueue(label: "local.ueboom.control.classic-discovery", qos: .utility)
-    private var classicDiscoveryPending = false
-    private var classicDiscoveryCallbacks: [() -> Void] = []
-    func refreshClassic(quiet: Bool = false, completion: (() -> Void)? = nil) {
-        guard !captureMode, ready, CBManager.authorization == .allowedAlways else { completion?(); return }
-        if let completion { classicDiscoveryCallbacks.append(completion) }
-        guard !classicDiscoveryPending else { return }
-        classicDiscoveryPending = true
-        classicDiscoveryQueue.async { [weak self] in
-            let paired = IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice] ?? []
-            let entries: [(ClassicSpeaker, IOBluetoothDevice)] = paired.compactMap { d in
-                guard let address = d.addressString, Self.macBytes(address) != nil else { return nil }
-                return (ClassicSpeaker(id: address, name: d.name ?? "Không tên", connected: d.isConnected()), d)
-            }
-            DispatchQueue.main.async {
-                guard let self else { return }
-                self.classicDiscoveryPending = false
-                let callbacks = self.classicDiscoveryCallbacks
-                self.classicDiscoveryCallbacks.removeAll()
-                defer { callbacks.forEach { $0() } }
-                guard self.ready, CBManager.authorization == .allowedAlways else { return }
-                var list: [ClassicSpeaker] = []; var other: [ClassicSpeaker] = []; var map: [String: IOBluetoothDevice] = [:]
-                for (speaker, device) in entries {
-                    if Self.isUE(speaker.name) || speaker.id == self.classicSelected {
-                        if !quiet { self.log("Classic: \(speaker.name) | \(speaker.id) | connected=\(speaker.connected)") }
-                        list.append(speaker); map[speaker.id] = device
-                    } else if ["jbl", "harman", "sangean", "speaker", "soundbar"].contains(where: { speaker.name.lowercased().contains($0) }) {
-                        other.append(speaker)
-                    }
-                }
-                self.classicDevices = map
-                if self.classic != list { self.classic = list }
-                if self.otherAudio != other { self.otherAudio = other }
-                self.pairedSnapshot = entries.map { $0.0 }
-                // A transient empty snapshot must not erase a saved selection.
-                if self.classicSelected.isEmpty, list.count == 1 { self.classicSelected = list[0].id }
-                self.reconcileConnection()
-                self.refreshAudioOutputs()
-                if !quiet { self.log("Classic: \(entries.count) paired devices, \(list.count) UE name matches.") }
+    func refreshClassic(quiet: Bool = false) {
+        let paired = IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice] ?? []
+        var list: [ClassicSpeaker] = []; var other: [ClassicSpeaker] = []; var map: [String: IOBluetoothDevice] = [:]; var all: [ClassicSpeaker] = []
+        for d in paired {
+            let name = d.name ?? "Không tên"
+            guard let address = d.addressString, Self.macBytes(address) != nil else { continue }
+            all.append(ClassicSpeaker(id: address, name: name, connected: d.isConnected()))
+            if Self.isUE(name) || address == classicSelected {
+                if !quiet { log(L("Classic: \(name) | \(address) | kết nối=\(d.isConnected())", "Classic: \(name) | \(address) | connected=\(d.isConnected())")) }
+                map[address] = d; list.append(ClassicSpeaker(id: address, name: name, connected: d.isConnected()))
+            } else if ["jbl", "harman", "sangean", "speaker", "soundbar"].contains(where: { name.lowercased().contains($0) }) {
+                other.append(ClassicSpeaker(id: address, name: name, connected: d.isConnected()))
             }
         }
+        classicDevices = map; if classic != list { classic = list }; if otherAudio != other { otherAudio = other }; pairedSnapshot = all
+        if !list.contains(where: { $0.id == classicSelected }) { classicSelected = list.count == 1 ? list[0].id : "" }
+        reconcileConnection()
+        refreshAudioOutputs()
+        if !quiet { log(L("Classic: \(paired.count) thiết bị ghép đôi, \(list.count) loa UE theo tên.", "Classic: \(paired.count) paired devices, \(list.count) UE name matches.")) }
     }
     // Run HAL discovery off the main thread, publish results on the main queue.
     func refreshAudioOutputs() {
@@ -873,12 +815,6 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
                 self.audioReadInProgress = false
                 guard self.ready else { return }
                 let snapshot = self.pairedSnapshot
-                if self.lastAudioOutputs == outputs && self.lastAudioPaired == snapshot {
-                    self.reconcileConnection()
-                    return
-                }
-                self.lastAudioOutputs = outputs
-                self.lastAudioPaired = snapshot
                 let ids = Set(snapshot.filter { AudioMatchPolicy.matches($0, outputs: outputs, paired: snapshot) }.map(\.id))
                 if ids != self.audioConnectedIDs {
                     self.audioConnectedIDs = ids
@@ -913,10 +849,8 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
                 self.classicBusy = false
                 self.endUserActionGate()
                 guard self.classicSelected == target else { return }
-                self.refreshClassic { [weak self] in
-                    guard let self, self.classicSelected == target else { return }
-                    self.say(self.classicConnected ? L("Classic: đã kết nối.", "Classic: connected.") : self.audioConnected ? L("CoreAudio: loa đang kết nối âm thanh.", "CoreAudio: speaker audio connected.") : L("Classic: chưa xác nhận kết nối (mã \(result)). Kiểm tra Bluetooth và đầu ra âm thanh macOS.", "Classic connection unconfirmed (code \(result)). Check macOS Bluetooth and audio output."))
-                }
+                self.refreshClassic()
+                self.say(self.classicConnected ? L("Classic: đã kết nối.", "Classic: connected.") : self.audioConnected ? L("CoreAudio: loa đang kết nối âm thanh.", "CoreAudio: speaker audio connected.") : L("Classic: chưa xác nhận kết nối (mã \(result)). Kiểm tra Bluetooth và đầu ra âm thanh macOS.", "Classic connection unconfirmed (code \(result)). Check macOS Bluetooth and audio output."))
             }
         }
     }
@@ -1108,23 +1042,18 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         let work = DispatchWorkItem { [weak self] in
             guard let self = self, self.classicSelected == target, self.wakeGeneration == token, self.autoConnect, self.ready, self.powerEvidence == .onRequested else { return }
             if self.working || self.scanning { self.scheduleClassicRetry(target: target, token: token, attempt: attempt); return }
-            self.refreshClassic(quiet: true) { [weak self] in
-            guard let self, self.ready, self.classicSelected == target, self.wakeGeneration == token,
-                  self.autoConnect, self.powerEvidence == .onRequested, !self.working, !self.scanning,
-                  !self.confirmedConnected, let d = self.classicDevices[target] else { return }
+            self.refreshClassic(quiet: true)
+            guard !self.confirmedConnected, let d = self.classicDevices[target] else { return }
             self.classicBusy = true; self.say(L("Kết nối Classic sau bật loa (lần \(attempt)/3)…", "Connecting Classic after wake (attempt \(attempt)/3)…"))
             DispatchQueue.global(qos: .userInitiated).async {
                 let result = d.openConnection()
                 DispatchQueue.main.async {
                     self.classicBusy = false
                     guard self.classicSelected == target, self.wakeGeneration == token else { return }
-                    self.refreshClassic { [weak self] in
-                        guard let self, self.classicSelected == target, self.wakeGeneration == token else { return }
-                        self.log(L("Classic lần \(attempt): openConnection=\(result), isConnected=\(self.activeClassic?.connected == true)", "Classic attempt \(attempt): openConnection=\(result), isConnected=\(self.activeClassic?.connected == true)"))
-                        if !self.confirmedConnected { self.scheduleClassicRetry(target: target, token: token, attempt: attempt + 1) }
-                    }
+                    self.refreshClassic()
+                    self.log(L("Classic lần \(attempt): openConnection=\(result), isConnected=\(self.activeClassic?.connected == true)", "Classic attempt \(attempt): openConnection=\(result), isConnected=\(self.activeClassic?.connected == true)"))
+                    if !self.confirmedConnected { self.scheduleClassicRetry(target: target, token: token, attempt: attempt + 1) }
                 }
-            }
             }
         }
         followup = work; DispatchQueue.main.asyncAfter(deadline: .now() + (attempt == 1 ? 1.5 : 3), execute: work)
@@ -1242,7 +1171,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         case .resetting: say(L("Bluetooth đang khởi động lại.", "Bluetooth is resetting."))
         default: say(L("Đang chờ Bluetooth…", "Waiting for Bluetooth…"))
         }
-        if !ready { classicPowerOff = false; queuedPower = nil; powerOffPauseToken = nil; drainingBLE = nil; drainToken = UUID(); classicSession?.cancel(); volumeSession?.cancel(); audioReadGeneration = UUID(); audioReadInProgress = false; lastAudioOutputs = nil; lastAudioPaired = nil; audioConnectedIDs.removeAll(); followup?.cancel(); wakeGeneration = UUID(); wakeSent = false; powerEvidence = .unknown; lastClassicConnected = false; stopScan(); if busy { finish(L("Bluetooth không còn sẵn sàng.", "Bluetooth is no longer ready.")) } }
+        if !ready { classicPowerOff = false; queuedPower = nil; powerOffPauseToken = nil; drainingBLE = nil; drainToken = UUID(); classicSession?.cancel(); volumeSession?.cancel(); audioReadGeneration = UUID(); audioReadInProgress = false; audioConnectedIDs.removeAll(); followup?.cancel(); wakeGeneration = UUID(); wakeSent = false; powerEvidence = .unknown; lastClassicConnected = false; stopScan(); if busy { finish(L("Bluetooth không còn sẵn sàng.", "Bluetooth is no longer ready.")) } }
     }
     func scan() {
         guard ready, !working, !scanning else { return }
@@ -3251,33 +3180,6 @@ private final class StartupPreferences: ObservableObject {
     }
 }
 
-// Accessory activation policy hides only the running Dock icon; the app
-// bundle stays a regular installed application discoverable by Finder/Spotlight.
-private enum DockVisibilityPolicy {
-    static func apply(hidden: Bool) {
-        guard !captureMode else { return }
-        let permitted = CBManager.authorization == .allowedAlways
-        let policy: NSApplication.ActivationPolicy = (hidden && permitted) ? .accessory : .regular
-        if NSApp.activationPolicy() != policy {
-            _ = NSApp.setActivationPolicy(policy)
-        }
-    }
-}
-private final class UEBoomApplicationDelegate: NSObject, NSApplicationDelegate {
-    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        // Finder, Spotlight, Launchpad and open send a reopen event to a running app.
-        // Bring the existing main window back even without Dock or menu bar icons.
-        if let window = sender.windows.first(where: { $0.title == "UE Boom Control" && $0.canBecomeKey }) {
-            sender.unhide(nil)
-            if window.isMiniaturized { window.deminiaturize(nil) }
-            window.makeKeyAndOrderFront(nil)
-            sender.activate(ignoringOtherApps: true)
-            return false
-        }
-        return true
-    }
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
-}
 // Hide once per process launch, not whenever a window reappears.
 private final class StartupWindowPolicy {
     static let shared = StartupWindowPolicy()
@@ -3285,16 +3187,8 @@ private final class StartupWindowPolicy {
     func apply() {
         guard !captureMode, !applied else { return }
         applied = true
-        guard CBManager.authorization == .allowedAlways else { return }
         if UserDefaults.standard.bool(forKey: startHiddenKey) {
-            if UserDefaults.standard.bool(forKey: hideDockIconKey) {
-                // Keep the main scene and its schedule polling alive.
-                for window in NSApp.windows where window.title == "UE Boom Control" {
-                    window.orderOut(nil)
-                }
-            } else {
-                NSApp.hide(nil)
-            }
+            NSApp.hide(nil)
         }
     }
 }
@@ -3313,19 +3207,9 @@ private struct UEBoomMenu: View {
     }
 }
 
-// Poll bookkeeping is not UI state. Keep it across SwiftUI body rebuilds
-// without publishing changes or depending on the SwiftUI State macro plugin.
-private final class PollClockState: ObservableObject {
-    var lastConnectionPoll = Date.distantPast
-    var lastVolumePoll = Date.distantPast
-    var lastMediaPoll = Date.distantPast
-}
-
 struct ContentView: View {
     @AppStorage(languageKey) private var language = "en"
     @AppStorage(startHiddenKey) private var startHidden = false
-    @AppStorage(menuBarIconKey) private var showMenuBarIcon = true
-    @AppStorage(hideDockIconKey) private var hideDockIcon = false
     @AppStorage("speakerImageSize.v1") private var speakerImageSize = 100
     private var speakerImagePercent: Int {
         SpeakerImageSizing.normalized((captureMode ? captureArg("--speaker-size").flatMap { Int($0) } : nil) ?? speakerImageSize)
@@ -3340,10 +3224,9 @@ struct ContentView: View {
     @StateObject private var localMediaKeys = LocalMediaKeys()
     @StateObject private var speakerVolume = DirectSpeakerVolumeController()
     @StateObject private var macVolume = EndpointVolumeController(mac: true)
-    private let clock = Timer.publish(every: 2, tolerance: 0.2, on: .main, in: .common).autoconnect()
-    private let connectionClock = Timer.publish(every: 1, tolerance: 0.1, on: .main, in: .common).autoconnect()
-    private let volumeClock = Timer.publish(every: 1, tolerance: 0.1, on: .main, in: .common).autoconnect()
-    @StateObject private var pollClocks = PollClockState()
+    private let clock = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
+    private let connectionClock = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+    private let volumeClock = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
     private var connected: Bool { model.confirmedConnected }
     private var appearanceKey: String { model.classicSelected.isEmpty ? "default" : model.classicSelected }
     private var selectedFinish: SpeakerFinish { SpeakerFinish.resolve((captureMode ? captureArg("--finish") : nil) ?? appearanceState.speakerFinishes[appearanceKey] ?? defaultSpeakerFinish) }
@@ -3470,13 +3353,7 @@ struct ContentView: View {
                 Text(L("Điều khiển loa Bluetooth Ultimate Ears từ Mac", "Control Ultimate Ears Bluetooth speakers from your Mac")).font(.system(size: 12)).foregroundStyle(muted)
             }
             Spacer(minLength: 8)
-            if model.ready {
-                Label(L("Bluetooth sẵn sàng", "Bluetooth ready"), systemImage: "checkmark.circle.fill").font(.system(size: 11)).foregroundStyle(green)
-            } else {
-                Button { model.requestBluetoothPermission() } label: {
-                    Label(L("Quyền Bluetooth", "Bluetooth access"), systemImage: "exclamationmark.circle").font(.system(size: 11)).foregroundStyle(Color.orange)
-                }.buttonStyle(.plain).help(model.status)
-            }
+            Label(model.ready ? L("Bluetooth sẵn sàng", "Bluetooth ready") : L("Bluetooth chưa sẵn sàng", "Bluetooth unavailable"), systemImage: model.ready ? "checkmark.circle.fill" : "exclamationmark.circle").font(.system(size: 11)).foregroundStyle(model.ready ? green : Color.orange)
             Button { model.scheduleOpen = false; model.advanced.toggle() } label: {
                 Image(systemName: "gearshape").font(.system(size: 16)).frame(width: 30, height: 30)
                     .background(RoundedRectangle(cornerRadius: 7).fill(violet.opacity(model.advanced ? 0.23 : 0.08)))
@@ -3690,7 +3567,7 @@ struct ContentView: View {
                 Toggle(L("Ẩn khi khởi động", "Start hidden"), isOn: $startHidden)
                     .labelsHidden().toggleStyle(.switch).controlSize(.small)
             }.font(.system(size: 11))
-                .help(L("Ẩn cửa sổ khi mở app; mở lại từ Spotlight, Finder, Dock hoặc thanh menu nếu đang bật.", "Hide the window on launch; reopen via Spotlight, Finder, Dock or the menu bar if enabled."))
+                .help(L("Ẩn cửa sổ khi mở app; mở lại từ biểu tượng trên thanh menu.", "Hide the window on launch; reopen from the menu bar icon."))
             Divider()
             soundRow
             Divider()
@@ -3757,8 +3634,6 @@ struct ContentView: View {
                     }.buttonStyle(PressFeedback()).background(RoundedRectangle(cornerRadius: 8).fill(panel))
                     if appearanceState.expanded { appearanceSettings }
                     speakerSizeSettings
-                    menuBarIconSettings
-                    dockIconSettings
                     advancedSettings
                     aboutSettings
                 }.padding(2)
@@ -3774,34 +3649,13 @@ struct ContentView: View {
             .transaction { $0.animation = nil }
             .onDisappear { appearanceState.expanded = false; appearanceState.advancedExpanded = false }
     }
-    private var menuBarIconSettings: some View {
-        HStack(spacing: 8) {
-            Label(L("Hiện biểu tượng trên thanh menu", "Show menu bar icon"), systemImage: "menubar.rectangle")
-            Spacer(minLength: 4)
-            Toggle(L("Hiện biểu tượng trên thanh menu", "Show menu bar icon"), isOn: $showMenuBarIcon)
-                .labelsHidden().toggleStyle(.switch).controlSize(.small)
-        }.padding(9).background(RoundedRectangle(cornerRadius: 8).fill(panel))
-            .help(L("Ẩn hoặc hiện biểu tượng UE Boom Control trên thanh menu macOS. Không ảnh hưởng Dock hay kết nối loa.", "Show or hide UE Boom Control in the macOS menu bar. Does not affect the Dock or speaker connection."))
-    }
-    private var dockIconSettings: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            HStack(spacing: 8) {
-                Label(L("Ẩn biểu tượng Dock", "Hide Dock icon"), systemImage: "dock.rectangle")
-                Spacer(minLength: 4)
-                Toggle(L("Ẩn biểu tượng Dock", "Hide Dock icon"), isOn: $hideDockIcon)
-                    .labelsHidden().toggleStyle(.switch).controlSize(.small)
-            }
-            Text(L("App vẫn chạy nền; mở lại bằng Spotlight hoặc Finder. Có thể ẩn cả biểu tượng thanh menu.", "The app keeps running; reopen via Spotlight or Finder. The menu bar icon may also be hidden."))
-                .font(.caption2).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true)
-        }.padding(9).background(RoundedRectangle(cornerRadius: 8).fill(panel))
-    }
     private var advancedSettings: some View {
         VStack(alignment: .leading, spacing: 8) {
             Button { appearanceState.advancedExpanded.toggle() } label: {
                 HStack {
                     Label(L("Cài đặt nâng cao", "Advanced settings"), systemImage: "slider.horizontal.3")
                     Spacer()
-                    Image(systemName: appearanceState.advancedExpanded ? "chevron.up" : "chevron.down")
+                    Image(systemName: (appearanceState.advancedExpanded || (captureMode && captureArg("--page") == "settings-advanced")) ? "chevron.up" : "chevron.down")
                 }.padding(9)
             }.buttonStyle(PressFeedback()).background(RoundedRectangle(cornerRadius: 8).fill(panel))
             if appearanceState.advancedExpanded || (captureMode && captureArg("--page") == "settings-advanced") {
@@ -4186,16 +4040,7 @@ struct ContentView: View {
         .onChange(of: grayscaleAppearance) { _ in refreshDockIcon() }
         .onAppear {
             guard !captureMode else { return }
-            DispatchQueue.main.async {
-                DockVisibilityPolicy.apply(hidden: hideDockIcon)
-                StartupWindowPolicy.shared.apply()
-                if CBManager.authorization == .notDetermined {
-                    NSApp.activate(ignoringOtherApps: true)
-                }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                    model.startBluetooth()
-                }
-            }
+            DispatchQueue.main.async { StartupWindowPolicy.shared.apply() }
             startupPreferences.refresh()
             model.pauseMediaBeforePowerOff = { [weak media = media] completion in
                 media?.pauseForSpeakerPowerOff(completion: completion) ?? false
@@ -4215,18 +4060,10 @@ struct ContentView: View {
             localMediaKeys.start(media: media, volume: speakerVolume, model: model)
             media.refresh(); media.checkHelper(); media.refreshNowPlaying(); refreshVolumeEndpoints(); refreshSpeakerPhoto()
         }
-        .onChange(of: hideDockIcon) { hidden in DockVisibilityPolicy.apply(hidden: hidden) }
-        .onChange(of: model.ready) { ready in
-            if ready { DockVisibilityPolicy.apply(hidden: hideDockIcon) }
-        }
         .onDisappear { localMediaKeys.stop() }
         .onChange(of: appearanceState.productPhotos.keys.sorted()) { _ in refreshDockIcon() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in if !captureMode { startupPreferences.refresh(); media.checkHelper(); media.refreshNowPlaying(); macVolume.refresh() } }
-        .onReceive(volumeClock) { now in
-            guard !captureMode, NSApp.isActive || now.timeIntervalSince(pollClocks.lastVolumePoll) >= 5 else { return }
-            pollClocks.lastVolumePoll = now
-            macVolume.refresh()
-        }
+        .onReceive(volumeClock) { _ in if !captureMode { macVolume.refresh() } }
         .onChange(of: model.classicSelected) { _ in if !captureMode { refreshVolumeEndpoints(); refreshSpeakerPhoto() } }
         // The saved device ID may not change when the paired-device list first
         // arrives. Load its selected artwork once BOOM identification is ready.
@@ -4236,13 +4073,9 @@ struct ContentView: View {
         .onChange(of: model.advanced) { opened in
             if !captureMode && !opened { speakerVolume.refresh(); model.pollBatteryIfDue() }
         }
-        .onReceive(connectionClock) { now in
+        .onReceive(connectionClock) { _ in
             guard !captureMode else { return }
-            // Keep the one-second schedule/user-intent tick; only passive
-            // endpoint enumeration slows down when the app is inactive.
-            let pollDue = NSApp.isActive || model.working || model.powerTransition != nil || now.timeIntervalSince(pollClocks.lastConnectionPoll) >= 5
-            if model.ready && pollDue {
-                pollClocks.lastConnectionPoll = now
+            if model.ready {
                 if !model.working && !model.scanning { model.refreshClassic(quiet: true) }
                 else { model.refreshAudioOutputs() }
             }
@@ -4256,19 +4089,16 @@ struct ContentView: View {
             speakerVolume.refresh(allowPassiveRead: !model.advanced)
             if !model.advanced { model.pollBatteryIfDue() }
         }
-        .onReceive(clock) { now in
-            guard !captureMode, NSApp.isActive || now.timeIntervalSince(pollClocks.lastMediaPoll) >= 8 else { return }
-            pollClocks.lastMediaPoll = now
+        .onReceive(clock) { _ in
+            guard !captureMode else { return }
             media.refresh(); media.refreshNowPlaying()
         }
     }
 }
 struct UEBoomControlApp: App {
-    @NSApplicationDelegateAdaptor(UEBoomApplicationDelegate.self) private var appDelegate
-    @AppStorage(menuBarIconKey) private var showMenuBarIcon = true
     var body: some Scene {
         Window("UE Boom Control", id: "main") { ContentView() }.windowResizability(.contentSize)
-        MenuBarExtra("UE Boom Control", systemImage: "speaker.wave.2", isInserted: $showMenuBarIcon) { UEBoomMenu() }
+        MenuBarExtra("UE Boom Control", systemImage: "speaker.wave.2") { UEBoomMenu() }
     }
 }
 
