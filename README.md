@@ -14,6 +14,10 @@ A native SwiftUI utility for controlling a paired Ultimate Ears BOOM 3 from a Ma
 
 These links become available after a successful CI build. No repository-wide GitHub Release is created.
 
+## 0.4.42 — Optional Dock icon
+
+Enable Hide Dock icon to run with macOS accessory activation policy, independently of the menu bar icon. Launch at login and Start hidden can be enabled together. Finder or Spotlight can reopen the existing hidden main window; the installed app remains searchable. The Dock preference is off by default and persists. A manually pinned Dock shortcut is not removed.
+
 ## 0.4.41 — Compact settings and optional menu bar icon
 
 Bluetooth and Diagnostics & permissions are grouped under Advanced settings, collapsed by default and reset when Settings closes. The Show menu bar icon switch persists across launches and does not hide the Dock icon or stop the app.
