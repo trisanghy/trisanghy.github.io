@@ -14,6 +14,10 @@ A native SwiftUI utility for controlling a paired Ultimate Ears BOOM 3 from a Ma
 
 These links become available after a successful CI build. No repository-wide GitHub Release is created.
 
+## 0.4.32 — Startup preferences
+
+Quick actions includes **Launch at login** (macOS Login Items via ServiceManagement) and **Start hidden**. Both are off by default; a menu bar item reopens the main window and provides Quit. Login Items approval may be required in System Settings. English and Tropical are the defaults for new preferences; previously saved language, speaker appearance and schedules are retained. Source changes do not imply a verified DMG is already published.
+
 ## Quick installation — one command
 
 Paste in macOS Terminal. The script resolves the project branch to a single immutable commit, downloads its ARM64 DMG and SHA-256 manifest, verifies the disk image and app signature, installs in `~/Applications`, opens the app and cleans project backups only after a launch check. It preserves app preferences. No Homebrew, Xcode or sudo is needed for installation.
