@@ -3088,7 +3088,7 @@ private final class SpeakerAppearanceState: ObservableObject {
     deinit { session.invalidateAndCancel() }
 }
 
-// Local-only arrow shortcuts. A tap changes tracks; a hold scrubs, never both.
+// Local-only media shortcuts. Left/right tap changes tracks; a hold scrubs, never both.
 private final class LocalMediaKeys: ObservableObject {
     private var monitor: Any?
     private var held: UInt16?
@@ -3116,6 +3116,11 @@ private final class LocalMediaKeys: ObservableObject {
                   !model.advanced, !model.scheduleOpen,
                   !(event.window?.firstResponder is NSTextView),
                   event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty else { return event }
+            // Space toggles playback once per press; do not toggle on key repeat.
+            if key == 49 {
+                if !event.isARepeat { _ = media.send(16) }
+                return nil
+            }
             if key == 125 || key == 126 {
                 guard model.confirmedConnected, !model.grayscaleAppearance, volume.canVolume else { return nil }
                 volume.step(key == 126)
