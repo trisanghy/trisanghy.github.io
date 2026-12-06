@@ -2680,7 +2680,30 @@ struct WindowChromeConfigurator: NSViewRepresentable {
 
 // Named real BOOM 3 finishes. Colors are original illustrative swatches, not
 // official calibrated product photos or reproductions of myBOOM fabric artwork.
-private struct SpeakerFinish: Identifiable {
+private // Theme-only saturation adjustment. Preserve the original speaker artwork and
+// finish definitions; reduce chroma around the same sRGB luma.
+private enum ThemeBackgroundPalette {
+    static func saturation(for id: String) -> Double {
+        switch id {
+        case "love", "sunset", "berry-pink", "ultraviolet": return 0.75
+        default: return 1
+        }
+    }
+    static func softened(_ rgb: UInt32, finishID: String) -> UInt32 {
+        let factor = saturation(for: finishID)
+        guard factor < 1 else { return rgb }
+        let r = Double((rgb >> 16) & 255)
+        let g = Double((rgb >> 8) & 255)
+        let b = Double(rgb & 255)
+        let gray = 0.2126 * r + 0.7152 * g + 0.0722 * b
+        func channel(_ v: Double) -> UInt32 {
+            UInt32((gray + (v - gray) * factor).rounded())
+        }
+        return (channel(r) << 16) | (channel(g) << 8) | channel(b)
+    }
+}
+
+struct SpeakerFinish: Identifiable {
     let id: String
     let name: String
     let localName: String
@@ -3064,8 +3087,9 @@ struct ContentView: View {
     private var selectedFinish: SpeakerFinish { SpeakerFinish.resolve((captureMode ? captureArg("--finish") : nil) ?? appearanceState.speakerFinishes[appearanceKey] ?? "night") }
     private var selectedArtwork: NSImage? { appearanceState.loadedSpeakerPhoto ?? (isBoom3 ? (appearanceState.productPhotos[selectedFinish.id] ?? ApprovedSpeakerArt.thumbnail(selectedFinish.id)) : nil) }
     private var grayscaleAppearance: Bool { model.grayscaleAppearance }
-    private var themeFabric: UInt32 { grayscaleAppearance ? 0x505050 : selectedFinish.fabric }
-    private var themeCap: UInt32 { grayscaleAppearance ? 0x303030 : selectedFinish.cap }
+    private var themeFabric: UInt32 { grayscaleAppearance ? 0x505050 : ThemeBackgroundPalette.softened(selectedFinish.fabric, finishID: selectedFinish.id) }
+    private var themeCap: UInt32 { grayscaleAppearance ? 0x303030 : ThemeBackgroundPalette.softened(selectedFinish.cap, finishID: selectedFinish.id) }
+    private var backgroundSaturation: Double { grayscaleAppearance ? 0 : ThemeBackgroundPalette.saturation(for: selectedFinish.id) }
     private var finishColor: Color { SpeakerFinish.color(themeFabric) }
     private var chromeColor: NSColor {
         let rgb = themeFabric
@@ -3120,7 +3144,7 @@ struct ContentView: View {
                 if let art = selectedArtwork {
                     Image(nsImage: art).resizable().scaledToFill()
                         .frame(width: proxy.size.width, height: proxy.size.height)
-                        .clipped().scaleEffect(1.14).saturation(grayscaleAppearance ? 0 : 1).blur(radius: 42).opacity(0.35)
+                        .clipped().scaleEffect(1.14).saturation(backgroundSaturation).blur(radius: 42).opacity(0.35)
                 }
                 Color.black.opacity(0.25)
             }.frame(width: proxy.size.width, height: proxy.size.height).clipped()
