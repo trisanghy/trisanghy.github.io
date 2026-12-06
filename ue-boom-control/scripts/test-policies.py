@@ -84,7 +84,7 @@ assert 'FinishArtwork' not in src
 assert 'class SpeakerAppearanceState: ObservableObject' in src
 assert '@Published var expanded = false' in src
 assert 'var powerTransition: String?' in src
-assert 'ProductPhotoCatalog.sources' in src
+assert 'ProductPhotoCatalog.sources' not in src
 # Asset regression: all 20 actual PNGs must be present, and the picker must never bulk-fetch originals.
 import struct
 import json
