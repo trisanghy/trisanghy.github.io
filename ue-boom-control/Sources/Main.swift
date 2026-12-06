@@ -314,6 +314,7 @@ final class DirectVolumeSession: NSObject {
     private let device: IOBluetoothDevice
     private let action: DirectVolumeRequest
     private let refreshService: Bool
+    private let needsClassicHandshake: Bool
     private var channel: IOBluetoothRFCOMMChannel?
     private var state = ClassicTransaction()
     private var deadline: DispatchWorkItem?
@@ -334,8 +335,8 @@ final class DirectVolumeSession: NSObject {
     private var relativeUnavailable = false
     private var writeOpcode: UInt8 = 0x8D
     private var buffer = [UInt8]()
-    init(device: IOBluetoothDevice, action: DirectVolumeRequest, refreshService: Bool = false, report: @escaping (String) -> Void, completion: @escaping (Bool, String, UInt8?, UInt8?) -> Void) {
-        self.device = device; self.action = action; self.refreshService = refreshService; self.report = report; self.completion = completion
+    init(device: IOBluetoothDevice, action: DirectVolumeRequest, refreshService: Bool = false, needsClassicHandshake: Bool = false, report: @escaping (String) -> Void, completion: @escaping (Bool, String, UInt8?, UInt8?) -> Void) {
+        self.device = device; self.action = action; self.refreshService = refreshService; self.needsClassicHandshake = needsClassicHandshake; self.report = report; self.completion = completion
         super.init()
     }
     private func hex(_ code: IOReturn) -> String { String(format: "0x%08X (%d)", UInt32(bitPattern: code), code) }
@@ -348,7 +349,7 @@ final class DirectVolumeSession: NSObject {
         report(L("Classic trước lệnh=\(device.isConnected()).", "Classic connected before command=\(device.isConnected())."))
         // The paired device can report Classic=false even while LWACP works.
         // Try the cached RFCOMM service directly on the fast path.
-        if !refreshService, let cached = serviceChannel() {
+        if !refreshService, !needsClassicHandshake, let cached = serviceChannel() {
             report("Fast path: cached LWACP RFCOMM; skip redundant Classic connection.")
             openChannel(cached, from: .connecting); return
         }
@@ -418,7 +419,7 @@ final class DirectVolumeSession: NSObject {
     private func openChannel(_ channelID: BluetoothRFCOMMChannelID, from phase: ClassicTransaction.Phase) {
         guard state.move(from: phase, to: .opening) else { return }
         report(L("Mở RFCOMM \(channelID) có delegate nhận dữ liệu.", "Opening RFCOMM \(channelID) with receive delegate."))
-        let limit = refreshService ? 1.2 : 0.65
+        let limit = (refreshService || needsClassicHandshake) ? 1.2 : 0.65
         arm(limit) { [weak self] in self?.finish(false, L("RFCOMM chưa mở; hết \(limit)s, chưa gửi TX.", "RFCOMM open timed out (\(limit)s); no TX.")) }
         var opened: IOBluetoothRFCOMMChannel?
         let result = device.openRFCOMMChannelAsync(&opened, withChannelID: channelID, delegate: self)
@@ -913,8 +914,9 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
             guard self.ready, self.classicSelected == target, !self.audioVolumeCancelled else {
                 finish(false, L("Kết nối đã thay đổi.", "Connection changed."), nil, nil); return
             }
-            let refreshService = retriedOpen || self.volumeNeedsHandshake.contains(target)
-            let session = DirectVolumeSession(device: device, action: request, refreshService: refreshService, report: { [weak self] line in
+            let refreshService = retriedOpen
+            let needsHandshake = self.volumeNeedsHandshake.contains(target)
+            let session = DirectVolumeSession(device: device, action: request, refreshService: refreshService, needsClassicHandshake: needsHandshake, report: { [weak self] line in
                 self?.log(L("Âm lượng BOOM: \(line)", "BOOM volume: \(line)"))
             }, completion: { [weak self] ok, message, level, initial in
                 guard let self = self else { return }
