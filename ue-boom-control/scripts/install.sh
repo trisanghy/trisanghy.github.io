@@ -40,9 +40,14 @@ else
   [[ "$TAG" =~ ^[0-9a-f]{40}$ ]] || { echo 'Invalid branch commit'; exit 1; }
   BASE="https://raw.githubusercontent.com/$REPO/$TAG/ue-boom-control/releases/latest"
   echo "Downloading branch DMG from $TAG"
-  curl -fL --retry 3 "$BASE/$DMG" -o "$work/$DMG"
+  curl -fsSL --retry 3 "$BASE/BUILD.md" -o "$work/BUILD.md"
+  cat "$work/BUILD.md"
+  curl -fL --retry 3 --max-filesize 15000000 "$BASE/$DMG" -o "$work/$DMG"
   curl -fsSL --retry 3 "$BASE/SHA256SUMS.txt" -o "$work/SHA256SUMS.txt"
 fi
+dmg_bytes="$(stat -f %z "$work/$DMG")"
+[[ "$dmg_bytes" -le 15000000 ]] || { echo "DMG exceeds 15 MB budget: $dmg_bytes bytes" >&2; exit 1; }
+echo "DMG: $dmg_bytes bytes"
 expected="$(awk -v name="$DMG" '$2 == name {print $1}' "$work/SHA256SUMS.txt")"
 [[ "$expected" =~ ^[a-fA-F0-9]{64}$ ]] || { echo 'Invalid SHA-256 manifest'; exit 1; }
 printf '%s  %s\n' "$expected" "$work/$DMG" | shasum -a 256 -c -
@@ -52,6 +57,9 @@ mounted=1
 SRC="$mount/UE Boom Control.app"
 [[ -d "$SRC" && "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$SRC/Contents/Info.plist")" == local.ueboom.control ]]
 /usr/bin/codesign --verify --strict "$SRC"
+app_bytes="$(find "$SRC" -type f -exec stat -f %z {} + | awk '{n+=$1} END {printf "%.0f\n", n}')"
+[[ "$app_bytes" -le 15000000 ]] || { echo "App exceeds 15 MB budget: $app_bytes bytes" >&2; exit 1; }
+echo "App: $app_bytes bytes"
 mkdir -p "$HOME/Applications"
 [[ ! -L "$DEST" ]] || { echo 'Refusing to replace symlink'; exit 1; }
 STAGED="$(mktemp -d "$HOME/Applications/.ue-stage.XXXXXX")"
