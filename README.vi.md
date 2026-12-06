@@ -40,7 +40,7 @@ Lệnh cũ nay tải DMG CI đã kiểm chứng mới nhất thay vì tải toà
 
 ## Ảnh sản phẩm và trạng thái nguồn — 0.4.30
 
-Bỏ hình dựng. Giữ 20 tên phiên bản, kể cả bản hiếm. 13 mẫu có URL ảnh sản phẩm tương ứng; Denim và 6 họa tiết myBOOM cần nhập ảnh riêng cho đến khi có nguồn đúng mẫu. Ảnh tải trực tiếp về Mac, lưu cache, tách nền trắng viền, giữ chi tiết nguồn tối đa 2160 px; không bảo đảm tất cả ảnh là Full HD hoặc ảnh chụp máy thật (có thể là ảnh catalogue hãng). Không đóng gói lại file ảnh bên thứ ba. Nguồn lỗi có thể tải lại hoặc nhập ảnh. Mục màu loa mặc định đóng, ảnh CI riêng hiển thị mục mở nhưng không tải mạng. Nút nguồn chỉ hiện Đang bật/Đang tắt khi có lệnh nguồn, đến khi có bằng chứng kết nối hoặc hết thời gian xác nhận; ACK BLE không chứng minh nguồn vật lý. Đọc pin và âm lượng không làm đổi chữ nút.
+Danh sách gồm đúng 20 mẫu PNG minh họa đã duyệt, với thumbnail trong suốt đóng gói sẵn. Chỉ tải ảnh gốc đang chọn và giữ trong RAM. Khi đổi mẫu, hủy tải ảnh trước, giải phóng ảnh cũ và tải lại ảnh mới, không lưu cache trên ổ đĩa. Cache ảnh tải về cũ được xóa khi mở app và đổi mẫu; ảnh nhập riêng vẫn được bảo toàn. Nếu mất mạng, dùng thumbnail và cho phép tải lại. Nền bốn mẫu Love, Sunset Red, Berry Pink và Ultraviolet Purple giảm độ bão hòa 25% so với gốc.
 
 | Phiên bản | Nguồn ảnh |
 |---|---|
