@@ -40,7 +40,7 @@ This compatibility command now downloads the latest verified CI DMG instead of t
 
 ## Real product images and power feedback — 0.4.30
 
-The picker contains exactly 20 approved illustrative PNG editions, with bundled transparent thumbnails. Only the selected full-resolution PNG is fetched; it stays in memory while selected. Changing editions cancels the previous download, releases the previous image and fetches the new image without disk caching. Legacy downloaded artwork caches are removed at launch and on selection. User-imported photos are separate and preserved. If a download fails, the bundled thumbnail remains visible and the user can retry. The four Love, Sunset Red, Berry Pink and Ultraviolet Purple backgrounds have 25% lower chroma than the original palette.
+The picker contains exactly 20 approved illustrative PNG editions, with bundled transparent thumbnails. Only the selected full-resolution PNG is stored on disk in a single artwork slot, reused across launches. Switching editions cancels the old download and removes the previous original before fetching the new one. If its bundled thumbnail is missing, a 256 px transparent thumbnail is generated from the selected original. Legacy downloaded artwork caches are removed without affecting the current slot. User-imported photos are separate and preserved. If a download fails, the bundled thumbnail remains visible and the user can retry. The four Love, Sunset Red, Berry Pink and Ultraviolet Purple backgrounds have 25% lower chroma than the original palette.
 
 | Finish | Image source |
 |---|---|
