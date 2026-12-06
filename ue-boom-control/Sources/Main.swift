@@ -3096,7 +3096,7 @@ private final class LocalMediaKeys: ObservableObject {
     private var longPress = false
     private var lastStep = Date.distantPast
     private var resignObserver: NSObjectProtocol?
-    func start(media: SystemMediaController, volume: EndpointVolumeController, model: Controller) {
+    func start(media: SystemMediaController, volume: DirectSpeakerVolumeController, model: Controller) {
         stop()
         resignObserver = NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self, weak media] _ in
             self?.reset(media: media)
@@ -3117,8 +3117,8 @@ private final class LocalMediaKeys: ObservableObject {
                   !(event.window?.firstResponder is NSTextView),
                   event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty else { return event }
             if key == 125 || key == 126 {
-                guard volume.canVolume else { return nil }
-                volume.changeVolume(volume.volume + (key == 126 ? 0.05 : -0.05))
+                guard model.confirmedConnected, !model.grayscaleAppearance, volume.canVolume else { return nil }
+                volume.step(key == 126)
                 return nil
             }
             guard key == 123 || key == 124 else { return event }
@@ -4037,7 +4037,7 @@ struct ContentView: View {
                     return OutputControl.isDefaultEndpoint(id, uid: uid)
                 })
             }
-            localMediaKeys.start(media: media, volume: macVolume, model: model)
+            localMediaKeys.start(media: media, volume: speakerVolume, model: model)
             media.refresh(); media.checkHelper(); media.refreshNowPlaying(); refreshVolumeEndpoints(); refreshSpeakerPhoto()
         }
         .onDisappear { localMediaKeys.stop() }
