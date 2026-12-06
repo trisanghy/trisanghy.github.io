@@ -30,13 +30,13 @@ Tải đúng DMG ARM64 của bản CI mới nhất của dự án, kiểm tra SH
 
 Chỉ dùng cho app lấy từ repo của bạn. Lệnh kiểm tra định danh/chữ ký rồi xóa thuộc tính quarantine của đúng ứng dụng, không tắt Gatekeeper toàn hệ thống. App ký ad-hoc, chưa notarize; chữ ký ad-hoc không chứng minh danh tính nhà phát hành.
 
-## Build, cập nhật và mở app từ mã nguồn — một lệnh
+## Cập nhật nhẹ và mở app — một lệnh
 
 ```bash
 /bin/bash -c 'set -e; f=$(mktemp); trap "rm -f \"$f\"" EXIT; curl -fsSL --retry 3 https://raw.githubusercontent.com/trisanghy/trisanghy.github.io/ue-boom-control/ue-boom-control/scripts/build-install.sh -o "$f"; /bin/bash "$f"'
 ```
 
-Cần Mac Apple Silicon và Apple Command Line Tools. Tải đúng commit mới nhất trên nhánh, build app và DMG, xác minh, cài đặt và mở app, có cơ chế khôi phục bản trước nếu lỗi. Tự xóa thư mục nguồn, file build, DMG tạm; giữ cấu hình và lịch.
+Lệnh cũ nay tải DMG CI đã kiểm chứng mới nhất thay vì tải toàn bộ kho mã nguồn. Giới hạn cứng 15.000.000 byte cho DMG và dung lượng file trong app; ảnh gốc nằm ngoài app, chỉ đóng gói thumbnail. Giữ cấu hình, lịch và cơ chế khôi phục khi lỗi. Terminal in commit mã nguồn thực tế của bản cài; nếu CI đang chạy, bản DMG có thể chưa chứa commit mới nhất. Nhà phát triển vẫn có thể chạy `bash ue-boom-control/scripts/build.sh` từ bản checkout cục bộ.
 
 ## Ảnh sản phẩm và trạng thái nguồn — 0.4.30
 
