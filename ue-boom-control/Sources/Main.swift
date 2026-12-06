@@ -324,6 +324,11 @@ final class DirectVolumeSession: NSObject {
     private var requested: UInt8?
     private var writeAttempts = 0
     private var readRetries = 0
+    private var relativeMode = false
+    private var relativeAttempts = 0
+    private var relativeFrom: UInt8?
+    private var relativeStalls = 0
+    private var writeOpcode: UInt8 = 0x8D
     private var buffer = [UInt8]()
     init(device: IOBluetoothDevice, action: DirectVolumeRequest, report: @escaping (String) -> Void, completion: @escaping (Bool, String, UInt8?, UInt8?) -> Void) {
         self.device = device; self.action = action; self.report = report; self.completion = completion
@@ -435,13 +440,27 @@ final class DirectVolumeSession: NSObject {
         guard let target = requested, writeAttempts < 3, state.phase == .waiting else {
             finish(false, L("Chưa xác nhận âm lượng sau tối đa 3 lần ghi.", "Volume not confirmed after at most 3 writes.")); return
         }
-        writeAttempts += 1; readRetries = 0; confirmed = nil; stage = 1
+        writeAttempts += 1; readRetries = 0; confirmed = nil; stage = 1; writeOpcode = 0x8D
         report("RFCOMM absolute volume attempt \(writeAttempts)/3")
         send([0x03, 0x01, 0x8D, target])
     }
+    // Legacy UE master volume adjustment: 0 = master, 0 = increase, 1 = decrease.
+    // Reference: countableSet/ue-boom-re (UESPPDevice increaseVolume/decreaseVolume).
+    // This is a compatibility path, not a confirmed BOOM 3 capability.
+    private func writeRelative(from value: UInt8) {
+        guard state.phase == .waiting, let target = requested, value != target,
+              relativeAttempts < 31, relativeStalls < 2 else {
+            finish(false, L("Không xác nhận được mức âm lượng; dừng điều chỉnh tương đối.", "Volume unconfirmed; relative adjustment stopped.")); return
+        }
+        relativeMode = true; relativeFrom = value; relativeAttempts += 1
+        readRetries = 0; confirmed = nil; stage = 1; writeOpcode = 0xBB
+        let direction: UInt8 = target > value ? 0 : 1
+        report("RFCOMM relative master volume step \(relativeAttempts)/31; from \(value) toward \(target)")
+        send([0x04, 0x01, 0xBB, 0x00, direction])
+    }
     private func requestReadback() {
         deadline?.cancel(); stage = 3
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
             guard let self = self, self.state.phase == .waiting, self.stage == 3 else { return }
             self.stage = 2
             self.send([0x02, 0x01, 0x8E])
@@ -474,11 +493,25 @@ final class DirectVolumeSession: NSObject {
                 report(L("Mức đọc lại từ loa: \(describe(value))", "Speaker readback: \(describe(value))"))
                 if value == requested {
                     finish(true, L("XÁC NHẬN: mức đọc lại khớp mức yêu cầu.", "CONFIRMED: readback matches requested level."))
-                } else if writeAttempts < 3 {
-                    // Same absolute target, never recompute an increment from the new read.
-                    writeRequested()
+                } else if relativeMode {
+                    guard let previous = relativeFrom, let target = requested else {
+                        finish(false, L("Thiếu mức xác nhận trước.", "Missing previous confirmed level.")); return
+                    }
+                    if value == previous {
+                        relativeStalls += 1
+                    } else if abs(Int(value) - Int(target)) >= abs(Int(previous) - Int(target)) ||
+                                (previous < target && value > target) || (previous > target && value < target) {
+                        finish(false, L("Âm lượng thay đổi sai hướng hoặc vượt mục tiêu; dừng.", "Volume moved in the wrong direction or overshot; stopping.")); return
+                    } else {
+                        relativeStalls = 0
+                    }
+                    writeRelative(from: value)
                 } else {
-                    finish(false, L("Mức đọc lại chưa khớp sau 3 lần ghi.", "Readback differs after 3 writes."))
+                    // ACK of the absolute command is not evidence that volume changed.
+                    // A confirmed mismatch switches to master relative adjustment instead
+                    // of repeatedly sending the same ineffective absolute command.
+                    report("Absolute volume unchanged or mismatched; trying master relative command 0xBB.")
+                    writeRelative(from: value)
                 }
                 return
             }
@@ -491,11 +524,11 @@ final class DirectVolumeSession: NSObject {
             requested = next
             report(L("Mức yêu cầu: \(describe(next))", "Requested level: \(describe(next))"))
             writeRequested()
-        } else if bytes.count == 6, Array(bytes.prefix(5)) == [0x05, 0x00, 0x00, 0x01, stage == 1 ? 0x8D : 0x8E] {
+        } else if bytes.count == 6, Array(bytes.prefix(5)) == [0x05, 0x00, 0x00, 0x01, stage == 1 ? writeOpcode : 0x8E] {
             let status = bytes[5]
             if status != 0 { finish(false, L("Loa trả mã trạng thái \(String(format: "%02X", status)); dừng thử.", "Speaker returned status \(String(format: "%02X", status)); stopping.")); return }
             if stage == 1 {
-                report(L("ACK 8D 00: loa chấp nhận lệnh; chờ đọc lại.", "ACK 8D 00: command accepted; awaiting readback."))
+                report(L("ACK \(String(format: "%02X", writeOpcode)) 00: đã nhận lệnh; chờ đọc lại.", "ACK \(String(format: "%02X", writeOpcode)) 00: command received; awaiting readback."))
                 requestReadback()
             }
         }
@@ -618,7 +651,14 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     private var ownsBLEConnection = false
     @Published private var drainingBLE: UUID?
     private var drainToken = UUID()
-    @Published var logs: [String] = []
+    @Published private(set) var logs: [String] = []
+    @Published var diagnosticsEnabled = false {
+        didSet {
+            if diagnosticsEnabled != oldValue {
+                logs.removeAll(keepingCapacity: false)
+            }
+        }
+    }
     @Published var actionCooling = false
     private var actionGateReset: DispatchWorkItem?
     private var central: CBCentralManager!
@@ -983,7 +1023,12 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         for _ in 0..<6 { let j = raw.index(i, offsetBy: 2); guard let v = UInt8(raw[i..<j], radix: 16) else { return nil }; out.append(v); i = j }
         return out
     }
-    func log(_ text: String) { let t = DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .medium); logs.append("[\(t)] \(text)"); if logs.count > 300 { logs.removeFirst(logs.count - 300) } }
+    func log(_ text: @autoclosure () -> String) {
+        guard diagnosticsEnabled else { return }
+        let t = DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .medium)
+        logs.append("[\(t)] \(text())")
+        if logs.count > 300 { logs.removeFirst(logs.count - 300) }
+    }
     func say(_ text: String) { status = text; log(text) }
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
         ready = central.state == .poweredOn
@@ -1171,7 +1216,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         else if let session = classicSession { session.cancel() }
         else if let session = volumeSession { session.cancel() }
     }
-    func copyLog() { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(logs.joined(separator: "\n"), forType: .string) }
+    func copyLog() { guard diagnosticsEnabled, !logs.isEmpty else { return }; NSPasteboard.general.clearContents(); NSPasteboard.general.setString(logs.joined(separator: "\n"), forType: .string) }
 }
 
 
@@ -3138,7 +3183,11 @@ struct ContentView: View {
         VStack(alignment: .leading, spacing: 9) {
             heading(L("Chẩn đoán & quyền", "Diagnostics & permissions"), "wrench.and.screwdriver")
             Divider()
-            HStack { Text(L("Nhật ký Bluetooth / Media", "Bluetooth / media log")); Spacer(); Button(L("Sao chép", "Copy")) { model.copyLog() }.frame(width: 104) }
+            Toggle(L("Nhật ký chẩn đoán", "Diagnostic logging"), isOn: $model.diagnosticsEnabled).toggleStyle(.switch).tint(violet)
+            Text(L("Mặc định tắt mỗi lần mở app. Bật khi cần kiểm tra lỗi; tắt sẽ xóa nhật ký trong bộ nhớ.", "Off at every launch. Enable for troubleshooting; disabling clears the in-memory log.")).font(.caption2).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true)
+            if model.diagnosticsEnabled {
+                HStack { Text(L("Nhật ký Bluetooth / Media", "Bluetooth / media log")); Spacer(); Button(L("Sao chép", "Copy")) { model.copyLog() }.frame(width: 104).disabled(model.logs.isEmpty) }
+            }
             Divider()
             HStack { Text(L("Thao tác hiện tại", "Current operation")); Spacer(); Button(L("Hủy", "Cancel")) { model.cancelCurrent() }.frame(width: 104).disabled(!model.busy && !model.scanning && !model.classicBusy) }
             Divider()
