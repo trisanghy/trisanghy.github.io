@@ -45,6 +45,11 @@ else
   SOURCE_SHA="$(awk '/^Source commit: / {print $3; exit}' "$work/BUILD.md")"
   [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo 'Invalid DMG source provenance' >&2; exit 1; }
   echo "Verified build source: $SOURCE_SHA (branch snapshot: $TAG)"
+  # Optional exact source requirement for testing a newly requested fix.
+  if [[ -n "${UE_BOOM_EXPECT_SOURCE:-}" && "$SOURCE_SHA" != "$UE_BOOM_EXPECT_SOURCE" ]]; then
+    echo "Requested build $UE_BOOM_EXPECT_SOURCE is not published at this snapshot; existing app left unchanged." >&2
+    exit 1
+  fi
   curl -fL --retry 3 --max-filesize 15000000 "$BASE/$DMG" -o "$work/$DMG"
   curl -fsSL --retry 3 "$BASE/SHA256SUMS.txt" -o "$work/SHA256SUMS.txt"
 fi
