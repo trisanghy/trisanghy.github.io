@@ -50,8 +50,9 @@ assert 'if !model.advanced { model.pollBatteryIfDue() }' in src
 assert 'Timer.publish(every: 1, on: .main, in: .common)' in src
 
 # Off or disconnected uses neutral chrome, artwork and accent without changing saved finish.
-assert 'grayscaleAppearance ? 0x505050 : selectedFinish.fabric' in src
-assert 'grayscaleAppearance ? 0x303030 : selectedFinish.cap' in src
+assert 'grayscaleAppearance ? 0x505050 : ThemeBackgroundPalette.softened(selectedFinish.fabric, finishID: selectedFinish.id)' in src
+assert 'grayscaleAppearance ? 0x303030 : ThemeBackgroundPalette.softened(selectedFinish.cap, finishID: selectedFinish.id)' in src
+assert '.saturation(backgroundSaturation).blur(radius: 42)' in src
 assert 'grayscaleAppearance ? 0 : 1' in src
 assert '.onChange(of: grayscaleAppearance) { _ in refreshDockIcon() }' in src
 assert 'queuedPower == false || classicPowerOff' in src
@@ -117,6 +118,7 @@ code+=section('struct ClassicTransaction {','final class ClassicCommandSession:'
 code+=section('enum DirectVolumeRequest {','final class DirectVolumeSession:')
 code+=section('private enum MediaCommandPolicy {','final class SystemMediaController:')
 code+=section('enum TimerAction:','private let violet =')
+code+=section('private enum ThemeBackgroundPalette {','struct SpeakerFinish: Identifiable {')
 code+='''
 for i in -100...200 {
     let step = DirectVolumeRequest.level(i)
@@ -136,6 +138,17 @@ assert(PowerPolicy.grayscaleAppearance(connected: false, evidence: .onRequested,
 assert(PowerPolicy.grayscaleAppearance(connected: true, evidence: .offRequested, turningOff: false))
 assert(PowerPolicy.grayscaleAppearance(connected: true, evidence: .unknown, turningOff: true))
 assert(!PowerPolicy.grayscaleAppearance(connected: true, evidence: .unknown, turningOff: false))
+for id in ["love", "sunset", "berry-pink", "ultraviolet"] {
+    assert(ThemeBackgroundPalette.saturation(for: id) == 0.75)
+    assert(ThemeBackgroundPalette.softened(0x808080, finishID: id) == 0x808080)
+    let adjusted = ThemeBackgroundPalette.softened(0xb62e3f, finishID: id)
+    let spread = Int((adjusted >> 16) & 255) - Int((adjusted >> 8) & 255)
+    assert(abs(Double(spread) - 0.75 * Double(0xb6 - 0x2e)) <= 1)
+}
+for id in ["night", "lagoon", "forest", "peach", "camo"] {
+    assert(ThemeBackgroundPalette.softened(0xb62e3f, finishID: id) == 0xb62e3f)
+}
+
 
 assert(SoundCommandPlan.setting(true) == [3,1,0x65,1])
 assert(SoundCommandPlan.followUp(false) == nil)
