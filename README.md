@@ -14,6 +14,10 @@ A native SwiftUI utility for controlling a paired Ultimate Ears BOOM 3 from a Ma
 
 These links become available after a successful CI build. No repository-wide GitHub Release is created.
 
+## 0.4.35 — Separate scheduled playback actions
+
+Schedules now offer Play and Pause independently, in addition to the existing Play / pause toggle. Explicit commands do not reverse the requested playback state. Existing schedules remain compatible; playback actions require the selected connected speaker to be the default output and a compatible media helper.
+
 ## 0.4.34 — Bluetooth volume on an already connected speaker
 
 Mac volume prefers CoreAudio HAL on Bluetooth outputs, with Standard Additions as fallback. When the selected UE speaker is also the verified current default output, an explicit Mac volume change additionally queues the matching firmware level through the existing direct RFCOMM read/write path. Pending synchronization is discarded if the output or speaker changes. This intentionally links the two levels for that matching route only; other outputs retain independent system volume. No forced disconnect or speaker restart. Physical speaker verification requires device testing.
