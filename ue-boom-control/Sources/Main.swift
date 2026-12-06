@@ -2704,7 +2704,7 @@ private enum ProductPhotoCatalog {
 private enum ApprovedSpeakerArt {
     static let ids = ["night","lagoon","ultraviolet","heather-gray","forest","sunset","azure-blue","berry-pink","cotton-white","graphite","unicorn","tropical","avocado","peach","lagoon-waves","love","graffiti","monochrome-art","geo-pacific","camo"]
     // Immutable asset revision. The app fetches only the chosen full PNG, never an archive.
-    static let revision = "01c32f9d66300a8e6d203a2b8ae7fa667b402e0e"
+    static let revision = "53f505b6ff28299aa69dc9d14931766a176f0d48"
     private static let previews = NSCache<NSString, NSImage>()
     static func thumbnail(_ id: String) -> NSImage? {
         guard ids.contains(id) else { return nil }
