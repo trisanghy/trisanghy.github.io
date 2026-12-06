@@ -14,6 +14,14 @@ A native SwiftUI utility for controlling a paired Ultimate Ears BOOM 3 from a Ma
 
 These links become available after a successful CI build. No repository-wide GitHub Release is created.
 
+## 0.4.39 — Lightweight source builds and bundled thumbnail catalog
+
+The build reuses 20 checked-in transparent PNG thumbnails (256 px), generated from approved originals only when the catalog is missing or its revision changes. CI publishes the catalog alongside the verified DMG. Full-resolution artwork remains external. The latest-source local build uses a shallow partial clone and sparse checkout of build inputs; the first catalog bootstrap may require full artwork once. The obsolete Mac-volume keyboard assertion has been corrected.
+
+```bash
+/bin/bash -c 'set -e; f=$(mktemp); trap "rm -f \"$f\"" EXIT; curl -fsSL --retry 3 https://raw.githubusercontent.com/trisanghy/trisanghy.github.io/ue-boom-control/ue-boom-control/scripts/build-latest-local.sh -o "$f"; /bin/bash "$f"'
+```
+
 ## 0.4.38 — Speaker volume keyboard shortcuts
 
 Up and Down arrow keys now adjust the connected speaker's direct hardware volume one step at a time, instead of Mac system volume. Holding a key repeats the adjustment. Shortcuts are local to the active app and are disabled while editing text, settings or schedules. Left and Right retain their existing media actions.
