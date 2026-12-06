@@ -4,6 +4,9 @@ from pathlib import Path
 import tempfile, subprocess
 src=(Path(__file__).resolve().parents[1]/'Sources/Main.swift').read_text()
 assert 'return send(19) { _ in completion() }' in src
+assert 'preferHAL: isMac && actual.bluetooth' in src
+assert 'OutputControl.isDefaultEndpoint(id, uid: uid)' in src
+assert 'if let check = draftRouteGuard, !check()' in src
 assert 'self.powerOffPauseToken == token' in src
 assert 'self.sendPowerOff()' in src
 # Layout-only regression checks: preserve all original action routes.
@@ -292,7 +295,19 @@ assert(fake.retargets == [6])
 assert(fake.requests.count == 7)
 fake.complete(6)
 assert(abs(control.volume - 6.0/31.0) < 0.001)
-print("Volume queue regression passed: missing drag-end, concurrent draft, rapid steps, mute restoration and live retarget.")
+var routeValid = true
+control.syncFromMac(0.40, routeGuard: { routeValid })
+routeValid = false
+RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+assert(fake.requests.count == 7, "stale Mac output must never write to speaker")
+routeValid = true
+control.syncFromMac(0.40, routeGuard: { routeValid })
+RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+assert(fake.requests.count == 8)
+if case .set(let amount) = fake.requests[7] { assert(DirectVolumeRequest.level(amount) == 12) } else { fatalError("missing matched Mac-to-speaker write") }
+fake.complete(12)
+assert(abs(control.volume - 12.0/31.0) < 0.001)
+print("Volume queue regression passed: missing drag-end, concurrent draft, rapid steps, mute restoration, live retarget and guarded Mac volume synchronization.")
 """
 code += section('private enum SpeakerHotspotLayout {', 'private final class VolumeHoldRepeater:')
 code += """
