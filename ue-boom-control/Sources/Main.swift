@@ -56,8 +56,21 @@ struct AudioMatchPolicy {
             return String(compact[a..<compact.index(a, offsetBy: 2)])
         }
         let variants = [compact, pairs.joined(separator: ":"), pairs.joined(separator: "-"), pairs.joined(separator: "_")]
+        // MAC tokens are ASCII; use literal UTF-8 matching with the same
+        // hexadecimal boundaries as the former regex, without compiling regexes.
+        let bytes = Array(uid.lowercased().utf8)
+        func hex(_ byte: UInt8) -> Bool { (48...57).contains(byte) || (97...102).contains(byte) }
         return variants.contains { value in
-            uid.lowercased().range(of: "(?<![0-9a-f])" + value + "(?![0-9a-f])", options: .regularExpression) != nil
+            let token = Array(value.utf8)
+            guard bytes.count >= token.count else { return false }
+            for start in 0...(bytes.count - token.count) {
+                let end = start + token.count
+                guard (start == 0 || !hex(bytes[start - 1])),
+                      (end == bytes.count || !hex(bytes[end])),
+                      bytes[start..<end].elementsEqual(token) else { continue }
+                return true
+            }
+            return false
         }
     }
     static func matches(_ speaker: ClassicSpeaker, outputs: [BluetoothAudioOutput], paired: [ClassicSpeaker]) -> Bool {
@@ -660,6 +673,8 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     @Published private(set) var audioConnectedIDs = Set<String>()
     private var audioReadInProgress = false
     private var audioReadGeneration = UUID()
+    private var lastAudioOutputs: [BluetoothAudioOutput]?
+    private var lastAudioPaired: [ClassicSpeaker]?
     private var pairedSnapshot: [ClassicSpeaker] = []
     var pairedForVolume: [ClassicSpeaker] { pairedSnapshot }
     private var submittedPower = false
@@ -817,6 +832,12 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
                 self.audioReadInProgress = false
                 guard self.ready else { return }
                 let snapshot = self.pairedSnapshot
+                if self.lastAudioOutputs == outputs && self.lastAudioPaired == snapshot {
+                    self.reconcileConnection()
+                    return
+                }
+                self.lastAudioOutputs = outputs
+                self.lastAudioPaired = snapshot
                 let ids = Set(snapshot.filter { AudioMatchPolicy.matches($0, outputs: outputs, paired: snapshot) }.map(\.id))
                 if ids != self.audioConnectedIDs {
                     self.audioConnectedIDs = ids
@@ -1173,7 +1194,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         case .resetting: say(L("Bluetooth đang khởi động lại.", "Bluetooth is resetting."))
         default: say(L("Đang chờ Bluetooth…", "Waiting for Bluetooth…"))
         }
-        if !ready { classicPowerOff = false; queuedPower = nil; powerOffPauseToken = nil; drainingBLE = nil; drainToken = UUID(); classicSession?.cancel(); volumeSession?.cancel(); audioReadGeneration = UUID(); audioReadInProgress = false; audioConnectedIDs.removeAll(); followup?.cancel(); wakeGeneration = UUID(); wakeSent = false; powerEvidence = .unknown; lastClassicConnected = false; stopScan(); if busy { finish(L("Bluetooth không còn sẵn sàng.", "Bluetooth is no longer ready.")) } }
+        if !ready { classicPowerOff = false; queuedPower = nil; powerOffPauseToken = nil; drainingBLE = nil; drainToken = UUID(); classicSession?.cancel(); volumeSession?.cancel(); audioReadGeneration = UUID(); audioReadInProgress = false; lastAudioOutputs = nil; lastAudioPaired = nil; audioConnectedIDs.removeAll(); followup?.cancel(); wakeGeneration = UUID(); wakeSent = false; powerEvidence = .unknown; lastClassicConnected = false; stopScan(); if busy { finish(L("Bluetooth không còn sẵn sàng.", "Bluetooth is no longer ready.")) } }
     }
     func scan() {
         guard ready, !working, !scanning else { return }
@@ -3261,9 +3282,12 @@ struct ContentView: View {
     @StateObject private var localMediaKeys = LocalMediaKeys()
     @StateObject private var speakerVolume = DirectSpeakerVolumeController()
     @StateObject private var macVolume = EndpointVolumeController(mac: true)
-    private let clock = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
-    private let connectionClock = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
-    private let volumeClock = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+    private let clock = Timer.publish(every: 2, tolerance: 0.2, on: .main, in: .common).autoconnect()
+    private let connectionClock = Timer.publish(every: 1, tolerance: 0.1, on: .main, in: .common).autoconnect()
+    private let volumeClock = Timer.publish(every: 1, tolerance: 0.1, on: .main, in: .common).autoconnect()
+    @State private var lastConnectionPoll = Date.distantPast
+    @State private var lastVolumePoll = Date.distantPast
+    @State private var lastMediaPoll = Date.distantPast
     private var connected: Bool { model.confirmedConnected }
     private var appearanceKey: String { model.classicSelected.isEmpty ? "default" : model.classicSelected }
     private var selectedFinish: SpeakerFinish { SpeakerFinish.resolve((captureMode ? captureArg("--finish") : nil) ?? appearanceState.speakerFinishes[appearanceKey] ?? defaultSpeakerFinish) }
@@ -4127,7 +4151,11 @@ struct ContentView: View {
         .onDisappear { localMediaKeys.stop() }
         .onChange(of: appearanceState.productPhotos.keys.sorted()) { _ in refreshDockIcon() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in if !captureMode { startupPreferences.refresh(); media.checkHelper(); media.refreshNowPlaying(); macVolume.refresh() } }
-        .onReceive(volumeClock) { _ in if !captureMode { macVolume.refresh() } }
+        .onReceive(volumeClock) { now in
+            guard !captureMode, NSApp.isActive || now.timeIntervalSince(lastVolumePoll) >= 5 else { return }
+            lastVolumePoll = now
+            macVolume.refresh()
+        }
         .onChange(of: model.classicSelected) { _ in if !captureMode { refreshVolumeEndpoints(); refreshSpeakerPhoto() } }
         // The saved device ID may not change when the paired-device list first
         // arrives. Load its selected artwork once BOOM identification is ready.
@@ -4137,9 +4165,13 @@ struct ContentView: View {
         .onChange(of: model.advanced) { opened in
             if !captureMode && !opened { speakerVolume.refresh(); model.pollBatteryIfDue() }
         }
-        .onReceive(connectionClock) { _ in
+        .onReceive(connectionClock) { now in
             guard !captureMode else { return }
-            if model.ready {
+            // Keep the one-second schedule/user-intent tick; only passive
+            // endpoint enumeration slows down when the app is inactive.
+            let pollDue = NSApp.isActive || model.working || model.powerTransition != nil || now.timeIntervalSince(lastConnectionPoll) >= 5
+            if model.ready && pollDue {
+                lastConnectionPoll = now
                 if !model.working && !model.scanning { model.refreshClassic(quiet: true) }
                 else { model.refreshAudioOutputs() }
             }
@@ -4153,8 +4185,9 @@ struct ContentView: View {
             speakerVolume.refresh(allowPassiveRead: !model.advanced)
             if !model.advanced { model.pollBatteryIfDue() }
         }
-        .onReceive(clock) { _ in
-            guard !captureMode else { return }
+        .onReceive(clock) { now in
+            guard !captureMode, NSApp.isActive || now.timeIntervalSince(lastMediaPoll) >= 8 else { return }
+            lastMediaPoll = now
             media.refresh(); media.refreshNowPlaying()
         }
     }
