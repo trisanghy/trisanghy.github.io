@@ -313,6 +313,7 @@ enum DirectVolumeRequest {
 final class DirectVolumeSession: NSObject {
     private let device: IOBluetoothDevice
     private let action: DirectVolumeRequest
+    private let refreshService: Bool
     private var channel: IOBluetoothRFCOMMChannel?
     private var state = ClassicTransaction()
     private var deadline: DispatchWorkItem?
@@ -324,14 +325,15 @@ final class DirectVolumeSession: NSObject {
     private var requested: UInt8?
     private var writeAttempts = 0
     private var readRetries = 0
+    private var legacyTried = false
     private var relativeMode = false
     private var relativeAttempts = 0
     private var relativeFrom: UInt8?
     private var relativeStalls = 0
     private var writeOpcode: UInt8 = 0x8D
     private var buffer = [UInt8]()
-    init(device: IOBluetoothDevice, action: DirectVolumeRequest, report: @escaping (String) -> Void, completion: @escaping (Bool, String, UInt8?, UInt8?) -> Void) {
-        self.device = device; self.action = action; self.report = report; self.completion = completion
+    init(device: IOBluetoothDevice, action: DirectVolumeRequest, refreshService: Bool = false, report: @escaping (String) -> Void, completion: @escaping (Bool, String, UInt8?, UInt8?) -> Void) {
+        self.device = device; self.action = action; self.refreshService = refreshService; self.report = report; self.completion = completion
         super.init()
     }
     private func hex(_ code: IOReturn) -> String { String(format: "0x%08X (%d)", UInt32(bitPattern: code), code) }
@@ -382,26 +384,26 @@ final class DirectVolumeSession: NSObject {
     private func prepareService() {
         guard state.phase == .connecting else { return }
         deadline?.cancel(); deadline = nil
-        if let cached = serviceChannel() {
+        if !refreshService, let cached = serviceChannel() {
             report(L("Dùng dịch vụ SDP đã lưu, không truy vấn lại.", "Using cached SDP service; no new query."))
             openChannel(cached, from: .connecting); return
         }
         guard state.move(from: .connecting, to: .sdp) else { return }
-        report(L("Không có dịch vụ đã lưu; truy vấn SDP sau khi Classic đã kết nối.", "No cached service; querying SDP after Classic connection."))
-        arm(15) { [weak self] in
+        report(L("Làm mới dịch vụ SDP cho phiên điều khiển.", "Refreshing SDP for control session."))
+        arm(refreshService ? 3 : 15) { [weak self] in
             guard let self = self, self.state.phase == .sdp else { return }
             if let cached = self.serviceChannel() { self.openChannel(cached, from: .sdp) }
             else { self.finish(false, L("SDP hết thời gian (15s), không có LWACP/SPP; chưa gửi TX.", "SDP timed out (15s), no LWACP/SPP; no TX.")) }
         }
         let result = device.performSDPQuery(self)
-        if result != 0 { finish(false, L("Không khởi tạo được SDP: \(hex(result))", "Could not start SDP: \(hex(result))")) }
+        if result != 0 { if let cached = serviceChannel() { openChannel(cached, from: .sdp) } else { finish(false, L("Không khởi tạo được SDP: \(hex(result))", "Could not start SDP: \(hex(result))")) } }
     }
     @objc(sdpQueryComplete:status:)
     func sdpQueryComplete(_ sender: IOBluetoothDevice, status: IOReturn) {
         DispatchQueue.main.async { [self] in
             guard state.phase == .sdp else { return }
             report("SDP callback: \(hex(status))")
-            guard status == 0, let channelID = serviceChannel() else { finish(false, L("SDP không có LWACP/SPP hoặc lỗi: \(hex(status)); chưa gửi TX.", "No LWACP/SPP service or SDP error: \(hex(status)); no TX.")); return }
+            guard let channelID = serviceChannel() else { finish(false, L("SDP không có LWACP/SPP hoặc lỗi: \(hex(status)); chưa gửi TX.", "No LWACP/SPP service or SDP error: \(hex(status)); no TX.")); return }
             openChannel(channelID, from: .sdp)
         }
     }
@@ -447,6 +449,15 @@ final class DirectVolumeSession: NSObject {
     // Legacy UE master volume adjustment: 0 = master, 0 = increase, 1 = decrease.
     // Reference: countableSet/ue-boom-re (UESPPDevice increaseVolume/decreaseVolume).
     // This is a compatibility path, not a confirmed BOOM 3 capability.
+    // Older UE firmware also implements 16-level absolute master volume.
+    // Convert to that scale, but verify against the original 32-level reading.
+    private func writeLegacy(from value: UInt8) {
+        guard let target = requested, !legacyTried, state.phase == .waiting else { return }
+        legacyTried = true; confirmed = nil; stage = 1; writeOpcode = 0x90; readRetries = 0
+        let legacy = UInt8((Double(target) * 15 / 31).rounded())
+        report("RFCOMM legacy absolute 16-level volume: \(legacy)/15; verify with 0x8E")
+        send([0x03, 0x01, 0x90, legacy])
+    }
     private func writeRelative(from value: UInt8) {
         guard state.phase == .waiting, let target = requested, value != target,
               relativeAttempts < 31, relativeStalls < 2 else {
@@ -506,6 +517,8 @@ final class DirectVolumeSession: NSObject {
                         relativeStalls = 0
                     }
                     writeRelative(from: value)
+                } else if !legacyTried, value == initial {
+                    writeLegacy(from: value)
                 } else {
                     // ACK of the absolute command is not evidence that volume changed.
                     // A confirmed mismatch switches to master relative adjustment instead
@@ -526,7 +539,13 @@ final class DirectVolumeSession: NSObject {
             writeRequested()
         } else if bytes.count == 6, Array(bytes.prefix(5)) == [0x05, 0x00, 0x00, 0x01, stage == 1 ? writeOpcode : 0x8E] {
             let status = bytes[5]
-            if status != 0 { finish(false, L("Loa trả mã trạng thái \(String(format: "%02X", status)); dừng thử.", "Speaker returned status \(String(format: "%02X", status)); stopping.")); return }
+            if status != 0 {
+                if stage == 1 && writeOpcode == 0x90 {
+                    report("Legacy volume rejected; verify current level before relative fallback.")
+                    requestReadback(); return
+                }
+                finish(false, L("Loa trả mã trạng thái \(String(format: "%02X", status)); dừng thử.", "Speaker returned status \(String(format: "%02X", status)); stopping.")); return
+            }
             if stage == 1 {
                 report(L("ACK \(String(format: "%02X", writeOpcode)) 00: đã nhận lệnh; chờ đọc lại.", "ACK \(String(format: "%02X", writeOpcode)) 00: command received; awaiting readback."))
                 requestReadback()
@@ -618,6 +637,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     private var audioVolumeInFlight = false
     private var audioVolumeCancelled = false
     private var audioVolumePreferredTarget: String?
+    private var refreshedVolumeServiceTarget: String?
     private var passiveVolumeRead = false
     @Published private var queuedPower: Bool?
     @Published private var classicPowerOff = false
@@ -760,7 +780,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
             wakeSent = false
             if powerEvidence == .onRequested { powerEvidence = .unknown }
         } else if lastClassicConnected {
-            audioVolumePreferredTarget = nil
+            audioVolumePreferredTarget = nil; refreshedVolumeServiceTarget = nil
             // Losing the Mac connection does not mean that the speaker is off.
             if powerEvidence != .offRequested { powerEvidence = .unknown }
             // Keep the last sent request; disconnect is not evidence of a sound-setting change.
@@ -824,6 +844,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     func runDirectVolume(_ request: DirectVolumeRequest, completion: @escaping (Bool, String, UInt8?, UInt8?) -> Void) -> Bool {
         guard directVolumeReady, let device = classicDevices[classicSelected], let speaker = activeClassic else { return false }
         let target = classicSelected, paired = pairedSnapshot
+        var triedAudio = false
         let isRead: Bool
         if case .read = request { isRead = true } else { isRead = false }
         passiveVolumeRead = isRead
@@ -846,6 +867,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         // Only use the actual, currently selected Bluetooth speaker output; never
         // redirect audio or change another output to make a command appear successful.
         func tryAudio(_ intent: DirectVolumeRequest, unavailable: @escaping () -> Void) {
+            triedAudio = true
             self.audioVolumeInFlight = true
             self.log(L("Âm lượng BOOM: kiểm tra đầu ra Bluetooth hiện có.", "BOOM volume: checking existing Bluetooth audio endpoint."))
             DispatchQueue.global(qos: .userInitiated).async {
@@ -857,6 +879,11 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
                     }
                     guard let result = result else { unavailable(); return }
                     self.audioVolumePreferredTarget = result.ok ? target : nil
+                    // If the preferred HAL route made no change, allow RFCOMM once.
+                    if !result.ok, result.initial != nil, result.initial == result.level,
+                       !isRead, self.queuedPower == nil {
+                        unavailable(); return
+                    }
                     self.log("BOOM Bluetooth audio route: " + result.message)
                     finish(result.ok, result.message, result.level, result.initial)
                 }
@@ -866,14 +893,16 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
             guard self.ready, self.classicSelected == target, !self.audioVolumeCancelled else {
                 finish(false, L("Kết nối đã thay đổi.", "Connection changed."), nil, nil); return
             }
-            let session = DirectVolumeSession(device: device, action: request, report: { [weak self] line in
+            let refreshService = !isRead && self.refreshedVolumeServiceTarget != target
+            if refreshService { self.refreshedVolumeServiceTarget = target }
+            let session = DirectVolumeSession(device: device, action: request, refreshService: refreshService, report: { [weak self] line in
                 self?.log(L("Âm lượng BOOM: \(line)", "BOOM volume: \(line)"))
             }, completion: { [weak self] ok, message, level, initial in
                 guard let self = self else { return }
                 self.volumeSession = nil
                 // Fallback only for a confirmed no-effect write, not an unknown
                 // result or a partial adjustment; preserve the original target.
-                if !ok, !isRead, self.ready, self.classicSelected == target,
+                if !ok, !isRead, !triedAudio, self.ready, self.classicSelected == target,
                    self.queuedPower == nil, self.audioConnected,
                    let initial = initial, let level = level, initial == level,
                    let desired = request.desired(from: initial), desired != level {
@@ -886,7 +915,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
             })
             self.volumeSession = session; session.start()
         }
-        if audioConnected && (!classicConnected || audioVolumePreferredTarget == target) {
+        if audioConnected && audioVolumePreferredTarget == target {
             tryAudio(request, unavailable: {
                 self.audioVolumePreferredTarget = nil
                 startRFCOMM()
@@ -1533,10 +1562,10 @@ private enum SpeakerAudioVolume {
         let initial: UInt8?
     }
     static func perform(_ request: DirectVolumeRequest, speaker: ClassicSpeaker, paired: [ClassicSpeaker]) -> Result? {
-        guard let output = OutputControl.systemSnapshot(), output.bluetooth, !output.uid.isEmpty,
-              AudioMatchPolicy.matches(speaker, outputs: [BluetoothAudioOutput(name: output.name, uid: output.uid)], paired: paired),
-              let current = output.volume, current.isFinite,
-              OutputControl.isDefaultEndpoint(output.id, uid: output.uid) else { return nil }
+        guard let output = EndpointSelection.choose(mac: false, speaker: speaker, paired: paired,
+              outputs: OutputControl.allOutputs(), defaultID: OutputControl.currentID()),
+              output.bluetooth, !output.uid.isEmpty, let current = output.volume, current.isFinite,
+              OutputControl.isSameEndpoint(output.id, uid: output.uid) else { return nil }
         let initial = DirectVolumeRequest.level(Int((min(1, max(0, current)) * 100).rounded()))
         let label = L("Đầu ra Bluetooth của loa qua macOS (không phải xác nhận RFCOMM).", "Speaker Bluetooth output via macOS (not RFCOMM confirmation).")
         if case .read = request { return Result(ok: true, message: label, level: initial, initial: initial) }
@@ -1545,8 +1574,8 @@ private enum SpeakerAudioVolume {
             return Result(ok: false, message: L("Chưa có mức trước khi tắt tiếng.", "No saved pre-mute level.") + " " + label, level: initial, initial: initial)
         }
         if desired == initial { return Result(ok: true, message: label, level: initial, initial: initial) }
-        let write = OutputControl.writeSystemVolume(Double(desired) / 31, target: output.id, uid: output.uid)
-        guard let updated = OutputControl.systemSnapshot(), updated.id == output.id, updated.uid == output.uid,
+        let write = OutputControl.writeVolume(Double(desired) / 31, target: output.id, uid: output.uid)
+        guard let updated = OutputControl.snapshot(id: output.id), updated.id == output.id, updated.uid == output.uid,
               let actual = updated.volume, actual.isFinite else {
             return Result(ok: false, message: L("Đầu ra đã đổi hoặc mất phản hồi; chưa xác nhận.", "Output changed or readback unavailable; unconfirmed."), level: nil, initial: initial)
         }
@@ -3429,7 +3458,7 @@ struct ContentView: View {
         VStack(alignment: left ? .leading : .trailing, spacing: 3) {
             HStack(spacing: 4) {
                 Text(title).font(.system(size: 11, weight: .medium)).foregroundStyle(muted)
-                Text(left ? L("· trực tiếp", "· direct") : L("· hệ thống", "· system")).font(.system(size: 9)).foregroundStyle(muted.opacity(0.7))
+                Text(left ? (controller.message.contains("macOS") ? L("· Bluetooth", "· Bluetooth") : L("· trực tiếp", "· direct")) : L("· hệ thống", "· system")).font(.system(size: 9)).foregroundStyle(muted.opacity(0.7))
             }
             HStack(spacing: 5) {
                 Button { controller.toggleMute() } label: {
