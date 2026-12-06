@@ -14,6 +14,10 @@
 
 Các link sẽ hoạt động sau khi CI thành công. Không tạo GitHub Release chung của repo.
 
+## 0.4.34 — Sửa âm lượng khi loa đã kết nối trước khi mở app
+
+Thanh âm lượng Mac ưu tiên CoreAudio HAL với đầu ra Bluetooth, dùng Standard Additions dự phòng. Khi loa UE đã chọn trùng đầu ra mặc định, thao tác chỉnh mức âm lượng Mac đồng thời gửi mức tương ứng qua RFCOMM trực tiếp, đọc lại âm lượng firmware. Hủy lệnh chờ nếu đổi đầu ra hoặc loa. Hai mức âm lượng được đồng bộ khi chỉnh Mac trên đúng loa này; đầu ra khác vẫn điều khiển riêng. Không tự ngắt kết nối hay khởi động lại loa. Cần kiểm chứng trên loa thật.
+
 ## 0.4.33 — Tạm dừng nhạc khi tắt loa
 
 Khi yêu cầu tắt loa đang kết nối, ứng dụng gửi lệnh Pause riêng đến phiên phát media macOS trước khi ngắt loa; không dùng Play/Pause đảo trạng thái. Nếu bộ điều khiển media không khả dụng hoặc phản hồi chậm, loa vẫn tắt sau tối đa 1,5 giây chờ. Khả năng điều khiển phụ thuộc trình phát và bộ điều khiển tương thích.
