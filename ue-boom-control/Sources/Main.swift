@@ -2127,10 +2127,15 @@ private let violet = Color(red: 0.36, green: 0.40, blue: 0.94)
 private let muted = Color(red: 0.73, green: 0.74, blue: 0.80)
 private let green = Color(red: 0.24, green: 0.92, blue: 0.36)
 private let panel = Color(red: 0.145, green: 0.15, blue: 0.225)
+private struct SpeakerAccentKey: EnvironmentKey { static let defaultValue = violet }
+private extension EnvironmentValues {
+    var speakerAccent: Color { get { self[SpeakerAccentKey.self] } set { self[SpeakerAccentKey.self] = newValue } }
+}
 private struct Panel: ViewModifier {
+    @Environment(\.speakerAccent) private var accent
     func body(content: Content) -> some View {
         content.padding(12).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(RoundedRectangle(cornerRadius: 10).fill(LinearGradient(colors: [panel, Color(red: 0.125, green: 0.13, blue: 0.20)], startPoint: .topLeading, endPoint: .bottomTrailing)))
+            .background(RoundedRectangle(cornerRadius: 10).fill(LinearGradient(colors: [accent.opacity(0.09), Color.black.opacity(0.19)], startPoint: .topLeading, endPoint: .bottomTrailing)))
             .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color(red: 0.34, green: 0.35, blue: 0.45).opacity(0.65), lineWidth: 1).allowsHitTesting(false))
     }
 }
@@ -2145,6 +2150,7 @@ private struct PressFeedback: ButtonStyle {
     }
 }
 private struct VolumeHotspotFeedback: ButtonStyle {
+    @Environment(\.speakerAccent) private var violet
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.overlay(RoundedRectangle(cornerRadius: 5).fill(violet.opacity(configuration.isPressed ? 0.35 : 0)).allowsHitTesting(false))
             .scaleEffect(configuration.isPressed ? 0.94 : 1)
@@ -2280,6 +2286,82 @@ private enum ProductPhotoCatalog {
         }
     }
 }
+// Offline standardized front-facing render. Fabric sample comes from the approved
+// AI Night Black preview; rare artwork is illustrative, not manufacturer artwork.
+private enum UnifiedSpeakerRender {
+    private static let cache = NSCache<NSString, NSImage>()
+    private static let weave: [Double] = {
+        let encoded = "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAkGBwgHBgkIBwgKCgkLDRYPDQwMDRsUFRAWIB0iIiAdHx8kKDQsJCYxJx8fLT0tMTU3Ojo6Iys/RD84QzQ5Ojf/wAALCAAwADABAREA/8QAGQAAAwEBAQAAAAAAAAAAAAAAAQMEAgAH/8QAMBAAAgIBAwMCAwgCAwAAAAAAAQIDBBEABRITITFBUQYiYRQVIzJCUmJxJDOBofD/2gAIAQEAAD8A8/e7JfMO2bT+FUncCSnI/wAnIfqLa5pTsO9S1apwquAWV1k5kd8exXOjFs8+7SWbcqxUJGJ6cL8v8hsnIGPH/Oui3Ja1I1wjxTI7K6I34b+e5Gcchpk9H7rmjl3OICawgmqzwzBVB/l/XtpEkqXzFHFyS7LIRZmaTML58Ee3rouh3eo8W2hIkr5kMCqPHq+c5P8AWhBuRoQx7c3SmpseckvQw4BHcKT3wNLqbZZtrbt0LHQqoSo68uGkU+gA8/XVVefa6NKzXsUpWsSxYisdb/W+fYf+OtS0LNaGpJu1aRqTASuqtkhPr3+X31ieKvd3FW+H1WjVfELmVz01Y57kn30p5hvNqtX2mFK92f5WrxJwUt9Gz4Oitlqt1Id9Es702Zfs/wCVl+hPqNFF3RJpLFLi8UTc+tAeSwcx47nsNMepttJLf33HLJcIArxQv2fP6+Q9dSRGWZoqsqmAxLiZxkF084YE4yB4Gn7ou3UppDRjnlozJmq8kuO/7mx7HPbR3GzDdmr1/h+u8Sy4HTQZkMvsD5xoxdOvZtbfvcfWlTwrycXWX1HMee3bvoIm41557GyV7HQPIExN1eC98q2POmQ1dmWgZ9wab7XIjNBWinAAIznlnuP60i1bubyK6WLIhR+KgsvFCAD8xI8kao+b4b3BWp3IrlVXDddE5QzNg5XDevfSUmoCKMUb0tWSNebTsh6Zf9qAd1P10I5xVtJDfSK7QsHLTcCGfPl1Y98jTJ7DVPth2OO0lBW6YsozAP7cvTP01iXbYenJPuLmHcSomhiDKUkX+ffIOjevNu7RVqnGCu7AmBiAkDnsSD5C+uNGzC/w7caG503NaXmiFOcNkHyR6Y1lJNst1qhcipIk5DKillMXk5wck+mqoot03fco6PGVNvlZugj/ACx9MeiMfGdRffFvbpJqkaPVMbMoj58uJ7/mB7Me/nW56MaCG5dd1UYexUdisrqc90Pgg/8AWg1g368NLbk6gklIjgEY5oSTgMx86oZ3oW4qW9VDz22RmkjmYv1M+FIz6ehGv//Z"
+        guard let data = Data(base64Encoded: encoded), let rep = NSBitmapImageRep(data: data), rep.pixelsWide == 48, rep.pixelsHigh == 48 else { return Array(repeating: 0.0, count: 2304) }
+        let values = (0..<2304).map { i in Double(rep.colorAt(x: i % 48, y: i / 48)?.usingColorSpace(.deviceRGB)?.redComponent ?? 0.3) }
+        let mean = values.reduce(0, +) / Double(values.count)
+        return values.map { $0 - mean }
+    }()
+    private static func channel(_ rgb: UInt32, _ shift: Int) -> Double { Double((rgb >> shift) & 255) }
+    private static func pattern(_ f: SpeakerFinish, _ x: Double, _ y: Double) -> (UInt32, Double) {
+        // Stylized previews only for editions without verified original fabric reference.
+        let a = sin(x * 12 + sin(y * 17) * 2)
+        let b = cos(y * 22 + x * 8)
+        switch f.id {
+        case "jungle-bell": return (0xa8a974, a + b > 0.7 ? 0.52 : 0)
+        case "ny-kitty": return (0xf0d4c9, cos(x * 19) * sin(y * 37) > 0.52 ? 0.65 : 0)
+        case "frozen-kingdom": return (0xe6f4f9, a + b > 0.3 ? 0.57 : 0.08)
+        case "marble-marvel": return (0x474658, abs(sin(x * 13 + y * 16 + b)) < 0.17 ? 0.65 : 0)
+        case "blue-dreams": return (0x94d3df, a + b > 0.2 ? 0.48 : 0.08)
+        case "berry-fun": return (0xf5b8d1, cos(x * 22) * sin(y * 35) > 0.42 ? 0.55 : 0)
+        default: return (f.fabric, 0)
+        }
+    }
+    static func image(_ f: SpeakerFinish) -> NSImage? {
+        if let hit = cache.object(forKey: f.id as NSString) { return hit }
+        let w = 360, h = 936
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: w, pixelsHigh: h, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, colorSpaceName: .deviceRGB, bitmapFormat: [.alphaNonpremultiplied], bytesPerRow: w * 4, bitsPerPixel: 32), let pixels = rep.bitmapData else { return nil }
+        func roundedDistance(_ x: Double, _ y: Double, _ cx: Double, _ cy: Double, _ hw: Double, _ hh: Double, _ r: Double) -> Double {
+            let dx = abs(x-cx)-hw+r, dy = abs(y-cy)-hh+r
+            return hypot(max(dx,0),max(dy,0)) + min(max(dx,dy),0) - r
+        }
+        let texture = weave
+        for y in 0..<h {
+            let v = (Double(y)+0.5)/Double(h)
+            for x in 0..<w {
+                let u = (Double(x)+0.5)/Double(w)
+                let nx = (u-0.5)*2
+                let curvature = 1 - sqrt(max(0,1-nx*nx))
+                let top = 0.004 + 0.027 * curvature
+                let bottom = 0.996 - 0.027 * curvature
+                let edge = min(min(u-0.004, 0.996-u)*Double(w), min(v-top,bottom-v)*Double(h))
+                let i = (y*w+x)*4
+                if edge <= -0.5 { pixels[i]=0; pixels[i+1]=0; pixels[i+2]=0; pixels[i+3]=0; continue }
+                let cap = v < top+0.035 || v > bottom-0.035
+                let plusV = roundedDistance(u,v,0.5,0.211,0.025,0.107,0.008)
+                let plusH = roundedDistance(u,v,0.5,0.211,0.30,0.0096,0.008)
+                let minus = roundedDistance(u,v,0.5,0.484,0.025,0.107,0.008)
+                let keyDistance = min(min(plusV,plusH),minus)
+                let key = !cap && keyDistance < 0
+                let rgb = cap ? f.cap : key ? (f.id == "night" ? 0x202124 : f.button) : f.fabric
+                let (patternRGB, mix) = (cap || key) ? (rgb,0.0) : pattern(f,u,v)
+                let noise = Double((x*73+y*151+x*y*13)%31-15)/15
+                let row = y % 96; let col = x % 96
+                let tx = col < 48 ? col : 95-col, ty = row < 48 ? row : 95-row
+                let grain = cap || key ? noise*1.7 : texture[ty*48+tx]*145 + noise*2
+                let light = 1.08 - curvature*0.44
+                let bevel = key && keyDistance > -0.003 ? 4.0 : 0.0
+                for c in 0..<3 {
+                    let shift = 16-c*8
+                    let base = channel(rgb,shift)*(1-mix)+channel(patternRGB,shift)*mix
+                    let value = base*light+grain+bevel
+                    pixels[i+c] = UInt8(max(0,min(255,value.rounded())))
+                }
+                pixels[i+3] = UInt8(max(0,min(255,(edge+0.5)*255)))
+            }
+        }
+        let result = NSImage(size: NSSize(width: CGFloat(w), height: CGFloat(h)))
+        result.addRepresentation(rep)
+        cache.setObject(result, forKey: f.id as NSString)
+        return result
+    }
+}
+
 private struct ProductPhotoPreview: View {
     let image: NSImage?
     var body: some View {
@@ -2337,6 +2419,7 @@ private struct SpeakerArt: View {
     }
 }
 private struct PairedSpeakerRow: View {
+    @Environment(\.speakerAccent) private var violet
     let speaker: ClassicSpeaker
     let isSelected: Bool
     let connected: Bool
@@ -2378,8 +2461,13 @@ private final class SpeakerAppearanceState: ObservableObject {
     private var fetching = Set<String>()
     private let session = URLSession(configuration: .ephemeral)
     func loadProduct(_ id: String, retry: Bool = false) {
+        guard productPhotos[id] == nil || retry else { return }
+        if let art = UnifiedSpeakerRender.image(SpeakerFinish.resolve(id)) {
+            productPhotos[id] = art
+            return
+        }
         guard let address = ProductPhotoCatalog.sources[id], let url = URL(string: address),
-              let cache = ProductPhotoCatalog.cacheURL(id), productPhotos[id] == nil, !fetching.contains(id) else { return }
+              let cache = ProductPhotoCatalog.cacheURL(id), !fetching.contains(id) else { return }
         if let cached = NSImage(contentsOf: cache) { productPhotos[id] = cached; return }
         guard !captureMode, retry || !failedPhotos.contains(id) else { return }
         failedPhotos.remove(id); fetching.insert(id)
@@ -2399,7 +2487,7 @@ private final class SpeakerAppearanceState: ObservableObject {
             }
         }.resume()
     }
-    func loadCatalog(retry: Bool = false) { for id in ProductPhotoCatalog.sources.keys { loadProduct(id, retry: retry) } }
+    func loadCatalog(retry: Bool = false) { for finish in SpeakerFinish.all { loadProduct(finish.id, retry: retry) } }
 }
 struct ContentView: View {
     @AppStorage(languageKey) private var language = "en"
@@ -2413,7 +2501,30 @@ struct ContentView: View {
     private let volumeClock = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
     private var connected: Bool { model.confirmedConnected }
     private var appearanceKey: String { model.classicSelected.isEmpty ? "default" : model.classicSelected }
-    private var selectedFinish: SpeakerFinish { SpeakerFinish.resolve(appearanceState.speakerFinishes[appearanceKey] ?? "night") }
+    private var selectedFinish: SpeakerFinish { SpeakerFinish.resolve((captureMode ? captureArg("--finish") : nil) ?? appearanceState.speakerFinishes[appearanceKey] ?? "night") }
+    private var selectedArtwork: NSImage? { appearanceState.loadedSpeakerPhoto ?? appearanceState.productPhotos[selectedFinish.id] ?? UnifiedSpeakerRender.image(selectedFinish) }
+    private var finishColor: Color { SpeakerFinish.color(selectedFinish.fabric) }
+    private var violet: Color {
+        if selectedFinish.id == "night" { return Color(red: 0.70, green: 0.72, blue: 0.78) }
+        let rgb = selectedFinish.fabric
+        func light(_ shift: Int) -> Double { 0.42 + 0.58 * Double((rgb >> shift) & 255) / 255 }
+        return Color(red: light(16), green: light(8), blue: light(0))
+    }
+    private var panel: Color { finishColor.opacity(0.16) }
+    private var themedBackground: some View {
+        GeometryReader { proxy in
+            ZStack {
+                Color(red: 0.065, green: 0.067, blue: 0.083)
+                LinearGradient(colors: [finishColor.opacity(0.62), SpeakerFinish.color(selectedFinish.cap).opacity(0.38), .black.opacity(0.36)], startPoint: .topLeading, endPoint: .bottomTrailing)
+                if let art = selectedArtwork {
+                    Image(nsImage: art).resizable().scaledToFill()
+                        .frame(width: proxy.size.width, height: proxy.size.height)
+                        .clipped().scaleEffect(1.14).blur(radius: 42).opacity(0.35)
+                }
+                Color.black.opacity(0.25)
+            }.frame(width: proxy.size.width, height: proxy.size.height).clipped()
+        }.allowsHitTesting(false)
+    }
     private func chooseFinish(_ finish: SpeakerFinish) {
         appearanceState.speakerFinishes[appearanceKey] = finish.id
         UserDefaults.standard.set(appearanceState.speakerFinishes, forKey: "speakerFinishes.v1")
@@ -2482,13 +2593,12 @@ struct ContentView: View {
         }.padding(14)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(RoundedRectangle(cornerRadius: 10).fill(LinearGradient(colors: speakerColors, startPoint: .topLeading, endPoint: .bottomTrailing)))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(connected ? Color(red: 0.34, green: 0.32, blue: 0.53) : Color.white.opacity(0.12), lineWidth: 1).allowsHitTesting(false))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(connected ? violet.opacity(0.45) : Color.white.opacity(0.12), lineWidth: 1).allowsHitTesting(false))
         .animation(.easeInOut(duration: 0.22), value: connected)
     }
 
     private var speakerColors: [Color] {
-        if connected { return [Color(red: 0.18, green: 0.18, blue: 0.31), Color(red: 0.22, green: 0.17, blue: 0.35), panel] }
-        return [Color(red: 0.09, green: 0.09, blue: 0.12), Color(red: 0.12, green: 0.12, blue: 0.15)]
+        [finishColor.opacity(connected ? 0.30 : 0.20), SpeakerFinish.color(selectedFinish.cap).opacity(0.15), Color.black.opacity(0.12)]
     }
     private var isBoom3: Bool {
         let name = AudioMatchPolicy.key(model.activeClassic?.name ?? "")
@@ -2497,7 +2607,7 @@ struct ContentView: View {
     private var speakerImageButton: some View {
         ZStack {
             speakerPowerImage
-            if isBoom3 && appearanceState.loadedSpeakerPhoto == nil && appearanceState.productPhotos[selectedFinish.id] != nil && ProductPhotoCatalog.frontal.contains(selectedFinish.id) {
+            if isBoom3 && appearanceState.loadedSpeakerPhoto == nil && selectedArtwork != nil {
                 volumeHotspot(true).position(x: 90, y: 56)
                 volumeHotspot(false).position(x: 90, y: 123)
             } else if isBoom3 {
@@ -2525,7 +2635,7 @@ struct ContentView: View {
     }
     private var speakerPowerImage: some View {
         Button { model.togglePower() } label: {
-            SpeakerArt(connected: connected, isBoom3: isBoom3, finish: selectedFinish, photo: appearanceState.loadedSpeakerPhoto ?? appearanceState.productPhotos[selectedFinish.id])
+            SpeakerArt(connected: connected, isBoom3: isBoom3, finish: selectedFinish, photo: selectedArtwork)
                 .contentShape(Rectangle())
         }
         .buttonStyle(PressFeedback())
@@ -2558,7 +2668,7 @@ struct ContentView: View {
                 }.frame(width: 20, height: 20)
                 Text(model.powerTransition ?? (model.wantsOff ? L("Tắt loa", "Power off") : L("Bật loa", "Power on"))).font(.system(size: 14, weight: .medium)).lineLimit(1)
             }.frame(maxWidth: .infinity).frame(height: 35).foregroundStyle(.white)
-                .background(RoundedRectangle(cornerRadius: 8).fill(LinearGradient(colors: model.wantsOff ? [Color(red: 0.23, green: 0.23, blue: 0.31), Color(red: 0.18, green: 0.18, blue: 0.25)] : [Color(red: 0.38, green: 0.43, blue: 0.99), Color(red: 0.25, green: 0.29, blue: 0.70)], startPoint: .top, endPoint: .bottom)))
+                .background(RoundedRectangle(cornerRadius: 8).fill(LinearGradient(colors: model.wantsOff ? [Color(red: 0.23, green: 0.23, blue: 0.31), Color(red: 0.18, green: 0.18, blue: 0.25)] : [finishColor.opacity(0.88), SpeakerFinish.color(selectedFinish.cap)], startPoint: .top, endPoint: .bottom)))
                 .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.white.opacity(0.15), lineWidth: 1).allowsHitTesting(false))
         }.buttonStyle(PressFeedback()).allowsHitTesting(model.powerActionReady)
         .contextMenu {
@@ -2705,28 +2815,28 @@ struct ContentView: View {
                     diagnosticsSettings
                 }.padding(2)
             }.frame(height: 480)
-        }.padding(16).frame(width: 460).background(appBackgroundColor)
+        }.padding(16).frame(width: 460).background(themedBackground)
             .onDisappear { appearanceState.expanded = false }
     }
     private var appearanceSettings: some View {
         VStack(alignment: .leading, spacing: 8) {
             heading(L("Màu và phiên bản loa", "Speaker finish"), "paintpalette")
-            Text(L("Ảnh sản phẩm đúng phiên bản, tải từ nguồn và lưu trên Mac. Mẫu chưa có ảnh: nhập ảnh thật, không dùng hình dựng.", "Matching product photos are fetched from their sources and cached locally. Import a real photo for editions without an image; no synthetic renders."))
+            Text(L("20 hình dựng đồng nhất, dùng mẫu vải AI đã duyệt. Màu và họa tiết hiếm chỉ mang tính minh họa; nhập ảnh thật để thay thế. Giao diện tự đổi màu theo loa.", "20 consistent renders using the approved AI fabric sample. Rare colors and patterns are illustrative; import a real photo to replace them. The interface follows the chosen finish."))
                 .font(.caption).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true)
             HStack {
                 Button(L("Nhập ảnh loa thật…", "Import real speaker photo…")) { importSpeakerPhoto() }.buttonStyle(.bordered)
-                if appearanceState.loadedSpeakerPhoto != nil { Button(L("Dùng ảnh sản phẩm", "Use product photo")) { chooseFinish(selectedFinish) }.buttonStyle(.borderless) }
+                if appearanceState.loadedSpeakerPhoto != nil { Button(L("Dùng hình dựng", "Use render")) { chooseFinish(selectedFinish) }.buttonStyle(.borderless) }
             }
-            Button(L("Tải lại ảnh", "Retry photos")) { appearanceState.loadCatalog(retry: true) }.buttonStyle(.borderless)
+            Button(L("Làm mới hình", "Refresh renders")) { appearanceState.loadCatalog(retry: true) }.buttonStyle(.borderless)
             if !appearanceState.photoMessage.isEmpty { Text(appearanceState.photoMessage).font(.caption).foregroundStyle(muted) }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) {
                 ForEach(SpeakerFinish.all) { finish in
                     Button { chooseFinish(finish) } label: {
                         VStack(spacing: 2) {
-                            ProductPhotoPreview(image: appearanceState.productPhotos[finish.id]).frame(width: 64,height: 85)
+                            ProductPhotoPreview(image: appearanceState.productPhotos[finish.id] ?? UnifiedSpeakerRender.image(finish)).frame(width: 64,height: 85)
                             Text(finish.name).font(.system(size: 9, weight: .medium)).lineLimit(2).multilineTextAlignment(.center).frame(height: 24)
-                            if finish.group == "studio" { Text("myBOOM").font(.system(size: 8)).foregroundStyle(muted) }
-                            else if ProductPhotoCatalog.sources[finish.id] == nil || appearanceState.failedPhotos.contains(finish.id) { Text(L("Nhập ảnh", "Import")).font(.system(size: 8)).foregroundStyle(muted) }
+                            if finish.group == "studio" { Text(L("Minh họa myBOOM", "myBOOM preview")).font(.system(size: 8)).foregroundStyle(muted) }
+                            else if ProductPhotoCatalog.sources[finish.id] == nil { Text(L("Minh họa", "Preview")).font(.system(size: 8)).foregroundStyle(muted) }
                         }.frame(maxWidth: .infinity).padding(4)
                             .background(RoundedRectangle(cornerRadius: 7).fill(violet.opacity(finish.id == selectedFinish.id && appearanceState.loadedSpeakerPhoto == nil ? 0.23 : 0.04)))
                             .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(finish.id == selectedFinish.id && appearanceState.loadedSpeakerPhoto == nil ? violet : Color.white.opacity(0.10), lineWidth: 1))
@@ -2745,7 +2855,7 @@ struct ContentView: View {
             }
             Divider()
             ScrollView { timerSettings.padding(2) }.frame(height: 460)
-        }.padding(16).frame(width: 480).background(appBackgroundColor)
+        }.padding(16).frame(width: 480).background(themedBackground)
     }
     private var timerSettings: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -2945,7 +3055,7 @@ struct ContentView: View {
     var body: some View {
         if captureMode {
             VStack(spacing: 4) { captureContent; Text(L("Ảnh giao diện · dữ liệu minh họa CI", "UI screenshot · CI sample data")).font(.caption2).foregroundStyle(muted) }
-                .padding(8).background(appBackgroundColor).preferredColorScheme(.dark).tint(violet).allowsHitTesting(false)
+                .padding(8).background(themedBackground).preferredColorScheme(.dark).tint(violet).environment(\.speakerAccent, violet).allowsHitTesting(false)
                 .environment(\.locale, Locale(identifier: vietnamese ? "vi_VN" : "en_US"))
                 .fixedSize()
         } else { dashboard.environment(\.locale, Locale(identifier: language == "vi" ? "vi_VN" : "en_US")) }
@@ -2992,9 +3102,11 @@ struct ContentView: View {
         }
         .frame(width: 738)
         .fixedSize(horizontal: true, vertical: true)
-        .background(appBackgroundColor.ignoresSafeArea())
+        .background(themedBackground.ignoresSafeArea())
         .background(WindowChromeConfigurator().frame(width: 0, height: 0).allowsHitTesting(false))
         .preferredColorScheme(.dark).tint(violet)
+        .environment(\.speakerAccent, violet)
+        .animation(.easeInOut(duration: 0.28), value: selectedFinish.id)
         .onAppear {
             guard !captureMode else { return }
             media.report = { [weak model = model] line in model?.log(line) }
