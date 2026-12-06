@@ -3805,6 +3805,11 @@ struct ContentView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in if !captureMode { media.checkHelper(); media.refreshNowPlaying(); macVolume.refresh() } }
         .onReceive(volumeClock) { _ in if !captureMode { macVolume.refresh() } }
         .onChange(of: model.classicSelected) { _ in if !captureMode { refreshVolumeEndpoints(); refreshSpeakerPhoto() } }
+        // The saved device ID may not change when the paired-device list first
+        // arrives. Load its selected artwork once BOOM identification is ready.
+        .onChange(of: isBoom3) { detected in
+            if !captureMode && detected { refreshSpeakerPhoto() }
+        }
         .onChange(of: model.advanced) { opened in
             if !captureMode && !opened { speakerVolume.refresh(); model.pollBatteryIfDue() }
         }
