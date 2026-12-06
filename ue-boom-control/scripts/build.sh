@@ -56,9 +56,9 @@ fi
 xcrun --sdk macosx swiftc --version
 xcrun --sdk macosx --show-sdk-version
 echo "Typechecking with macOS SDK…"
-xcrun --sdk macosx swiftc -swift-version 5 -parse-as-library -typecheck -target "$(uname -m)-apple-macos13.0" "$ROOT/Sources/Main.swift" -framework SwiftUI -framework CoreBluetooth -framework AppKit -framework Combine -framework IOBluetooth -framework CoreAudio -framework AudioToolbox -framework CoreGraphics -framework ApplicationServices
+xcrun --sdk macosx swiftc -swift-version 5 -parse-as-library -typecheck -target "$(uname -m)-apple-macos13.0" "$ROOT/Sources/Main.swift" -framework SwiftUI -framework CoreBluetooth -framework AppKit -framework Combine -framework IOBluetooth -framework CoreAudio -framework AudioToolbox -framework CoreGraphics -framework ApplicationServices -framework ServiceManagement
 echo "Building UE Boom Control for $(uname -m)…"
-xcrun --sdk macosx swiftc -swift-version 5 -parse-as-library -O -target "$(uname -m)-apple-macos13.0" "$ROOT/Sources/Main.swift" -framework SwiftUI -framework CoreBluetooth -framework AppKit -framework Combine -framework IOBluetooth -framework CoreAudio -framework AudioToolbox -framework CoreGraphics -framework ApplicationServices -o "$app/Contents/MacOS/UEBoomControl"
+xcrun --sdk macosx swiftc -swift-version 5 -parse-as-library -O -target "$(uname -m)-apple-macos13.0" "$ROOT/Sources/Main.swift" -framework SwiftUI -framework CoreBluetooth -framework AppKit -framework Combine -framework IOBluetooth -framework CoreAudio -framework AudioToolbox -framework CoreGraphics -framework ApplicationServices -framework ServiceManagement -o "$app/Contents/MacOS/UEBoomControl"
 /usr/bin/plutil -lint "$app/Contents/Info.plist"
 /usr/bin/codesign --force --sign - "$app"
 /usr/bin/codesign --verify --strict "$app"
