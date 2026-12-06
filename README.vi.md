@@ -14,6 +14,10 @@
 
 Các link sẽ hoạt động sau khi CI thành công. Không tạo GitHub Release chung của repo.
 
+## 0.4.41 — Cài đặt gọn và tùy chọn biểu tượng thanh menu
+
+Bluetooth và Chẩn đoán & quyền được gộp dưới Cài đặt nâng cao, mặc định thu gọn khi mở lại Cài đặt. Công tắc Hiện biểu tượng trên thanh menu tự lưu, không ẩn Dock và không tắt app.
+
 ## 0.4.40 — Phím cách phát/tạm dừng
 
 Nhấn Space để phát hoặc tạm dừng nhạc khi ứng dụng có tiêu điểm. Giữ phím không đảo trạng thái liên tục; không can thiệp khi nhập văn bản, mở Cài đặt hoặc Lịch tự động.
