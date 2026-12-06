@@ -14,6 +14,10 @@
 
 Các link sẽ hoạt động sau khi CI thành công. Không tạo GitHub Release chung của repo.
 
+## 0.4.32 — Tùy chọn khởi động
+
+Tác vụ nhanh có **Khởi động cùng hệ thống** (Login Items của macOS qua ServiceManagement) và **Ẩn khi khởi động**. Mặc định tắt cả hai; có biểu tượng thanh menu để mở lại cửa sổ hoặc thoát. macOS có thể yêu cầu cho phép trong Cài đặt hệ thống. Tiếng Anh và Tropical là mặc định khi chưa lưu tùy chọn; giữ ngôn ngữ, ảnh loa và lịch đã lưu. Chỉ tải DMG sau khi CI xác minh thành công.
+
 ## Cài nhanh một lệnh
 
 ```bash
