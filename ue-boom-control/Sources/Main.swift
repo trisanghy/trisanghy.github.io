@@ -555,6 +555,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     @Published var mac = captureMode ? "02:00:00:00:00:02" : (UserDefaults.standard.string(forKey: "trustedMAC") ?? "") { didSet { UserDefaults.standard.set(mac, forKey: "trustedMAC") } }
     @Published var showAll = false
     @Published var soundRequest: Bool?
+    private var queuedSound: (target: String, enabled: Bool, deadline: Date)?
     @Published var wakeSent = false
     @Published var powerEvidence: PowerEvidence = .unknown
     private var lastClassicConnected = false
@@ -577,7 +578,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     private var wakeMatches = Set<UUID>()
     @Published var classic: [ClassicSpeaker] = []
     @Published var otherAudio: [ClassicSpeaker] = []
-    @Published var classicSelected: String = UserDefaults.standard.string(forKey: "classicSpeaker") ?? "" { didSet { if captureMode { return }; UserDefaults.standard.set(classicSelected, forKey: "classicSpeaker"); if oldValue != classicSelected { battery = nil; batteryUpdatedAt = nil; batteryPoll = BatteryPollPolicy(); soundRequest = nil; wakeSent = false; powerEvidence = .unknown; lastClassicConnected = false; wakeGeneration = UUID(); resetScheduleDraft(); followup?.cancel() } } }
+    @Published var classicSelected: String = UserDefaults.standard.string(forKey: "classicSpeaker") ?? "" { didSet { if captureMode { return }; UserDefaults.standard.set(classicSelected, forKey: "classicSpeaker"); if oldValue != classicSelected { battery = nil; batteryUpdatedAt = nil; batteryPoll = BatteryPollPolicy(); soundRequest = nil; queuedSound = nil; wakeSent = false; powerEvidence = .unknown; lastClassicConnected = false; wakeGeneration = UUID(); resetScheduleDraft(); followup?.cancel() } } }
     @Published var classicBusy = false
     private var classicSession: ClassicCommandSession?
     private var volumeSession: DirectVolumeSession?
@@ -740,8 +741,18 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     }
     func offClassic() { classicWrite([0x02, 0x01, 0xB6], label: L("Tắt loa", "Power off")) { self.powerWasSent(.off) } }
     func setSpeakerSound(_ enabled: Bool) {
-        guard !working, ready, !scanning, activeClassic != nil else { return }
+        guard ready, activeClassic != nil else { return }
+        queuedSound = (classicSelected, enabled, Date().addingTimeInterval(15))
+        if passiveVolumeRead { volumeSession?.cancelPassiveReadIfSafe() }
+        pollQueuedSound()
+    }
+    func pollQueuedSound() {
+        guard let request = queuedSound else { return }
+        guard ready, request.target == classicSelected, request.deadline > Date(), activeClassic != nil else { queuedSound = nil; return }
+        guard !working, !scanning, !wakeSent, !actionCooling, queuedPower == nil else { return }
+        let enabled = request.enabled
         guard beginUserAction(enabled ? L("Bật âm báo loa", "Enable speaker sounds") : L("Tắt âm báo loa", "Disable speaker sounds")) else { return }
+        queuedSound = nil
         // Preserve the last sent value while a new command is in progress.
         classicWrite(SoundCommandPlan.setting(enabled), followUp: SoundCommandPlan.followUp(enabled), label: enabled ? L("Bật và thử âm báo loa", "Enable and test sounds") : L("Tắt âm báo loa", "Disable speaker sounds")) { self.soundRequest = enabled }
     }
@@ -764,7 +775,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         })
         classicSession = session; session.start()
     }
-    var directVolumeReady: Bool { queuedPower == nil && ready && !working && !scanning && !wakeSent && !actionCooling && confirmedConnected && activeClassic != nil }
+    var directVolumeReady: Bool { queuedPower == nil && queuedSound == nil && ready && !working && !scanning && !wakeSent && !actionCooling && confirmedConnected && activeClassic != nil }
     @discardableResult
     func runDirectVolume(_ request: DirectVolumeRequest, completion: @escaping (Bool, String, UInt8?, UInt8?) -> Void) -> Bool {
         guard directVolumeReady, let device = classicDevices[classicSelected] else { return false }
@@ -2764,10 +2775,10 @@ struct ContentView: View {
             Label(L("Âm báo bật/tắt", "Power sounds"), systemImage: "bell")
             Spacer(minLength: 4)
             Menu {
-                Button(L("Bật âm báo", "Enable sounds")) { model.setSpeakerSound(true) }.disabled(!canAct)
-                Button(L("Tắt âm báo", "Disable sounds")) { model.setSpeakerSound(false) }.disabled(!canAct)
+                Button(L("Bật âm báo", "Enable sounds")) { model.setSpeakerSound(true) }
+                Button(L("Tắt âm báo", "Disable sounds")) { model.setSpeakerSound(false) }
             } label: { Text(SoundCommandPlan.label(model.soundRequest)).font(.system(size: 11)).foregroundStyle(violet) }
-                // Only the commands, not the visible menu, depend on transient busy state.
+                // Queue a user request behind an active transaction instead of dimming the menu.
                 .menuStyle(.borderlessButton).fixedSize()
                 .disabled(!model.ready || model.activeClassic == nil)
                 .transaction { $0.animation = nil }
@@ -3124,6 +3135,7 @@ struct ContentView: View {
                 else { model.refreshAudioOutputs() }
             }
             refreshVolumeEndpoints()
+            model.pollQueuedSound()
             model.pollSchedules(media: media, speakerVolume: speakerVolume, macVolume: macVolume)
             model.pollBatteryIfDue()
             speakerVolume.refresh()
