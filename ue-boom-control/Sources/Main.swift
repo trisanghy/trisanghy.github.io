@@ -2631,8 +2631,8 @@ private struct SpeakerFinish: Identifiable {
         .init(id: "geo-pacific", name: "Geo Pacific", localName: "Geo Pacific", fabric: 0x3c729b, cap: 0x233950, button: 0xe5e5e5, group: "approved"),
         .init(id: "camo", name: "Camo", localName: "Camo", fabric: 0x575d38, cap: 0x262b25, button: 0xe5e5e5, group: "approved")
     ]
-    static func resolve(_ id: String) -> SpeakerFinish { all.first(where: { $0.id == id }) ?? all[0] }
-    static var ordered: [SpeakerFinish] { ApprovedSpeakerArt.ids.map { resolve($0) } + all.filter { !ApprovedSpeakerArt.ids.contains($0.id) } }
+    static func resolve(_ id: String) -> SpeakerFinish { all.first(where: { $0.id == id && ApprovedSpeakerArt.ids.contains(id) }) ?? all[0] }
+    static var ordered: [SpeakerFinish] { ApprovedSpeakerArt.ids.map { resolve($0) } }
     static func color(_ rgb: UInt32) -> Color {
         Color(red: Double((rgb >> 16) & 255) / 255, green: Double((rgb >> 8) & 255) / 255, blue: Double(rgb & 255) / 255)
     }
@@ -2730,8 +2730,12 @@ private enum ApprovedSpeakerArt {
         guard data.count > 8,
               data.prefix(8).elementsEqual([137,80,78,71,13,10,26,10] as [UInt8]),
               let source = CGImageSourceCreateWithData(data as CFData, nil),
-              let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
-              image.width >= 100, image.width <= 2160, image.height >= 250, image.height <= 2160 else { return nil }
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? Int,
+              let height = properties[kCGImagePropertyPixelHeight] as? Int,
+              width >= 100, height >= 250, width <= 8192, height <= 8192,
+              width * height <= 33_554_432,
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
         return NSImage(cgImage: image, size: NSSize(width: CGFloat(image.width), height: CGFloat(image.height)))
     }
 }
@@ -2847,7 +2851,7 @@ private final class SpeakerAppearanceState: ObservableObject {
             guard retry || !failedPhotos.contains(id) else { return }
             failedPhotos.remove(id)
             fetching.insert(id)
-            var request = URLRequest(url: url, timeoutInterval: 20)
+            var request = URLRequest(url: url, timeoutInterval: 60)
             request.setValue("UEBoomControl/approved-art-v1", forHTTPHeaderField: "User-Agent")
             session.dataTask(with: request) { [weak self] data, response, _ in
                 var result: NSImage?
@@ -3327,9 +3331,7 @@ struct ContentView: View {
                         VStack(spacing: 2) {
                             ProductPhotoPreview(image: ApprovedSpeakerArt.thumbnail(finish.id) ?? appearanceState.productPhotos[finish.id]).frame(width: 64,height: 85)
                             Text(finish.name).font(.system(size: 9, weight: .medium)).lineLimit(2).multilineTextAlignment(.center).frame(height: 24)
-                            if ApprovedSpeakerArt.ids.contains(finish.id) { Text(appearanceState.failedPhotos.contains(finish.id) ? L("Lỗi tải ảnh lớn", "Full image unavailable") : L("Ảnh đã duyệt", "Approved art")).font(.system(size: 8)).foregroundStyle(muted) }
-                            else if finish.group == "studio" { Text("myBOOM").font(.system(size: 8)).foregroundStyle(muted) }
-                            else if ProductPhotoCatalog.sources[finish.id] == nil { Text(L("Nhập ảnh", "Import photo")).font(.system(size: 8)).foregroundStyle(muted) }
+                            Text(appearanceState.failedPhotos.contains(finish.id) ? L("Lỗi tải ảnh lớn", "Full image unavailable") : L("Ảnh đã duyệt", "Approved art")).font(.system(size: 8)).foregroundStyle(muted)
                         }.frame(maxWidth: .infinity).padding(4)
                             .background(RoundedRectangle(cornerRadius: 7).fill(violet.opacity(finish.id == selectedFinish.id && appearanceState.loadedSpeakerPhoto == nil ? 0.23 : 0.04)))
                             .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(finish.id == selectedFinish.id && appearanceState.loadedSpeakerPhoto == nil ? violet : Color.white.opacity(0.10), lineWidth: 1))
