@@ -6,8 +6,15 @@ src=(Path(__file__).resolve().parents[1]/'Sources/Main.swift').read_text()
 # Layout-only regression checks: preserve all original action routes.
 for required in ['speakerPanel.frame(width: 347, height: 408)', 'infoPanel.frame(width: 347, height: 232)', 'quickPanel.frame(width: 347, height: 164)', 'model.connectClassic()', 'model.readLinkedBattery()', 'speakerVolume.step(up)', 'model.togglePower()', 'window.styleMask.insert(.fullSizeContentView)', 'Bundle.main.url(forResource: "AppIcon", withExtension: "icns")']:
     assert required in src, required
-assert 'volumeHotspot(true).position(x: 90, y: 56)' in src
-assert 'volumeHotspot(false).position(x: 90, y: 123)' in src
+assert 'SpeakerHotspotLayout.rect(image: art.size, canvas: canvas, up: true)' in src
+assert 'SpeakerHotspotLayout.rect(image: art.size, canvas: canvas, up: false)' in src
+assert 'volumeHotspot(true, size: plus.size).position(x: plus.midX, y: plus.midY)' in src
+assert 'volumeHotspot(false, size: minus.size).position(x: minus.midX, y: minus.midY)' in src
+assert 'schedule(after: 0.35, step: step, canRepeat: canRepeat)' in src
+assert 'self.schedule(after: 0.18, step: step, canRepeat: canRepeat)' in src
+assert 'NSEvent.pressedMouseButtons & 1' in src
+assert '.onEnded { _ in hold.stop() }' in src
+assert '.onDisappear { hold.stop() }' in src
 for required in ['queuedPower', 'cancelPassiveReadIfSafe()', 'self.stage = 2', 'retaining last confirmed level', 'draftDeadline', 'connectionClock', '.disabled(!controller.canVolume)']:
     assert required in src, required
 assert '.disabled(!controller.canVolume || controller.busy)' not in src
@@ -230,6 +237,21 @@ assert(fake.requests.count == 7)
 fake.complete(6)
 assert(abs(control.volume - 6.0/31.0) < 0.001)
 print("Volume queue regression passed: missing drag-end, concurrent draft, rapid steps, mute restoration and live retarget.")
+"""
+code += section('private enum SpeakerHotspotLayout {', 'private final class VolumeHoldRepeater:')
+code += """
+let imageSize = CGSize(width: 888, height: 1776)
+let canvasSize = CGSize(width: 180, height: 248.4)
+let plusHit = SpeakerHotspotLayout.rect(image: imageSize, canvas: canvasSize, up: true)
+let minusHit = SpeakerHotspotLayout.rect(image: imageSize, canvas: canvasSize, up: false)
+assert(abs(plusHit.midX - 90) < 0.01 && abs(minusHit.midX - 90) < 0.01)
+assert(abs(plusHit.midY - 58.374) < 0.01)
+assert(abs(minusHit.midY - 108.054) < 0.01)
+assert(plusHit.maxY < minusHit.minY)
+assert(!plusHit.intersects(minusHit))
+let wideHit = SpeakerHotspotLayout.rect(image: CGSize(width: 1000, height: 1000), canvas: canvasSize, up: false)
+assert(abs(wideHit.midY - (34.2 + 180 * 0.435)) < 0.01)
+print("Fitted PNG volume hotspots passed.")
 """
 with tempfile.TemporaryDirectory() as tmp:
     f=Path(tmp)/'Policies.swift'; f.write_text(code)
