@@ -14,6 +14,10 @@
 
 Các link sẽ hoạt động sau khi CI thành công. Không tạo GitHub Release chung của repo.
 
+## 0.4.42 — Tùy chọn ẩn biểu tượng Dock
+
+Bật Ẩn biểu tượng Dock để app chạy với chính sách accessory của macOS, độc lập biểu tượng thanh menu. Có thể bật cùng Khởi động cùng hệ thống và Ẩn khi khởi động. Mở lại cửa sổ đang ẩn từ Finder hoặc Spotlight; app đã cài vẫn tìm kiếm được. Mặc định tắt, tự lưu lựa chọn; không xóa biểu tượng đã ghim thủ công trên Dock.
+
 ## 0.4.41 — Cài đặt gọn và tùy chọn biểu tượng thanh menu
 
 Bluetooth và Chẩn đoán & quyền được gộp dưới Cài đặt nâng cao, mặc định thu gọn khi mở lại Cài đặt. Công tắc Hiện biểu tượng trên thanh menu tự lưu, không ẩn Dock và không tắt app.
