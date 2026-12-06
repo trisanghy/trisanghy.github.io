@@ -683,6 +683,8 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     private var retargetedVolume = false
     private var passiveVolumeRead = false
     @Published private var queuedPower: Bool?
+    @Published private var powerOffPauseToken: UUID?
+    var pauseMediaBeforePowerOff: ((@escaping () -> Void) -> Bool)?
     @Published private var classicPowerOff = false
     private var classicDevices: [String: IOBluetoothDevice] = [:]
     private var scanSeen = Set<UUID>()
@@ -690,7 +692,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     private let fastPair = CBUUID(string: "FE9F")
     private let fastPairFull = CBUUID(string: "0000FE9F-0000-1000-8000-00805F9B34FB")
     private let scanServices = [CBUUID(string: "61FE"), CBUUID(string: "FE9F"), CBUUID(string: "180F")]
-    var working: Bool { busy || classicBusy || drainingBLE != nil }
+    var working: Bool { busy || classicBusy || drainingBLE != nil || powerOffPauseToken != nil }
     var activeClassic: ClassicSpeaker? { classic.first { $0.id == classicSelected } }
     var linkedID: UUID? { if captureMode { return UUID(uuidString: "00000000-0000-0000-0000-000000000001") }; return UserDefaults.standard.string(forKey: "verifiedBLE." + classicSelected).flatMap { UUID(uuidString: $0) } }
     var audioConnected: Bool { ready && activeClassic != nil && audioConnectedIDs.contains(classicSelected) }
@@ -701,9 +703,10 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     // Appearance reflects connection evidence, never asserts an unverified physical power state.
     var grayscaleAppearance: Bool {
         PowerPolicy.grayscaleAppearance(connected: confirmedConnected, evidence: powerEvidence,
-            turningOff: queuedPower == false || classicPowerOff || (!verifyOnly && busy && command == .off))
+            turningOff: queuedPower == false || powerOffPauseToken != nil || classicPowerOff || (!verifyOnly && busy && command == .off))
     }
     var powerTransition: String? {
+        if powerOffPauseToken != nil { return L("Đang tắt…", "Turning off…") }
         if let queued = queuedPower { return queued ? L("Đang bật…", "Turning on…") : L("Đang tắt…", "Turning off…") }
         if !verifyOnly && busy && command == .on || wakeSearching || wakeSent { return L("Đang bật…", "Turning on…") }
         if !verifyOnly && busy && command == .off || classicPowerOff || (powerEvidence == .offRequested && confirmedConnected) { return L("Đang tắt…", "Turning off…") }
@@ -970,6 +973,27 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     }
     func requestOff() {
         guard ready, !working, activeClassic != nil else { return }
+        // Pause before disconnecting the Bluetooth audio route. Explicit pause
+        // never resumes an already paused track. Never block the power command
+        // indefinitely if the media helper is busy or unresponsive.
+        if confirmedConnected, let pause = pauseMediaBeforePowerOff {
+            let token = UUID(), target = classicSelected
+            powerOffPauseToken = token
+            let finish: () -> Void = { [weak self] in
+                guard let self = self, self.powerOffPauseToken == token else { return }
+                self.powerOffPauseToken = nil
+                guard self.ready, self.classicSelected == target, !self.working else { return }
+                self.sendPowerOff()
+            }
+            if pause(finish) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: finish)
+            } else { finish() }
+            return
+        }
+        sendPowerOff()
+    }
+    private func sendPowerOff() {
+        guard ready, !working, activeClassic != nil else { return }
         if let id = linkedID, let p = known[id] ?? central.retrievePeripherals(withIdentifiers: [id]).first {
             known[id] = p; selected = id; run(.off)
         } else if confirmedConnected { offClassic() }
@@ -1147,7 +1171,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         case .resetting: say(L("Bluetooth đang khởi động lại.", "Bluetooth is resetting."))
         default: say(L("Đang chờ Bluetooth…", "Waiting for Bluetooth…"))
         }
-        if !ready { classicPowerOff = false; queuedPower = nil; drainingBLE = nil; drainToken = UUID(); classicSession?.cancel(); volumeSession?.cancel(); audioReadGeneration = UUID(); audioReadInProgress = false; audioConnectedIDs.removeAll(); followup?.cancel(); wakeGeneration = UUID(); wakeSent = false; powerEvidence = .unknown; lastClassicConnected = false; stopScan(); if busy { finish(L("Bluetooth không còn sẵn sàng.", "Bluetooth is no longer ready.")) } }
+        if !ready { classicPowerOff = false; queuedPower = nil; powerOffPauseToken = nil; drainingBLE = nil; drainToken = UUID(); classicSession?.cancel(); volumeSession?.cancel(); audioReadGeneration = UUID(); audioReadInProgress = false; audioConnectedIDs.removeAll(); followup?.cancel(); wakeGeneration = UUID(); wakeSent = false; powerEvidence = .unknown; lastClassicConnected = false; stopScan(); if busy { finish(L("Bluetooth không còn sẵn sàng.", "Bluetooth is no longer ready.")) } }
     }
     func scan() {
         guard ready, !working, !scanning else { return }
@@ -1981,6 +2005,7 @@ private enum MediaCommandPolicy {
         case 16: return "toggle-play-pause"
         case 17: return "next-track"
         case 18: return "previous-track"
+        case 19: return "pause"
         default: return nil
         }
     }
@@ -2308,6 +2333,11 @@ final class SystemMediaController: ObservableObject {
             }
         }
         return true
+    }
+    @discardableResult
+    func pauseForSpeakerPowerOff(completion: @escaping () -> Void) -> Bool {
+        // A dedicated pause (never toggle) is safe even if Now Playing is stale.
+        return send(19) { _ in completion() }
     }
     @discardableResult
     func send(_ code: Int, completion: ((String) -> Void)? = nil) -> Bool {
@@ -3870,6 +3900,9 @@ struct ContentView: View {
             guard !captureMode else { return }
             DispatchQueue.main.async { StartupWindowPolicy.shared.apply() }
             startupPreferences.refresh()
+            model.pauseMediaBeforePowerOff = { [weak media = media] completion in
+                media?.pauseForSpeakerPowerOff(completion: completion) ?? false
+            }
             media.report = { [weak model = model] line in model?.log(line) }
             speakerVolume.report = { [weak model = model] line in model?.log(line) }
             macVolume.report = { [weak model = model] line in model?.log(line) }
