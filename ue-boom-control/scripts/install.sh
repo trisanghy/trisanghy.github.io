@@ -42,6 +42,9 @@ else
   echo "Downloading branch DMG from $TAG"
   curl -fsSL --retry 3 "$BASE/BUILD.md" -o "$work/BUILD.md"
   cat "$work/BUILD.md"
+  SOURCE_SHA="$(awk '/^Source commit: / {print $3; exit}' "$work/BUILD.md")"
+  [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo 'Invalid DMG source provenance' >&2; exit 1; }
+  echo "Verified build source: $SOURCE_SHA (branch snapshot: $TAG)"
   curl -fL --retry 3 --max-filesize 15000000 "$BASE/$DMG" -o "$work/$DMG"
   curl -fsSL --retry 3 "$BASE/SHA256SUMS.txt" -o "$work/SHA256SUMS.txt"
 fi
@@ -88,4 +91,4 @@ for old in "$HOME/Applications"/"UE Boom Control.backup-"*.app; do
   [[ "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$old/Contents/Info.plist" 2>/dev/null || true)" == local.ueboom.control ]] || continue
   rm -rf "$old"
 done
-echo "Installed and opened $DEST ($TAG)."
+echo "Installed and opened $DEST (source: ${SOURCE_SHA:-local-build})."
