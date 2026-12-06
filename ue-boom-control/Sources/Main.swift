@@ -8,6 +8,7 @@ import AudioToolbox
 import CoreGraphics
 import ApplicationServices
 import UniformTypeIdentifiers
+import ImageIO
 
 private let languageKey = "uiLanguage.v1"
 private var vietnamese: Bool { (captureMode ? captureArg("--language") : UserDefaults.standard.string(forKey: languageKey)) == "vi" }
@@ -582,6 +583,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     private var volumeSession: DirectVolumeSession?
     private var passiveVolumeRead = false
     @Published private var queuedPower: Bool?
+    @Published private var classicPowerOff = false
     private var classicDevices: [String: IOBluetoothDevice] = [:]
     private var scanSeen = Set<UUID>()
     private var scanGeneration = UUID()
@@ -596,8 +598,14 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     var confirmedConnected: Bool { classicConnected || audioConnected }
     func isConnected(_ speaker: ClassicSpeaker) -> Bool { ready && (speaker.connected || audioConnectedIDs.contains(speaker.id)) }
     var wantsOff: Bool { PowerPolicy.wantsOff(connected: confirmedConnected, evidence: powerEvidence) }
+    var powerTransition: String? {
+        if let queued = queuedPower { return queued ? L("Đang bật…", "Turning on…") : L("Đang tắt…", "Turning off…") }
+        if !verifyOnly && busy && command == .on || wakeSearching || wakeSent { return L("Đang bật…", "Turning on…") }
+        if !verifyOnly && busy && command == .off || classicPowerOff || (powerEvidence == .offRequested && confirmedConnected) { return L("Đang tắt…", "Turning off…") }
+        return nil
+    }
     var powerStatus: String {
-        PowerPolicy.status(connected: confirmedConnected, evidence: powerEvidence, waiting: wakeSent)
+        powerTransition ?? PowerPolicy.status(connected: confirmedConnected, evidence: powerEvidence, waiting: wakeSent)
     }
     @Published var scanning = false
     @Published var busy = false
@@ -741,13 +749,13 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     func announceBattery() { guard beginUserAction(L("Đọc pin bằng loa", "Speak battery level")) else { return }; classicWrite([0x02, 0x01, 0x6B], label: L("Đọc pin bằng loa", "Speak battery level")) {} }
     private func classicWrite(_ packet: [UInt8], followUp: [UInt8]? = nil, label: String, sent: @escaping () -> Void) {
         guard !working, ready, let d = classicDevices[classicSelected] else { say(L("Chọn loa UE đã ghép đôi trước.", "Select a paired UE speaker first.")); return }
-        stopScan(); classicBusy = true; say(L("\(label): đang chuẩn bị Classic/RFCOMM…", "\(label): preparing Classic/RFCOMM…"))
+        stopScan(); classicPowerOff = packet == [0x02, 0x01, 0xB6]; classicBusy = true; say(L("\(label): đang chuẩn bị Classic/RFCOMM…", "\(label): preparing Classic/RFCOMM…"))
         let target = classicSelected
         let session = ClassicCommandSession(device: d, packet: packet, followUp: followUp, report: { [weak self] line in
             self?.log("\(label): \(line)")
         }, completion: { [weak self] success, message in
             guard let self = self else { return }
-            self.classicBusy = false; self.classicSession = nil
+            self.classicBusy = false; self.classicSession = nil; self.classicPowerOff = false
             self.endUserActionGate()
             guard self.classicSelected == target else { return }
             if success { sent() }
@@ -784,7 +792,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     }
     // Power gets priority over passive reads; an actual write must finish first.
     var powerActionReady: Bool {
-        ready && (!working || volumeSession != nil) && !scanning && !wakeSent && !actionCooling && activeClassic != nil && queuedPower == nil
+        ready && powerTransition == nil && (!working || volumeSession != nil) && !scanning && !wakeSent && !actionCooling && activeClassic != nil && queuedPower == nil
     }
     func togglePower() { forcePower(!wantsOff) }
     func forcePower(_ on: Bool) {
@@ -976,7 +984,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         case .resetting: say(L("Bluetooth đang khởi động lại.", "Bluetooth is resetting."))
         default: say(L("Đang chờ Bluetooth…", "Waiting for Bluetooth…"))
         }
-        if !ready { queuedPower = nil; drainingBLE = nil; drainToken = UUID(); classicSession?.cancel(); volumeSession?.cancel(); audioReadGeneration = UUID(); audioReadInProgress = false; audioConnectedIDs.removeAll(); followup?.cancel(); wakeGeneration = UUID(); wakeSent = false; powerEvidence = .unknown; lastClassicConnected = false; stopScan(); if busy { finish(L("Bluetooth không còn sẵn sàng.", "Bluetooth is no longer ready.")) } }
+        if !ready { classicPowerOff = false; queuedPower = nil; drainingBLE = nil; drainToken = UUID(); classicSession?.cancel(); volumeSession?.cancel(); audioReadGeneration = UUID(); audioReadInProgress = false; audioConnectedIDs.removeAll(); followup?.cancel(); wakeGeneration = UUID(); wakeSent = false; powerEvidence = .unknown; lastClassicConnected = false; stopScan(); if busy { finish(L("Bluetooth không còn sẵn sàng.", "Bluetooth is no longer ready.")) } }
     }
     func scan() {
         guard ready, !working, !scanning else { return }
@@ -2211,54 +2219,80 @@ private struct SpeakerFinish: Identifiable {
         Color(red: Double((rgb >> 16) & 255) / 255, green: Double((rgb >> 8) & 255) / 255, blue: Double(rgb & 255) / 255)
     }
 }
-// Resolution-independent artwork, rendered natively at the display backing scale.
-// Coordinates deliberately preserve the existing speaker +/- hit zones.
-private struct FinishArtwork: View {
-    let finish: SpeakerFinish
+// Product image sources, cached on the user's Mac, never synthetically recolored.
+private enum ProductPhotoCatalog {
+    static let sources: [String: String] = [
+        "night": "https://images.thdstatic.com/productImages/12cb3c03-a9e2-44e8-b69f-1170eaf50020/svn/black-logitech-portable-audio-video-984-001348-64_1000.jpg",
+        "lagoon": "https://assets.mydeal.com.au/49555/ultimate-ears-boom-3-lagoon-blue-984-001554-portable-bluetooth-speaker-battery-life-15-hour-15339586_00.jpg?v=Bg9ZTFcXqLoVTRV",
+        "sunset": "https://www.therange.co.uk/media/3/4/1746546977_11_5408.jpg",
+        "ultraviolet": "https://www.bigw.com.au/medias/sys_master/images/images/hdd/h0d/133236405370910.jpg",
+        "forest": "https://cdn11.bigcommerce.com/s-q8jsr/images/stencil/2000x2000/products/1152/7300/Boom_3_Green_1__23261.1542635906.jpg?c=2",
+        "peach": "https://tm-prd-cdn.themarket.co.nz/resizer/view?b=productimages&h=1080&key=85491783f865cf66325c5dde39db9011&w=1080",
+        "cloud": "https://images.kabum.com.br/produtos/fotos/magalu/473985/xlarge/CAIXA-DE-SOM-BLUETOOTH-U_1763581908.jpg",
+        "storm": "https://www.bigw.com.au/medias/sys_master/images/images/hc3/hd3/135053156253726.jpg",
+        "jungle-grey": "https://cdn.cs.1worldsync.com/61/a2/61a2e093-80ed-458a-a2bb-d081247805a7.jpg",
+        "moon": "https://cdn.mos.cms.futurecdn.net/Fu3zozA27yiF3HTYxeT4En-1000-80.jpg",
+        "dusk": "https://cdn.officestationery.co.uk/products/EXR8LO984001624-454317-500/ue-boom-3-wireless-speaker-dusk.jpg",
+        "unicorn": "https://homeandliving.net.au/cdn/shop/products/ultimate-ears-boom-3-portable-bluetooth-speaker-46388032897325.jpg?v=1708748200",
+        "raincloud": "https://i5.walmartimages.com/asr/63fa9903-5372-4419-bcd3-36bc60a84463.ad3dd92f441168fdcebfae65a1b76213.jpeg?odnBg=FFFFFF&odnHeight=612&odnWidth=612"
+    ]
+    static let frontal: Set<String> = ["night","lagoon","sunset","ultraviolet","forest","peach","storm","dusk","unicorn","raincloud"]
+    static func cacheURL(_ id: String) -> URL? {
+        guard sources[id] != nil, let root = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else { return nil }
+        let dir = root.appendingPathComponent("UE Boom Control/Product Photos v1", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent(id + ".png")
+    }
+    static func normalizedPNG(_ data: Data) -> Data? {
+        guard data.count <= 20_000_000, let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 2160] as CFDictionary) else { return nil }
+        let w = image.width, h = image.height
+        guard w > 40, h > 80, w <= 2160, h <= 2160 else { return nil }
+        var pixels = [UInt8](repeating: 0, count: w*h*4)
+        let info = CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+        return pixels.withUnsafeMutableBytes { raw -> Data? in
+            guard let ctx = CGContext(data: raw.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w*4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: info) else { return nil }
+            ctx.draw(image, in: CGRect(x: 0,y: 0,width: CGFloat(w),height: CGFloat(h)))
+            let p = raw.bindMemory(to: UInt8.self)
+            var queue = [Int]()
+            func visit(_ i: Int) {
+                let k = i*4
+                guard p[k+3] != 0, min(p[k], min(p[k+1], p[k+2])) >= 248 else { return }
+                p[k] = 0; p[k+1] = 0; p[k+2] = 0; p[k+3] = 0; queue.append(i)
+            }
+            for x in 0..<w { visit(x); visit((h-1)*w+x) }
+            for y in 0..<h { visit(y*w); visit(y*w+w-1) }
+            var cursor = 0
+            while cursor < queue.count {
+                let i = queue[cursor]; cursor += 1
+                if i % w > 0 { visit(i-1) }
+                if i % w < w-1 { visit(i+1) }
+                if i >= w { visit(i-w) }
+                if i < (h-1)*w { visit(i+w) }
+            }
+            var x0=w, y0=h, x1=0, y1=0
+            for y in 0..<h { for x in 0..<w where p[(y*w+x)*4+3] > 20 {
+                x0=min(x0,x); x1=max(x1,x); y0=min(y0,y); y1=max(y1,y)
+            } }
+            guard x1 > x0, y1 > y0, let full = ctx.makeImage(),
+                  let cropped = full.cropping(to: CGRect(x: CGFloat(x0), y: CGFloat(y0), width: CGFloat(x1-x0+1), height: CGFloat(y1-y0+1))) else { return nil }
+            return NSBitmapImageRep(cgImage: cropped).representation(using: .png, properties: [:])
+        }
+    }
+}
+private struct ProductPhotoPreview: View {
+    let image: NSImage?
     var body: some View {
-        Canvas { context, size in
-            let scale = min(size.width / 180, size.height / 248.4)
-            var ctx = context
-            ctx.translateBy(x: (size.width - 180 * scale) / 2, y: (size.height - 248.4 * scale) / 2)
-            ctx.scaleBy(x: scale, y: scale)
-            let fabric = SpeakerFinish.color(finish.fabric)
-            let cap = SpeakerFinish.color(finish.cap)
-            let button = SpeakerFinish.color(finish.button)
-            let body = CGRect(x: 44, y: 15, width: 98, height: 218)
-            let silhouette = Path(roundedRect: body, cornerRadius: 15)
-            ctx.fill(Path(ellipseIn: CGRect(x: 35, y: 222, width: 117, height: 14)), with: .color(.black.opacity(0.32)))
-            ctx.fill(silhouette, with: .linearGradient(Gradient(colors: [cap, fabric, cap]), startPoint: CGPoint(x: 44,y: 0), endPoint: CGPoint(x: 142,y: 0)))
-            let meshRect = CGRect(x: 44, y: 28, width: 98, height: 191)
-            let mesh = Path(roundedRect: meshRect, cornerRadius: 5)
-            var weave = ctx
-            weave.clip(to: mesh)
-            if finish.id == "unicorn" {
-                weave.fill(mesh, with: .linearGradient(Gradient(colors: [Color.pink.opacity(0.8), Color.purple.opacity(0.65), Color.mint.opacity(0.85), Color.pink.opacity(0.75)]), startPoint: CGPoint(x: 44,y: 30), endPoint: CGPoint(x: 142,y: 180)))
+        Group {
+            if let image = image {
+                Image(nsImage: image).resizable().interpolation(.high).scaledToFit()
             } else {
-                weave.fill(mesh, with: .linearGradient(Gradient(colors: [fabric.opacity(0.7), fabric, fabric.opacity(0.7)]), startPoint: CGPoint(x: 44,y: 0), endPoint: CGPoint(x: 142,y: 0)))
-            }
-            // Two interlaced paths instead of thousands of individual views.
-            var light = Path(), dark = Path()
-            for row in 0..<96 {
-                let y = 28.0 + Double(row) * 2
-                for col in 0..<49 {
-                    let x = 44.0 + Double(col) * 2 + (row.isMultiple(of: 2) ? 0 : 1)
-                    light.move(to: CGPoint(x: x, y: y)); light.addLine(to: CGPoint(x: x+0.9,y: y+0.8))
-                    dark.move(to: CGPoint(x: x+0.9,y: y+0.2)); dark.addLine(to: CGPoint(x: x+1.8,y: y+1.0))
-                }
-            }
-            weave.stroke(light, with: .color(.white.opacity(0.17)), lineWidth: 0.48)
-            weave.stroke(dark, with: .color(.black.opacity(0.48)), lineWidth: 0.65)
-            weave.fill(mesh, with: .linearGradient(Gradient(stops: [.init(color: .black.opacity(0.40), location: 0), .init(color: .clear, location: 0.35), .init(color: .clear, location: 0.60), .init(color: .black.opacity(0.53), location: 1)]), startPoint: CGPoint(x: 44,y: 0), endPoint: CGPoint(x: 142,y: 0)))
-            ctx.fill(Path(ellipseIn: CGRect(x: 44,y: 15,width: 98,height: 16)), with: .linearGradient(Gradient(colors: [cap, Color.white.opacity(0.15), cap]), startPoint: CGPoint(x: 44,y: 15), endPoint: CGPoint(x: 142,y: 31)))
-            ctx.stroke(silhouette, with: .color(.white.opacity(0.13)), lineWidth: 0.6)
-            let bars = [CGRect(x: 90.8,y: 47,width: 5.6,height: 39.2), CGRect(x: 74,y: 63.8,width: 39.2,height: 5.6), CGRect(x: 90.8,y: 101,width: 5.6,height: 39.2)]
-            for rect in bars {
-                ctx.fill(Path(roundedRect: rect.offsetBy(dx: 0.7,dy: 1),cornerRadius: 1.4), with: .color(.black.opacity(0.65)))
-                ctx.fill(Path(roundedRect: rect,cornerRadius: 1.4), with: .linearGradient(Gradient(colors: [button, button.opacity(0.78)]), startPoint: rect.origin, endPoint: CGPoint(x: rect.maxX,y: rect.maxY)))
+                VStack(spacing: 5) {
+                    Image(systemName: "photo").font(.system(size: 24))
+                    Text(L("Chưa có ảnh", "No photo")).font(.system(size: 9))
+                }.foregroundStyle(muted)
             }
         }
-        .accessibilityHidden(true)
     }
 }
 private enum SpeakerPhotoStore {
@@ -2295,7 +2329,7 @@ private struct SpeakerArt: View {
             if let photo = photo {
                 Image(nsImage: photo).resizable().interpolation(.high).scaledToFit()
             } else if isBoom3 {
-                FinishArtwork(finish: finish)
+                ProductPhotoPreview(image: nil).padding(18)
             } else { Image(systemName: "hifispeaker.fill").resizable().scaledToFit().padding(18).foregroundStyle(violet) }
         }.frame(width: 180, height: 248.4)
             .brightness(connected ? 0 : -0.08)
@@ -2338,6 +2372,34 @@ private final class SpeakerAppearanceState: ObservableObject {
     @Published var speakerPhotos: [String: String] = UserDefaults.standard.dictionary(forKey: "speakerPhotos.v1") as? [String: String] ?? [:]
     @Published var loadedSpeakerPhoto: NSImage?
     @Published var photoMessage = ""
+    @Published var expanded = false
+    @Published var productPhotos: [String: NSImage] = [:]
+    @Published var failedPhotos = Set<String>()
+    private var fetching = Set<String>()
+    private let session = URLSession(configuration: .ephemeral)
+    func loadProduct(_ id: String, retry: Bool = false) {
+        guard let address = ProductPhotoCatalog.sources[id], let url = URL(string: address),
+              let cache = ProductPhotoCatalog.cacheURL(id), productPhotos[id] == nil, !fetching.contains(id) else { return }
+        if let cached = NSImage(contentsOf: cache) { productPhotos[id] = cached; return }
+        guard !captureMode, retry || !failedPhotos.contains(id) else { return }
+        failedPhotos.remove(id); fetching.insert(id)
+        var request = URLRequest(url: url, timeoutInterval: 20)
+        request.setValue("UEBoomControl/0.4.30 (product image preview)", forHTTPHeaderField: "User-Agent")
+        session.dataTask(with: request) { [weak self] data, response, _ in
+            var png: Data?
+            if let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode), let data = data {
+                png = ProductPhotoCatalog.normalizedPNG(data)
+                if let png = png { try? png.write(to: cache, options: .atomic) }
+            }
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                self.fetching.remove(id)
+                if let png = png, let image = NSImage(data: png) { self.productPhotos[id] = image }
+                else { self.failedPhotos.insert(id) }
+            }
+        }.resume()
+    }
+    func loadCatalog(retry: Bool = false) { for id in ProductPhotoCatalog.sources.keys { loadProduct(id, retry: retry) } }
 }
 struct ContentView: View {
     @AppStorage(languageKey) private var language = "en"
@@ -2357,10 +2419,11 @@ struct ContentView: View {
         UserDefaults.standard.set(appearanceState.speakerFinishes, forKey: "speakerFinishes.v1")
         if let old = appearanceState.speakerPhotos.removeValue(forKey: appearanceKey) { SpeakerPhotoStore.remove(old) }
         UserDefaults.standard.set(appearanceState.speakerPhotos, forKey: "speakerPhotos.v1")
-        appearanceState.loadedSpeakerPhoto = nil; appearanceState.photoMessage = ""
+        appearanceState.loadedSpeakerPhoto = nil; appearanceState.photoMessage = ""; appearanceState.loadProduct(finish.id)
     }
     private func refreshSpeakerPhoto() {
         appearanceState.loadedSpeakerPhoto = captureMode ? nil : appearanceState.speakerPhotos[appearanceKey].flatMap { SpeakerPhotoStore.image($0) }
+        appearanceState.loadProduct(selectedFinish.id)
     }
     private func importSpeakerPhoto() {
         let panel = NSOpenPanel()
@@ -2434,9 +2497,9 @@ struct ContentView: View {
     private var speakerImageButton: some View {
         ZStack {
             speakerPowerImage
-            if isBoom3 && appearanceState.loadedSpeakerPhoto == nil {
-                volumeHotspot(true).position(x: 93.6, y: 66.6)
-                volumeHotspot(false).position(x: 93.6, y: 120.6)
+            if isBoom3 && appearanceState.loadedSpeakerPhoto == nil && appearanceState.productPhotos[selectedFinish.id] != nil && ProductPhotoCatalog.frontal.contains(selectedFinish.id) {
+                volumeHotspot(true).position(x: 90, y: 56)
+                volumeHotspot(false).position(x: 90, y: 123)
             } else if isBoom3 {
                 VStack(spacing: 6) {
                     Button { speakerVolume.step(true) } label: { Image(systemName: "plus").frame(width: 24,height: 24) }.buttonStyle(PressFeedback())
@@ -2462,7 +2525,7 @@ struct ContentView: View {
     }
     private var speakerPowerImage: some View {
         Button { model.togglePower() } label: {
-            SpeakerArt(connected: connected, isBoom3: isBoom3, finish: selectedFinish, photo: appearanceState.loadedSpeakerPhoto)
+            SpeakerArt(connected: connected, isBoom3: isBoom3, finish: selectedFinish, photo: appearanceState.loadedSpeakerPhoto ?? appearanceState.productPhotos[selectedFinish.id])
                 .contentShape(Rectangle())
         }
         .buttonStyle(PressFeedback())
@@ -2493,7 +2556,7 @@ struct ContentView: View {
                 ZStack {
                     Image(systemName: "power").font(.system(size: 17))
                 }.frame(width: 20, height: 20)
-                Text(model.wantsOff ? L("Tắt loa", "Power off") : L("Bật loa", "Power on")).font(.system(size: 14, weight: .medium)).lineLimit(1)
+                Text(model.powerTransition ?? (model.wantsOff ? L("Tắt loa", "Power off") : L("Bật loa", "Power on"))).font(.system(size: 14, weight: .medium)).lineLimit(1)
             }.frame(maxWidth: .infinity).frame(height: 35).foregroundStyle(.white)
                 .background(RoundedRectangle(cornerRadius: 8).fill(LinearGradient(colors: model.wantsOff ? [Color(red: 0.23, green: 0.23, blue: 0.31), Color(red: 0.18, green: 0.18, blue: 0.25)] : [Color(red: 0.38, green: 0.43, blue: 0.99), Color(red: 0.25, green: 0.29, blue: 0.70)], startPoint: .top, endPoint: .bottom)))
                 .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.white.opacity(0.15), lineWidth: 1).allowsHitTesting(false))
@@ -2619,7 +2682,7 @@ struct ContentView: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 heading(L("Cài đặt", "Settings"), "gearshape"); Spacer()
-                Button { model.advanced = false } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 17)) }.buttonStyle(PressFeedback()).foregroundStyle(muted)
+                Button { appearanceState.expanded = false; model.advanced = false } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 17)) }.buttonStyle(PressFeedback()).foregroundStyle(muted)
             }
             Divider()
             HStack {
@@ -2628,30 +2691,39 @@ struct ContentView: View {
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    appearanceSettings
+                    Button {
+                        appearanceState.expanded.toggle()
+                        if appearanceState.expanded { appearanceState.loadCatalog() }
+                    } label: {
+                        HStack { Label(L("Màu và phiên bản loa", "Speaker finish"), systemImage: "paintpalette"); Spacer(); Text(selectedFinish.name).foregroundStyle(muted); Image(systemName: appearanceState.expanded ? "chevron.up" : "chevron.down") }.padding(9)
+                    }.buttonStyle(PressFeedback()).background(RoundedRectangle(cornerRadius: 8).fill(panel))
+                    if appearanceState.expanded { appearanceSettings }
                     bluetoothSettings
                     diagnosticsSettings
                 }.padding(2)
             }.frame(height: 480)
         }.padding(16).frame(width: 460).background(appBackgroundColor)
+            .onDisappear { appearanceState.expanded = false }
     }
     private var appearanceSettings: some View {
         VStack(alignment: .leading, spacing: 8) {
             heading(L("Màu và phiên bản loa", "Speaker finish"), "paintpalette")
-            Text(L("Chọn màu riêng cho loa đang chọn. Hình dựng minh họa, không phải ảnh chính hãng; họa tiết myBOOM chỉ là bảng màu tham khảo.", "Choose the finish for the selected speaker. Illustrations, not official photos; myBOOM fabric previews are palette approximations."))
+            Text(L("Ảnh sản phẩm đúng phiên bản, tải từ nguồn và lưu trên Mac. Mẫu chưa có ảnh: nhập ảnh thật, không dùng hình dựng.", "Matching product photos are fetched from their sources and cached locally. Import a real photo for editions without an image; no synthetic renders."))
                 .font(.caption).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true)
             HStack {
                 Button(L("Nhập ảnh loa thật…", "Import real speaker photo…")) { importSpeakerPhoto() }.buttonStyle(.bordered)
-                if appearanceState.loadedSpeakerPhoto != nil { Button(L("Dùng hình dựng", "Use illustration")) { chooseFinish(selectedFinish) }.buttonStyle(.borderless) }
+                if appearanceState.loadedSpeakerPhoto != nil { Button(L("Dùng ảnh sản phẩm", "Use product photo")) { chooseFinish(selectedFinish) }.buttonStyle(.borderless) }
             }
+            Button(L("Tải lại ảnh", "Retry photos")) { appearanceState.loadCatalog(retry: true) }.buttonStyle(.borderless)
             if !appearanceState.photoMessage.isEmpty { Text(appearanceState.photoMessage).font(.caption).foregroundStyle(muted) }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) {
                 ForEach(SpeakerFinish.all) { finish in
                     Button { chooseFinish(finish) } label: {
                         VStack(spacing: 2) {
-                            FinishArtwork(finish: finish).frame(width: 64,height: 85)
+                            ProductPhotoPreview(image: appearanceState.productPhotos[finish.id]).frame(width: 64,height: 85)
                             Text(finish.name).font(.system(size: 9, weight: .medium)).lineLimit(2).multilineTextAlignment(.center).frame(height: 24)
                             if finish.group == "studio" { Text("myBOOM").font(.system(size: 8)).foregroundStyle(muted) }
+                            else if ProductPhotoCatalog.sources[finish.id] == nil || appearanceState.failedPhotos.contains(finish.id) { Text(L("Nhập ảnh", "Import")).font(.system(size: 8)).foregroundStyle(muted) }
                         }.frame(maxWidth: .infinity).padding(4)
                             .background(RoundedRectangle(cornerRadius: 7).fill(violet.opacity(finish.id == selectedFinish.id && appearanceState.loadedSpeakerPhoto == nil ? 0.23 : 0.04)))
                             .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(finish.id == selectedFinish.id && appearanceState.loadedSpeakerPhoto == nil ? violet : Color.white.opacity(0.10), lineWidth: 1))

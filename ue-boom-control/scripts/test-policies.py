@@ -6,8 +6,8 @@ src=(Path(__file__).resolve().parents[1]/'Sources/Main.swift').read_text()
 # Layout-only regression checks: preserve all original action routes.
 for required in ['speakerPanel.frame(width: 347, height: 408)', 'infoPanel.frame(width: 347, height: 232)', 'quickPanel.frame(width: 347, height: 164)', 'model.connectClassic()', 'model.readLinkedBattery()', 'speakerVolume.step(up)', 'model.togglePower()', 'window.styleMask.insert(.fullSizeContentView)', 'Bundle.main.url(forResource: "AppIcon", withExtension: "icns")']:
     assert required in src, required
-assert 'volumeHotspot(true).position(x: 93.6, y: 66.6)' in src
-assert 'volumeHotspot(false).position(x: 93.6, y: 120.6)' in src
+assert 'volumeHotspot(true).position(x: 90, y: 56)' in src
+assert 'volumeHotspot(false).position(x: 90, y: 123)' in src
 for required in ['queuedPower', 'cancelPassiveReadIfSafe()', 'self.stage = 2', 'retaining last confirmed level', 'draftDeadline', 'connectionClock', '.disabled(!controller.canVolume)']:
     assert required in src, required
 assert '.disabled(!controller.canVolume || controller.busy)' not in src
@@ -21,6 +21,11 @@ assert '@State ' not in src
 assert 'class SpeakerAppearanceState: ObservableObject' in src
 assert '@StateObject private var appearanceState = SpeakerAppearanceState()' in src
 assert 'appearanceState.speakerFinishes[appearanceKey] = finish.id' in src
+assert 'FinishArtwork' not in src
+assert 'class SpeakerAppearanceState: ObservableObject' in src
+assert '@Published var expanded = false' in src
+assert 'var powerTransition: String?' in src
+assert 'ProductPhotoCatalog.sources' in src
 def section(start,end):
     return src[src.index(start):src.index(end,src.index(start))]
 code='import Foundation\nprivate let vietnamese = false\nprivate func L(_ vi: String, _ en: String) -> String { en }\n'

@@ -38,6 +38,26 @@ The install and repair scripts remove quarantine metadata **only on the verified
 
 Requires Apple Silicon and Apple Command Line Tools. Resolves branch HEAD once, builds its native app and verified DMG locally, installs with the same rollback/launch checks as the CI installer, then deletes temporary source, build files and DMG. Preferences and schedules are preserved. CI builds remain available separately.
 
+## Real product images and power feedback — 0.4.30
+
+Removed the synthetic speaker artwork. The 20 existing named editions remain selectable, including rare retail and myBOOM designs. 13 have matching external product-image sources; Denim and the six named myBOOM fabric designs require a local photo until an individual matching image is available. Images download to the Mac and are cached, with near-white border removal and original resolution preserved up to 2160 px. No claim that every source is Full HD or a camera photograph; some are manufacturer catalog renders. No third-party image binaries are bundled. If a source is offline, import your own photo or retry. The finish picker starts collapsed; the dedicated CI capture shows the expanded section but avoids network downloads. During an actual power request, the button says Turning on/off, until connection evidence or timeout; BLE ACK alone does not establish physical power. Polling volume or battery does not trigger this text.
+
+| Finish | Image source |
+|---|---|
+| night | [Product image](https://images.thdstatic.com/productImages/12cb3c03-a9e2-44e8-b69f-1170eaf50020/svn/black-logitech-portable-audio-video-984-001348-64_1000.jpg) |
+| lagoon | [Product image](https://assets.mydeal.com.au/49555/ultimate-ears-boom-3-lagoon-blue-984-001554-portable-bluetooth-speaker-battery-life-15-hour-15339586_00.jpg?v=Bg9ZTFcXqLoVTRV) |
+| sunset | [Product image](https://www.therange.co.uk/media/3/4/1746546977_11_5408.jpg) |
+| ultraviolet | [Product image](https://www.bigw.com.au/medias/sys_master/images/images/hdd/h0d/133236405370910.jpg) |
+| forest | [Product image](https://cdn11.bigcommerce.com/s-q8jsr/images/stencil/2000x2000/products/1152/7300/Boom_3_Green_1__23261.1542635906.jpg?c=2) |
+| peach | [Product image](https://tm-prd-cdn.themarket.co.nz/resizer/view?b=productimages&h=1080&key=85491783f865cf66325c5dde39db9011&w=1080) |
+| cloud | [Product image](https://images.kabum.com.br/produtos/fotos/magalu/473985/xlarge/CAIXA-DE-SOM-BLUETOOTH-U_1763581908.jpg) |
+| storm | [Product image](https://www.bigw.com.au/medias/sys_master/images/images/hc3/hd3/135053156253726.jpg) |
+| jungle-grey | [Product image](https://cdn.cs.1worldsync.com/61/a2/61a2e093-80ed-458a-a2bb-d081247805a7.jpg) |
+| moon | [Product image](https://cdn.mos.cms.futurecdn.net/Fu3zozA27yiF3HTYxeT4En-1000-80.jpg) |
+| dusk | [Product image](https://cdn.officestationery.co.uk/products/EXR8LO984001624-454317-500/ue-boom-3-wireless-speaker-dusk.jpg) |
+| unicorn | [Product image](https://homeandliving.net.au/cdn/shop/products/ultimate-ears-boom-3-portable-bluetooth-speaker-46388032897325.jpg?v=1708748200) |
+| raincloud | [Product image](https://i5.walmartimages.com/asr/63fa9903-5372-4419-bcd3-36bc60a84463.ad3dd92f441168fdcebfae65a1b76213.jpeg?odnBg=FFFFFF&odnHeight=612&odnWidth=612) |
+
 ## Build compatibility — 0.4.29
 
 Fixed local build failures with macOS 27.2 standalone Command Line Tools (Swift 6.4.2): appearance state now uses ObservableObject, Published and StateObject rather than the unavailable SwiftUI State macro plugin. Existing preferences, finishes, photos and volume retry behavior remain unchanged. The macOS 15 CI build alone does not validate the newer SDK.

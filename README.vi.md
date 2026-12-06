@@ -38,6 +38,26 @@ Chỉ dùng cho app lấy từ repo của bạn. Lệnh kiểm tra định danh/
 
 Cần Mac Apple Silicon và Apple Command Line Tools. Tải đúng commit mới nhất trên nhánh, build app và DMG, xác minh, cài đặt và mở app, có cơ chế khôi phục bản trước nếu lỗi. Tự xóa thư mục nguồn, file build, DMG tạm; giữ cấu hình và lịch.
 
+## Ảnh sản phẩm và trạng thái nguồn — 0.4.30
+
+Bỏ hình dựng. Giữ 20 tên phiên bản, kể cả bản hiếm. 13 mẫu có URL ảnh sản phẩm tương ứng; Denim và 6 họa tiết myBOOM cần nhập ảnh riêng cho đến khi có nguồn đúng mẫu. Ảnh tải trực tiếp về Mac, lưu cache, tách nền trắng viền, giữ chi tiết nguồn tối đa 2160 px; không bảo đảm tất cả ảnh là Full HD hoặc ảnh chụp máy thật (có thể là ảnh catalogue hãng). Không đóng gói lại file ảnh bên thứ ba. Nguồn lỗi có thể tải lại hoặc nhập ảnh. Mục màu loa mặc định đóng, ảnh CI riêng hiển thị mục mở nhưng không tải mạng. Nút nguồn chỉ hiện Đang bật/Đang tắt khi có lệnh nguồn, đến khi có bằng chứng kết nối hoặc hết thời gian xác nhận; ACK BLE không chứng minh nguồn vật lý. Đọc pin và âm lượng không làm đổi chữ nút.
+
+| Phiên bản | Nguồn ảnh |
+|---|---|
+| night | [Product image](https://images.thdstatic.com/productImages/12cb3c03-a9e2-44e8-b69f-1170eaf50020/svn/black-logitech-portable-audio-video-984-001348-64_1000.jpg) |
+| lagoon | [Product image](https://assets.mydeal.com.au/49555/ultimate-ears-boom-3-lagoon-blue-984-001554-portable-bluetooth-speaker-battery-life-15-hour-15339586_00.jpg?v=Bg9ZTFcXqLoVTRV) |
+| sunset | [Product image](https://www.therange.co.uk/media/3/4/1746546977_11_5408.jpg) |
+| ultraviolet | [Product image](https://www.bigw.com.au/medias/sys_master/images/images/hdd/h0d/133236405370910.jpg) |
+| forest | [Product image](https://cdn11.bigcommerce.com/s-q8jsr/images/stencil/2000x2000/products/1152/7300/Boom_3_Green_1__23261.1542635906.jpg?c=2) |
+| peach | [Product image](https://tm-prd-cdn.themarket.co.nz/resizer/view?b=productimages&h=1080&key=85491783f865cf66325c5dde39db9011&w=1080) |
+| cloud | [Product image](https://images.kabum.com.br/produtos/fotos/magalu/473985/xlarge/CAIXA-DE-SOM-BLUETOOTH-U_1763581908.jpg) |
+| storm | [Product image](https://www.bigw.com.au/medias/sys_master/images/images/hc3/hd3/135053156253726.jpg) |
+| jungle-grey | [Product image](https://cdn.cs.1worldsync.com/61/a2/61a2e093-80ed-458a-a2bb-d081247805a7.jpg) |
+| moon | [Product image](https://cdn.mos.cms.futurecdn.net/Fu3zozA27yiF3HTYxeT4En-1000-80.jpg) |
+| dusk | [Product image](https://cdn.officestationery.co.uk/products/EXR8LO984001624-454317-500/ue-boom-3-wireless-speaker-dusk.jpg) |
+| unicorn | [Product image](https://homeandliving.net.au/cdn/shop/products/ultimate-ears-boom-3-portable-bluetooth-speaker-46388032897325.jpg?v=1708748200) |
+| raincloud | [Product image](https://i5.walmartimages.com/asr/63fa9903-5372-4419-bcd3-36bc60a84463.ad3dd92f441168fdcebfae65a1b76213.jpeg?odnBg=FFFFFF&odnHeight=612&odnWidth=612) |
+
 ## Sửa tương thích build — 0.4.29
 
 Khắc phục lỗi build trên macOS 27.2 dùng Command Line Tools (Swift 6.4.2): chuyển trạng thái màu/ảnh sang ObservableObject, Published và StateObject thay cho macro State thiếu plugin. Giữ nguyên cấu hình, ảnh, màu và cơ chế thử lại âm lượng. CI macOS 15 không thay thế kiểm thử SDK mới.
