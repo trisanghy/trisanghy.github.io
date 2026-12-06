@@ -96,6 +96,10 @@ assert 'seekInFlight = true; metadataEpoch += 1; mediaPending += 1' in src
 assert 'self.seekRevision == revision && !self.seekNeedsCommit' in src
 assert 'DragGesture(minimumDistance: 0, coordinateSpace: .local)' in src
 assert 'NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp])' in src
+assert 'localMediaKeys.start(media: media, volume: speakerVolume, model: model)' in src
+assert 'volume.step(key == 126)' in src
+assert 'guard model.confirmedConnected, !model.grayscaleAppearance, volume.canVolume else { return nil }' in src
+assert 'localMediaKeys.start(media: media, volume: macVolume, model: model)' not in src
 assert 'media.send(key == 123 ? 18 : 17)' in src
 assert 'volume.changeVolume(volume.volume + (key == 126 ? 0.05 : -0.05))' in src
 # Named finish catalog and bounded absolute write/readback policy.
