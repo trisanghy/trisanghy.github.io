@@ -1603,6 +1603,11 @@ final class DirectSpeakerVolumeController: ObservableObject, VolumeBarControl {
     private var nextPoll = Date.distantPast
     private var dragging = false
     private var draftDeadline = Date.distantPast
+    private var draftDue = Date.distantPast
+    private var draft: UInt8?
+    private var draftRevision = UUID()
+    private var lastInput = Date.distantPast
+    private var disconnectedSince: Date?
     private var pending: DispatchWorkItem?
     private var feedback: DispatchWorkItem?
     private var saved: [String: UInt8] = [:]
@@ -1613,66 +1618,120 @@ final class DirectSpeakerVolumeController: ObservableObject, VolumeBarControl {
     @Published private(set) var message = L("Chờ kết nối loa để đọc âm lượng RFCOMM.", "Connect the speaker to read RFCOMM volume.")
     var report: ((String) -> Void)?
     init() { if captureMode { level = 16; volume = 16.0 / 31.0 } }
-    var available: Bool { !busy && !dragging && pending == nil && model?.directVolumeReady == true }
+    var available: Bool { !busy && !dragging && draft == nil && model?.directVolumeReady == true }
     var hasOutput: Bool { model?.directVolumeReady == true }
-    var canVolume: Bool { level != nil && (captureMode || model?.confirmedConnected == true) }
+    var canVolume: Bool { level != nil && (captureMode || (model?.ready == true && (model?.confirmedConnected == true || (disconnectedSince.map { Date().timeIntervalSince($0) < 5 } ?? false)))) }
     var canMute: Bool { canVolume }
-    var muted: Bool { level == 0 }
+    var muted: Bool { level != nil && volume == 0 }
     var percent: String { level == nil ? "—" : "\(Int((volume * 100).rounded()))%" }
     var endpointName: String { model?.activeClassic?.name ?? "BOOM Bluetooth" }
     func configure(_ model: Controller) {
         self.model = model
         if target != model.classicSelected {
-            target = model.classicSelected; generation = UUID(); pending?.cancel(); pending = nil
+            target = model.classicSelected; generation = UUID(); clearDraft(); disconnectedSince = nil
             feedback?.cancel(); boundary = nil; level = nil; volume = 0; busy = false; dragging = false
             nextPoll = .distantPast
         }
-        if !model.confirmedConnected && !busy {
-            pending?.cancel(); pending = nil; dragging = false; level = nil; volume = 0
-            nextPoll = .distantPast
+        if model.confirmedConnected {
+            disconnectedSince = nil
+        } else {
+            if disconnectedSince == nil { disconnectedSince = Date() }
+            // A transient Classic/HAL snapshot must not discard an active user gesture.
+            if !model.ready || (!busy && draft == nil && (disconnectedSince.map { Date().timeIntervalSince($0) >= 5 } ?? false)) {
+                clearDraft(); dragging = false; level = nil; volume = 0
+                nextPoll = .distantPast
+            }
         }
     }
     func refresh() {
-        guard available, Date() >= nextPoll else { return }
+        // A slider can lose its end-edit callback when SwiftUI refreshes the view.
+        // The latest explicit intent is independent of that callback and of polling.
+        if dragging && Date().timeIntervalSince(lastInput) >= 1 { dragging = false }
+        if draft != nil { commitDraft(); return }
+        guard available, Date() >= nextPoll, model?.powerTransition == nil else { return }
         _ = submit(.read, completion: { _ in })
     }
     func editing(_ value: Bool) {
         dragging = value
-        if !value, pending != nil { commitDraft() }
+        lastInput = Date()
+        if value {
+            report?(L("Âm lượng loa: bắt đầu kéo thanh trượt.", "Speaker volume: slider drag started."))
+        } else if draft != nil {
+            draftDue = Date()
+            commitDraft()
+        }
+    }
+    private func clearDraft() {
+        pending?.cancel(); pending = nil; draft = nil; draftRevision = UUID()
+    }
+    private func scheduleDraft(after delay: Double) {
+        pending?.cancel()
+        let revision = draftRevision
+        let work = DispatchWorkItem { [weak self] in
+            guard let self = self, self.draftRevision == revision else { return }
+            self.commitDraft()
+        }
+        pending = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+    private func queueLevel(_ value: UInt8) {
+        draftRevision = UUID()
+        draft = value
+        volume = Double(value) / 31
+        lastInput = Date()
+        draftDue = lastInput.addingTimeInterval(0.30)
+        draftDeadline = lastInput.addingTimeInterval(45)
+        report?(L("Âm lượng loa: đã nhận yêu cầu \(value)/31.", "Speaker volume: queued target \(value)/31."))
+        scheduleDraft(after: 0.30)
     }
     func changeVolume(_ value: Double) {
         guard canVolume, value.isFinite else { return }
-        volume = min(1, max(0, value)); pending?.cancel(); draftDeadline = Date().addingTimeInterval(8)
-        let work = DispatchWorkItem { [weak self] in self?.commitDraft() }; pending = work
-        if !dragging { DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work) }
+        let targetLevel = UInt8((min(1, max(0, value)) * 31).rounded())
+        if draft == targetLevel { return }
+        queueLevel(targetLevel)
     }
     private func commitDraft() {
-        guard !dragging, pending != nil else { return }
-        pending?.cancel()
-        if busy || model?.directVolumeReady != true {
-            if canVolume && Date() < draftDeadline {
-                let retry = DispatchWorkItem { [weak self] in self?.commitDraft() }
-                pending = retry
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: retry)
-                return
-            }
-            pending = nil; volume = Double(level ?? 0) / 31; nextPoll = .distantPast
+        guard let requested = draft else { return }
+        guard Date() >= draftDue else { return }
+        if Date() >= draftDeadline {
+            clearDraft(); dragging = false
+            volume = Double(level ?? 0) / 31
+            message = L("Hết thời gian chờ gửi âm lượng; chưa xác nhận.", "Volume request expired before sending; unconfirmed.")
+            report?(message); nextPoll = .distantPast
             return
         }
-        pending = nil
-        let accepted = execute(.volumeSet, amount: Int((volume * 100).rounded()), completion: { _ in })
-        if !accepted { volume = Double(level ?? 0) / 31; nextPoll = .distantPast }
+        guard !busy, model?.directVolumeReady == true else {
+            scheduleDraft(after: 0.25)
+            return
+        }
+        clearDraft()
+        // A real user write must not be rejected by the idle/dragging poll gate.
+        let accepted = submit(.set(DirectVolumeRequest.percent(requested)), userIntent: true, completion: { _ in })
+        if !accepted {
+            draft = requested; draftDue = Date()
+            scheduleDraft(after: 0.25)
+        }
     }
     func step(_ up: Bool) {
         guard canVolume else { return }
-        if available { _ = submit(.step(up ? 1 : -1), completion: { _ in }); return }
-        // Coalesce rapid clicks into an absolute target without losing a click during a poll.
         let base = Int((volume * 31).rounded())
-        let target = min(31, max(0, base + (up ? 1 : -1)))
-        if base == target { flash(up ? L("Đã tối đa", "Maximum") : L("Đã tối thiểu", "Minimum")); return }
-        changeVolume(Double(target) / 31)
+        let wanted = min(31, max(0, base + (up ? 1 : -1)))
+        if base == wanted { flash(up ? L("Đã tối đa", "Maximum") : L("Đã tối thiểu", "Minimum")); return }
+        queueLevel(UInt8(wanted))
     }
-    func toggleMute() { guard canMute else { return }; _ = execute(muted ? .unmute : .mute, amount: 0, completion: { _ in }) }
+    func toggleMute() {
+        guard canMute else { return }
+        let current = UInt8((volume * 31).rounded())
+        if current > 0 {
+            saved[target] = current
+            queueLevel(0)
+        } else if let previous = saved[target] {
+            queueLevel(previous)
+        } else {
+            message = L("Chưa có mức trước khi tắt tiếng; chỉnh thanh âm lượng để bật lại.", "No saved level; move the slider to unmute.")
+            report?(message)
+        }
+    }
     private func flash(_ text: String) {
         feedback?.cancel(); boundary = text
         let work = DispatchWorkItem { [weak self] in self?.boundary = nil }; feedback = work
@@ -1690,8 +1749,9 @@ final class DirectSpeakerVolumeController: ObservableObject, VolumeBarControl {
         }
     }
     @discardableResult
-    private func submit(_ request: DirectVolumeRequest, completion: @escaping (String) -> Void) -> Bool {
-        guard available, let model = model else { return false }
+    private func submit(_ request: DirectVolumeRequest, userIntent: Bool = false, completion: @escaping (String) -> Void) -> Bool {
+        guard let model = model, !busy, model.directVolumeReady,
+              userIntent || available else { return false }
         let token = generation, id = target
         busy = true
         let accepted = model.runDirectVolume(request) { [weak self] ok, result, value, initial in
@@ -1699,10 +1759,10 @@ final class DirectSpeakerVolumeController: ObservableObject, VolumeBarControl {
             guard self.generation == token, self.target == id else { completion(L("Đã đổi loa.", "Speaker changed.")); return }
             self.busy = false
             if let value = value, self.level != value { self.level = value }
-            if !self.dragging && self.pending == nil, let last = self.level {
+            if self.draft == nil, let last = self.level {
                 let actual = Double(last) / 31; if self.volume != actual { self.volume = actual }
             }
-            self.nextPoll = Date().addingTimeInterval(ok ? 3 : 6)
+            self.nextPoll = Date().addingTimeInterval(ok ? 5 : 8)
             if ok, case .mute = request, let initial = initial, initial > 0 { self.saved[id] = initial }
             if ok, case .step(let n) = request, let initial = initial {
                 if n > 0 && initial == 31 { self.flash(L("Đã tối đa", "Maximum")) }
@@ -1712,6 +1772,7 @@ final class DirectSpeakerVolumeController: ObservableObject, VolumeBarControl {
             self.message = result + detail
             self.report?(L("Âm lượng loa RFCOMM: ", "RFCOMM speaker volume: ") + self.message)
             completion(self.message)
+            if self.draft != nil { self.scheduleDraft(after: 0.05) }
         }
         if !accepted { busy = false; return false }
         return true
@@ -3176,8 +3237,8 @@ struct ContentView: View {
             refreshVolumeEndpoints()
             model.pollQueuedSound()
             model.pollSchedules(media: media, speakerVolume: speakerVolume, macVolume: macVolume)
-            model.pollBatteryIfDue()
             speakerVolume.refresh()
+            model.pollBatteryIfDue()
         }
         .onReceive(clock) { _ in
             guard !captureMode else { return }
