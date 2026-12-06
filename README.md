@@ -30,6 +30,18 @@ If the downloaded ad-hoc signed app is blocked after manual installation, first 
 
 The install and repair scripts remove quarantine metadata **only on the verified app**. The app is ad-hoc signed, not Developer ID signed or notarized; a valid ad-hoc signature is an integrity check, not publisher authentication. Review source before running. Never disable system-wide security settings. If no successful branch DMG exists yet, the installer stops without modifying an existing installation.
 
+## Build, update and open from source — one command
+
+```bash
+/bin/bash -c 'set -e; f=$(mktemp); trap "rm -f \"$f\"" EXIT; curl -fsSL --retry 3 https://raw.githubusercontent.com/trisanghy/trisanghy.github.io/ue-boom-control/ue-boom-control/scripts/build-install.sh -o "$f"; /bin/bash "$f"'
+```
+
+Requires Apple Silicon and Apple Command Line Tools. Resolves branch HEAD once, builds its native app and verified DMG locally, installs with the same rollback/launch checks as the CI installer, then deletes temporary source, build files and DMG. Preferences and schedules are preserved. CI builds remain available separately.
+
+## Layout update — 0.4.26
+
+A larger interactive speaker card, compact clickable battery at top left, centered name and original power button. Device information and paired speakers now share one card; the Classic status retains its manual-connect action when disconnected. The title bar uses the existing navy background, and the header uses the bundled app icon. Original colors, controls, media and Bluetooth logic remain intact. The gallery and CI download show the latest successfully published build, not necessarily the newest source commit.
+
 ## Compatibility
 
 | Component | Support |

@@ -28,15 +28,21 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-# Resolve branch HEAD once so the DMG and checksum come from the same immutable commit.
-curl -fsSL --retry 3 "https://api.github.com/repos/$REPO/commits/ue-boom-control" -o "$work/head.json"
-TAG="$(/usr/bin/plutil -extract sha raw -o - "$work/head.json")"
-[[ "$TAG" =~ ^[0-9a-f]{40}$ ]] || { echo 'Invalid branch commit'; exit 1; }
-BASE="https://raw.githubusercontent.com/$REPO/$TAG/ue-boom-control/releases/latest"
 DMG=UE-Boom-Control-arm64.dmg
-echo "Downloading branch DMG from $TAG"
-curl -fL --retry 3 "$BASE/$DMG" -o "$work/$DMG"
-curl -fsSL --retry 3 "$BASE/SHA256SUMS.txt" -o "$work/SHA256SUMS.txt"
+if [[ "${1:-}" == --local-dist ]]; then
+  [[ $# -eq 2 && -d "$2" ]] || { echo 'Usage: install.sh --local-dist DIR'; exit 1; }
+  TAG=local-build
+  cp "$2/$DMG" "$2/SHA256SUMS.txt" "$work/"
+else
+  # Resolve branch HEAD once; DMG and checksum must come from the same commit.
+  curl -fsSL --retry 3 "https://api.github.com/repos/$REPO/commits/ue-boom-control" -o "$work/head.json"
+  TAG="$(/usr/bin/plutil -extract sha raw -o - "$work/head.json")"
+  [[ "$TAG" =~ ^[0-9a-f]{40}$ ]] || { echo 'Invalid branch commit'; exit 1; }
+  BASE="https://raw.githubusercontent.com/$REPO/$TAG/ue-boom-control/releases/latest"
+  echo "Downloading branch DMG from $TAG"
+  curl -fL --retry 3 "$BASE/$DMG" -o "$work/$DMG"
+  curl -fsSL --retry 3 "$BASE/SHA256SUMS.txt" -o "$work/SHA256SUMS.txt"
+fi
 expected="$(awk -v name="$DMG" '$2 == name {print $1}' "$work/SHA256SUMS.txt")"
 [[ "$expected" =~ ^[a-fA-F0-9]{64}$ ]] || { echo 'Invalid SHA-256 manifest'; exit 1; }
 printf '%s  %s\n' "$expected" "$work/$DMG" | shasum -a 256 -c -

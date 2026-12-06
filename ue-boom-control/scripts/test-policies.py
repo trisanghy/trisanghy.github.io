@@ -3,6 +3,11 @@
 from pathlib import Path
 import tempfile, subprocess
 src=(Path(__file__).resolve().parents[1]/'Sources/Main.swift').read_text()
+# Layout-only regression checks: preserve all original action routes.
+for required in ['speakerPanel.frame(width: 347, height: 408)', 'infoPanel.frame(width: 347, height: 232)', 'quickPanel.frame(width: 347, height: 164)', 'model.connectClassic()', 'model.readLinkedBattery()', 'speakerVolume.step(up)', 'model.togglePower()', 'window.styleMask.insert(.fullSizeContentView)', 'Bundle.main.url(forResource: "AppIcon", withExtension: "icns")']:
+    assert required in src, required
+assert 'volumeHotspot(true).position(x: 93.6, y: 66.6)' in src
+assert 'volumeHotspot(false).position(x: 93.6, y: 120.6)' in src
 def section(start,end):
     return src[src.index(start):src.index(end,src.index(start))]
 code='import Foundation\nprivate let vietnamese = false\nprivate func L(_ vi: String, _ en: String) -> String { en }\n'

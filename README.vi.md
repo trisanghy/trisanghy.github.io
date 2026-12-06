@@ -30,6 +30,18 @@ Tải đúng DMG ARM64 của bản CI mới nhất của dự án, kiểm tra SH
 
 Chỉ dùng cho app lấy từ repo của bạn. Lệnh kiểm tra định danh/chữ ký rồi xóa thuộc tính quarantine của đúng ứng dụng, không tắt Gatekeeper toàn hệ thống. App ký ad-hoc, chưa notarize; chữ ký ad-hoc không chứng minh danh tính nhà phát hành.
 
+## Build, cập nhật và mở app từ mã nguồn — một lệnh
+
+```bash
+/bin/bash -c 'set -e; f=$(mktemp); trap "rm -f \"$f\"" EXIT; curl -fsSL --retry 3 https://raw.githubusercontent.com/trisanghy/trisanghy.github.io/ue-boom-control/ue-boom-control/scripts/build-install.sh -o "$f"; /bin/bash "$f"'
+```
+
+Cần Mac Apple Silicon và Apple Command Line Tools. Tải đúng commit mới nhất trên nhánh, build app và DMG, xác minh, cài đặt và mở app, có cơ chế khôi phục bản trước nếu lỗi. Tự xóa thư mục nguồn, file build, DMG tạm; giữ cấu hình và lịch.
+
+## Giao diện 0.4.26
+
+Khung loa lớn hơn, pin nhỏ ở góc trên trái (bấm để đọc lại), tên loa căn giữa và nút nguồn giữ nguyên. Gộp danh sách ghép đôi vào thông tin thiết bị; bấm trạng thái Classic khi chưa kết nối để kết nối thủ công. Thanh tiêu đề đồng màu nền gốc, icon đầu trang dùng icon app. Không đổi màu, chức năng Bluetooth, âm lượng hay media. Ảnh và DMG trên README là bản CI thành công gần nhất, có thể chưa bằng phiên bản mã nguồn mới nhất.
+
 ## Tương thích
 
 | Thành phần | Phạm vi |

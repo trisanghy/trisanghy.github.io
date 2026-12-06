@@ -2053,13 +2053,14 @@ final class WindowChromeView: NSView {
     func applyIfPossible() {
         guard let window = window, configuredWindow !== window else { return }
         configuredWindow = window
-        window.styleMask.remove(.fullSizeContentView)
+        window.styleMask.insert(.fullSizeContentView)
         window.isOpaque = true
         window.backgroundColor = NSColor(srgbRed: 0.095, green: 0.10, blue: 0.16, alpha: 1)
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         window.titlebarSeparatorStyle = .none
         window.isMovableByWindowBackground = false
+        window.appearance = NSAppearance(named: .darkAqua)
     }
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
@@ -2082,7 +2083,7 @@ struct SpeakerArt: View {
             if isBoom3, let url = Bundle.main.url(forResource: "SpeakerArt", withExtension: "png"), let art = NSImage(contentsOf: url) {
                 Image(nsImage: art).resizable().interpolation(.high).scaledToFit()
             } else { Image(systemName: "hifispeaker.fill").resizable().scaledToFit().padding(18).foregroundStyle(violet) }
-        }.frame(width: 100, height: 138)
+        }.frame(width: 180, height: 248.4)
             .saturation(connected ? 1 : 0)
             .brightness(connected ? 0 : -0.10)
             .mask(RoundedRectangle(cornerRadius: 8))
@@ -2134,7 +2135,13 @@ struct ContentView: View {
     private func heading(_ title: String, _ icon: String) -> some View { Label(title, systemImage: icon).font(.system(size: 14, weight: .semibold)) }
     private var headerPanel: some View {
         HStack(spacing: 12) {
-            Image(systemName: "hifispeaker.fill").font(.system(size: 23)).foregroundStyle(Color(red: 0.42, green: 0.76, blue: 1)).frame(width: 40, height: 40).background(Color(red: 0.14, green: 0.25, blue: 0.53), in: RoundedRectangle(cornerRadius: 10))
+            Group {
+                if let url = Bundle.main.url(forResource: "AppIcon", withExtension: "icns"), let icon = NSImage(contentsOf: url) {
+                    Image(nsImage: icon).resizable().interpolation(.high).scaledToFit()
+                } else {
+                    Image(nsImage: NSApplication.shared.applicationIconImage).resizable().scaledToFit()
+                }
+            }.frame(width: 44, height: 44).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text("UE Boom Control").font(.system(size: 21, weight: .bold))
                 Text(L("Điều khiển loa Bluetooth Ultimate Ears từ Mac", "Control Ultimate Ears Bluetooth speakers from your Mac")).font(.system(size: 12)).foregroundStyle(muted)
@@ -2151,19 +2158,17 @@ struct ContentView: View {
     }
 
     private var speakerPanel: some View {
-        HStack(spacing: 13) {
+        VStack(spacing: 8) {
+            HStack { batteryRow; Spacer(minLength: 0) }
+            Spacer(minLength: 2)
             speakerImageButton
-            VStack(alignment: .leading, spacing: 8) {
-                Text(model.activeClassic?.name ?? L("Chưa chọn loa", "No speaker selected")).font(.system(size: 20, weight: .bold)).lineLimit(1).minimumScaleFactor(0.7)
-                HStack(spacing: 5) {
-                    Circle().fill(connected ? green : model.powerEvidence == .onRequested || model.wakeSent ? Color.orange : Color.gray).frame(width: 8, height: 8)
-                    Text(model.powerStatus).font(.system(size: 12)).foregroundStyle(connected ? green : muted).lineLimit(2)
-                }
-                batteryRow
-                powerButton
-            }.frame(maxWidth: .infinity, alignment: .leading)
-        }.padding(12)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+            Text(model.activeClassic?.name ?? L("Chưa chọn loa", "No speaker selected"))
+                .font(.system(size: 20, weight: .bold)).lineLimit(1).minimumScaleFactor(0.7)
+                .frame(maxWidth: .infinity)
+            Spacer(minLength: 2)
+            powerButton
+        }.padding(14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(RoundedRectangle(cornerRadius: 10).fill(LinearGradient(colors: speakerColors, startPoint: .topLeading, endPoint: .bottomTrailing)))
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(connected ? Color(red: 0.34, green: 0.32, blue: 0.53) : Color.white.opacity(0.12), lineWidth: 1).allowsHitTesting(false))
         .animation(.easeInOut(duration: 0.22), value: connected)
@@ -2181,23 +2186,23 @@ struct ContentView: View {
         ZStack {
             speakerPowerImage
             if isBoom3 {
-                volumeHotspot(true).position(x: 52, y: 37)
-                volumeHotspot(false).position(x: 52, y: 67)
+                volumeHotspot(true).position(x: 93.6, y: 66.6)
+                volumeHotspot(false).position(x: 93.6, y: 120.6)
             }
             if let notice = speakerVolume.boundary {
                 Text(notice).font(.system(size: 9, weight: .semibold)).foregroundStyle(.white)
-                    .padding(4).background(violet, in: Capsule()).position(x: 50, y: 122).allowsHitTesting(false)
+                    .padding(4).background(violet, in: Capsule()).position(x: 90, y: 219.6).allowsHitTesting(false)
             }
-        }.frame(width: 100, height: 138)
+        }.frame(width: 180, height: 248.4)
         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(violet.opacity(speakerVolume.boundary == nil ? 0 : 1), lineWidth: 2).allowsHitTesting(false))
         .scaleEffect(speakerVolume.boundary == nil ? 1 : 1.04)
         .animation(.spring(response: 0.22, dampingFraction: 0.55), value: speakerVolume.boundary)
     }
     private func volumeHotspot(_ up: Bool) -> some View {
         Button { speakerVolume.step(up) } label: {
-            RoundedRectangle(cornerRadius: 5).fill(Color.white.opacity(0.001)).frame(width: 32, height: 29).contentShape(Rectangle())
+            RoundedRectangle(cornerRadius: 5).fill(Color.white.opacity(0.001)).frame(width: 57.6, height: 52.2).contentShape(Rectangle())
         }.buttonStyle(VolumeHotspotFeedback()).disabled(!speakerVolume.canVolume || !speakerVolume.available || model.working)
-            .help(up ? L("Tăng âm lượng loa 5%", "Speaker volume up one step") : L("Giảm âm lượng loa 5%", "Speaker volume down one step"))
+            .help(up ? L("Tăng âm lượng loa một nấc", "Speaker volume up one step") : L("Giảm âm lượng loa một nấc", "Speaker volume down one step"))
             .accessibilityLabel(up ? L("Tăng âm lượng loa", "Speaker volume up") : L("Giảm âm lượng loa", "Speaker volume down"))
     }
     private var speakerPowerImage: some View {
@@ -2224,9 +2229,6 @@ struct ContentView: View {
                 }.contentShape(Rectangle())
             }.buttonStyle(PressFeedback()).disabled(!canAct || model.linkedID == nil)
                 .help(model.batteryUpdatedAt.map { L("Lần đọc gần nhất: \($0.formatted(date: .omitted, time: .shortened)). Bấm để cập nhật.", "Last read: \($0.formatted(date: .omitted, time: .shortened)). Click to refresh.") } ?? L("Bấm để cập nhật pin BLE", "Click to refresh BLE battery"))
-            Text("|").foregroundStyle(muted)
-            Image(systemName: "antenna.radiowaves.left.and.right").foregroundStyle(muted)
-            Text("MAC: " + (model.activeClassic?.id.uppercased().replacingOccurrences(of: "-", with: ":") ?? "—")).lineLimit(1).minimumScaleFactor(0.75).foregroundStyle(muted)
         }.font(.system(size: 11))
     }
 
@@ -2249,8 +2251,8 @@ struct ContentView: View {
         .help(L("Nguồn và kết nối Mac là hai trạng thái riêng. Bấm chuột phải để chọn lệnh bật/tắt nếu trạng thái chưa rõ.", "Power and Mac connection are separate states. Right-click to send an explicit power command if uncertain."))
     }
 
-    private var pairedPanel: some View {
-        VStack(alignment: .leading, spacing: 8) {
+    private var pairedContent: some View {
+        VStack(alignment: .leading, spacing: 5) {
             HStack {
                 heading(L("Thiết bị đã ghép đôi", "Paired devices"), "link")
                 Spacer()
@@ -2277,27 +2279,38 @@ struct ContentView: View {
                     }
                 }.frame(maxHeight: 100)
             }
-            Spacer(minLength: 0)
-        }.card()
+        }
     }
+    private var pairedPanel: some View { pairedContent.card() }
 
     private var infoPanel: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             heading(L("Thông tin thiết bị", "Device information"), "info.circle"); Divider()
             info("BLE", model.linkedID == nil ? L("Chưa xác minh", "Not verified") : L("Đã lưu liên kết", "Link saved"), icon: "antenna.radiowaves.left.and.right")
             Divider()
             HStack(spacing: 8) {
                 Image(systemName: "link").frame(width: 15).foregroundStyle(.secondary)
-                Text("Classic"); Spacer()
-                if model.classicConnected { Text(L("Đã kết nối", "Connected")).foregroundStyle(.green) }
-                else if model.audioConnected { Text(L("CoreAudio · đã kết nối", "CoreAudio · connected")).foregroundStyle(.green).lineLimit(1).minimumScaleFactor(0.7) }
-                else if model.activeClassic != nil { Button(L("Kết nối", "Connect")) { model.connectClassic() }.buttonStyle(.borderless).disabled(!canAct) }
-                else { Text(L("Chưa chọn", "Not selected")).foregroundStyle(.secondary) }
+                Text("Classic").fixedSize(); Spacer(minLength: 4)
+                if model.activeClassic != nil && !connected {
+                    Button { model.connectClassic() } label: { classicStatusLabel }
+                        .buttonStyle(PressFeedback()).disabled(!canAct)
+                        .help(L("Bấm trạng thái để kết nối Classic", "Click status to connect Classic"))
+                        .accessibilityLabel(model.powerStatus + L(" · Kết nối", " · Connect"))
+                } else { classicStatusLabel }
             }.font(.system(size: 12))
             Divider()
             info("MAC", model.activeClassic?.id.uppercased().replacingOccurrences(of: "-", with: ":") ?? "—", icon: "number")
+            Divider()
+            pairedContent
             Spacer(minLength: 0)
         }.card()
+    }
+    private var classicStatusLabel: some View {
+        HStack(spacing: 4) {
+            Circle().fill(connected ? green : model.powerEvidence == .onRequested || model.wakeSent ? Color.orange : Color.gray).frame(width: 6, height: 6)
+            Text(model.activeClassic == nil ? L("Chưa chọn", "Not selected") : model.powerStatus)
+                .foregroundStyle(connected ? green : muted).lineLimit(1).minimumScaleFactor(0.65)
+        }
     }
 
     private var quickPanel: some View {
@@ -2559,10 +2572,10 @@ struct ContentView: View {
         switch captureArg("--page") ?? "main" {
         case "settings": settingsPanel
         case "schedule": schedulePanel
-        case "speaker": speakerPanel.frame(width: 347, height: 174)
-        case "device": infoPanel.frame(width: 347, height: 174)
+        case "speaker": speakerPanel.frame(width: 347, height: 408)
+        case "device": infoPanel.frame(width: 347, height: 232)
         case "paired": pairedPanel.frame(width: 347, height: 174)
-        case "actions": quickPanel.frame(width: 347, height: 174)
+        case "actions": quickPanel.frame(width: 347, height: 164)
         case "media": mediaPanel.frame(width: 706)
         default: dashboard
         }
@@ -2604,22 +2617,20 @@ struct ContentView: View {
     private var dashboard: some View {
         VStack(spacing: 0) {
             headerPanel
-            Divider()
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .top, spacing: 12) {
-                    speakerPanel.frame(width: 347, height: 174)
-                    infoPanel.frame(width: 347, height: 174)
-                }
-                HStack(alignment: .top, spacing: 12) {
-                    pairedPanel.frame(width: 347, height: 174)
-                    quickPanel.frame(width: 347, height: 174)
+                    speakerPanel.frame(width: 347, height: 408)
+                    VStack(spacing: 12) {
+                        infoPanel.frame(width: 347, height: 232)
+                        quickPanel.frame(width: 347, height: 164)
+                    }
                 }
                 mediaPanel.frame(width: 706)
             }.padding(16)
         }
         .frame(width: 738)
         .fixedSize(horizontal: true, vertical: true)
-        .background(appBackgroundColor)
+        .background(appBackgroundColor.ignoresSafeArea())
         .background(WindowChromeConfigurator().frame(width: 0, height: 0).allowsHitTesting(false))
         .preferredColorScheme(.dark).tint(violet)
         .onAppear {
