@@ -674,9 +674,8 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     @Published var classicBusy = false
     private var classicSession: ClassicCommandSession?
     private var volumeSession: DirectVolumeSession?
-    private var audioVolumeInFlight = false
     private var audioVolumeCancelled = false
-    private var audioVolumePreferredTarget: String?
+    private var volumeNeedsHandshake = Set<String>()
     private var retargetedVolume = false
     private var passiveVolumeRead = false
     @Published private var queuedPower: Bool?
@@ -820,7 +819,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
             wakeSent = false
             if powerEvidence == .onRequested { powerEvidence = .unknown }
         } else if lastClassicConnected {
-            audioVolumePreferredTarget = nil
+            volumeNeedsHandshake.remove(classicSelected)
             // Losing the Mac connection does not mean that the speaker is off.
             if powerEvidence != .offRequested { powerEvidence = .unknown }
             // Keep the last sent request; disconnect is not evidence of a sound-setting change.
@@ -887,9 +886,8 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     var directVolumeReady: Bool { queuedPower == nil && queuedSound == nil && ready && !working && !scanning && !wakeSent && !actionCooling && confirmedConnected && activeClassic != nil }
     @discardableResult
     func runDirectVolume(_ request: DirectVolumeRequest, completion: @escaping (Bool, String, UInt8?, UInt8?) -> Void) -> Bool {
-        guard directVolumeReady, let device = classicDevices[classicSelected], let speaker = activeClassic else { return false }
-        let target = classicSelected, paired = pairedSnapshot
-        var triedAudio = false
+        guard directVolumeReady, let device = classicDevices[classicSelected] else { return false }
+        let target = classicSelected
         var retriedOpen = false
         let isRead: Bool
         if case .read = request { isRead = true } else { isRead = false }
@@ -899,7 +897,6 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         retargetedVolume = false
         func finish(_ ok: Bool, _ message: String, _ level: UInt8?, _ initial: UInt8?) {
             self.classicBusy = false; self.volumeSession = nil; self.passiveVolumeRead = false
-            self.audioVolumeInFlight = false
             guard self.classicSelected == target, self.ready else {
                 self.queuedPower = nil
                 completion(false, L("Đã đổi loa hoặc Bluetooth không còn sẵn sàng.", "Speaker changed or Bluetooth unavailable."), nil, nil); return
@@ -910,44 +907,19 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
                 self.performUserPower(on)
             }
         }
-        // A2DP may be present at launch even when IOBluetooth reports Classic=false.
-        // Only use the actual, currently selected Bluetooth speaker output; never
-        // redirect audio or change another output to make a command appear successful.
-        func tryAudio(_ intent: DirectVolumeRequest, unavailable: @escaping () -> Void) {
-            triedAudio = true
-            self.audioVolumeInFlight = true
-            self.log(L("Âm lượng BOOM: kiểm tra đầu ra Bluetooth hiện có.", "BOOM volume: checking existing Bluetooth audio endpoint."))
-            DispatchQueue.global(qos: .userInitiated).async {
-                let result = SpeakerAudioVolume.perform(intent, speaker: speaker, paired: paired)
-                DispatchQueue.main.async {
-                    self.audioVolumeInFlight = false
-                    guard !self.audioVolumeCancelled, self.ready, self.classicSelected == target else {
-                        finish(false, L("Đã hủy hoặc kết nối thay đổi; lệnh đã gửi có thể vẫn có hiệu lực.", "Cancelled or connection changed; a sent command may still take effect."), nil, nil); return
-                    }
-                    guard let result = result else { unavailable(); return }
-                    self.audioVolumePreferredTarget = result.ok ? target : nil
-                    // If the preferred HAL route made no change, allow RFCOMM once.
-                    if !result.ok, result.initial != nil, result.initial == result.level,
-                       !isRead, self.queuedPower == nil {
-                        unavailable(); return
-                    }
-                    self.log("BOOM Bluetooth audio route: " + result.message)
-                    finish(result.ok, result.message, result.level, result.initial)
-                }
-            }
-        }
+        // Physical speaker volume is always read and verified through LWACP.
+        // macOS/HAL volume is a distinct quantity and cannot confirm firmware volume.
         func startRFCOMM() {
             guard self.ready, self.classicSelected == target, !self.audioVolumeCancelled else {
                 finish(false, L("Kết nối đã thay đổi.", "Connection changed."), nil, nil); return
             }
-            let refreshService = retriedOpen
+            let refreshService = retriedOpen || self.volumeNeedsHandshake.contains(target)
             let session = DirectVolumeSession(device: device, action: request, refreshService: refreshService, report: { [weak self] line in
                 self?.log(L("Âm lượng BOOM: \(line)", "BOOM volume: \(line)"))
             }, completion: { [weak self] ok, message, level, initial in
                 guard let self = self else { return }
                 self.volumeSession = nil
-                // A failure before reading an initial level cannot have sent a volume write.
-                // Retry once, not after an ambiguous/partially completed command.
+                if initial != nil && refreshService { self.volumeNeedsHandshake.insert(target) }
                 if !ok, initial == nil, !retriedOpen,
                    self.ready, self.classicSelected == target, self.queuedPower == nil,
                    self.queuedSound == nil, !self.audioVolumeCancelled {
@@ -955,27 +927,11 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { startRFCOMM() }
                     return
                 }
-                // Fallback only for a confirmed no-effect write, not an unknown
-                // result or a partial adjustment; preserve the original target.
-                if !ok, !isRead, !triedAudio, !self.retargetedVolume, self.ready, self.classicSelected == target,
-                   self.queuedPower == nil, self.audioConnected,
-                   let initial = initial, let level = level, initial == level,
-                   let desired = request.desired(from: initial), desired != level {
-                    tryAudio(.set(DirectVolumeRequest.percent(desired)), unavailable: {
-                        finish(ok, message, level, initial)
-                    })
-                } else {
-                    finish(ok, message, level, initial)
-                }
+                finish(ok, message, level, initial)
             })
             self.volumeSession = session; session.start()
         }
-        if audioConnected && audioVolumePreferredTarget == target {
-            tryAudio(request, unavailable: {
-                self.audioVolumePreferredTarget = nil
-                startRFCOMM()
-            })
-        } else { startRFCOMM() }
+        startRFCOMM()
         return true
     }
     func selectClassic(_ d: ClassicSpeaker) {
@@ -1356,7 +1312,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         else if busy { finish(L("Đã hủy thao tác; lệnh đã gửi có thể vẫn được thực hiện.", "Operation cancelled; a sent command may still take effect.")) }
         else if let session = classicSession { session.cancel() }
         else if let session = volumeSession { audioVolumeCancelled = true; session.cancel() }
-        else if audioVolumeInFlight || classicBusy {
+        else if classicBusy {
             audioVolumeCancelled = true
             say(L("Đã yêu cầu hủy; lệnh âm lượng đang gửi có thể vẫn có hiệu lực.", "Cancellation requested; an in-flight volume command may still take effect."))
         }
@@ -3403,7 +3359,7 @@ struct ContentView: View {
             HStack { Text(L("Lịch đã lưu", "Saved schedules")).fontWeight(.semibold); Spacer(); Text(L("\(model.schedules.count) lịch", "\(model.schedules.count) schedules")).foregroundStyle(muted) }
             if model.schedules.isEmpty { Text(L("Chưa có lịch. Thêm lịch ở trên để bắt đầu.", "No schedules yet. Add one above.")).foregroundStyle(muted).padding(.vertical, 8) }
             ForEach(model.schedules.sorted { $0.due < $1.due }) { job in scheduleRow(job) }
-            Text(L("Giữ app mở và Mac thức. Lịch lưu qua lần mở lại; quá 5 phút sẽ bỏ qua lượt cũ. Lịch âm lượng loa dùng RFCOMM hoặc đúng đầu ra Bluetooth của loa; lịch âm lượng Mac dùng đầu ra hệ thống hiện tại, kể cả Bluetooth. Lịch Mac cũ cũng theo đầu ra hiện tại. Play/Pause chỉ chạy khi loa đã chọn là đầu ra mặc định.", "Keep the app open and Mac awake. Schedules persist; missed runs older than five minutes are skipped. Speaker volume uses RFCOMM or the matched Bluetooth speaker output; Mac volume uses the current system output, including Bluetooth. Play/Pause requires the selected speaker as the default output.")).font(.caption2).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true)
+            Text(L("Giữ app mở và Mac thức. Lịch lưu qua lần mở lại; quá 5 phút sẽ bỏ qua lượt cũ. Lịch âm lượng loa dùng RFCOMM trực tiếp; lịch âm lượng Mac dùng đầu ra hệ thống hiện tại, kể cả Bluetooth. Lịch Mac cũ cũng theo đầu ra hiện tại. Play/Pause chỉ chạy khi loa đã chọn là đầu ra mặc định.", "Keep the app open and Mac awake. Schedules persist; missed runs older than five minutes are skipped. Speaker volume uses direct RFCOMM; Mac volume uses the current system output, including Bluetooth. Play/Pause requires the selected speaker as the default output.")).font(.caption2).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true)
         }.font(.system(size: 12))
     }
     private var scheduleEditor: some View {
@@ -3517,7 +3473,7 @@ struct ContentView: View {
         VStack(alignment: left ? .leading : .trailing, spacing: 3) {
             HStack(spacing: 4) {
                 Text(title).font(.system(size: 11, weight: .medium)).foregroundStyle(muted)
-                Text(left ? (controller.message.contains("macOS") ? L("· Bluetooth", "· Bluetooth") : L("· trực tiếp", "· direct")) : L("· hệ thống", "· system")).font(.system(size: 9)).foregroundStyle(muted.opacity(0.7))
+                Text(left ? L("· trực tiếp", "· direct") : "· " + controller.endpointName).font(.system(size: 9)).foregroundStyle(muted.opacity(0.7)).lineLimit(1).truncationMode(.tail)
             }
             HStack(spacing: 5) {
                 Button { controller.toggleMute() } label: {
@@ -3528,7 +3484,7 @@ struct ContentView: View {
                 Text(controller.percent).font(.system(size: 11)).monospacedDigit().frame(width: 34, alignment: .trailing)
             }
         }.frame(width: 218, alignment: left ? .leading : .trailing)
-            .help(controller.endpointName + " · " + controller.message + (left ? L(" · Điều khiển RFCOMM hoặc đúng đầu ra Bluetooth của loa; xem trạng thái để biết đường điều khiển.", " · Uses RFCOMM or the matched speaker Bluetooth output; see status for the active route.") : L(" · Đồng bộ Control Center, không tự đổi đầu ra. Nếu BOOM đang phát thì hai mức có thể đồng bộ.", " · Syncs with Control Center, does not change output. Both levels may synchronize when BOOM is active.")))
+            .help(controller.endpointName + " · " + controller.message + (left ? L(" · Âm lượng vật lý của loa, xác nhận qua RFCOMM.", " · Physical speaker volume, verified via RFCOMM.") : L(" · Đồng bộ Control Center, không tự đổi đầu ra. Nếu BOOM đang phát thì hai mức có thể đồng bộ.", " · Syncs with Control Center, does not change output. Both levels may synchronize when BOOM is active.")))
     }
     private var mediaPanel: some View {
         VStack(spacing: 6) {
