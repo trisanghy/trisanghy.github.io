@@ -4,7 +4,9 @@ from pathlib import Path
 import tempfile, subprocess
 src=(Path(__file__).resolve().parents[1]/'Sources/Main.swift').read_text()
 # Layout-only regression checks: preserve all original action routes.
-for required in ['speakerPanel.frame(width: 347, height: 408)', 'infoPanel.frame(width: 347, height: 232)', 'quickPanel.frame(width: 347, height: 164)', 'model.connectClassic()', 'model.readLinkedBattery()', 'speakerVolume.step(up)', 'model.togglePower()', 'window.styleMask.insert(.fullSizeContentView)', 'Bundle.main.url(forResource: "AppIcon", withExtension: "icns")']:
+for required in ['speakerPanel.frame(width: 347, height: 476)', 'infoPanel.frame(width: 347, height: 232)', 'quickPanel.frame(width: 347, height: 232)', 'model.connectClassic()', 'model.readLinkedBattery()', 'speakerVolume.step(up)', 'model.togglePower()', 'window.styleMask.insert(.fullSizeContentView)', 'Bundle.main.url(forResource: "AppIcon", withExtension: "icns")']:
+    assert required in src, required
+for required in ['SMAppService.mainApp.register()', 'SMAppService.mainApp.unregister()', 'SMAppService.mainApp.status', 'MenuBarExtra("UE Boom Control"', 'StartupWindowPolicy.shared.apply()', 'NSApp.hide(nil)', 'openWindow(id: "main")', '@AppStorage(startHiddenKey) private var startHidden = false', 'private let defaultSpeakerFinish = "tropical"']:
     assert required in src, required
 assert 'SpeakerHotspotLayout.rect(image: art.size, canvas: canvas, up: true)' in src
 assert 'SpeakerHotspotLayout.rect(image: art.size, canvas: canvas, up: false)' in src
