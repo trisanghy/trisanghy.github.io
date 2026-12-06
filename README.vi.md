@@ -14,6 +14,10 @@
 
 Các link sẽ hoạt động sau khi CI thành công. Không tạo GitHub Release chung của repo.
 
+## 0.4.33 — Tạm dừng nhạc khi tắt loa
+
+Khi yêu cầu tắt loa đang kết nối, ứng dụng gửi lệnh Pause riêng đến phiên phát media macOS trước khi ngắt loa; không dùng Play/Pause đảo trạng thái. Nếu bộ điều khiển media không khả dụng hoặc phản hồi chậm, loa vẫn tắt sau tối đa 1,5 giây chờ. Khả năng điều khiển phụ thuộc trình phát và bộ điều khiển tương thích.
+
 ## 0.4.32 — Tùy chọn khởi động
 
 Tác vụ nhanh có **Khởi động cùng hệ thống** (Login Items của macOS qua ServiceManagement) và **Ẩn khi khởi động**. Mặc định tắt cả hai; có biểu tượng thanh menu để mở lại cửa sổ hoặc thoát. macOS có thể yêu cầu cho phép trong Cài đặt hệ thống. Tiếng Anh và Tropical là mặc định khi chưa lưu tùy chọn; giữ ngôn ngữ, ảnh loa và lịch đã lưu. Chỉ tải DMG sau khi CI xác minh thành công.
