@@ -2550,6 +2550,19 @@ private struct PressFeedback: ButtonStyle {
 }
 // Coordinates in the approved transparent PNG canvas, not the surrounding card.
 // Scale the canvas exactly as SwiftUI's scaledToFit does.
+private enum SpeakerImageSizing {
+    static let options = [100, 125, 135, 150, 170]
+    static func normalized(_ percent: Int) -> Int { options.contains(percent) ? percent : 100 }
+    static func canvas(_ percent: Int) -> CGSize {
+        let scale = CGFloat(normalized(percent)) / 100
+        return CGSize(width: 180 * scale, height: 248.4 * scale)
+    }
+    // Keep the original window height through 125%; use additional vertical
+    // room for larger choices so the battery, device name and power button fit.
+    static func panelHeight(_ percent: Int) -> CGFloat {
+        476 + max(0, canvas(percent).height - canvas(125).height)
+    }
+}
 private enum SpeakerHotspotLayout {
     static func rect(image: CGSize, canvas: CGSize, up: Bool) -> CGRect {
         guard image.width > 0, image.height > 0, canvas.width > 0, canvas.height > 0 else { return .zero }
@@ -2943,6 +2956,7 @@ private struct SpeakerArt: View {
     var isBoom3: Bool
     var finish: SpeakerFinish
     var photo: NSImage?
+    var canvas: CGSize
     var body: some View {
         Group {
             if let photo = photo {
@@ -2950,7 +2964,7 @@ private struct SpeakerArt: View {
             } else if isBoom3 {
                 ProductPhotoPreview(image: nil).padding(18)
             } else { Image(systemName: "hifispeaker.fill").resizable().scaledToFit().padding(18).foregroundStyle(violet) }
-        }.frame(width: 180, height: 248.4)
+        }.frame(width: canvas.width, height: canvas.height)
             .mask(RoundedRectangle(cornerRadius: 8))
     }
 }
@@ -3190,6 +3204,13 @@ private struct UEBoomMenu: View {
 struct ContentView: View {
     @AppStorage(languageKey) private var language = "en"
     @AppStorage(startHiddenKey) private var startHidden = false
+    @AppStorage("speakerImageSize.v1") private var speakerImageSize = 100
+    private var speakerImagePercent: Int {
+        SpeakerImageSizing.normalized((captureMode ? captureArg("--speaker-size").flatMap { Int($0) } : nil) ?? speakerImageSize)
+    }
+    private var speakerCanvas: CGSize { SpeakerImageSizing.canvas(speakerImagePercent) }
+    private var speakerPanelHeight: CGFloat { SpeakerImageSizing.panelHeight(speakerImagePercent) }
+    private var rightPanelHeight: CGFloat { (speakerPanelHeight - 12) / 2 }
     @StateObject private var startupPreferences = StartupPreferences()
     @StateObject private var appearanceState = SpeakerAppearanceState()
     @StateObject private var model = Controller()
@@ -3368,7 +3389,7 @@ struct ContentView: View {
             speakerPowerImage
             if isBoom3 && appearanceState.loadedSpeakerPhoto == nil, let art = selectedArtwork,
                ApprovedSpeakerArt.ids.contains(selectedFinish.id) {
-                let canvas = CGSize(width: 180, height: 248.4)
+                let canvas = speakerCanvas
                 let plus = SpeakerHotspotLayout.rect(image: art.size, canvas: canvas, up: true)
                 let minus = SpeakerHotspotLayout.rect(image: art.size, canvas: canvas, up: false)
                 volumeHotspot(true, size: plus.size).position(x: plus.midX, y: plus.midY).id(selectedFinish.id + "-up")
@@ -3377,13 +3398,13 @@ struct ContentView: View {
                 VStack(spacing: 6) {
                     volumeHotspot(true, size: CGSize(width: 24, height: 24), visible: true)
                     volumeHotspot(false, size: CGSize(width: 24, height: 24), visible: true)
-                }.position(x: 164,y: 124)
+                }.position(x: speakerCanvas.width - 16, y: speakerCanvas.height / 2)
             }
             if let notice = speakerVolume.boundary {
                 Text(notice).font(.system(size: 9, weight: .semibold)).foregroundStyle(.white)
-                    .padding(4).background(violet, in: Capsule()).position(x: 90, y: 219.6).allowsHitTesting(false)
+                    .padding(4).background(violet, in: Capsule()).position(x: speakerCanvas.width / 2, y: speakerCanvas.height - 28.8).allowsHitTesting(false)
             }
-        }.frame(width: 180, height: 248.4)
+        }.frame(width: speakerCanvas.width, height: speakerCanvas.height)
         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(violet.opacity(speakerVolume.boundary == nil ? 0 : 1), lineWidth: 2).allowsHitTesting(false))
         .scaleEffect(speakerVolume.boundary == nil ? 1 : 1.04)
         .animation(.spring(response: 0.22, dampingFraction: 0.55), value: speakerVolume.boundary)
@@ -3401,7 +3422,7 @@ struct ContentView: View {
     }
     private var speakerPowerImage: some View {
         Button { model.togglePower() } label: {
-            SpeakerArt(connected: connected, isBoom3: isBoom3, finish: selectedFinish, photo: selectedArtwork)
+            SpeakerArt(connected: connected, isBoom3: isBoom3, finish: selectedFinish, photo: selectedArtwork, canvas: speakerCanvas)
                 .colorMultiply(Color(white: grayscaleAppearance ? 0.45 : 1.0))
                 .contentShape(Rectangle())
         }
@@ -3606,6 +3627,7 @@ struct ContentView: View {
                         HStack { Label(L("Màu và phiên bản loa", "Speaker finish"), systemImage: "paintpalette"); Spacer(); Text(selectedFinish.name).foregroundStyle(muted); Image(systemName: appearanceState.expanded ? "chevron.up" : "chevron.down") }.padding(9)
                     }.buttonStyle(PressFeedback()).background(RoundedRectangle(cornerRadius: 8).fill(panel))
                     if appearanceState.expanded { appearanceSettings }
+                    speakerSizeSettings
                     bluetoothSettings
                     diagnosticsSettings
                     aboutSettings
@@ -3621,6 +3643,22 @@ struct ContentView: View {
             .tint(violet).environment(\.speakerAccent, violet)
             .transaction { $0.animation = nil }
             .onDisappear { appearanceState.expanded = false }
+    }
+    private var speakerSizeSettings: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Label(L("Kích thước ảnh loa", "Speaker image size"), systemImage: "arrow.up.left.and.arrow.down.right")
+                Spacer()
+                Text("\(speakerImagePercent)%").monospacedDigit().foregroundStyle(muted)
+            }
+            Picker(L("Kích thước ảnh loa", "Speaker image size"), selection: $speakerImageSize) {
+                ForEach(SpeakerImageSizing.options, id: \.self) { percent in
+                    Text("\(percent)%").tag(percent)
+                }
+            }.pickerStyle(.segmented).labelsHidden()
+            Text(L("Thay đổi ngay; ảnh giữ đúng tỷ lệ. Kích thước lớn mở rộng cửa sổ theo chiều dọc.", "Applies immediately; preserves aspect ratio. Larger sizes extend the window vertically."))
+                .font(.caption2).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true)
+        }.padding(9).background(RoundedRectangle(cornerRadius: 8).fill(panel))
     }
     private var appVersionLabel: String {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
@@ -3915,10 +3953,10 @@ struct ContentView: View {
         case "settings": settingsPanel
         case "appearance": appearanceSettings.frame(width: 460)
         case "schedule": schedulePanel
-        case "speaker": speakerPanel.frame(width: 347, height: 476)
-        case "device": infoPanel.frame(width: 347, height: 232)
+        case "speaker": speakerPanel.frame(width: 347, height: speakerPanelHeight)
+        case "device": infoPanel.frame(width: 347, height: rightPanelHeight)
         case "paired": pairedPanel.frame(width: 347, height: 174)
-        case "actions": quickPanel.frame(width: 347, height: 232)
+        case "actions": quickPanel.frame(width: 347, height: rightPanelHeight)
         case "media": mediaPanel.frame(width: 706)
         default: dashboard
         }
@@ -3962,10 +4000,10 @@ struct ContentView: View {
             headerPanel
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .top, spacing: 12) {
-                    speakerPanel.frame(width: 347, height: 476)
+                    speakerPanel.frame(width: 347, height: speakerPanelHeight)
                     VStack(spacing: 12) {
-                        infoPanel.frame(width: 347, height: 232)
-                        quickPanel.frame(width: 347, height: 232)
+                        infoPanel.frame(width: 347, height: rightPanelHeight)
+                        quickPanel.frame(width: 347, height: rightPanelHeight)
                     }
                 }
                 mediaPanel.frame(width: 706)
