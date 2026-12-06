@@ -2452,8 +2452,11 @@ private struct Panel: ViewModifier {
     @Environment(\.speakerAccent) private var accent
     func body(content: Content) -> some View {
         content.padding(12).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(RoundedRectangle(cornerRadius: 10).fill(LinearGradient(colors: [accent.opacity(0.09), Color.black.opacity(0.19)], startPoint: .topLeading, endPoint: .bottomTrailing)))
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color(red: 0.34, green: 0.35, blue: 0.45).opacity(0.65), lineWidth: 1).allowsHitTesting(false))
+            .background {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(LinearGradient(colors: [accent.opacity(0.10), accent.opacity(0.055), Color.white.opacity(0.025)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .allowsHitTesting(false)
+            }
     }
 }
 private extension View { func card() -> some View { modifier(Panel()) } }
@@ -2869,7 +2872,6 @@ private struct SpeakerArt: View {
                 ProductPhotoPreview(image: nil).padding(18)
             } else { Image(systemName: "hifispeaker.fill").resizable().scaledToFit().padding(18).foregroundStyle(violet) }
         }.frame(width: 180, height: 248.4)
-            .brightness(connected ? 0 : -0.025)
             .mask(RoundedRectangle(cornerRadius: 8))
     }
 }
@@ -2896,7 +2898,7 @@ private struct PairedSpeakerRow: View {
         .font(.system(size: 12))
         .padding(.horizontal, 9).padding(.vertical, 7)
         .background(RoundedRectangle(cornerRadius: 7).fill(isSelected ? violet.opacity(0.24) : Color.clear))
-        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(isSelected ? violet.opacity(0.5) : Color.clear, lineWidth: 1).allowsHitTesting(false))
+
     }
     var body: some View {
         Button(action: action) { rowLabel }
@@ -3125,13 +3127,21 @@ struct ContentView: View {
         GeometryReader { proxy in
             ZStack {
                 grayscaleAppearance ? Color(white: 0.065) : Color(red: 0.065, green: 0.067, blue: 0.083)
-                LinearGradient(colors: [finishColor.opacity(0.62), SpeakerFinish.color(themeCap).opacity(0.38), .black.opacity(0.36)], startPoint: .topLeading, endPoint: .bottomTrailing)
+                LinearGradient(colors: [finishColor.opacity(0.62), SpeakerFinish.color(themeCap).opacity(0.38), .black.opacity(0.12)], startPoint: .topLeading, endPoint: .bottomTrailing)
                 if let art = selectedArtwork {
                     Image(nsImage: art).resizable().scaledToFill()
                         .frame(width: proxy.size.width, height: proxy.size.height)
                         .clipped().scaleEffect(1.14).saturation(backgroundSaturation).blur(radius: 42).opacity(0.35)
                 }
-                Color.black.opacity(0.25)
+                LinearGradient(colors: [Color.black.opacity(0.25), Color.black.opacity(0.14)], startPoint: .topLeading, endPoint: .bottomTrailing)
+                // Match the entire native titlebar width, including the seam.
+                // The short plateau covers the titlebar safe area; the blend
+                // then runs through the header into the content, without a cut.
+                LinearGradient(stops: [
+                    .init(color: Color(nsColor: chromeColor), location: 0),
+                    .init(color: Color(nsColor: chromeColor), location: min(1, 44 / max(proxy.size.height, 1))),
+                    .init(color: Color(nsColor: chromeColor).opacity(0), location: min(1, 140 / max(proxy.size.height, 1)))
+                ], startPoint: .top, endPoint: .bottom)
             }.frame(width: proxy.size.width, height: proxy.size.height).clipped()
         }.allowsHitTesting(false)
     }
@@ -3193,7 +3203,6 @@ struct ContentView: View {
             .popover(isPresented: $model.advanced, arrowEdge: .bottom) { settingsPanel.preferredColorScheme(.dark) }
 
         }.padding(.horizontal, 22).frame(height: 58)
-            .background(Color(nsColor: chromeColor))
     }
 
     private var speakerPanel: some View {
@@ -3208,13 +3217,16 @@ struct ContentView: View {
             powerButton
         }.padding(14)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(RoundedRectangle(cornerRadius: 10).fill(LinearGradient(colors: speakerColors, startPoint: .topLeading, endPoint: .bottomTrailing)))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(connected ? violet.opacity(0.45) : Color.white.opacity(0.12), lineWidth: 1).allowsHitTesting(false))
+        .background {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(LinearGradient(colors: speakerColors, startPoint: .topLeading, endPoint: .bottomTrailing))
+                .allowsHitTesting(false)
+        }
         .animation(.easeInOut(duration: 0.22), value: connected)
     }
 
     private var speakerColors: [Color] {
-        [finishColor.opacity(connected ? 0.30 : 0.20), SpeakerFinish.color(themeCap).opacity(0.15), Color.black.opacity(0.12)]
+        [finishColor.opacity(connected ? 0.23 : 0.15), finishColor.opacity(0.14), Color.white.opacity(0.025)]
     }
     private var isBoom3: Bool {
         let name = AudioMatchPolicy.key(model.activeClassic?.name ?? "")
@@ -3259,7 +3271,7 @@ struct ContentView: View {
     private var speakerPowerImage: some View {
         Button { model.togglePower() } label: {
             SpeakerArt(connected: connected, isBoom3: isBoom3, finish: selectedFinish, photo: selectedArtwork)
-                .saturation(grayscaleAppearance ? 0 : 1)
+                .colorMultiply(Color(white: grayscaleAppearance ? 0.45 : 1.0))
                 .contentShape(Rectangle())
         }
         .buttonStyle(PressFeedback())
@@ -3296,7 +3308,7 @@ struct ContentView: View {
                     RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: chromeColor))
                         .overlay(RoundedRectangle(cornerRadius: 8).fill(LinearGradient(colors: [finishColor.opacity(model.wantsOff ? 0.20 : 0.36), SpeakerFinish.color(themeCap).opacity(0.24)], startPoint: .top, endPoint: .bottom)))
                 }
-                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(violet.opacity(model.powerActionReady ? 0.48 : 0.23), lineWidth: 1).allowsHitTesting(false))
+
         }.buttonStyle(PressFeedback()).allowsHitTesting(model.powerActionReady)
         .contextMenu {
             Button(L("Gửi lệnh bật loa", "Send power-on command")) { model.forcePower(true) }.disabled(!canAct)
@@ -3473,7 +3485,7 @@ struct ContentView: View {
                             Text(appearanceState.failedPhotos.contains(finish.id) ? L("Lỗi tải ảnh lớn", "Full image unavailable") : L("Ảnh đã duyệt", "Approved art")).font(.system(size: 8)).foregroundStyle(muted)
                         }.frame(maxWidth: .infinity).padding(4)
                             .background(RoundedRectangle(cornerRadius: 7).fill(violet.opacity(finish.id == selectedFinish.id && appearanceState.loadedSpeakerPhoto == nil ? 0.23 : 0.04)))
-                            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(finish.id == selectedFinish.id && appearanceState.loadedSpeakerPhoto == nil ? violet : Color.white.opacity(0.10), lineWidth: 1))
+
                     }.buttonStyle(PressFeedback()).accessibilityLabel(finish.name)
                 }
             }
@@ -3695,8 +3707,8 @@ struct ContentView: View {
             }
         }.padding(.horizontal, 14).padding(.vertical, 9)
             .background {
-                RoundedRectangle(cornerRadius: 10).fill(panel)
-                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.white.opacity(0.12), lineWidth: 1).allowsHitTesting(false))
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(LinearGradient(colors: [panel.opacity(0.82), Color.white.opacity(0.035)], startPoint: .topLeading, endPoint: .bottomTrailing))
                     .allowsHitTesting(false)
             }
     }

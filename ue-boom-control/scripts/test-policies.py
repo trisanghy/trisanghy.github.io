@@ -49,11 +49,22 @@ assert 'speakerVolume.refresh(allowPassiveRead: !model.advanced)' in src
 assert 'if !model.advanced { model.pollBatteryIfDue() }' in src
 assert 'Timer.publish(every: 1, on: .main, in: .common)' in src
 
-# Off or disconnected uses neutral chrome, artwork and accent without changing saved finish.
+# Off or disconnected uses neutral chrome and accent; the main speaker retains its color at reduced brightness.
 assert 'grayscaleAppearance ? 0x505050 : ThemeBackgroundPalette.softened(selectedFinish.fabric, finishID: selectedFinish.id)' in src
 assert 'grayscaleAppearance ? 0x303030 : ThemeBackgroundPalette.softened(selectedFinish.cap, finishID: selectedFinish.id)' in src
 assert '.saturation(backgroundSaturation).blur(radius: 42)' in src
-assert 'grayscaleAppearance ? 0 : 1' in src
+assert 'grayscaleAppearance ? 0 : 1' in src  # header artwork remains neutral
+assert '.colorMultiply(Color(white: grayscaleAppearance ? 0.45 : 1.0))' in src
+assert '.brightness(connected ? 0 : -0.025)' not in src
+# Approved Borderless Lab V6 appearance, without its separate preferences or storage.
+assert src.count('RoundedRectangle(cornerRadius: 12, style: .continuous)') == 3
+assert src.count('.strokeBorder(') == 1  # retain volume-boundary feedback
+assert '.background(Color(nsColor: chromeColor))' not in src
+assert 'location: min(1, 44 / max(proxy.size.height, 1))' in src
+assert 'location: min(1, 140 / max(proxy.size.height, 1))' in src
+assert 'tintNativeTitlebar(window)' in src and 'coverTitlebarSeam(parent)' in src
+assert 'window.titlebarSeparatorStyle = .none' in src
+assert 'UE Boom Control Borderless Lab' not in src
 assert '.onChange(of: grayscaleAppearance) { _ in refreshDockIcon() }' in src
 assert 'queuedPower == false || classicPowerOff' in src
 
