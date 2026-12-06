@@ -3,6 +3,9 @@
 from pathlib import Path
 import tempfile, subprocess
 src=(Path(__file__).resolve().parents[1]/'Sources/Main.swift').read_text()
+assert 'return send(19) { _ in completion() }' in src
+assert 'self.powerOffPauseToken == token' in src
+assert 'self.sendPowerOff()' in src
 # Layout-only regression checks: preserve all original action routes.
 for required in ['speakerPanel.frame(width: 347, height: 476)', 'infoPanel.frame(width: 347, height: 232)', 'quickPanel.frame(width: 347, height: 232)', 'model.connectClassic()', 'model.readLinkedBattery()', 'speakerVolume.step(up)', 'model.togglePower()', 'window.styleMask.insert(.fullSizeContentView)', 'Bundle.main.url(forResource: "AppIcon", withExtension: "icns")']:
     assert required in src, required
@@ -196,6 +199,7 @@ assert(t.move(from: .idle, to: .connecting)); assert(!t.move(from: .idle, to: .o
 assert(MediaCommandPolicy.command(16) == "toggle-play-pause")
 assert(MediaCommandPolicy.command(17) == "next-track")
 assert(MediaCommandPolicy.command(18) == "previous-track")
+assert(MediaCommandPolicy.command(19) == "pause")
 assert(TimerAction.on.rawValue == "Bật loa" && TimerAction.on.displayName == "Power on")
 assert(TimerAction.macUp.isMacVolume && !TimerAction.volumeUp.isMacVolume)
 assert(SchedulePolicy.desiredVolume(.macUp, current: 0.95, amount: 10) == 1)
