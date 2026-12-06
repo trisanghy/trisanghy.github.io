@@ -346,12 +346,18 @@ final class DirectVolumeSession: NSObject {
     func start() {
         guard state.move(from: .idle, to: .connecting) else { return }
         report(L("Classic trước lệnh=\(device.isConnected()).", "Classic connected before command=\(device.isConnected())."))
+        // The paired device can report Classic=false even while LWACP works.
+        // Try the cached RFCOMM service directly on the fast path.
+        if !refreshService, let cached = serviceChannel() {
+            report("Fast path: cached LWACP RFCOMM; skip redundant Classic connection.")
+            openChannel(cached, from: .connecting); return
+        }
         if device.isConnected() { prepareService(); return }
         report(L("Mở Classic trước SDP; chờ connectionComplete.", "Open Classic before SDP; wait for connectionComplete."))
-        arm(4) { [weak self] in
+        arm(1.2) { [weak self] in
             guard let self = self, self.state.phase == .connecting else { return }
             if self.device.isConnected() { self.report(L("Classic đã nối, callback chưa tới; tiếp tục.", "Classic connected; callback not received yet. Continuing.")); self.prepareService() }
-            else { self.finish(false, L("Classic hết thời gian (4s), chưa gửi TX. Kết nối loa trong Bluetooth macOS rồi thử lại.", "Classic timed out (4s); no TX. Connect the speaker in macOS Bluetooth and retry.")) }
+            else { self.finish(false, L("Classic hết thời gian (1,2s), chưa gửi TX. Kết nối loa trong Bluetooth macOS rồi thử lại.", "Classic timed out (1.2s); no TX. Connect the speaker in macOS Bluetooth and retry.")) }
         }
         let result = device.openConnection(self)
         report("openConnection: \(hex(result))")
@@ -392,10 +398,10 @@ final class DirectVolumeSession: NSObject {
         }
         guard state.move(from: .connecting, to: .sdp) else { return }
         report(L("Làm mới dịch vụ SDP cho phiên điều khiển.", "Refreshing SDP for control session."))
-        arm(3) { [weak self] in
+        arm(0.8) { [weak self] in
             guard let self = self, self.state.phase == .sdp else { return }
             if let cached = self.serviceChannel() { self.openChannel(cached, from: .sdp) }
-            else { self.finish(false, L("SDP hết thời gian (3s), không có LWACP/SPP; chưa gửi TX.", "SDP timed out (3s), no LWACP/SPP; no TX.")) }
+            else { self.finish(false, L("SDP hết thời gian (0,8s), không có LWACP/SPP; chưa gửi TX.", "SDP timed out (0.8s), no LWACP/SPP; no TX.")) }
         }
         let result = device.performSDPQuery(self)
         if result != 0 { if let cached = serviceChannel() { openChannel(cached, from: .sdp) } else { finish(false, L("Không khởi tạo được SDP: \(hex(result))", "Could not start SDP: \(hex(result))")) } }
@@ -412,7 +418,8 @@ final class DirectVolumeSession: NSObject {
     private func openChannel(_ channelID: BluetoothRFCOMMChannelID, from phase: ClassicTransaction.Phase) {
         guard state.move(from: phase, to: .opening) else { return }
         report(L("Mở RFCOMM \(channelID) có delegate nhận dữ liệu.", "Opening RFCOMM \(channelID) with receive delegate."))
-        arm(2.5) { [weak self] in self?.finish(false, L("RFCOMM chưa mở sau 2,5s; chưa gửi TX.", "RFCOMM open timed out (2.5s); no TX.")) }
+        let limit = refreshService ? 1.2 : 0.65
+        arm(limit) { [weak self] in self?.finish(false, L("RFCOMM chưa mở; hết \(limit)s, chưa gửi TX.", "RFCOMM open timed out (\(limit)s); no TX.")) }
         var opened: IOBluetoothRFCOMMChannel?
         let result = device.openRFCOMMChannelAsync(&opened, withChannelID: channelID, delegate: self)
         channel = opened
@@ -421,7 +428,11 @@ final class DirectVolumeSession: NSObject {
     @objc(rfcommChannelOpenComplete:status:)
     func rfcommChannelOpenComplete(_ opened: IOBluetoothRFCOMMChannel, status: IOReturn) {
         DispatchQueue.main.async { [self] in
-            guard state.phase == .opening else { return }
+            guard state.phase == .opening else {
+                // A late successful open after timeout must not leave a stale channel.
+                if state.phase == .finished { _ = opened.setDelegate(nil); _ = opened.close() }
+                return
+            }
             channel = opened
             guard status == 0 else { finish(false, L("RFCOMM callback lỗi: \(hex(status))", "RFCOMM callback error: \(hex(status))")); return }
             guard state.move(from: .opening, to: .waiting) else { return }
@@ -435,7 +446,7 @@ final class DirectVolumeSession: NSObject {
         report("TX: " + bytes.map { String(format: "%02X", $0) }.joined(separator: " "))
         let result = bytes.withUnsafeMutableBytes { buf in opened.writeSync(buf.baseAddress!, length: UInt16(buf.count)) }
         guard result == 0 else { finish(false, L("Ghi RFCOMM lỗi: \(hex(result))", "RFCOMM write error: \(hex(result))")); return }
-        arm(1.2) { [weak self] in
+        arm(0.65) { [weak self] in
             guard let self = self else { return }
             self.handleResponseTimeout()
         }
@@ -484,7 +495,7 @@ final class DirectVolumeSession: NSObject {
         deadline?.cancel(); stage = 3
         // Fast path: the user's hardware confirms each 0xBB increment.
         // If the first read is stale, re-read rather than repeating the write.
-        let wait = delay ?? (writeOpcode == 0xBB ? 0.06 : 0.25)
+        let wait = delay ?? (writeOpcode == 0xBB ? 0.015 : 0.20)
         DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
             guard let self = self, self.state.phase == .waiting, self.stage == 3 else { return }
             self.stage = 2
@@ -940,7 +951,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
                 if !ok, !isRead, initial == nil, !retriedOpen,
                    self.ready, self.classicSelected == target, self.queuedPower == nil, !self.audioVolumeCancelled {
                     retriedOpen = true
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { startRFCOMM() }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { startRFCOMM() }
                     return
                 }
                 // Fallback only for a confirmed no-effect write, not an unknown
@@ -1889,10 +1900,10 @@ final class DirectSpeakerVolumeController: ObservableObject, VolumeBarControl {
         draft = value
         volume = Double(value) / 31
         lastInput = Date()
-        draftDue = lastInput.addingTimeInterval(0.10)
+        draftDue = lastInput.addingTimeInterval(0.045)
         draftDeadline = lastInput.addingTimeInterval(12)
         report?(L("Âm lượng loa: đã nhận yêu cầu \(value)/31.", "Speaker volume: queued target \(value)/31."))
-        scheduleDraft(after: 0.10)
+        scheduleDraft(after: 0.045)
     }
     func changeVolume(_ value: Double) {
         guard canVolume, value.isFinite else { return }
@@ -1915,7 +1926,7 @@ final class DirectSpeakerVolumeController: ObservableObject, VolumeBarControl {
             return
         }
         guard !busy, model?.directVolumeReady == true else {
-            scheduleDraft(after: 0.10)
+            scheduleDraft(after: 0.045)
             return
         }
         clearDraft()
@@ -1986,7 +1997,7 @@ final class DirectSpeakerVolumeController: ObservableObject, VolumeBarControl {
             self.message = result + detail
             self.report?(L("Âm lượng loa: ", "Speaker volume: ") + self.message)
             completion(self.message)
-            if self.draft != nil { self.scheduleDraft(after: 0.15) }
+            if self.draft != nil { self.scheduleDraft(after: 0.08) }
         }
         if !accepted { busy = false; return false }
         return true
