@@ -28,8 +28,8 @@ KNOWN = {
         "Keep the screen awake and schedule app launches, closures, sleep, shutdown or restart. Native Swift/Go, no Electron.",
         "clock", None),
     "open-media-player": ("Open Media Player", "macOS · Windows",
-        "Nghe nhạc, xem video, duyệt ảnh và phát IPTV trong một ứng dụng. Quản lý thư viện, lời bài hát và Spectrum. Đang phát triển; chưa có bản Stable.",
-        "Play music, watch videos, browse photos and access authorized IPTV streams in one app. Manage your library, lyrics and audio visualizations. In development; no Stable release yet.",
+        "Nghe nhạc lossless, xem video bằng libVLC, duyệt ảnh và phát IPTV/HLS trong một ứng dụng native. Có lời bài hát đồng bộ, Spectrum, trình chiếu, PiP và phát trên TV.",
+        "Play lossless music, libVLC video, photos and authorized IPTV/HLS in one native app, with synchronized lyrics, visualizers, slideshows, PiP and TV output.",
         "tv", "https://github.com/trisanghy/open-media-player#readme"),
     "open-iptv-pro": ("Open IPTV Pro", "Web · macOS · Windows · Mobile",
         "Trình phát IPTV/M3U mã nguồn mở với hai bản Desktop chính ngang hàng: Rust/Tauri (gọn nhẹ, WebView hệ thống) và Electron (Chromium tích hợp).",
@@ -244,6 +244,8 @@ def render(source, rows):
         status = '<span class="project-state">' + ("Bản Stable" if stable else "Chưa có Stable") + '</span>'
         if stable:
             status += '<strong>' + esc(stable["tag"]) + '</strong>'
+        elif name == "open-media-player":
+            status += '<span>CI 0.10.0 · macOS / Windows</span><strong>0.10.0 RC</strong>'
         elif preview:
             status += '<span>Bản thử nghiệm</span><strong>' + esc(preview["tag"]) + '</strong>'
         else:
@@ -256,6 +258,9 @@ def render(source, rows):
         recent = ('<details class="project-changes"><summary>Cập nhật gần đây</summary><ul>' + "".join(changes) + '</ul></details>') if changes else ""
         download = f'<a class="btn primary" href="{url}/releases/tag/{urllib.parse.quote(stable["tag"], safe="")}">Tải Stable</a>' if stable else ""
         extra = f'<a href="{esc(guide)}">' + ("Mở Web" if name == "open-iptv-pro" else "Hướng dẫn") + '</a>' if guide else ""
+        if name == "open-media-player" and not stable:
+            extra += '<a href="https://github.com/trisanghy/open-media-player/actions/runs/47593729188">CI 0.10.0</a>'
+            extra += '<a href="https://github.com/trisanghy/open-media-player/blob/experiment/open-media-player-lab/README.md">0.10.0 · README</a>'
         cards.append(f'''<article class="card project-card">
 <div class="project-card-head"><span class="project-icon"><svg viewBox="0 0 24 24" aria-hidden="true">{ICONS[icon]}</svg></span><div><h3>{esc(title)}</h3><small>{esc(platform)}</small></div></div>
 <div class="project-version">{status}</div><p>{esc(vi)}</p>{recent}
