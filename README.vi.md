@@ -14,6 +14,10 @@
 
 Các link sẽ hoạt động sau khi CI thành công. Không tạo GitHub Release chung của repo.
 
+## 0.4.37 — Chọn kích thước ảnh loa
+
+Cài đặt có năm mức 100%, 125%, 135%, 150%, 170%, tự lưu và áp dụng ngay. Mặc định giữ 100%. Ảnh giữ nguyên tỷ lệ và vùng bấm tăng/giảm âm lượng đi theo ảnh. Trên 125%, cửa sổ tăng chiều cao để tránh đè lên tên loa, pin và nút điều khiển.
+
 ## 0.4.36 — Giới thiệu và phiên bản đang chạy
 
 Cài đặt hiển thị phiên bản và số build thực tế của ứng dụng đang chạy, kèm liên kết GitHub và trang chủ của nhà phát triển trong mục Giới thiệu.
