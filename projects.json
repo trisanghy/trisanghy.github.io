@@ -72,18 +72,18 @@
       },
       "commits": [
         {
-          "sha": "ad3d83278b86fd466338d3f7c16f5030272a182a",
-          "subject": "docs: synchronize verified release candidate status [skip ci]",
+          "sha": "d0de333082d93694246c68633504ebe2ac85aa38",
+          "subject": "audit: verify improved Windows evidence and runtime notice packaging [verify release]",
           "date": "2026-12-06"
         },
         {
-          "sha": "1078339d8c56cf91af055e5b7a911107f409b880",
-          "subject": "docs: synchronize verified release candidate status [skip ci]",
+          "sha": "f84788cb88c2578f6c30aabad0f96307dac0dfff",
+          "subject": "ci: retain resolved .NET runtime pack notices before inventory [skip ci]",
           "date": "2026-12-06"
         },
         {
-          "sha": "c83b0bf6e12a806d6e28efb7132412860bfecb84",
-          "subject": "docs: synchronize verified release candidate status [skip ci]",
+          "sha": "d230c1c578faf21ed507ff6547299906ba545ffa",
+          "subject": "build: collect exact .NET runtime pack legal notices from resolved versions [skip ci]",
           "date": "2026-12-06"
         }
       ]
