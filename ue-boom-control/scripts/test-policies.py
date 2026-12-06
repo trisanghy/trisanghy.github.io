@@ -70,6 +70,17 @@ import json
 art = Path(__file__).resolve().parents[1]/'assets/approved/v1/full'
 ids = json.loads((art/'manifest.json').read_text())['ids']
 assert len(ids) == len(set(ids)) == 20
+# The UI and packaged Retina previews must use the exact same 20 originals.
+assert 'static var ordered: [SpeakerFinish] { ApprovedSpeakerArt.ids.map { resolve($0) } }' in src
+approved = src.split('private enum ApprovedSpeakerArt {', 1)[1].split('private struct ProductPhotoPreview', 1)[0]
+assert '53f505b6ff28299aa69dc9d14931766a176f0d48' in approved
+assert '2_000_000' not in approved
+assert json.loads(approved.split('static let ids = ', 1)[1].splitlines()[0]) == ids
+build = (Path(__file__).resolve().parent/'build.sh').read_text()
+assert 'sips -s format png -Z 256 "$art/$id.png"' in build
+assert 'hasAlpha: yes' in build
+assert build.split('for id in ', 1)[1].split('; do', 1)[0].split() == ids
+
 for id in ids:
     data = (art/(id+'.png')).read_bytes()
     assert data[:8] == b'\x89PNG\r\n\x1a\n'
