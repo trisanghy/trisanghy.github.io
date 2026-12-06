@@ -98,6 +98,8 @@ assert 'DragGesture(minimumDistance: 0, coordinateSpace: .local)' in src
 assert 'NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp])' in src
 assert 'localMediaKeys.start(media: media, volume: speakerVolume, model: model)' in src
 assert 'volume.step(key == 126)' in src
+assert 'if key == 49 {' in src
+assert 'if !event.isARepeat { _ = media.send(16) }' in src
 assert 'guard model.confirmedConnected, !model.grayscaleAppearance, volume.canVolume else { return nil }' in src
 assert 'localMediaKeys.start(media: media, volume: macVolume, model: model)' not in src
 assert 'media.send(key == 123 ? 18 : 17)' in src
