@@ -822,12 +822,12 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     private func reconcileConnection() {
         let connected = confirmedConnected
         if connected {
-            wakeSent = false
+            if wakeSent { wakeSent = false }
             if powerEvidence == .onRequested { powerEvidence = .unknown }
         } else if lastClassicConnected {
             volumeNeedsHandshake.remove(classicSelected)
             // Losing the Mac connection does not mean that the speaker is off.
-            if powerEvidence != .offRequested { powerEvidence = .unknown }
+            if powerEvidence != .offRequested && powerEvidence != .unknown { powerEvidence = .unknown }
             // Keep the last sent request; disconnect is not evidence of a sound-setting change.
             log(L("Mất kết nối Classic/CoreAudio; không suy ra loa đã tắt.", "Classic/CoreAudio disconnected; physical power unknown."))
         }
@@ -1823,17 +1823,20 @@ final class DirectSpeakerVolumeController: ObservableObject, VolumeBarControl {
             if disconnectedSince == nil { disconnectedSince = Date() }
             // A transient Classic/HAL snapshot must not discard an active user gesture.
             if !model.ready || (!busy && draft == nil && (disconnectedSince.map { Date().timeIntervalSince($0) >= 5 } ?? false)) {
-                clearDraft(); dragging = false; level = nil; volume = 0
+                if draft != nil { clearDraft() }
+                dragging = false
+                if level != nil { level = nil }
+                if volume != 0 { volume = 0 }
                 nextPoll = .distantPast
             }
         }
     }
-    func refresh() {
+    func refresh(allowPassiveRead: Bool = true) {
         // A slider can lose its end-edit callback when SwiftUI refreshes the view.
         // The latest explicit intent is independent of that callback and of polling.
         if dragging && Date().timeIntervalSince(lastInput) >= 1 { dragging = false }
         if draft != nil { commitDraft(); return }
-        guard available, Date() >= nextPoll, model?.powerTransition == nil else { return }
+        guard allowPassiveRead, available, Date() >= nextPoll, model?.powerTransition == nil else { return }
         _ = submit(.read, completion: { _ in })
     }
     func editing(_ value: Bool) {
@@ -1958,7 +1961,8 @@ final class DirectSpeakerVolumeController: ObservableObject, VolumeBarControl {
                 if n < 0 && initial == 0 { self.flash(L("Đã tối thiểu", "Minimum")) }
             }
             let detail = value.map { " · \($0)/31 (\(DirectVolumeRequest.percent($0))%)" } ?? (self.level == nil ? L(" · chưa có mức xác nhận", " · no confirmed level") : L(" · giữ mức xác nhận gần nhất, chưa cập nhật được", " · retaining last confirmed level; refresh failed"))
-            self.message = result + detail
+            let updatedMessage = result + detail
+            if self.message != updatedMessage { self.message = updatedMessage }
             self.report?(L("Âm lượng loa: ", "Speaker volume: ") + self.message)
             completion(self.message)
             if self.draft != nil { self.scheduleDraft(after: 0.08) }
@@ -3677,17 +3681,24 @@ struct ContentView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in if !captureMode { media.checkHelper(); media.refreshNowPlaying(); macVolume.refresh() } }
         .onReceive(volumeClock) { _ in if !captureMode { macVolume.refresh() } }
         .onChange(of: model.classicSelected) { _ in if !captureMode { refreshVolumeEndpoints(); refreshSpeakerPhoto() } }
+        .onChange(of: model.advanced) { opened in
+            if !captureMode && !opened { speakerVolume.refresh(); model.pollBatteryIfDue() }
+        }
         .onReceive(connectionClock) { _ in
             guard !captureMode else { return }
             if model.ready {
                 if !model.working && !model.scanning { model.refreshClassic(quiet: true) }
                 else { model.refreshAudioOutputs() }
             }
-            refreshVolumeEndpoints()
+            // The dedicated volumeClock already refreshes the Mac output.
+            speakerVolume.configure(model)
             model.pollQueuedSound()
             model.pollSchedules(media: media, speakerVolume: speakerVolume, macVolume: macVolume)
-            speakerVolume.refresh()
-            model.pollBatteryIfDue()
+            // A background RFCOMM read toggles classicBusy and disables native
+            // settings controls. Defer only passive reads while editing settings.
+            // Connection detection, schedules and queued user writes stay active.
+            speakerVolume.refresh(allowPassiveRead: !model.advanced)
+            if !model.advanced { model.pollBatteryIfDue() }
         }
         .onReceive(clock) { _ in
             guard !captureMode else { return }
