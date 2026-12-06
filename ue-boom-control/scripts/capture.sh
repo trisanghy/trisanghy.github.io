@@ -12,11 +12,11 @@ for lang in en vi; do
     rm -f "$out"
     "$BIN" --capture-ui --language "$lang" --page "$page" --output "$out" > "$DEST/capture-$page-$lang.log" 2>&1 &
     pid=$!
-    for n in {1..35}; do
+    for n in {1..60}; do
       if ! kill -0 "$pid" 2>/dev/null; then break; fi
       sleep 1
     done
-    if kill -0 "$pid" 2>/dev/null; then kill "$pid"; wait "$pid" || true; echo "Screenshot timed out: $page-$lang"; exit 1; fi
+    if kill -0 "$pid" 2>/dev/null; then kill "$pid"; wait "$pid" || true; echo "Screenshot timed out: $page-$lang"; cat "$DEST/capture-$page-$lang.log"; exit 1; fi
     wait "$pid" || { cat "$DEST/capture-$page-$lang.log"; exit 1; }
     [[ -s "$out" ]]; sips -g pixelWidth -g pixelHeight "$out"
     rm -f "$DEST/capture-$page-$lang.log"

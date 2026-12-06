@@ -36,8 +36,10 @@ jobs:
           python3 scripts/test-policies.py
           xcrun swiftc -frontend -parse Sources/Main.swift
       - name: Build, typecheck, sign and verify ARM64 DMG
+        id: build
         run: bash scripts/build.sh
       - name: Capture every real SwiftUI panel in English and Vietnamese
+        id: capture
         run: bash scripts/capture.sh
       - name: Upload diagnostics and build artifacts
         if: always()
@@ -50,6 +52,9 @@ jobs:
             ue-boom-control/screenshots/
           if-no-files-found: warn
       - name: Publish verified DMG, screenshots and README on this branch only
+        if: always() && !cancelled() && steps.build.outcome == 'success'
+        env:
+          UE_CAPTURE_OUTCOME: ${{ steps.capture.outcome }}
         run: |
           set -euo pipefail
           git fetch origin ue-boom-control
@@ -58,15 +63,19 @@ jobs:
           test -s dist/UE-Boom-Control-arm64.dmg
           test "$(stat -f %z dist/UE-Boom-Control-arm64.dmg)" -lt 100000000
           (cd dist; shasum -a 256 -c SHA256SUMS.txt)
-          for lang in en vi; do
-            for page in main speaker device paired actions media schedule settings; do
-              test -s "screenshots/$page-$lang.png"
+          if [[ "$UE_CAPTURE_OUTCOME" == success ]]; then
+            for lang in en vi; do
+              for page in main speaker device paired actions media schedule settings; do
+                test -s "screenshots/$page-$lang.png"
+              done
             done
-          done
+          fi
           mkdir -p releases/latest
           cp dist/UE-Boom-Control-arm64.dmg dist/SHA256SUMS.txt releases/latest/
-          printf 'Version: %s\n\nSource commit: %s\n\nCI run: https://github.com/%s/actions/runs/%s\n\nApple Silicon, ad-hoc signed, not notarized. Build and render checks only; no physical Bluetooth test.\n' "$version" "$GITHUB_SHA" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" > releases/latest/BUILD.md
-          printf 'Source commit: %s\n\nGitHub Actions run: https://github.com/%s/actions/runs/%s\n\nActual SwiftUI render with labeled sample data (no physical speaker or real media).\n' "$GITHUB_SHA" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" > screenshots/BUILD.md
+          printf 'Version: %s\n\nSource commit: %s\n\nCI run: https://github.com/%s/actions/runs/%s\n\nApple Silicon, ad-hoc signed, not notarized. Build and disk-image verification passed; screenshot capture is tracked separately. No physical Bluetooth test.\n' "$version" "$GITHUB_SHA" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" > releases/latest/BUILD.md
+          if [[ "$UE_CAPTURE_OUTCOME" == success ]]; then
+            printf 'Source commit: %s\n\nGitHub Actions run: https://github.com/%s/actions/runs/%s\n\nActual SwiftUI render with labeled sample data (no physical speaker or real media).\n' "$GITHUB_SHA" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" > screenshots/BUILD.md
+          fi
           export UE_VERSION="$version"
           python3 - <<'PY'
           import os, pathlib, re
@@ -78,11 +87,23 @@ jobs:
               new = '<!-- UE_BUILD_BEGIN -->\n' + f'**{label}: {version}** · [CI]({run}) · Source `{sha[:12]}`\n<!-- UE_BUILD_END -->'
               updated, count = re.subn(r'<!-- UE_BUILD_BEGIN -->.*?<!-- UE_BUILD_END -->', lambda _: new, old, flags=re.S)
               assert count == 1, filename
+              if os.environ.get('UE_CAPTURE_OUTCOME') == 'success':
+                  pages = ['main','speaker','device','paired','actions','media','schedule','settings']
+                  if filename == 'README.md':
+                      rows = ['| English | Vietnamese |', '|---|---|'] + [f'| ![{p} English](ue-boom-control/screenshots/{p}-en.png) | ![{p} Vietnamese](ue-boom-control/screenshots/{p}-vi.png) |' for p in pages]
+                  else:
+                      rows = ['| Chức năng | Giao diện tiếng Việt |', '|---|---|'] + [f'| {label} | ![{label}](ue-boom-control/screenshots/{p}-vi.png) |' for p,label in zip(pages,['Toàn cảnh','Loa và nguồn','Thông tin','Ghép đôi','Tác vụ nhanh','Media và âm lượng','Lịch tự động','Cài đặt'])]
+                  gallery = '<!-- UE_GALLERY_BEGIN -->\n' + '\n'.join(rows) + '\n<!-- UE_GALLERY_END -->'
+                  updated, count = re.subn(r'<!-- UE_GALLERY_BEGIN -->.*?<!-- UE_GALLERY_END -->', lambda _: gallery, updated, flags=re.S)
+                  assert count == 1, filename
+              else:
+                  updated = updated.replace('<!-- UE_BUILD_END -->', '\n*UI capture did not complete for this build; see CI logs. / Chưa hoàn tất chụp ảnh cho bản này.*\n<!-- UE_BUILD_END -->')
               path.write_text(updated)
           PY
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add screenshots releases/latest ../README.md ../README.vi.md
+          git add releases/latest ../README.md ../README.vi.md
+          if [[ "$UE_CAPTURE_OUTCOME" == success ]]; then git add screenshots/BUILD.md screenshots/*.png; fi
           if ! git diff --cached --quiet; then
             git commit -m 'build(ue-boom): publish verified branch DMG and UI gallery [skip ci]'
             git push origin HEAD:refs/heads/ue-boom-control

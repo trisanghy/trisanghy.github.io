@@ -7,7 +7,7 @@ A native SwiftUI utility for controlling a paired Ultimate Ears BOOM 3 from a Ma
 [CI builds](https://github.com/trisanghy/trisanghy.github.io/actions) · [Branch DMG files](https://github.com/trisanghy/trisanghy.github.io/tree/ue-boom-control/ue-boom-control/releases/latest) · [Source](ue-boom-control/Sources/Main.swift) · [Bluetooth protocol and engineering notes](ue-boom-control/docs/PROTOCOL.en.md)
 
 <!-- UE_BUILD_BEGIN -->
-**Awaiting the first successful CI build.**
+**First CI: ARM64 DMG built and verified; branch publication blocked by screenshot timeout.** [Run and build artifact](https://github.com/trisanghy/trisanghy.github.io/actions/runs/47586784477). A corrected workflow is being tested.
 <!-- UE_BUILD_END -->
 
 [Download ARM64 DMG](https://github.com/trisanghy/trisanghy.github.io/raw/refs/heads/ue-boom-control/ue-boom-control/releases/latest/UE-Boom-Control-arm64.dmg) · [SHA-256](ue-boom-control/releases/latest/SHA256SUMS.txt) · [Build provenance](ue-boom-control/releases/latest/BUILD.md)
@@ -57,18 +57,11 @@ Audio-source takeover, firmware update and EQ control are not implemented. They 
 
 ## Screenshots
 
-CI captures the **actual built SwiftUI views**, in an isolated capture mode with explicitly labeled sample data. These are not design mockups and do not establish hardware connectivity. CI publishes the gallery only after every image is generated and validated. [Screenshot build provenance](ue-boom-control/screenshots/BUILD.md). If the first run has not succeeded, image links may not yet resolve.
+CI captures the **actual built SwiftUI views**, in an isolated capture mode with explicitly labeled sample data. These are not design mockups and do not establish hardware connectivity. CI publishes the gallery only after every image is generated and validated. A verified DMG can be published independently of a screenshot failure. [Screenshot build provenance](ue-boom-control/screenshots/BUILD.md). If the first run has not succeeded, image links may not yet resolve.
 
-| English | Vietnamese |
-|---|---|
-| ![main English](ue-boom-control/screenshots/main-en.png) | ![main Vietnamese](ue-boom-control/screenshots/main-vi.png) |
-| ![speaker English](ue-boom-control/screenshots/speaker-en.png) | ![speaker Vietnamese](ue-boom-control/screenshots/speaker-vi.png) |
-| ![device English](ue-boom-control/screenshots/device-en.png) | ![device Vietnamese](ue-boom-control/screenshots/device-vi.png) |
-| ![paired English](ue-boom-control/screenshots/paired-en.png) | ![paired Vietnamese](ue-boom-control/screenshots/paired-vi.png) |
-| ![actions English](ue-boom-control/screenshots/actions-en.png) | ![actions Vietnamese](ue-boom-control/screenshots/actions-vi.png) |
-| ![media English](ue-boom-control/screenshots/media-en.png) | ![media Vietnamese](ue-boom-control/screenshots/media-vi.png) |
-| ![schedule English](ue-boom-control/screenshots/schedule-en.png) | ![schedule Vietnamese](ue-boom-control/screenshots/schedule-vi.png) |
-| ![settings English](ue-boom-control/screenshots/settings-en.png) | ![settings Vietnamese](ue-boom-control/screenshots/settings-vi.png) |
+<!-- UE_GALLERY_BEGIN -->
+No verified UI gallery has been published yet. CI will insert the complete 16-image gallery here after capture succeeds.
+<!-- UE_GALLERY_END -->
 
 ## Build and CI
 
@@ -78,11 +71,179 @@ Build locally from the branch (Apple Command Line Tools/SDK required):
 git clone --branch ue-boom-control --single-branch https://github.com/trisanghy/trisanghy.github.io.git ue-boom-source && cd ue-boom-source/ue-boom-control && bash scripts/build.sh
 ```
 
-Build outputs are in `ue-boom-control/dist/`; the DMG is created and verified with `hdiutil` and accompanied by SHA256SUMS.txt. `python3 scripts/test-policies.py` exercises portable Swift logic; CI then typechecks and builds using the macOS SDK, captures the actual UI, commits the verified DMG, checksum, screenshots, provenance and updated bilingual README to this branch only. The exact source commit and CI run are recorded. No GitHub Release, tag or modification to main is created; no force-push.
+Build outputs are in `ue-boom-control/dist/`; the DMG is created and verified with `hdiutil` and accompanied by SHA256SUMS.txt. `python3 scripts/test-policies.py` exercises portable Swift logic; CI then typechecks and builds using the macOS SDK, captures the actual UI, commits the verified DMG and checksum independently, and adds the complete gallery only when capture succeeds, with provenance and updated bilingual README on this branch only. The exact source commit and CI run are recorded. No GitHub Release, tag or modification to main is created; no force-push.
 
-## Protocol and implementation
+## Complete reverse-engineered Bluetooth protocol and implementation
 
-See [complete protocol contribution](ue-boom-control/docs/PROTOCOL.en.md), including raw hex, observed responses, BLE power/battery, connection establishment, ACK/readback, timeout, packet buffering, media control and unknown opcodes. See [Vietnamese protocol guide](ue-boom-control/docs/PROTOCOL.vi.md). The code does not embed a real speaker MAC or a raw Bluetooth capture.
+**Original BOOM 3 findings by [trisanghy](https://github.com/trisanghy).** The full wire reference is published here, not just in a separate document. [Standalone English notes](ue-boom-control/docs/PROTOCOL.en.md) · [Vietnamese notes](ue-boom-control/docs/PROTOCOL.vi.md).
+
+### Button-by-button implementation map
+
+| UI control | Transport / implementation | Wire command or action |
+|---|---|---|
+| Power button / speaker image / explicit power-on | Verified BLE peripheral; power evidence and Classic connection callbacks | GATT power UUID; paired host MAC + `01` |
+| Power off / explicit off | BLE preferred; connected Classic fallback | host MAC + `02`; fallback `02 01 B6` |
+| Battery percentage / refresh | BLE Battery Service characteristic | Read `2A19` (one byte); not the spoken battery command |
+| Speak battery level | RFCOMM | `02 01 6B` |
+| Speaker image + / − | RFCOMM read-modify-write | `8E → 8F → 8D → ACK → 8E/8F`; one hardware step, clamp to 0–31 |
+| Left volume slider | RFCOMM absolute volume | Convert percent to step, then the same confirmed transaction |
+| Left mute / unmute | RFCOMM absolute volume | Set step 0 / restore last confirmed nonzero step for that speaker |
+| Right volume slider | Standard Additions + CoreAudio | `set volume output volume N`, read current default endpoint; never force output routing |
+| Right mute / unmute | Standard Additions / CoreAudio | `set volume with output muted` / `set volume without output muted`; check readback |
+| Previous / play-pause / next | Bundled media-control helper (local macOS player, not a speaker opcode) | `previous-track`, `toggle-play-pause`, `next-track` |
+| Track title, artist, progress, play state | media-control JSON | `get --micros --no-artwork`; display reported fields, extrapolate only while playing |
+| Seek timeline | media-control | `seek SECONDS`; check track identity, duration and supported state |
+| Enable power sounds | RFCOMM, same session | `03 01 65 01`, wait 2 s, `04 01 6C 60 C0`; sent state only |
+| Disable power sounds | RFCOMM | `03 01 65 00`; sent state only |
+| Select paired speaker / Connect / Auto-connect | macOS IOBluetooth and CoreAudio identity matching | Classic baseband connection; SDP and RFCOMM are opened for commands only |
+| Get from Mac / edit paired host MAC | Local Bluetooth controller discovery and validation | Host address is input for BLE power, not a command sent on its own |
+| BLE picker / Show all / Verify BLE / Unlink | CoreBluetooth scan, characteristic validation, saved Classic-to-BLE mapping | Scan all advertising peripherals; hints include `61FE`, `FE9F`, `180F`; verify the write-capable power characteristic; unlink removes local mapping |
+| Schedules: power, speaker volume and mute | Local timer, then the matching BLE/RFCOMM action above | No separate timer opcode; the app must be running |
+| Schedules: Mac volume and mute, play/pause | Local timer, then current default-output or helper command | Media toggle requires selected speaker as active output |
+| Schedule add/edit/delete/enable, recurrence, quick duration | Local persistence | No Bluetooth packet until a job is due |
+| Settings, language, copy diagnostics, cancel, check media helper, open Bluetooth settings | Local UI / macOS API | No speaker command solely for these actions |
+
+### Wire format, services and evidence
+
+The application payload is independent of RFCOMM framing. In the observed frames, byte 0 is the number of subsequent bytes (not including itself). For ordinary requests, byte 1 is a command group and byte 2 the operation, followed by parameters. This pattern is empirical, not a complete Logitech protocol specification. The six-byte ACK pattern is `05 00 00 GG OO SS`, where `GG` and `OO` identify the group and operation and `SS` is the observed status; the tested volume success frame is `05 00 00 01 8D 00`. A zero status is not independent proof of physical execution. Read responses use their own operation IDs (e.g. `8F` for `8E`). `LL` means variable length; values in angle brackets are data placeholders, not literal bytes.
+
+Bluetooth Classic uses SDP SPP `1101` (standard full UUID `00001101-0000-1000-8000-00805F9B34FB`); channel 1 was observed on the test speaker. BLE is a separate CoreBluetooth path, using battery service `180F` / characteristic `2A19` and the vendor power characteristic below. Advertising UUIDs are discovery hints, not proof of identity. AVRCP Absolute Volume is the standard synchronization layer while BOOM is the active audio output; no raw AVRCP write is implemented here. A2DP transports audio, not the proprietary settings commands.
+
+The most important original contribution is the physically verified BOOM 3 absolute-volume set/read pair `8D/8E/8F`. The remaining entries explicitly distinguish observed HCI frames, implemented older commands, and unknown messages. Do not replay unexplained write opcodes. Audio-source takeover, EQ and firmware updates are not implemented.
+
+
+### 1. Evidence and scope
+
+- Hardware: one UE BOOM 3, paired with Android and macOS. No claim of compatibility with all UE models or firmware revisions.
+- Android HCI snoop capture: 8,984 HCI records; 78 observed `05 00 00 01 8D 00` response frames. Direct RFCOMM volume control was subsequently tested successfully on the physical speaker from macOS using Swift/IOBluetooth.
+- The speaker and current macOS Bluetooth output volume also synchronize in practice (consistent with AVRCP Absolute Volume). They are not independent gain controls when BOOM 3 is the active output.
+- The table distinguishes hardware-tested volume commands, capture-observed commands, and other commands implemented in the app. A successful Bluetooth write alone does not prove that a command took effect.
+
+### 2. Bluetooth Classic SPP / RFCOMM command reference
+
+All bytes below are hex application payloads, excluding the outer RFCOMM/L2CAP/HCI framing. SPP UUID: `0x1101`. RFCOMM channel 1 worked on my unit; discover the service/channel through SDP rather than hard-coding it.
+
+| Operation | TX | Expected/observed RX | Evidence |
+|---|---|---|---|
+| Set absolute volume | `03 01 8D VV` | `05 00 00 01 8D 00` | Android capture + macOS physical speaker test |
+| Read volume | `02 01 8E` | `03 01 8F VV` | Android capture + macOS direct-volume demo |
+| Enable power sounds | `03 01 65 01` | `05 00 00 01 65 00` | Android capture; implemented in app |
+| Disable power sounds | `03 01 65 00` | `05 00 00 01 65 00` | Android capture; implemented in app |
+| Play test sound | `04 01 6C 60 C0` | `05 00 00 01 6C 00` | Android capture; implemented in app |
+| Battery voice announcement | `02 01 6B` | `05 00 00 01 6B 00` | Android capture; implemented in app |
+| Power off | `02 01 B6` | `05 00 00 01 B6 00` observed | Android capture; Classic fallback in app; disconnect may occur |
+| Read device name | `02 01 6D` | `LL 01 6E <name bytes>` | Android capture; variable-length response, not exposed as this RFCOMM query in app |
+| Version-related query | `02 00 03` | `05 00 04 01 04 26` on captured unit | Android capture; exact version field interpretation unverified |
+| Periodic status query | `02 01 75` | `0E 01 76 <12 data bytes>` | Android capture; individual status fields not decoded |
+
+#### Volume scale and examples
+
+`VV` is an integer volume step. Captured set values include `02` through `1F` (2–31). The app uses a practical 0–31 scale (32 possible levels), with 0 as the mute target and 31 as the upper limit. Exact physical endpoints across firmware versions should still be verified separately; observing 31 is not proof of a universal maximum.
+
+| Target | TX |
+|---|---|
+| Step 7 | `03 01 8D 07` |
+| Step 8 | `03 01 8D 08` |
+| Step 16 (~52% on 0–31 UI scale) | `03 01 8D 10` |
+| Step 25 | `03 01 8D 19` |
+| Upper observed step 31 | `03 01 8D 1F` |
+
+Readback example: `02 01 8E` -> `03 01 8F 11` (17). Percent conversion in the app: `round(100 * VV / 31)`; convert a requested percent with `round(31 * clamp(percent, 0, 100) / 100)`. A one-step up/down operation uses the current readback, not a cached UI percentage. Mute stores a previously confirmed nonzero step per device; unmute restores it, or asks the user to select a level if none is known.
+
+The older command `04 01 BB 01 01` repeatedly returned `05 00 00 01 BB 08` and did not increase volume on this BOOM 3. The meaning of `08` is not established. Do not treat this response as a volume value or success.
+
+### 3. BLE GATT power and battery (implemented in the app)
+
+These are separate from the newly verified Classic volume commands. The app uses the following existing GATT protocol; the Android capture/volume replay does not independently validate all BLE behaviors.
+
+| Operation | Characteristic UUID | Value / operation |
+|---|---|---|
+| Power on | `C6D6DC0D-07F5-47EF-9B59-630622B01FD3` | Six bytes of the paired host Bluetooth controller MAC in normal order, then `01` |
+| Power off | `C6D6DC0D-07F5-47EF-9B59-630622B01FD3` | Same six host bytes, then `02` |
+| Battery percentage | `2A19` | Read characteristic; first byte 0–100, reject out-of-range values |
+
+Example power-on payload with a fictitious host address: `AA BB CC DD EE FF 01`. Use the paired **host** address, not the speaker address. Match the BLE peripheral to the selected Classic speaker, verify the power characteristic supports writes, prefer writes with response, and do not infer that the speaker is on merely from a successful write. Classic power-off is used as a fallback when the verified BLE link is unavailable and the speaker is connected. Battery polls are spaced about 10 minutes apart and deferred while other operations are in progress.
+
+### 4. Reliable transaction pattern used by UE Boom Control 0.4.24
+
+The direct-volume demo worked on the physical BOOM 3. The app builds on that demo with serialized transactions and confirmation rather than assuming `writeSync` success is a device acknowledgement.
+
+1. Select an already paired Classic speaker. Establish the Classic connection first, if needed, then wait for the connection callback (up to 20 seconds).
+2. Prefer cached SDP records for LWACP/SPP; query SDP only if necessary (15-second deadline). Discover the RFCOMM channel, and open it asynchronously with a receive delegate (15-second deadline).
+3. After the successful channel-open callback, send the read request. Keep one transaction in flight per speaker; the app shares a busy gate across RFCOMM volume, sound, power and BLE operations.
+4. RFCOMM is a byte stream, so buffer incoming data. For the observed LWACP messages the leading byte counts the bytes following it. Extract complete messages (`length + 1` total bytes) and handle split/coalesced frames. Check the operation ID and response shape rather than assuming any RX is an ACK.
+5. For a volume write, read first; validate the step, clamp the target to 0–31; skip an unnecessary write at the boundary. Send the set command; require the matching `8D` ACK with status `00`. After 500 ms, request a fresh `8E` readback on the same channel. A readback must equal the requested step to confirm success.
+6. Use a 4-second reply deadline for each volume stage. On timeout, nonzero status, invalid data or channel closure, stop without claiming success. Close only the command RFCOMM channel, cancel deadlines and clear the delegate; do not tear down the A2DP audio connection. Keep the callback object alive briefly to handle outstanding IOBluetooth events.
+7. Refresh direct speaker volume roughly every 5–6 seconds when idle (12-second backoff after a failed operation, subject to the app's periodic timer). Defer polling while a slider is dragged, a write is queued, or another Bluetooth operation is active. Discard results if the selected speaker changes.
+8. For power-sound enable, the current app sends the test-sound packet after 2 seconds on the same channel. The Android capture shows both corresponding ACKs, but the app's generic ClassicCommandSession currently logs raw RX and labels this action as sent, not verified state. It does not yet decode a sound-state readback. Do not use the last sent value as a confirmed setting.
+
+Illustrative pseudocode (not a complete transport implementation):
+
+```text
+with_serialized_rfcomm_session(paired_speaker):
+    send(02 01 8E)
+    old = await_matching_frame(03 01 8F VV, timeout=4s).VV
+    validate(0 <= old <= 31)
+    target = clamp(requested_step, 0, 31)
+    if target == old: return confirmed(old)
+    send(03 01 8D target)
+    await_matching_frame(05 00 00 01 8D 00, timeout=4s)
+    wait(500ms)
+    send(02 01 8E)
+    actual = await_matching_frame(03 01 8F VV, timeout=4s).VV
+    return confirmed(actual) only if actual == target
+```
+
+### 5. macOS system volume and media controls: separate from Bluetooth protocol
+
+On macOS, the app's left slider uses the BOOM 3 RFCOMM volume read/set sequence; the right slider represents the **current macOS system output**, not a permanently selected built-in speaker. Read/write the default endpoint through Standard Additions, verifying the CoreAudio device ID/UID before and after a write; the system slider polls once per second. The following commands were tested successfully in Terminal:
+
+```sh
+osascript -e 'output volume of (get volume settings)'
+osascript -e 'set volume output volume 50'
+```
+
+The app also reads `output muted of (get volume settings)`. Bluetooth absolute volume can synchronize both sliders, so don't send a second write merely because the other slider has changed.
+
+For global media control, the app uses the separate open-source [ungive/media-control](https://github.com/ungive/media-control) helper (0.9.1 in this build). It does not use the speaker's RFCOMM protocol for playback control or Now Playing metadata. The helper commands tested/used are:
+
+```sh
+media-control toggle-play-pause
+media-control next-track
+media-control previous-track
+media-control get --micros --no-artwork
+media-control seek 60
+```
+
+The last two are the app's metadata/seek integration; support for metadata and seeking depends on the current player. Poll metadata about every 2 seconds, extrapolate elapsed time only while playing, and recheck track identity before seeking. The user confirmed the media-control approach works on their Mac; individual seek and all supported OS combinations have not been exhaustively hardware-tested. Avoid launching Apple Music via application-specific AppleScript or assuming a private MediaRemote call reporting SENT implies playback changed.
+
+### 6. Other observed messages — not yet decoded
+
+For future research, these additional query/response pairs were observed on the same RFCOMM stream. Their meanings are not established and they are **not** claimed as stable control commands:
+
+| TX | RX example (or response prefix) |
+|---|---|
+| `02 00 06` | `0A 00 07 <data>` |
+| `02 01 BE` | `04 01 BF 01 13` |
+| `02 04 14` | `04 04 15 00 00` |
+| `02 01 7C` | `0F 01 7D <data>` |
+| `02 01 85` | `05 01 86 02 00 00` |
+| `02 01 77` | `03 01 78 04` (other values observed) |
+| `02 01 60` | `03 01 61 00` |
+| `02 01 93` | `03 01 94 00` |
+| `02 04 44` | `03 04 45 00` |
+| `02 01 88` | `08 01 89 <data>` |
+| `02 01 9B` | `03 01 9C FF` |
+| `02 01 63` | `03 01 64 00` |
+| `03 01 7E XX` (01/07/0A observed) | `LL 01 7F <data>` |
+| `02 01 B7` | `03 01 B8 00` or `03 01 B8 01` |
+| `02 01 96` | `04 01 97 00 0F` |
+| `02 04 2A` | `03 04 2B 01` |
+
+Additional write opcodes with zero-status ACKs observed: `01:62`, `01:79`, `01:8A`, `01:95`, `01:B9`, `04:26`. Their functions and argument meanings are not verified; I am deliberately not recommending replaying them as controls. EQ, sound-state readback and audio-source takeover/"take over playback" are not yet established from this capture. The `63/64` query pair is not yet proven to be sound-state readback.
+
+No device addresses, personal names, device serials, or raw captures are included here. These notes describe the current implementation, not a guarantee that all features in 0.4.24 have been tested on every Mac or firmware.
+
 
 ## Acknowledgments
 

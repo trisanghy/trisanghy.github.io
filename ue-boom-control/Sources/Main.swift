@@ -2569,19 +2569,37 @@ struct ContentView: View {
     }
     var body: some View {
         if captureMode {
-            VStack(spacing: 4) { captureContent; Text(L("Ảnh giao diện · dữ liệu minh họa CI", "UI screenshot · CI sample data")).font(.caption2).foregroundStyle(muted) }.padding(8).background(appBackgroundColor).preferredColorScheme(.dark).tint(violet).allowsHitTesting(false)
-                .onAppear { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { Self.saveCapture() } }
+            VStack(spacing: 4) { captureContent; Text(L("Ảnh giao diện · dữ liệu minh họa CI", "UI screenshot · CI sample data")).font(.caption2).foregroundStyle(muted) }
+                .padding(8).background(appBackgroundColor).preferredColorScheme(.dark).tint(violet).allowsHitTesting(false)
+                .environment(\.locale, Locale(identifier: vietnamese ? "vi_VN" : "en_US"))
+                .fixedSize()
         } else { dashboard.environment(\.locale, Locale(identifier: language == "vi" ? "vi_VN" : "en_US")) }
     }
-    private static func saveCapture() {
-        guard let path = captureArg("--output"), let view = NSApp.windows.first(where: { $0.isVisible })?.contentView else { exit(2) }
-        view.layoutSubtreeIfNeeded(); view.displayIfNeeded()
-        guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { exit(3) }
-        view.cacheDisplay(in: view.bounds, to: rep)
+    // Explicit capture entry: do not depend on SwiftUI Window scene activation
+    // or onAppear/terminate callbacks in the hosted CI runner.
+    @MainActor static func captureFromCommandLine() {
+        guard let path = captureArg("--output") else { exit(2) }
+        fputs("Starting isolated SwiftUI hosting capture\n", stderr)
+        let app = NSApplication.shared
+        _ = app.setActivationPolicy(.accessory)
+        let hosting = NSHostingView(rootView: ContentView())
+        hosting.appearance = NSAppearance(named: .darkAqua)
+        let size = hosting.fittingSize
+        guard size.width.isFinite, size.height.isFinite, size.width > 10, size.height > 10,
+              size.width < 4096, size.height < 4096 else { exit(3) }
+        hosting.frame = CGRect(origin: .zero, size: size)
+        let window = NSWindow(contentRect: hosting.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = hosting
+        window.orderFront(nil)
+        RunLoop.main.run(until: Date().addingTimeInterval(1))
+        hosting.layoutSubtreeIfNeeded(); hosting.displayIfNeeded()
+        guard let rep = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) else { exit(3) }
+        hosting.cacheDisplay(in: hosting.bounds, to: rep)
         guard rep.pixelsWide > 10, rep.pixelsHigh > 10, let png = rep.representation(using: .png, properties: [:]) else { exit(4) }
         let colors = Set((1...8).flatMap { y in (1...8).compactMap { x in rep.colorAt(x: rep.pixelsWide*x/9, y: rep.pixelsHigh*y/9)?.description } })
         guard colors.count > 2 else { exit(6) }
-        do { try png.write(to: URL(fileURLWithPath: path)); NSApp.terminate(nil) } catch { exit(5) }
+        do { try png.write(to: URL(fileURLWithPath: path), options: .atomic); window.orderOut(nil); exit(0) } catch { fputs("\(error)\n", stderr); exit(5) }
     }
     private var dashboard: some View {
         VStack(spacing: 0) {
@@ -2628,6 +2646,12 @@ struct ContentView: View {
         }
     }
 }
-@main struct UEBoomControlApp: App {
+struct UEBoomControlApp: App {
     var body: some Scene { Window("UE Boom Control", id: "main") { ContentView() }.windowResizability(.contentSize) }
+}
+
+@main struct UEBoomControlEntry {
+    @MainActor static func main() {
+        if captureMode { ContentView.captureFromCommandLine() } else { UEBoomControlApp.main() }
+    }
 }
