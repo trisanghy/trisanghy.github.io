@@ -329,7 +329,10 @@ final class DirectVolumeSession: NSObject {
     private var relativeMode = false
     private var relativeAttempts = 0
     private var relativeFrom: UInt8?
+    private var relativeExpected: UInt8?
     private var relativeStalls = 0
+    private var overrideTarget: UInt8?
+    private var relativeUnavailable = false
     private var writeOpcode: UInt8 = 0x8D
     private var buffer = [UInt8]()
     init(device: IOBluetoothDevice, action: DirectVolumeRequest, refreshService: Bool = false, report: @escaping (String) -> Void, completion: @escaping (Bool, String, UInt8?, UInt8?) -> Void) {
@@ -346,10 +349,10 @@ final class DirectVolumeSession: NSObject {
         report(L("Classic trước lệnh=\(device.isConnected()).", "Classic connected before command=\(device.isConnected())."))
         if device.isConnected() { prepareService(); return }
         report(L("Mở Classic trước SDP; chờ connectionComplete.", "Open Classic before SDP; wait for connectionComplete."))
-        arm(20) { [weak self] in
+        arm(4) { [weak self] in
             guard let self = self, self.state.phase == .connecting else { return }
             if self.device.isConnected() { self.report(L("Classic đã nối, callback chưa tới; tiếp tục.", "Classic connected; callback not received yet. Continuing.")); self.prepareService() }
-            else { self.finish(false, L("Classic hết thời gian (20s), chưa gửi TX. Kết nối loa trong Bluetooth macOS rồi thử lại.", "Classic timed out (20s); no TX. Connect the speaker in macOS Bluetooth and retry.")) }
+            else { self.finish(false, L("Classic hết thời gian (4s), chưa gửi TX. Kết nối loa trong Bluetooth macOS rồi thử lại.", "Classic timed out (4s); no TX. Connect the speaker in macOS Bluetooth and retry.")) }
         }
         let result = device.openConnection(self)
         report("openConnection: \(hex(result))")
@@ -390,10 +393,10 @@ final class DirectVolumeSession: NSObject {
         }
         guard state.move(from: .connecting, to: .sdp) else { return }
         report(L("Làm mới dịch vụ SDP cho phiên điều khiển.", "Refreshing SDP for control session."))
-        arm(refreshService ? 3 : 15) { [weak self] in
+        arm(3) { [weak self] in
             guard let self = self, self.state.phase == .sdp else { return }
             if let cached = self.serviceChannel() { self.openChannel(cached, from: .sdp) }
-            else { self.finish(false, L("SDP hết thời gian (15s), không có LWACP/SPP; chưa gửi TX.", "SDP timed out (15s), no LWACP/SPP; no TX.")) }
+            else { self.finish(false, L("SDP hết thời gian (3s), không có LWACP/SPP; chưa gửi TX.", "SDP timed out (3s), no LWACP/SPP; no TX.")) }
         }
         let result = device.performSDPQuery(self)
         if result != 0 { if let cached = serviceChannel() { openChannel(cached, from: .sdp) } else { finish(false, L("Không khởi tạo được SDP: \(hex(result))", "Could not start SDP: \(hex(result))")) } }
@@ -410,7 +413,7 @@ final class DirectVolumeSession: NSObject {
     private func openChannel(_ channelID: BluetoothRFCOMMChannelID, from phase: ClassicTransaction.Phase) {
         guard state.move(from: phase, to: .opening) else { return }
         report(L("Mở RFCOMM \(channelID) có delegate nhận dữ liệu.", "Opening RFCOMM \(channelID) with receive delegate."))
-        arm(15) { [weak self] in self?.finish(false, L("RFCOMM hết thời gian mở kênh (15s); chưa gửi TX.", "RFCOMM channel open timed out (15s); no TX.")) }
+        arm(2.5) { [weak self] in self?.finish(false, L("RFCOMM chưa mở sau 2,5s; chưa gửi TX.", "RFCOMM open timed out (2.5s); no TX.")) }
         var opened: IOBluetoothRFCOMMChannel?
         let result = device.openRFCOMMChannelAsync(&opened, withChannelID: channelID, delegate: self)
         channel = opened
@@ -433,7 +436,7 @@ final class DirectVolumeSession: NSObject {
         report("TX: " + bytes.map { String(format: "%02X", $0) }.joined(separator: " "))
         let result = bytes.withUnsafeMutableBytes { buf in opened.writeSync(buf.baseAddress!, length: UInt16(buf.count)) }
         guard result == 0 else { finish(false, L("Ghi RFCOMM lỗi: \(hex(result))", "RFCOMM write error: \(hex(result))")); return }
-        arm(4) { [weak self] in
+        arm(1.2) { [weak self] in
             guard let self = self else { return }
             self.handleResponseTimeout()
         }
@@ -458,20 +461,34 @@ final class DirectVolumeSession: NSObject {
         report("RFCOMM legacy absolute 16-level volume: \(legacy)/15; verify with 0x8E")
         send([0x03, 0x01, 0x90, legacy])
     }
+    // New user targets replace old ones on the same channel. Never interrupt
+    // a transmitted step; the next confirmed read determines its direction.
+    func retarget(_ target: UInt8) -> Bool {
+        guard case .set = action, state.phase != .finished,
+              stage == 0 || relativeMode else { return false }
+        overrideTarget = target
+        if requested != nil { requested = target }
+        report("RFCOMM updated latest target: \(target)/31")
+        return true
+    }
     private func writeRelative(from value: UInt8) {
         guard state.phase == .waiting, let target = requested, value != target,
-              relativeAttempts < 31, relativeStalls < 2 else {
+              relativeAttempts < 62 else {
             finish(false, L("Không xác nhận được mức âm lượng; dừng điều chỉnh tương đối.", "Volume unconfirmed; relative adjustment stopped.")); return
         }
-        relativeMode = true; relativeFrom = value; relativeAttempts += 1
+        relativeMode = true; relativeFrom = value; relativeAttempts += 1; relativeStalls = 0
         readRetries = 0; confirmed = nil; stage = 1; writeOpcode = 0xBB
         let direction: UInt8 = target > value ? 0 : 1
-        report("RFCOMM relative master volume step \(relativeAttempts)/31; from \(value) toward \(target)")
+        relativeExpected = direction == 0 ? value + 1 : value - 1
+        report("RFCOMM relative master volume step \(relativeAttempts)/62; from \(value) toward \(target)")
         send([0x04, 0x01, 0xBB, 0x00, direction])
     }
-    private func requestReadback() {
+    private func requestReadback(delay: Double? = nil) {
         deadline?.cancel(); stage = 3
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+        // Fast path: the user's hardware confirms each 0xBB increment.
+        // If the first read is stale, re-read rather than repeating the write.
+        let wait = delay ?? (writeOpcode == 0xBB ? 0.06 : 0.25)
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
             guard let self = self, self.state.phase == .waiting, self.stage == 3 else { return }
             self.stage = 2
             self.send([0x02, 0x01, 0x8E])
@@ -505,43 +522,52 @@ final class DirectVolumeSession: NSObject {
                 if value == requested {
                     finish(true, L("XÁC NHẬN: mức đọc lại khớp mức yêu cầu.", "CONFIRMED: readback matches requested level."))
                 } else if relativeMode {
-                    guard let previous = relativeFrom, let target = requested else {
+                    guard let previous = relativeFrom, let expected = relativeExpected else {
                         finish(false, L("Thiếu mức xác nhận trước.", "Missing previous confirmed level.")); return
                     }
                     if value == previous {
-                        relativeStalls += 1
-                    } else if abs(Int(value) - Int(target)) >= abs(Int(previous) - Int(target)) ||
-                                (previous < target && value > target) || (previous > target && value < target) {
-                        finish(false, L("Âm lượng thay đổi sai hướng hoặc vượt mục tiêu; dừng.", "Volume moved in the wrong direction or overshot; stopping.")); return
+                        if relativeStalls < 2 {
+                            relativeStalls += 1
+                            report("Relative step readback not updated yet; read again without another write.")
+                            requestReadback(delay: relativeStalls == 1 ? 0.15 : 0.35)
+                            return
+                        }
+                        if relativeAttempts == 1 && writeAttempts == 0 {
+                            relativeUnavailable = true; relativeMode = false
+                            report("Relative command had no confirmed effect; trying absolute compatibility path.")
+                            writeRequested()
+                        } else {
+                            finish(false, L("Loa chưa thay đổi sau lệnh; dừng, không gửi lặp.", "Speaker did not change after command; stopping without replay."))
+                        }
+                    } else if value != expected {
+                        finish(false, L("Âm lượng thay đổi ngoài bước dự kiến; dừng.", "Volume moved outside the expected step; stopping."))
                     } else {
-                        relativeStalls = 0
+                        writeRelative(from: value)
                     }
-                    writeRelative(from: value)
                 } else if !legacyTried, value == initial {
                     writeLegacy(from: value)
-                } else {
-                    // ACK of the absolute command is not evidence that volume changed.
-                    // A confirmed mismatch switches to master relative adjustment instead
-                    // of repeatedly sending the same ineffective absolute command.
-                    report("Absolute volume unchanged or mismatched; trying master relative command 0xBB.")
+                } else if !relativeUnavailable {
                     writeRelative(from: value)
+                } else {
+                    finish(false, L("Không xác nhận được mức yêu cầu.", "Requested level not confirmed."))
                 }
                 return
             }
             report(L("Mức hiện tại của loa: \(describe(value))", "Current speaker level: \(describe(value))"))
             initial = value
             if case .read = action { finish(true, L("Đọc âm lượng loa thành công.", "Speaker volume read successfully.")); return }
-            guard let next = action.desired(from: value) else { finish(false, L("Chưa có mức trước khi tắt tiếng; chỉnh thanh âm lượng để bật lại.", "No saved level; move the slider to unmute.")); return }
+            guard let next = overrideTarget ?? action.desired(from: value) else { finish(false, L("Chưa có mức trước khi tắt tiếng; chỉnh thanh âm lượng để bật lại.", "No saved level; move the slider to unmute.")); return }
             if next == value { finish(true, L("Đã ở mức yêu cầu hoặc chạm giới hạn.", "Already at requested level or limit.")); return }
             confirmed = nil // do not present the old read as verified after a write
             requested = next
             report(L("Mức yêu cầu: \(describe(next))", "Requested level: \(describe(next))"))
-            writeRequested()
+            // 0xBB verified by the actual speaker log; avoid ineffective 8D/90 probes.
+            writeRelative(from: value)
         } else if bytes.count == 6, Array(bytes.prefix(5)) == [0x05, 0x00, 0x00, 0x01, stage == 1 ? writeOpcode : 0x8E] {
             let status = bytes[5]
             if status != 0 {
-                if stage == 1 && writeOpcode == 0x90 {
-                    report("Legacy volume rejected; verify current level before relative fallback.")
+                if stage == 1 && (writeOpcode == 0x90 || writeOpcode == 0xBB) {
+                    report("Volume command rejected; read actual level before choosing fallback.")
                     requestReadback(); return
                 }
                 finish(false, L("Loa trả mã trạng thái \(String(format: "%02X", status)); dừng thử.", "Speaker returned status \(String(format: "%02X", status)); stopping.")); return
@@ -839,12 +865,17 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         })
         classicSession = session; session.start()
     }
+    func retargetDirectVolume(_ level: UInt8) -> Bool {
+        guard queuedPower == nil, queuedSound == nil else { return false }
+        return volumeSession?.retarget(level) == true
+    }
     var directVolumeReady: Bool { queuedPower == nil && queuedSound == nil && ready && !working && !scanning && !wakeSent && !actionCooling && confirmedConnected && activeClassic != nil }
     @discardableResult
     func runDirectVolume(_ request: DirectVolumeRequest, completion: @escaping (Bool, String, UInt8?, UInt8?) -> Void) -> Bool {
         guard directVolumeReady, let device = classicDevices[classicSelected], let speaker = activeClassic else { return false }
         let target = classicSelected, paired = pairedSnapshot
         var triedAudio = false
+        var retriedOpen = false
         let isRead: Bool
         if case .read = request { isRead = true } else { isRead = false }
         passiveVolumeRead = isRead
@@ -893,13 +924,21 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
             guard self.ready, self.classicSelected == target, !self.audioVolumeCancelled else {
                 finish(false, L("Kết nối đã thay đổi.", "Connection changed."), nil, nil); return
             }
-            let refreshService = !isRead && self.refreshedVolumeServiceTarget != target
+            let refreshService = retriedOpen
             if refreshService { self.refreshedVolumeServiceTarget = target }
             let session = DirectVolumeSession(device: device, action: request, refreshService: refreshService, report: { [weak self] line in
                 self?.log(L("Âm lượng BOOM: \(line)", "BOOM volume: \(line)"))
             }, completion: { [weak self] ok, message, level, initial in
                 guard let self = self else { return }
                 self.volumeSession = nil
+                // A failure before reading an initial level cannot have sent a volume write.
+                // Retry once, not after an ambiguous/partially completed command.
+                if !ok, !isRead, initial == nil, !retriedOpen,
+                   self.ready, self.classicSelected == target, self.queuedPower == nil, !self.audioVolumeCancelled {
+                    retriedOpen = true
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { startRFCOMM() }
+                    return
+                }
                 // Fallback only for a confirmed no-effect write, not an unknown
                 // result or a partial adjustment; preserve the original target.
                 if !ok, !isRead, !triedAudio, self.ready, self.classicSelected == target,
@@ -1846,10 +1885,10 @@ final class DirectSpeakerVolumeController: ObservableObject, VolumeBarControl {
         draft = value
         volume = Double(value) / 31
         lastInput = Date()
-        draftDue = lastInput.addingTimeInterval(0.30)
-        draftDeadline = lastInput.addingTimeInterval(45)
+        draftDue = lastInput.addingTimeInterval(0.10)
+        draftDeadline = lastInput.addingTimeInterval(12)
         report?(L("Âm lượng loa: đã nhận yêu cầu \(value)/31.", "Speaker volume: queued target \(value)/31."))
-        scheduleDraft(after: 0.30)
+        scheduleDraft(after: 0.10)
     }
     func changeVolume(_ value: Double) {
         guard canVolume, value.isFinite else { return }
@@ -1867,8 +1906,12 @@ final class DirectSpeakerVolumeController: ObservableObject, VolumeBarControl {
             report?(message); nextPoll = .distantPast
             return
         }
+        if busy, model?.retargetDirectVolume(requested) == true {
+            clearDraft()
+            return
+        }
         guard !busy, model?.directVolumeReady == true else {
-            scheduleDraft(after: 0.25)
+            scheduleDraft(after: 0.10)
             return
         }
         clearDraft()
@@ -1939,7 +1982,7 @@ final class DirectSpeakerVolumeController: ObservableObject, VolumeBarControl {
             self.message = result + detail
             self.report?(L("Âm lượng loa: ", "Speaker volume: ") + self.message)
             completion(self.message)
-            if self.draft != nil { self.scheduleDraft(after: 0.05) }
+            if self.draft != nil { self.scheduleDraft(after: 0.15) }
         }
         if !accepted { busy = false; return false }
         return true
