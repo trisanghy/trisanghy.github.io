@@ -2317,7 +2317,7 @@ private enum UnifiedSpeakerRender {
     static func image(_ f: SpeakerFinish) -> NSImage? {
         if let hit = cache.object(forKey: f.id as NSString) { return hit }
         let w = 360, h = 936
-        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: w, pixelsHigh: h, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, colorSpaceName: .deviceRGB, bitmapFormat: [.alphaNonpremultiplied], bytesPerRow: w * 4, bitsPerPixel: 32), let pixels = rep.bitmapData else { return nil }
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: w, pixelsHigh: h, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bitmapFormat: [.alphaNonpremultiplied], bytesPerRow: w * 4, bitsPerPixel: 32), let pixels = rep.bitmapData else { return nil }
         func roundedDistance(_ x: Double, _ y: Double, _ cx: Double, _ cy: Double, _ hw: Double, _ hh: Double, _ r: Double) -> Double {
             let dx = abs(x-cx)-hw+r, dy = abs(y-cy)-hh+r
             return hypot(max(dx,0),max(dy,0)) + min(max(dx,dy),0) - r
