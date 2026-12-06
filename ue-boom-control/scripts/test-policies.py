@@ -71,7 +71,8 @@ assert 'tintNativeTitlebar(window)' in src and 'coverTitlebarSeam(parent)' in sr
 assert 'window.titlebarSeparatorStyle = .none' in src
 assert 'UE Boom Control Borderless Lab' not in src
 assert '.onChange(of: grayscaleAppearance) { _ in refreshDockIcon() }' in src
-assert 'queuedPower == false || classicPowerOff' in src
+assert 'queuedPower == false || powerOffPauseToken != nil || classicPowerOff' in src
+assert 'if powerOffPauseToken != nil { return L(' in src
 
 assert 'self.volumeNeedsHandshake.insert(target)' in src
 assert 'volumeNeedsHandshake.remove(classicSelected)' in src
