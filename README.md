@@ -40,7 +40,7 @@ This compatibility command now downloads the latest verified CI DMG instead of t
 
 ## Real product images and power feedback — 0.4.30
 
-The picker contains exactly 20 approved illustrative PNG editions, with bundled transparent thumbnails. Only the selected full-resolution PNG is stored on disk in a single artwork slot, reused across launches. Switching editions cancels the old download and removes the previous original before fetching the new one. If its bundled thumbnail is missing, a 256 px transparent thumbnail is generated from the selected original. Legacy downloaded artwork caches are removed without affecting the current slot. User-imported photos are separate and preserved. If a download fails, the bundled thumbnail remains visible and the user can retry. The four Love, Sunset Red, Berry Pink and Ultraviolet Purple backgrounds have 25% lower chroma than the original palette.
+The picker contains exactly 20 approved illustrative PNG editions, with bundled transparent thumbnails. The app reads the selected original from local storage on startup and downloads it only when missing or invalid. Switching finishes cancels the previous request and saves the new original before removing older originals. Failed downloads retain the previous file; the selected bundled thumbnail remains available. No runtime thumbnail generation. User-imported photos are separate. The four Love, Sunset Red, Berry Pink and Ultraviolet Purple backgrounds have 25% lower chroma than the original palette.
 
 | Finish | Image source |
 |---|---|
