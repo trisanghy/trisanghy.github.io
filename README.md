@@ -45,8 +45,8 @@ The 0.4.24 predecessor's direct volume and media helper were confirmed on a real
 ## Features and usage
 
 1. Pair your speaker in macOS Bluetooth settings. Open the app, allow Bluetooth access, select the speaker, and open the gear for BLE verification. Enter the Bluetooth address of the previously paired Mac (automatic detection when available). Bluetooth Standby may be needed for remote power-on.
-2. **Power and battery:** one power button or click the speaker image. Classic connection and power requests are shown separately; a disconnect does not prove physical power-off. Read linked BLE battery, refresh approximately every ten minutes, or request the speaker's spoken battery announcement.
-3. **Direct speaker volume:** the left slider reads the actual BOOM volume through RFCOMM `8E/8F`, sets via `8D`, requires ACK and readback, uses a practical 0–31 scale, and supports mute/restore and +/− on the speaker image. The exact lower endpoint varies by firmware and is not exhaustively validated. Volume bounds are clamped; no blind repeat on failure.
+2. **Power and battery:** use the power button or click the speaker image outside the +/− hotspots. Classic connection and power requests are shown separately; a disconnect does not prove physical power-off. Read linked BLE battery, refresh approximately every ten minutes, or request the speaker's spoken battery announcement.
+3. **Direct speaker volume:** the left slider reads the actual BOOM volume through RFCOMM `8E/8F`, sets via `8D`, requires ACK and readback, uses a practical 0–31 scale, and supports mute/restore. Click + or − directly on the speaker image to increase or decrease by one hardware step without toggling power. The exact lower endpoint varies by firmware and is not exhaustively validated. Volume bounds are clamped; no blind repeat on failure.
 4. **Mac system volume:** the right slider reflects the current output in Control Center (not necessarily the internal Mac speaker), using Standard Additions/CoreAudio. If BOOM is the active Bluetooth output, AVRCP may synchronize both sliders. No duplicate write just because the other slider updates.
 5. **Media controls:** previous, play/pause and next via [media-control](https://github.com/ungive/media-control), not app-specific AppleScript or simulated media keys. Displays track/artist, elapsed and duration, actual play state when reported and seek when supported. Does not launch Apple Music. Metadata polls about every two seconds; elapsed time is extrapolated while playing.
 6. **Power sounds:** send enable/disable through RFCOMM, with a test sound two seconds after enable in the same session. No verified sound-state readback; the displayed request is not a guaranteed speaker setting.
@@ -58,6 +58,8 @@ Audio-source takeover, firmware update and EQ control are not implemented. They 
 ## Screenshots
 
 CI captures the **actual built SwiftUI views**, in an isolated capture mode with explicitly labeled sample data. These are not design mockups and do not establish hardware connectivity. CI publishes the gallery only after every image is generated and validated. A verified DMG can be published independently of a screenshot failure. [Screenshot build provenance](ue-boom-control/screenshots/BUILD.md). If the first run has not succeeded, image links may not yet resolve.
+
+**Interactive speaker image:** Click the body of the speaker image (outside the +/− symbols) to turn the speaker on or off, just like the Power button. Click **+** directly on the image to increase volume by one hardware step, or **−** to decrease it by one step. These two hotspots use direct RFCOMM volume commands with ACK and readback; they do not toggle power. No need to use the volume slider.
 
 <!-- UE_GALLERY_BEGIN -->
 | English | Vietnamese |

@@ -45,8 +45,8 @@ Bản trước 0.4.24 đã được xác nhận điều khiển âm lượng tr�
 ## Chức năng
 
 - **Kết nối:** ghép đôi loa trong Bluetooth macOS, chọn loa trong app, xác minh BLE ở bánh răng. Lấy hoặc nhập MAC Bluetooth của Mac đã ghép đôi; có thể cần Bluetooth Standby để bật loa từ xa.
-- **Nguồn và pin:** nút nguồn hoặc bấm hình loa. Phân biệt đã gửi lệnh và trạng thái kết nối. Đọc pin BLE định kỳ khoảng 10 phút hoặc yêu cầu loa đọc pin bằng giọng nói.
-- **Âm lượng loa:** thanh trái dùng RFCOMM `8D/8E/8F`, thang thực nghiệm 0–31. Đọc trước, ghi, chờ ACK, đọc lại. Dấu +/− tăng/giảm một nấc, mute và khôi phục mức trước đó, hiệu ứng giới hạn. Không khẳng định mọi firmware có giới hạn giống nhau.
+- **Nguồn và pin:** nút nguồn hoặc bấm thân hình loa ngoài vùng dấu +/− để bật/tắt. Phân biệt đã gửi lệnh và trạng thái kết nối. Đọc pin BLE định kỳ khoảng 10 phút hoặc yêu cầu loa đọc pin bằng giọng nói.
+- **Âm lượng loa:** thanh trái dùng RFCOMM `8D/8E/8F`, thang thực nghiệm 0–31. Đọc trước, ghi, chờ ACK, đọc lại. Bấm trực tiếp dấu +/− trên hình loa để tăng/giảm một nấc mà không bật/tắt nguồn; hỗ trợ mute và khôi phục mức trước đó, hiệu ứng giới hạn. Không khẳng định mọi firmware có giới hạn giống nhau.
 - **Âm lượng Mac:** thanh phải theo đầu ra hệ thống hiện tại, đồng bộ Control Center. Khi phát qua BOOM, hai thanh có thể thay đổi cùng nhau do AVRCP Absolute Volume.
 - **Media:** bài trước, phát/tạm dừng, bài sau qua media-control; tên bài, ca sĩ, timeline, tua nếu trình phát hỗ trợ. Không tự mở Apple Music hoặc giả lập phím. Cập nhật thông tin khoảng 2 giây.
 - **Âm báo:** gửi lệnh bật/tắt RFCOMM; sau bật 2 giây phát thử trên cùng kênh. Chưa xác minh lệnh đọc lại trạng thái âm báo.
@@ -58,6 +58,8 @@ Chưa có lệnh giành quyền phát, chỉnh EQ và cập nhật firmware đã
 ## Ảnh chụp giao diện
 
 Ảnh chụp do CI render từ app thật, với dữ liệu minh họa được ghi nhãn (không phải loa thật). Xem [mã nguồn tạo ảnh](ue-boom-control/scripts/capture.sh) và [commit ảnh](ue-boom-control/screenshots/BUILD.md).
+
+**Hình loa có thể tương tác trực tiếp:** Bấm vào thân hình loa (ngoài vùng dấu +/−) để bật hoặc tắt loa, tương tự nút nguồn. Bấm trực tiếp dấu **+** trên hình để tăng âm lượng một nấc phần cứng, hoặc dấu **−** để giảm một nấc. Hai vùng này điều khiển âm lượng loa qua RFCOMM, chờ ACK và đọc lại mức thực tế, không kích hoạt bật/tắt nguồn. Không cần kéo thanh âm lượng.
 
 <!-- UE_GALLERY_BEGIN -->
 | Chức năng | Giao diện tiếng Việt |
