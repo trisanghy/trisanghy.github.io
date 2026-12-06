@@ -38,6 +38,14 @@ The install and repair scripts remove quarantine metadata **only on the verified
 
 Requires Apple Silicon and Apple Command Line Tools. Resolves branch HEAD once, builds its native app and verified DMG locally, installs with the same rollback/launch checks as the CI installer, then deletes temporary source, build files and DMG. Preferences and schedules are preserved. CI builds remain available separately.
 
+## Speaker finishes and confirmed volume — 0.4.28
+
+Settings offers 20 named BOOM 3 finishes: Night Black, Lagoon Blue, Sunset Red, Ultraviolet Purple, Forest Green, Seashell Peach, Denim, Cloud, Storm, Jungle Grey, Moon, Dusk, Unicorn, Raincloud, Jungle Bell, NY Kitty, Frozen Kingdom, Marble Marvel, Blue Dreams, Berry Fun. The native textured speaker illustrations are resolution independent; they are approximate color references, not official product photography or exact myBOOM fabric replicas. Import a real photo (up to 25 MB) for any custom finish. Choice and local photo are saved per selected speaker; custom photos never leave the Mac. With custom photos, separate visible +/- controls avoid misaligned hotspots. Other UE models retain the generic artwork; protocol compatibility is unchanged.
+
+A volume write now retries the same absolute target up to three times when a valid readback differs. Missing ACK triggers readback before retry; no response after a repeated read stops the transaction without falsely reporting success. Rapid +/- clicks can be coalesced during a read. No unbounded replay or repeated relative increments.
+
+Color sources: [Logitech launch announcement](https://news.logitech.com/press-releases/news-details/2018/Introducing-Ultimate-Ears-BOOM-3-and-MEGABOOM-3-Packed-With-New-Features/default.aspx), [myBOOM Studio](https://news.logitech.com/press-releases/news-details/2019/Personalize-Your-Ultimate-Ears-Speaker-with-myBOOM-Studio/default.aspx), [review variants](https://www.rtings.com/speaker/reviews/ultimate-ears/boom-3), [Apple/Best Buy exclusives](https://www.imore.com/what-colors-does-ultimate-ears-boom-3-come). No third-party product images are bundled by this change.
+
 ## Reliability update — 0.4.27
 
 Background reads no longer change the power-button label or disable volume sliders. A drag remains interactive while an earlier transaction finishes; the latest requested value is committed serially. Failed reads preserve the last confirmed value and report stale data in diagnostics. Power requests take priority over passive RFCOMM reads; active writes are not interrupted. Connection refresh runs every second, confirmed speaker-volume polling targets three seconds, and reconnect attempts begin sooner. Power is never assumed off merely because the Mac disconnects. Physical timing still depends on speaker firmware and radio conditions.

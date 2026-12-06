@@ -7,6 +7,7 @@ import CoreAudio
 import AudioToolbox
 import CoreGraphics
 import ApplicationServices
+import UniformTypeIdentifiers
 
 private let languageKey = "uiLanguage.v1"
 private var vietnamese: Bool { (captureMode ? captureArg("--language") : UserDefaults.standard.string(forKey: languageKey)) == "vi" }
@@ -320,6 +321,8 @@ final class DirectVolumeSession: NSObject {
     private var confirmed: UInt8?
     private var stage = 0 // 0 initial read, 1 set ACK, 2 readback, 3 settling
     private var requested: UInt8?
+    private var writeAttempts = 0
+    private var readRetries = 0
     private var buffer = [UInt8]()
     init(device: IOBluetoothDevice, action: DirectVolumeRequest, report: @escaping (String) -> Void, completion: @escaping (Bool, String, UInt8?, UInt8?) -> Void) {
         self.device = device; self.action = action; self.report = report; self.completion = completion
@@ -424,8 +427,38 @@ final class DirectVolumeSession: NSObject {
         guard result == 0 else { finish(false, L("Ghi RFCOMM lỗi: \(hex(result))", "RFCOMM write error: \(hex(result))")); return }
         arm(4) { [weak self] in
             guard let self = self else { return }
-            self.finish(false, L("Hết thời gian chờ phản hồi ở bước \(self.stage). Không xác nhận thành công.", "Response timed out at stage \(self.stage). Success unconfirmed."))
+            self.handleResponseTimeout()
         }
+    }
+    private func writeRequested() {
+        guard let target = requested, writeAttempts < 3, state.phase == .waiting else {
+            finish(false, L("Chưa xác nhận âm lượng sau tối đa 3 lần ghi.", "Volume not confirmed after at most 3 writes.")); return
+        }
+        writeAttempts += 1; readRetries = 0; confirmed = nil; stage = 1
+        report("RFCOMM absolute volume attempt \(writeAttempts)/3")
+        send([0x03, 0x01, 0x8D, target])
+    }
+    private func requestReadback() {
+        deadline?.cancel(); stage = 3
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            guard let self = self, self.state.phase == .waiting, self.stage == 3 else { return }
+            self.stage = 2
+            self.send([0x02, 0x01, 0x8E])
+        }
+    }
+    private func handleResponseTimeout() {
+        guard state.phase == .waiting else { return }
+        if stage == 1 {
+            // Missing ACK: check actual volume before considering another write.
+            report("ACK timeout; read back before retrying.")
+            requestReadback(); return
+        }
+        if (stage == 0 || stage == 2) && readRetries < 1 {
+            readRetries += 1
+            send([0x02, 0x01, 0x8E]); return
+        }
+        // Do not replay blindly when the speaker no longer reports any level.
+        finish(false, L("Không có phản hồi đọc lại; dừng, chưa xác nhận.", "No readback response; stopped, unconfirmed."))
     }
     private func describe(_ value: UInt8) -> String {
         "\(value)/31 (~\(Int((Double(value) * 100 / 31).rounded()))%)"
@@ -438,7 +471,14 @@ final class DirectVolumeSession: NSObject {
             confirmed = value
             if stage == 2 {
                 report(L("Mức đọc lại từ loa: \(describe(value))", "Speaker readback: \(describe(value))"))
-                finish(value == requested, value == requested ? L("XÁC NHẬN: mức đọc lại khớp mức yêu cầu.", "CONFIRMED: readback matches requested level.") : L("Mức đọc lại không khớp. Không xác nhận thay đổi.", "Readback differs. Change not confirmed."))
+                if value == requested {
+                    finish(true, L("XÁC NHẬN: mức đọc lại khớp mức yêu cầu.", "CONFIRMED: readback matches requested level."))
+                } else if writeAttempts < 3 {
+                    // Same absolute target, never recompute an increment from the new read.
+                    writeRequested()
+                } else {
+                    finish(false, L("Mức đọc lại chưa khớp sau 3 lần ghi.", "Readback differs after 3 writes."))
+                }
                 return
             }
             report(L("Mức hiện tại của loa: \(describe(value))", "Current speaker level: \(describe(value))"))
@@ -449,20 +489,13 @@ final class DirectVolumeSession: NSObject {
             confirmed = nil // do not present the old read as verified after a write
             requested = next
             report(L("Mức yêu cầu: \(describe(next))", "Requested level: \(describe(next))"))
-            stage = 1
-            send([0x03, 0x01, 0x8D, next])
+            writeRequested()
         } else if bytes.count == 6, Array(bytes.prefix(5)) == [0x05, 0x00, 0x00, 0x01, stage == 1 ? 0x8D : 0x8E] {
             let status = bytes[5]
             if status != 0 { finish(false, L("Loa trả mã trạng thái \(String(format: "%02X", status)); dừng thử.", "Speaker returned status \(String(format: "%02X", status)); stopping.")); return }
             if stage == 1 {
                 report(L("ACK 8D 00: loa chấp nhận lệnh; chờ đọc lại.", "ACK 8D 00: command accepted; awaiting readback."))
-                deadline?.cancel()
-                stage = 3
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
-                    guard let self = self, self.state.phase == .waiting, self.stage == 3 else { return }
-                    self.stage = 2
-                    self.send([0x02, 0x01, 0x8E])
-                }
+                requestReadback()
             }
         }
     }
@@ -1612,7 +1645,13 @@ final class DirectSpeakerVolumeController: ObservableObject, VolumeBarControl {
         if !accepted { volume = Double(level ?? 0) / 31; nextPoll = .distantPast }
     }
     func step(_ up: Bool) {
-        _ = submit(.step(up ? 1 : -1), completion: { _ in })
+        guard canVolume else { return }
+        if available { _ = submit(.step(up ? 1 : -1), completion: { _ in }); return }
+        // Coalesce rapid clicks into an absolute target without losing a click during a poll.
+        let base = Int((volume * 31).rounded())
+        let target = min(31, max(0, base + (up ? 1 : -1)))
+        if base == target { flash(up ? L("Đã tối đa", "Maximum") : L("Đã tối thiểu", "Minimum")); return }
+        changeVolume(Double(target) / 31)
     }
     func toggleMute() { guard canMute else { return }; _ = execute(muted ? .unmute : .mute, amount: 0, completion: { _ in }) }
     private func flash(_ text: String) {
@@ -2134,17 +2173,132 @@ struct WindowChromeConfigurator: NSViewRepresentable {
     }
 }
 
-struct SpeakerArt: View {
+// Named real BOOM 3 finishes. Colors are original illustrative swatches, not
+// official calibrated product photos or reproductions of myBOOM fabric artwork.
+private struct SpeakerFinish: Identifiable {
+    let id: String
+    let name: String
+    let localName: String
+    let fabric: UInt32
+    let cap: UInt32
+    let button: UInt32
+    let group: String
+    var label: String { L(localName, name) }
+    static let all: [SpeakerFinish] = [
+        .init(id: "night", name: "Night Black", localName: "Đen", fabric: 0x292a2e, cap: 0x151619, button: 0x898b90, group: "retail"),
+        .init(id: "lagoon", name: "Lagoon Blue", localName: "Xanh dương", fabric: 0x215aab, cap: 0x183c78, button: 0x4272b1, group: "retail"),
+        .init(id: "sunset", name: "Sunset Red", localName: "Đỏ", fabric: 0xb62e3f, cap: 0xb82c35, button: 0xe45650, group: "retail"),
+        .init(id: "ultraviolet", name: "Ultraviolet Purple", localName: "Tím", fabric: 0x652ba1, cap: 0x642797, button: 0xc555ad, group: "retail"),
+        .init(id: "forest", name: "Forest Green", localName: "Xanh rừng", fabric: 0x385c43, cap: 0x294839, button: 0x72987c, group: "retail"),
+        .init(id: "peach", name: "Seashell Peach", localName: "Hồng đào", fabric: 0xd6b1ac, cap: 0xe8c6bf, button: 0xf4d9d3, group: "retail"),
+        .init(id: "denim", name: "Denim", localName: "Denim", fabric: 0x243957, cap: 0x142b48, button: 0x536d8d, group: "exclusive"),
+        .init(id: "cloud", name: "Cloud", localName: "Xanh mây", fabric: 0x9dc3d5, cap: 0xb9d9e5, button: 0xf2f3ee, group: "exclusive"),
+        .init(id: "storm", name: "Storm", localName: "Xám bão", fabric: 0x777b80, cap: 0x1b2024, button: 0x272b30, group: "exclusive"),
+        .init(id: "jungle-grey", name: "Jungle Grey", localName: "Xám rừng", fabric: 0x697170, cap: 0x3b4140, button: 0x393e3d, group: "special"),
+        .init(id: "moon", name: "Moon", localName: "Moon", fabric: 0x33373b, cap: 0xe2e5e4, button: 0xf1f2f2, group: "special"),
+        .init(id: "dusk", name: "Dusk", localName: "Dusk", fabric: 0x3f334f, cap: 0x2d223b, button: 0x7c6289, group: "special"),
+        .init(id: "unicorn", name: "Unicorn", localName: "Unicorn", fabric: 0xaf9fbd, cap: 0xb5b9d9, button: 0x6dbb9c, group: "special"),
+        .init(id: "raincloud", name: "Raincloud", localName: "Raincloud", fabric: 0x787b81, cap: 0xe0e3e4, button: 0xf0f1f2, group: "special"),
+        .init(id: "jungle-bell", name: "Jungle Bell", localName: "Jungle Bell", fabric: 0x417151, cap: 0x253e34, button: 0xf4e6cf, group: "studio"),
+        .init(id: "ny-kitty", name: "NY Kitty", localName: "NY Kitty", fabric: 0xb991af, cap: 0x413349, button: 0xf1d5e6, group: "studio"),
+        .init(id: "frozen-kingdom", name: "Frozen Kingdom", localName: "Frozen Kingdom", fabric: 0x83b0c5, cap: 0x466e91, button: 0xe6f4f9, group: "studio"),
+        .init(id: "marble-marvel", name: "Marble Marvel", localName: "Marble Marvel", fabric: 0xb5b1bf, cap: 0x4d4b57, button: 0xf1edee, group: "studio"),
+        .init(id: "blue-dreams", name: "Blue Dreams", localName: "Blue Dreams", fabric: 0x487ba9, cap: 0x27496e, button: 0xc1e0ec, group: "studio"),
+        .init(id: "berry-fun", name: "Berry Fun", localName: "Berry Fun", fabric: 0xa54e83, cap: 0x743256, button: 0xf5b8d1, group: "studio")
+    ]
+    static func resolve(_ id: String) -> SpeakerFinish { all.first(where: { $0.id == id }) ?? all[0] }
+    static func color(_ rgb: UInt32) -> Color {
+        Color(red: Double((rgb >> 16) & 255) / 255, green: Double((rgb >> 8) & 255) / 255, blue: Double(rgb & 255) / 255)
+    }
+}
+// Resolution-independent artwork, rendered natively at the display backing scale.
+// Coordinates deliberately preserve the existing speaker +/- hit zones.
+private struct FinishArtwork: View {
+    let finish: SpeakerFinish
+    var body: some View {
+        Canvas { context, size in
+            let scale = min(size.width / 180, size.height / 248.4)
+            var ctx = context
+            ctx.translateBy(x: (size.width - 180 * scale) / 2, y: (size.height - 248.4 * scale) / 2)
+            ctx.scaleBy(x: scale, y: scale)
+            let fabric = SpeakerFinish.color(finish.fabric)
+            let cap = SpeakerFinish.color(finish.cap)
+            let button = SpeakerFinish.color(finish.button)
+            let body = CGRect(x: 44, y: 15, width: 98, height: 218)
+            let silhouette = Path(roundedRect: body, cornerRadius: 15)
+            ctx.fill(Path(ellipseIn: CGRect(x: 35, y: 222, width: 117, height: 14)), with: .color(.black.opacity(0.32)))
+            ctx.fill(silhouette, with: .linearGradient(Gradient(colors: [cap, fabric, cap]), startPoint: CGPoint(x: 44,y: 0), endPoint: CGPoint(x: 142,y: 0)))
+            let meshRect = CGRect(x: 44, y: 28, width: 98, height: 191)
+            let mesh = Path(roundedRect: meshRect, cornerRadius: 5)
+            var weave = ctx
+            weave.clip(to: mesh)
+            if finish.id == "unicorn" {
+                weave.fill(mesh, with: .linearGradient(Gradient(colors: [Color.pink.opacity(0.8), Color.purple.opacity(0.65), Color.mint.opacity(0.85), Color.pink.opacity(0.75)]), startPoint: CGPoint(x: 44,y: 30), endPoint: CGPoint(x: 142,y: 180)))
+            } else {
+                weave.fill(mesh, with: .linearGradient(Gradient(colors: [fabric.opacity(0.7), fabric, fabric.opacity(0.7)]), startPoint: CGPoint(x: 44,y: 0), endPoint: CGPoint(x: 142,y: 0)))
+            }
+            // Two interlaced paths instead of thousands of individual views.
+            var light = Path(), dark = Path()
+            for row in 0..<96 {
+                let y = 28.0 + Double(row) * 2
+                for col in 0..<49 {
+                    let x = 44.0 + Double(col) * 2 + (row.isMultiple(of: 2) ? 0 : 1)
+                    light.move(to: CGPoint(x: x, y: y)); light.addLine(to: CGPoint(x: x+0.9,y: y+0.8))
+                    dark.move(to: CGPoint(x: x+0.9,y: y+0.2)); dark.addLine(to: CGPoint(x: x+1.8,y: y+1.0))
+                }
+            }
+            weave.stroke(light, with: .color(.white.opacity(0.17)), lineWidth: 0.48)
+            weave.stroke(dark, with: .color(.black.opacity(0.48)), lineWidth: 0.65)
+            weave.fill(mesh, with: .linearGradient(Gradient(stops: [.init(color: .black.opacity(0.40), location: 0), .init(color: .clear, location: 0.35), .init(color: .clear, location: 0.60), .init(color: .black.opacity(0.53), location: 1)]), startPoint: CGPoint(x: 44,y: 0), endPoint: CGPoint(x: 142,y: 0)))
+            ctx.fill(Path(ellipseIn: CGRect(x: 44,y: 15,width: 98,height: 16)), with: .linearGradient(Gradient(colors: [cap, Color.white.opacity(0.15), cap]), startPoint: CGPoint(x: 44,y: 15), endPoint: CGPoint(x: 142,y: 31)))
+            ctx.stroke(silhouette, with: .color(.white.opacity(0.13)), lineWidth: 0.6)
+            let bars = [CGRect(x: 90.8,y: 47,width: 5.6,height: 39.2), CGRect(x: 74,y: 63.8,width: 39.2,height: 5.6), CGRect(x: 90.8,y: 101,width: 5.6,height: 39.2)]
+            for rect in bars {
+                ctx.fill(Path(roundedRect: rect.offsetBy(dx: 0.7,dy: 1),cornerRadius: 1.4), with: .color(.black.opacity(0.65)))
+                ctx.fill(Path(roundedRect: rect,cornerRadius: 1.4), with: .linearGradient(Gradient(colors: [button, button.opacity(0.78)]), startPoint: rect.origin, endPoint: CGPoint(x: rect.maxX,y: rect.maxY)))
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+private enum SpeakerPhotoStore {
+    static func directory() throws -> URL {
+        let dir = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true).appendingPathComponent("UE Boom Control/Speaker Photos", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+    static func image(_ filename: String) -> NSImage? {
+        guard UUID(uuidString: String(filename.dropLast(4))) != nil, filename.hasSuffix(".png"),
+              let dir = try? directory() else { return nil }
+        return NSImage(contentsOf: dir.appendingPathComponent(filename))
+    }
+    static func save(_ image: NSImage) throws -> String {
+        guard let tiff = image.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff), let data = rep.representation(using: .png, properties: [:]) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        let filename = UUID().uuidString + ".png"
+        try data.write(to: directory().appendingPathComponent(filename), options: .atomic)
+        return filename
+    }
+    static func remove(_ filename: String) {
+        guard UUID(uuidString: String(filename.dropLast(4))) != nil, filename.hasSuffix(".png"), let dir = try? directory() else { return }
+        try? FileManager.default.removeItem(at: dir.appendingPathComponent(filename))
+    }
+}
+private struct SpeakerArt: View {
     var connected: Bool
     var isBoom3: Bool
+    var finish: SpeakerFinish
+    var photo: NSImage?
     var body: some View {
         Group {
-            if isBoom3, let url = Bundle.main.url(forResource: "SpeakerArt", withExtension: "png"), let art = NSImage(contentsOf: url) {
-                Image(nsImage: art).resizable().interpolation(.high).scaledToFit()
+            if let photo = photo {
+                Image(nsImage: photo).resizable().interpolation(.high).scaledToFit()
+            } else if isBoom3 {
+                FinishArtwork(finish: finish)
             } else { Image(systemName: "hifispeaker.fill").resizable().scaledToFit().padding(18).foregroundStyle(violet) }
         }.frame(width: 180, height: 248.4)
-            .saturation(connected ? 1 : 0)
-            .brightness(connected ? 0 : -0.10)
+            .brightness(connected ? 0 : -0.08)
             .mask(RoundedRectangle(cornerRadius: 8))
     }
 }
@@ -2180,6 +2334,11 @@ private struct PairedSpeakerRow: View {
 }
 struct ContentView: View {
     @AppStorage(languageKey) private var language = "en"
+    @State private var speakerFinishes: [String: String] = UserDefaults.standard.dictionary(forKey: "speakerFinishes.v1") as? [String: String] ?? [:]
+    @State private var speakerPhotos: [String: String] = UserDefaults.standard.dictionary(forKey: "speakerPhotos.v1") as? [String: String] ?? [:]
+    @State private var photoRevision = UUID()
+    @State private var loadedSpeakerPhoto: NSImage?
+    @State private var photoMessage = ""
     @StateObject private var model = Controller()
     @StateObject private var media = SystemMediaController()
     @StateObject private var speakerVolume = DirectSpeakerVolumeController()
@@ -2188,6 +2347,33 @@ struct ContentView: View {
     private let connectionClock = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
     private let volumeClock = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
     private var connected: Bool { model.confirmedConnected }
+    private var appearanceKey: String { model.classicSelected.isEmpty ? "default" : model.classicSelected }
+    private var selectedFinish: SpeakerFinish { SpeakerFinish.resolve(speakerFinishes[appearanceKey] ?? "night") }
+    private func chooseFinish(_ finish: SpeakerFinish) {
+        speakerFinishes[appearanceKey] = finish.id
+        UserDefaults.standard.set(speakerFinishes, forKey: "speakerFinishes.v1")
+        if let old = speakerPhotos.removeValue(forKey: appearanceKey) { SpeakerPhotoStore.remove(old) }
+        UserDefaults.standard.set(speakerPhotos, forKey: "speakerPhotos.v1")
+        loadedSpeakerPhoto = nil; photoRevision = UUID(); photoMessage = ""
+    }
+    private func refreshSpeakerPhoto() {
+        loadedSpeakerPhoto = captureMode ? nil : speakerPhotos[appearanceKey].flatMap { SpeakerPhotoStore.image($0) }
+    }
+    private func importSpeakerPhoto() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.image]; panel.allowsMultipleSelection = false; panel.canChooseDirectories = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+            guard size > 0, size <= 25_000_000, let image = NSImage(contentsOf: url),
+                  image.size.width > 0, image.size.height > 0 else { throw CocoaError(.fileReadCorruptFile) }
+            let filename = try SpeakerPhotoStore.save(image)
+            if let old = speakerPhotos.updateValue(filename, forKey: appearanceKey) { SpeakerPhotoStore.remove(old) }
+            UserDefaults.standard.set(speakerPhotos, forKey: "speakerPhotos.v1")
+            loadedSpeakerPhoto = SpeakerPhotoStore.image(filename); photoRevision = UUID()
+            photoMessage = L("Đã lưu ảnh riêng của loa.", "Custom speaker photo saved.")
+        } catch { photoMessage = L("Không đọc được ảnh (tối đa 25 MB).", "Cannot read image (maximum 25 MB).") }
+    }
     private var canAct: Bool { model.ready && !model.working && !model.scanning && !model.actionCooling && model.activeClassic != nil }
     private func info(_ title: String, _ value: String, icon: String) -> some View {
         HStack(spacing: 8) { Image(systemName: icon).frame(width: 15).foregroundStyle(.secondary); Text(title); Spacer(minLength: 4); Text(value).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.75).textSelection(.enabled) }.font(.system(size: 12))
@@ -2245,9 +2431,15 @@ struct ContentView: View {
     private var speakerImageButton: some View {
         ZStack {
             speakerPowerImage
-            if isBoom3 {
+            if isBoom3 && loadedSpeakerPhoto == nil {
                 volumeHotspot(true).position(x: 93.6, y: 66.6)
                 volumeHotspot(false).position(x: 93.6, y: 120.6)
+            } else if isBoom3 {
+                VStack(spacing: 6) {
+                    Button { speakerVolume.step(true) } label: { Image(systemName: "plus").frame(width: 24,height: 24) }.buttonStyle(PressFeedback())
+                    Button { speakerVolume.step(false) } label: { Image(systemName: "minus").frame(width: 24,height: 24) }.buttonStyle(PressFeedback())
+                }.foregroundStyle(.white).background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 6))
+                    .disabled(!speakerVolume.canVolume).position(x: 164,y: 124)
             }
             if let notice = speakerVolume.boundary {
                 Text(notice).font(.system(size: 9, weight: .semibold)).foregroundStyle(.white)
@@ -2267,7 +2459,7 @@ struct ContentView: View {
     }
     private var speakerPowerImage: some View {
         Button { model.togglePower() } label: {
-            SpeakerArt(connected: connected, isBoom3: isBoom3)
+            SpeakerArt(connected: connected, isBoom3: isBoom3, finish: selectedFinish, photo: loadedSpeakerPhoto)
                 .contentShape(Rectangle())
         }
         .buttonStyle(PressFeedback())
@@ -2431,9 +2623,41 @@ struct ContentView: View {
                 Text(L("Ngôn ngữ", "Language")); Spacer()
                 Picker("Language", selection: $language) { Text("English").tag("en"); Text("Tiếng Việt").tag("vi") }.labelsHidden().frame(width: 150)
             }
-            bluetoothSettings
-            diagnosticsSettings
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    appearanceSettings
+                    bluetoothSettings
+                    diagnosticsSettings
+                }.padding(2)
+            }.frame(height: 480)
         }.padding(16).frame(width: 460).background(appBackgroundColor)
+    }
+    private var appearanceSettings: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            heading(L("Màu và phiên bản loa", "Speaker finish"), "paintpalette")
+            Text(L("Chọn màu riêng cho loa đang chọn. Hình dựng minh họa, không phải ảnh chính hãng; họa tiết myBOOM chỉ là bảng màu tham khảo.", "Choose the finish for the selected speaker. Illustrations, not official photos; myBOOM fabric previews are palette approximations."))
+                .font(.caption).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Button(L("Nhập ảnh loa thật…", "Import real speaker photo…")) { importSpeakerPhoto() }.buttonStyle(.bordered)
+                if loadedSpeakerPhoto != nil { Button(L("Dùng hình dựng", "Use illustration")) { chooseFinish(selectedFinish) }.buttonStyle(.borderless) }
+            }
+            if !photoMessage.isEmpty { Text(photoMessage).font(.caption).foregroundStyle(muted) }
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) {
+                ForEach(SpeakerFinish.all) { finish in
+                    Button { chooseFinish(finish) } label: {
+                        VStack(spacing: 2) {
+                            FinishArtwork(finish: finish).frame(width: 64,height: 85)
+                            Text(finish.name).font(.system(size: 9, weight: .medium)).lineLimit(2).multilineTextAlignment(.center).frame(height: 24)
+                            if finish.group == "studio" { Text("myBOOM").font(.system(size: 8)).foregroundStyle(muted) }
+                        }.frame(maxWidth: .infinity).padding(4)
+                            .background(RoundedRectangle(cornerRadius: 7).fill(violet.opacity(finish.id == selectedFinish.id && loadedSpeakerPhoto == nil ? 0.23 : 0.04)))
+                            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(finish.id == selectedFinish.id && loadedSpeakerPhoto == nil ? violet : Color.white.opacity(0.10), lineWidth: 1))
+                    }.buttonStyle(PressFeedback()).accessibilityLabel(finish.name)
+                }
+            }
+            Link(L("Tham khảo myBOOM Studio chính thức", "Official myBOOM Studio reference"), destination: URL(string: "https://news.logitech.com/press-releases/news-details/2019/Personalize-Your-Ultimate-Ears-Speaker-with-myBOOM-Studio/default.aspx")!)
+                .font(.caption)
+        }.padding(9).background(RoundedRectangle(cornerRadius: 8).fill(panel))
     }
     private var schedulePanel: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -2630,6 +2854,7 @@ struct ContentView: View {
     @ViewBuilder private var captureContent: some View {
         switch captureArg("--page") ?? "main" {
         case "settings": settingsPanel
+        case "appearance": appearanceSettings.frame(width: 460)
         case "schedule": schedulePanel
         case "speaker": speakerPanel.frame(width: 347, height: 408)
         case "device": infoPanel.frame(width: 347, height: 232)
@@ -2697,11 +2922,11 @@ struct ContentView: View {
             media.report = { [weak model = model] line in model?.log(line) }
             speakerVolume.report = { [weak model = model] line in model?.log(line) }
             macVolume.report = { [weak model = model] line in model?.log(line) }
-            media.refresh(); media.checkHelper(); media.refreshNowPlaying(); refreshVolumeEndpoints()
+            media.refresh(); media.checkHelper(); media.refreshNowPlaying(); refreshVolumeEndpoints(); refreshSpeakerPhoto()
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in if !captureMode { media.checkHelper(); media.refreshNowPlaying(); macVolume.refresh() } }
         .onReceive(volumeClock) { _ in if !captureMode { macVolume.refresh() } }
-        .onChange(of: model.classicSelected) { _ in if !captureMode { refreshVolumeEndpoints() } }
+        .onChange(of: model.classicSelected) { _ in if !captureMode { refreshVolumeEndpoints(); refreshSpeakerPhoto() } }
         .onReceive(connectionClock) { _ in
             guard !captureMode else { return }
             if model.ready {

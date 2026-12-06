@@ -12,6 +12,10 @@ for required in ['queuedPower', 'cancelPassiveReadIfSafe()', 'self.stage = 2', '
     assert required in src, required
 assert '.disabled(!controller.canVolume || controller.busy)' not in src
 assert 'model.working && !model.batteryReading ? L("Đang xử lý…"' not in src
+# Named finish catalog and bounded absolute write/readback policy.
+for required in ['SpeakerFinish.all', 'speakerFinishes.v1', 'speakerPhotos.v1', 'writeAttempts < 3', 'writeRequested()', 'handleResponseTimeout()', 'readRetries < 1', 'send([0x03, 0x01, 0x8D, target])']:
+    assert required in src, required
+assert src.count('group: "studio")') == 6
 def section(start,end):
     return src[src.index(start):src.index(end,src.index(start))]
 code='import Foundation\nprivate let vietnamese = false\nprivate func L(_ vi: String, _ en: String) -> String { en }\n'

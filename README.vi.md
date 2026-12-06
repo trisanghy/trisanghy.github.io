@@ -38,6 +38,14 @@ Chỉ dùng cho app lấy từ repo của bạn. Lệnh kiểm tra định danh/
 
 Cần Mac Apple Silicon và Apple Command Line Tools. Tải đúng commit mới nhất trên nhánh, build app và DMG, xác minh, cài đặt và mở app, có cơ chế khôi phục bản trước nếu lỗi. Tự xóa thư mục nguồn, file build, DMG tạm; giữ cấu hình và lịch.
 
+## Phiên bản màu loa và xác nhận âm lượng — 0.4.28
+
+Cài đặt có 20 mẫu BOOM 3: Night Black, Lagoon Blue, Sunset Red, Ultraviolet Purple, Forest Green, Seashell Peach, Denim, Cloud, Storm, Jungle Grey, Moon, Dusk, Unicorn, Raincloud, Jungle Bell, NY Kitty, Frozen Kingdom, Marble Marvel, Blue Dreams, Berry Fun. Hình dựng vải loa sắc nét theo độ phân giải màn hình, màu tham khảo, không phải ảnh chính hãng hoặc bản sao chính xác họa tiết myBOOM. Cho nhập ảnh thật (tối đa 25 MB) của bất kỳ bản đặt riêng nào, lưu cục bộ theo từng loa. Với ảnh riêng, nút +/- hiển thị riêng để không lệch vị trí bấm. Không đổi mức hỗ trợ giao thức của các đời UE khác.
+
+Nếu loa đọc lại mức âm lượng khác đích, gửi lại đúng giá trị tuyệt đối tối đa 3 lần. Nếu mất ACK, đọc lại trước khi thử ghi; nếu không còn phản hồi sau khi thử đọc lại, dừng và báo chưa xác nhận. Không lặp vô hạn hoặc tăng/giảm cộng dồn ngoài ý muốn. Bấm +/- nhanh có thể gộp thành đích mới khi đang đọc nền.
+
+Nguồn: [Logitech ra mắt BOOM 3](https://news.logitech.com/press-releases/news-details/2018/Introducing-Ultimate-Ears-BOOM-3-and-MEGABOOM-3-Packed-With-New-Features/default.aspx), [myBOOM Studio](https://news.logitech.com/press-releases/news-details/2019/Personalize-Your-Ultimate-Ears-Speaker-with-myBOOM-Studio/default.aspx), [các phiên bản RTINGS](https://www.rtings.com/speaker/reviews/ultimate-ears/boom-3), [bản độc quyền](https://www.imore.com/what-colors-does-ultimate-ears-boom-3-come). Không đóng gói ảnh sản phẩm bên thứ ba trong thay đổi này.
+
 ## Tối ưu độ ổn định 0.4.27
 
 Đọc nền không đổi chữ nút nguồn hoặc làm nháy thanh âm lượng. Khi kéo, giữ mức đang chọn và gửi yêu cầu cuối theo thứ tự; đọc lỗi giữ mức xác nhận gần nhất và ghi rõ trong chẩn đoán. Lệnh nguồn ưu tiên hơn đọc RFCOMM nền, không cắt ngang lệnh ghi. Làm mới kết nối mỗi giây, đọc volume loa mục tiêu 3 giây, thử kết nối Classic sớm hơn. Không suy đoán tắt loa chỉ vì Mac mất kết nối. Tốc độ thực tế phụ thuộc firmware và Bluetooth.
