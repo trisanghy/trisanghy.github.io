@@ -1974,10 +1974,13 @@ final class SystemMediaController: ObservableObject {
     private var seekIdentity: String?
     private var seekDragging = false
     private var seekWork: DispatchWorkItem?
+    private var seekRevision = UUID()
+    private var seekInFlight = false
+    private var seekNeedsCommit = false
     private var metadataPending = false
     private var metadataEpoch = 0
     private var metadataFailures = 0
-    var canSeek: Bool { nowPlaying?.duration != nil && nowPlaying?.elapsed != nil && !(nowPlaying?.bundle.isEmpty ?? true) && mediaPending == 0 }
+    var canSeek: Bool { nowPlaying?.duration != nil && nowPlaying?.elapsed != nil && !(nowPlaying?.bundle.isEmpty ?? true) && (mediaPending == 0 || seekInFlight) }
 
     @Published private(set) var helperStatus = L("Media: đang kiểm tra bộ điều khiển", "Media: checking controller")
     var report: ((String) -> Void)?
@@ -2039,31 +2042,77 @@ final class SystemMediaController: ObservableObject {
             }
         }
     }
-    private func cancelSeek() { seekWork?.cancel(); seekWork = nil; seekDraft = nil; seekIdentity = nil; seekDragging = false }
+    private func cancelSeek() {
+        seekWork?.cancel(); seekWork = nil; seekDraft = nil; seekIdentity = nil
+        seekDragging = false; seekNeedsCommit = false; seekRevision = UUID()
+    }
     func editSeek(_ editing: Bool) {
-        if editing { seekDragging = true; seekWork?.cancel() }
-        else { seekDragging = false; if seekDraft != nil { commitSeek() } }
+        seekDragging = editing
+        if editing { seekWork?.cancel() }
+        else if seekNeedsCommit { commitSeek() }
     }
     func changeSeek(_ value: Double) {
-        guard canSeek, let track = nowPlaying, let duration = track.duration else { return }
-        if seekIdentity != track.identity { seekIdentity = track.identity }
-        seekDraft = min(duration, max(0, value)); seekWork?.cancel()
-        if !seekDragging {
-            let work = DispatchWorkItem { [weak self] in self?.commitSeek() }; seekWork = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.28, execute: work)
+        guard canSeek, value.isFinite, let track = nowPlaying, let duration = track.duration else { return }
+        seekIdentity = track.identity
+        seekDraft = min(duration, max(0, value))
+        seekRevision = UUID(); seekNeedsCommit = true; seekWork?.cancel()
+        let revision = seekRevision
+        // Debounce even if the platform loses the end-edit event.
+        let work = DispatchWorkItem { [weak self] in
+            guard let self = self, self.seekRevision == revision else { return }
+            self.commitSeek()
         }
+        seekWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + (seekDragging ? 0.65 : 0.12), execute: work)
+    }
+    func seekBy(_ delta: Double) {
+        guard let position = seekDraft ?? nowPlaying?.position() else { return }
+        changeSeek(position + delta)
     }
     private func commitSeek() {
-        guard canSeek, let binary = helperURL, let target = seekDraft, let identity = seekIdentity else { cancelSeek(); return }
-        cancelSeek(); metadataEpoch += 1; mediaPending += 1
+        guard seekNeedsCommit, !seekInFlight, canSeek, let binary = helperURL,
+              let target = seekDraft, let identity = seekIdentity else { return }
+        seekWork?.cancel(); seekWork = nil; seekNeedsCommit = false
+        let revision = seekRevision
+        seekInFlight = true; metadataEpoch += 1; mediaPending += 1
         mediaQueue.async { [weak self] in
             var result = L("Bỏ qua tua: bài hát hoặc ứng dụng đã thay đổi.", "Seek skipped: track or app changed.")
+            var observed: NowPlayingSnapshot?
             if let current = try? Self.queryNowPlaying(binary), current.identity == identity, let duration = current.duration {
-                let seconds = String(Int(min(duration, max(0, target)).rounded(.down)))
-                result = Self.runMedia(binary, command: "seek", extra: [seconds])
+                let seconds = min(duration, max(0, target))
+                let argument = String(Int(seconds.rounded()))
+                result = Self.runMedia(binary, command: "seek", extra: [argument])
+                // The media helper reports command delivery, not actual seek completion.
+                // Read back the player position, allowing for playback while waiting.
+                let sentAt = ProcessInfo.processInfo.systemUptime
+                for delay in [0.12, 0.24, 0.45] {
+                    Thread.sleep(forTimeInterval: delay)
+                    guard let snapshot = try? Self.queryNowPlaying(binary) else { continue }
+                    observed = snapshot
+                    guard snapshot.identity == identity else { break }
+                    if let actual = snapshot.position() {
+                        let elapsed = max(0, ProcessInfo.processInfo.systemUptime - sentAt)
+                        let expected = min(duration, seconds + elapsed * snapshot.rate)
+                        if abs(actual - expected) <= 2.0 || abs(actual - seconds) <= 2.0 {
+                            result = L("Đã xác nhận vị trí tua.", "Seek position confirmed.")
+                            break
+                        }
+                    }
+                }
             }
             DispatchQueue.main.async {
-                guard let self = self else { return }; self.mediaPending -= 1; self.message = result; self.report?(result); self.refreshNowPlaying()
+                guard let self = self else { return }
+                self.mediaPending -= 1; self.seekInFlight = false
+                if let observed = observed {
+                    if observed.identity != identity { self.cancelSeek() }
+                    self.nowPlaying = observed
+                }
+                if self.seekRevision == revision && !self.seekNeedsCommit {
+                    self.seekDraft = nil; self.seekIdentity = nil
+                }
+                self.message = result; self.report?(result)
+                if self.seekNeedsCommit { self.commitSeek() }
+                else { self.refreshNowPlaying() }
             }
         }
     }
@@ -2792,11 +2841,75 @@ private final class SpeakerAppearanceState: ObservableObject {
     }
 
 }
+// Local-only arrow shortcuts. A tap changes tracks; a hold scrubs, never both.
+private final class LocalMediaKeys: ObservableObject {
+    private var monitor: Any?
+    private var held: UInt16?
+    private var holdWork: DispatchWorkItem?
+    private var longPress = false
+    private var lastStep = Date.distantPast
+    private var resignObserver: NSObjectProtocol?
+    func start(media: SystemMediaController, volume: EndpointVolumeController, model: Controller) {
+        stop()
+        resignObserver = NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self, weak media] _ in
+            self?.reset(media: media)
+        }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self, weak media, weak volume, weak model] event in
+            guard let self = self, let media = media, let volume = volume, let model = model else { return event }
+            let key = event.keyCode
+            if event.type == .keyUp, self.held == key {
+                let wasLong = self.longPress
+                self.reset(media: media)
+                if !wasLong, NSApp.isActive, !model.advanced, !model.scheduleOpen {
+                    _ = media.send(key == 123 ? 18 : 17)
+                }
+                return nil
+            }
+            guard event.type == .keyDown, NSApp.isActive, event.window?.isKeyWindow == true,
+                  !model.advanced, !model.scheduleOpen,
+                  !(event.window?.firstResponder is NSTextView),
+                  event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty else { return event }
+            if key == 125 || key == 126 {
+                guard volume.canVolume else { return nil }
+                volume.changeVolume(volume.volume + (key == 126 ? 0.05 : -0.05))
+                return nil
+            }
+            guard key == 123 || key == 124 else { return event }
+            let delta: Double = key == 123 ? -5 : 5
+            if self.held != key {
+                self.reset(media: media); self.held = key
+                let work = DispatchWorkItem { [weak self, weak media] in
+                    guard let self = self, let media = media, self.held == key else { return }
+                    self.longPress = true; self.lastStep = Date()
+                    media.editSeek(true); media.seekBy(delta)
+                }
+                self.holdWork = work
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: work)
+            } else if event.isARepeat, self.longPress, Date().timeIntervalSince(self.lastStep) >= 0.16 {
+                self.lastStep = Date(); media.seekBy(delta)
+            }
+            return nil
+        }
+    }
+    private func reset(media: SystemMediaController?) {
+        holdWork?.cancel(); holdWork = nil
+        if longPress { media?.editSeek(false) }
+        held = nil; longPress = false
+    }
+    func stop() {
+        if let monitor = monitor { NSEvent.removeMonitor(monitor) }; monitor = nil
+        if let observer = resignObserver { NotificationCenter.default.removeObserver(observer) }; resignObserver = nil
+        reset(media: nil)
+    }
+    deinit { stop() }
+}
+
 struct ContentView: View {
     @AppStorage(languageKey) private var language = "en"
     @StateObject private var appearanceState = SpeakerAppearanceState()
     @StateObject private var model = Controller()
     @StateObject private var media = SystemMediaController()
+    @StateObject private var localMediaKeys = LocalMediaKeys()
     @StateObject private var speakerVolume = DirectSpeakerVolumeController()
     @StateObject private var macVolume = EndpointVolumeController(mac: true)
     private let clock = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
@@ -3356,8 +3469,36 @@ struct ContentView: View {
                 HStack(spacing: 8) {
                     Text(NowPlayingSnapshot.clock(position)).frame(width: 52, alignment: .leading)
                     if let duration = track?.duration, track?.elapsed != nil {
-                        Slider(value: Binding(get: { min(duration, media.seekDraft ?? media.nowPlaying?.position() ?? 0) }, set: { media.changeSeek($0) }), in: 0...duration, onEditingChanged: { media.editSeek($0) })
-                            .controlSize(.small).disabled(!media.canSeek).help(L("Tua đến vị trí mới nếu trình phát hỗ trợ", "Seek if supported by the player"))
+                        GeometryReader { geometry in
+                            let width = max(1, geometry.size.width - 14)
+                            let fraction = min(1, max(0, (position ?? 0) / duration))
+                            ZStack(alignment: .leading) {
+                                Capsule().fill(Color.white.opacity(0.12)).frame(height: 4)
+                                Capsule().fill(violet).frame(width: max(0, width * fraction + 7), height: 4)
+                                Circle().fill(Color.white).frame(width: 14, height: 14).offset(x: width * fraction)
+                            }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
+                                .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .local)
+                                    .onChanged { event in
+                                        guard media.canSeek else { return }
+                                        media.editSeek(true)
+                                        media.changeSeek(min(1, max(0, (event.location.x - 7) / width)) * duration)
+                                    }
+                                    .onEnded { event in
+                                        if media.canSeek { media.changeSeek(min(1, max(0, (event.location.x - 7) / width)) * duration) }
+                                        media.editSeek(false)
+                                    })
+                        }.frame(height: 18).opacity(media.canSeek ? 1 : 0.55)
+                            .accessibilityLabel(L("Vị trí phát", "Playback position"))
+                            .accessibilityValue(NowPlayingSnapshot.clock(position))
+                            .accessibilityAdjustableAction { direction in
+                                switch direction {
+                                case .increment: media.seekBy(5)
+                                case .decrement: media.seekBy(-5)
+                                @unknown default: break
+                                }
+                            }
+                            .help(L("Bấm hoặc kéo để tua; giữ ← / → để tua", "Click or drag to seek; hold ← / → to scrub"))
                     } else {
                         Capsule().fill(Color.white.opacity(0.12)).frame(height: 4)
                     }
@@ -3449,8 +3590,10 @@ struct ContentView: View {
             media.report = { [weak model = model] line in model?.log(line) }
             speakerVolume.report = { [weak model = model] line in model?.log(line) }
             macVolume.report = { [weak model = model] line in model?.log(line) }
+            localMediaKeys.start(media: media, volume: macVolume, model: model)
             media.refresh(); media.checkHelper(); media.refreshNowPlaying(); refreshVolumeEndpoints(); refreshSpeakerPhoto()
         }
+        .onDisappear { localMediaKeys.stop() }
         .onChange(of: appearanceState.productPhotos.keys.sorted()) { _ in refreshDockIcon() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in if !captureMode { media.checkHelper(); media.refreshNowPlaying(); macVolume.refresh() } }
         .onReceive(volumeClock) { _ in if !captureMode { macVolume.refresh() } }
