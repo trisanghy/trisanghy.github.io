@@ -109,6 +109,19 @@ for id in ids:
     assert w >= 100 and h >= 250 and data[25] == 6, (id,w,h)
 assert 'ApprovedSpeakerArt.thumbnail(finish.id)' in src
 assert 'ApprovedSpeakerArt.fullURL(id)' in src
+# Full artwork is single-selection, ephemeral and never written to disk.
+loader = src.split('private final class SpeakerAppearanceState:', 1)[1].split('// Local-only arrow shortcuts.', 1)[0]
+assert 'configuration.urlCache = nil' in loader
+assert 'configuration.requestCachePolicy = .reloadIgnoringLocalCacheData' in loader
+assert 'download?.cancel()' in loader
+assert 'self.requestGeneration == generation, self.selectedProductID == id' in loader
+assert 'self.productPhotos = [id: result]' in loader
+assert 'productPhotos.removeAll()' in loader
+assert 'ApprovedSpeakerArt.purgeLegacyCache()' in loader
+assert 'data.write(' not in loader and 'Data(contentsOf:' not in loader
+assert 'for name in ["Approved PNG", "Product Photos v1"]' in approved
+assert 'appearanceState.loadProduct(finish.id, retry: true)' in src
+
 assert 'loadCatalog(' not in src
 assert 'Approved Thumbnails' in src
 def section(start,end):
@@ -118,7 +131,7 @@ code+=section('struct ClassicTransaction {','final class ClassicCommandSession:'
 code+=section('enum DirectVolumeRequest {','final class DirectVolumeSession:')
 code+=section('private enum MediaCommandPolicy {','final class SystemMediaController:')
 code+=section('enum TimerAction:','private let violet =')
-code+=section('private enum ThemeBackgroundPalette {','struct SpeakerFinish: Identifiable {')
+code+=section('private enum ThemeBackgroundPalette {','private struct SpeakerFinish: Identifiable {')
 code+='''
 for i in -100...200 {
     let step = DirectVolumeRequest.level(i)
