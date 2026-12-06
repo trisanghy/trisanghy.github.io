@@ -24,6 +24,14 @@ assert 'let direction: UInt8 = target > value ? 0 : 1' in src
 assert 'relativeAttempts < 31, relativeStalls < 2' in src
 assert 'stage == 1 ? writeOpcode : 0x8E' in src
 assert 'value == requested' in src
+# Already-powered speakers can expose the active Bluetooth audio route while Classic=false.
+assert 'audioConnected && (!classicConnected || audioVolumePreferredTarget == target)' in src
+assert 'AudioMatchPolicy.matches(speaker, outputs: [BluetoothAudioOutput(name: output.name, uid: output.uid)], paired: paired)' in src
+assert 'OutputControl.isDefaultEndpoint(output.id, uid: output.uid)' in src
+assert 'updated.id == output.id, updated.uid == output.uid' in src
+assert 'let matched = write.0 && level == desired' in src
+assert 'initial == level' in src
+assert 'not RFCOMM confirmation' in src
 # Named finish catalog and bounded absolute write/readback policy.
 for required in ['static let all: [SpeakerFinish]', 'ApprovedSpeakerArt.ids.map { resolve($0) }', 'speakerFinishes.v1', 'speakerPhotos.v1', 'writeAttempts < 3', 'writeRequested()', 'handleResponseTimeout()', 'readRetries < 1', 'send([0x03, 0x01, 0x8D, target])']:
     assert required in src, required
