@@ -8,13 +8,16 @@ assert 'Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString")' 
 assert 'Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion")' in src
 assert 'https://github.com/trisanghy' in src and 'https://trisanghy.github.io/' in src
 assert 'aboutSettings' in src
+assert '@AppStorage("speakerImageSize.v1")' in src
+assert 'speakerSizeSettings' in src
+assert 'let canvas = speakerCanvas' in src
 assert 'preferHAL: isMac && actual.bluetooth' in src
 assert 'OutputControl.isDefaultEndpoint(id, uid: uid)' in src
 assert 'if let check = draftRouteGuard, !check()' in src
 assert 'self.powerOffPauseToken == token' in src
 assert 'self.sendPowerOff()' in src
 # Layout-only regression checks: preserve all original action routes.
-for required in ['speakerPanel.frame(width: 347, height: 476)', 'infoPanel.frame(width: 347, height: 232)', 'quickPanel.frame(width: 347, height: 232)', 'model.connectClassic()', 'model.readLinkedBattery()', 'speakerVolume.step(up)', 'model.togglePower()', 'window.styleMask.insert(.fullSizeContentView)', 'Bundle.main.url(forResource: "AppIcon", withExtension: "icns")']:
+for required in ['speakerPanel.frame(width: 347, height: speakerPanelHeight)', 'infoPanel.frame(width: 347, height: rightPanelHeight)', 'quickPanel.frame(width: 347, height: rightPanelHeight)', 'model.connectClassic()', 'model.readLinkedBattery()', 'speakerVolume.step(up)', 'model.togglePower()', 'window.styleMask.insert(.fullSizeContentView)', 'Bundle.main.url(forResource: "AppIcon", withExtension: "icns")']:
     assert required in src, required
 for required in ['SMAppService.mainApp.register()', 'SMAppService.mainApp.unregister()', 'SMAppService.mainApp.status', 'MenuBarExtra("UE Boom Control"', 'StartupWindowPolicy.shared.apply()', 'NSApp.hide(nil)', 'openWindow(id: "main")', '@AppStorage(startHiddenKey) private var startHidden = false', 'private let defaultSpeakerFinish = "tropical"']:
     assert required in src, required
@@ -322,7 +325,7 @@ fake.complete(12)
 assert(abs(control.volume - 12.0/31.0) < 0.001)
 print("Volume queue regression passed: missing drag-end, concurrent draft, rapid steps, mute restoration, live retarget and guarded Mac volume synchronization.")
 """
-code += section('private enum SpeakerHotspotLayout {', 'private final class VolumeHoldRepeater:')
+code += section('private enum SpeakerImageSizing {', 'private final class VolumeHoldRepeater:')
 code += """
 let imageSize = CGSize(width: 888, height: 1776)
 let canvasSize = CGSize(width: 180, height: 248.4)
@@ -335,7 +338,21 @@ assert(plusHit.maxY < minusHit.minY)
 assert(!plusHit.intersects(minusHit))
 let wideHit = SpeakerHotspotLayout.rect(image: CGSize(width: 1000, height: 1000), canvas: canvasSize, up: false)
 assert(abs(wideHit.midY - (34.2 + 180 * 0.435)) < 0.01)
-print("Fitted PNG volume hotspots passed.")
+assert(SpeakerImageSizing.options == [100, 125, 135, 150, 170])
+assert(SpeakerImageSizing.normalized(999) == 100)
+for percent in SpeakerImageSizing.options {
+    let canvas = SpeakerImageSizing.canvas(percent)
+    let scale = CGFloat(percent) / 100
+    assert(abs(canvas.height - 248.4 * scale) < 0.001)
+    assert(canvas.width <= 347 - 28)
+    let plus = SpeakerHotspotLayout.rect(image: imageSize, canvas: canvas, up: true)
+    let minus = SpeakerHotspotLayout.rect(image: imageSize, canvas: canvas, up: false)
+    assert(abs(plus.midY - plusHit.midY * scale) < 0.001)
+    assert(abs(minus.midY - minusHit.midY * scale) < 0.001)
+    assert(!plus.intersects(minus))
+    assert(SpeakerImageSizing.panelHeight(percent) - canvas.height >= 165)
+}
+print("Fitted PNG volume hotspots and all five artwork sizes passed.")
 """
 with tempfile.TemporaryDirectory() as tmp:
     f=Path(tmp)/'Policies.swift'; f.write_text(code)
