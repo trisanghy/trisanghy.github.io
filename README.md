@@ -14,6 +14,10 @@ A native SwiftUI utility for controlling a paired Ultimate Ears BOOM 3 from a Ma
 
 These links become available after a successful CI build. No repository-wide GitHub Release is created.
 
+## 0.4.36 — About and installed version
+
+Settings displays the running application's bundle version and build number, with clickable developer GitHub and website links in About.
+
 ## 0.4.35 — Separate scheduled playback actions
 
 Schedules now offer Play and Pause independently, in addition to the existing Play / pause toggle. Explicit commands do not reverse the requested playback state. Existing schedules remain compatible; playback actions require the selected connected speaker to be the default output and a compatible media helper.
