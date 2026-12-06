@@ -14,6 +14,14 @@
 
 Các link sẽ hoạt động sau khi CI thành công. Không tạo GitHub Release chung của repo.
 
+## 0.4.39 — Build mã nguồn gọn và lưu sẵn thumbnail
+
+Build dùng lại 20 thumbnail PNG trong suốt (256 px) lưu trong nhánh, chỉ tạo lại khi thiếu hoặc đổi revision ảnh đã duyệt. CI công bố catalog cùng DMG đã kiểm chứng. Ảnh gốc vẫn ở ngoài app. Lệnh build mới dùng shallow partial clone và sparse checkout; lần khởi tạo catalog có thể phải tải ảnh gốc một lần. Sửa kiểm thử phím âm lượng cũ.
+
+```bash
+/bin/bash -c 'set -e; f=$(mktemp); trap "rm -f \"$f\"" EXIT; curl -fsSL --retry 3 https://raw.githubusercontent.com/trisanghy/trisanghy.github.io/ue-boom-control/ue-boom-control/scripts/build-latest-local.sh -o "$f"; /bin/bash "$f"'
+```
+
 ## 0.4.38 — Phím tắt âm lượng loa
 
 Phím mũi tên lên/xuống chỉnh trực tiếp âm lượng loa đang kết nối theo từng nấc, thay vì âm lượng Mac; giữ phím để chỉnh liên tục. Chỉ hoạt động khi app có tiêu điểm, không can thiệp lúc nhập văn bản, mở Cài đặt hoặc Lịch tự động. Giữ nguyên phím trái/phải.
