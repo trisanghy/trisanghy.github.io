@@ -2592,6 +2592,10 @@ struct WindowChromeConfigurator: NSViewRepresentable {
         let view = WindowChromeView(frame: .zero); view.themeColor = themeColor; return view
     }
     func updateNSView(_ nsView: WindowChromeView, context: Context) {
+        // Media/volume polling also updates this representable; never touch
+        // native window layers for an unchanged theme. Attach/resize/key
+        // notifications still handle native titlebar layout.
+        guard !nsView.themeColor.isEqual(themeColor) else { return }
         nsView.themeColor = themeColor
         DispatchQueue.main.async { nsView.applyIfPossible() }
     }
@@ -3343,7 +3347,15 @@ struct ContentView: View {
                     diagnosticsSettings
                 }.padding(2)
             }.frame(height: 480)
-        }.padding(16).frame(width: 460).background(themedBackground).tint(violet).environment(\.speakerAccent, violet)
+        }.padding(16).frame(width: 460)
+            .background {
+                // A lightweight fixed gradient avoids recompositing a large
+                // blurred speaker image behind native controls on every poll.
+                LinearGradient(colors: [Color(nsColor: chromeColor), SpeakerFinish.color(themeCap).opacity(0.42), Color(white: 0.07)],
+                               startPoint: .topLeading, endPoint: .bottomTrailing)
+            }
+            .tint(violet).environment(\.speakerAccent, violet)
+            .transaction { $0.animation = nil }
             .onDisappear { appearanceState.expanded = false }
     }
     private var appearanceSettings: some View {
@@ -3480,8 +3492,8 @@ struct ContentView: View {
             Divider()
             HStack { Text(L("Điều khiển media", "Media control")); Spacer(); Button(L("Kiểm tra", "Check")) { media.checkHelper() }.frame(width: 104) }
             Text(media.helperStatus).font(.caption).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true)
-            Text(model.status).font(.caption2).foregroundStyle(muted).lineLimit(3).frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
-            Text(media.message + L("\nLoa: ", "\nSpeaker: ") + speakerVolume.message + "\nMac: " + macVolume.message).font(.caption2).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+            Text(model.status).font(.caption2).foregroundStyle(muted).lineLimit(3, reservesSpace: true).frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
+            Text(media.message + L("\nLoa: ", "\nSpeaker: ") + speakerVolume.message + "\nMac: " + macVolume.message).font(.caption2).foregroundStyle(muted).lineLimit(7, reservesSpace: true).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
         }.font(.system(size: 12)).controlSize(.regular).card().fixedSize(horizontal: false, vertical: true)
     }
 
