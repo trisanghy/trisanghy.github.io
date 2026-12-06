@@ -7,7 +7,7 @@ A native SwiftUI utility for controlling a paired Ultimate Ears BOOM 3 from a Ma
 [CI builds](https://github.com/trisanghy/trisanghy.github.io/actions) · [Branch DMG files](https://github.com/trisanghy/trisanghy.github.io/tree/ue-boom-control/ue-boom-control/releases/latest) · [Source](ue-boom-control/Sources/Main.swift) · [Bluetooth protocol and engineering notes](ue-boom-control/docs/PROTOCOL.en.md)
 
 <!-- UE_BUILD_BEGIN -->
-**Latest successful branch build: 0.4.27** · [CI](https://github.com/trisanghy/trisanghy.github.io/actions/runs/47591962274) · Source `be6d285d4d1b`
+**Latest successful branch build: 0.4.28** · [CI](https://github.com/trisanghy/trisanghy.github.io/actions/runs/47592909731) · Source `b8d975f4dab4`
 <!-- UE_BUILD_END -->
 
 [Download ARM64 DMG](https://github.com/trisanghy/trisanghy.github.io/raw/refs/heads/ue-boom-control/ue-boom-control/releases/latest/UE-Boom-Control-arm64.dmg) · [SHA-256](ue-boom-control/releases/latest/SHA256SUMS.txt) · [Build provenance](ue-boom-control/releases/latest/BUILD.md)
@@ -96,6 +96,7 @@ CI captures the **actual built SwiftUI views**, in an isolated capture mode with
 | ![media English](ue-boom-control/screenshots/media-en.png) | ![media Vietnamese](ue-boom-control/screenshots/media-vi.png) |
 | ![schedule English](ue-boom-control/screenshots/schedule-en.png) | ![schedule Vietnamese](ue-boom-control/screenshots/schedule-vi.png) |
 | ![settings English](ue-boom-control/screenshots/settings-en.png) | ![settings Vietnamese](ue-boom-control/screenshots/settings-vi.png) |
+| ![appearance English](ue-boom-control/screenshots/appearance-en.png) | ![appearance Vietnamese](ue-boom-control/screenshots/appearance-vi.png) |
 <!-- UE_GALLERY_END -->
 
 ## Build and CI
