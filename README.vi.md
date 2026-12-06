@@ -7,7 +7,7 @@
 [CI](https://github.com/trisanghy/trisanghy.github.io/actions) · [Tệp DMG trên nhánh](https://github.com/trisanghy/trisanghy.github.io/tree/ue-boom-control/ue-boom-control/releases/latest) · [Mã nguồn](ue-boom-control/Sources/Main.swift) · [Giao thức chi tiết](ue-boom-control/docs/PROTOCOL.vi.md)
 
 <!-- UE_BUILD_BEGIN -->
-**Bản CI thành công mới nhất trên nhánh: 0.4.30** · [CI](https://github.com/trisanghy/trisanghy.github.io/actions/runs/47603580123) · Source `061d0acebf1e`
+**Bản CI thành công mới nhất trên nhánh: 0.4.30** · [CI](https://github.com/trisanghy/trisanghy.github.io/actions/runs/47604367334) · Source `483f2bbad91d`
 <!-- UE_BUILD_END -->
 
 [Tải DMG ARM64](https://github.com/trisanghy/trisanghy.github.io/raw/refs/heads/ue-boom-control/ue-boom-control/releases/latest/UE-Boom-Control-arm64.dmg) · [SHA-256](ue-boom-control/releases/latest/SHA256SUMS.txt) · [Thông tin bản build](ue-boom-control/releases/latest/BUILD.md)
