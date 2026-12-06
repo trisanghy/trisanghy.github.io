@@ -62,7 +62,14 @@ assert 'audioVolumePreferredTarget' not in src
 assert 'if wakeSent { wakeSent = false }' in src
 assert 'speakerVolume.refresh(allowPassiveRead: !model.advanced)' in src
 assert 'if !model.advanced { model.pollBatteryIfDue() }' in src
-assert 'Timer.publish(every: 1, on: .main, in: .common)' in src
+assert src.count('Timer.publish(every: 1, tolerance: 0.1, on: .main, in: .common)') == 2
+assert 'Timer.publish(every: 2, tolerance: 0.2, on: .main, in: .common)' in src
+assert '@StateObject private var pollClocks = PollClockState()' in src
+poll_state = src.split('private final class PollClockState:',1)[1].split('struct ContentView:',1)[0]
+assert '@Published' not in poll_state
+for name in ['lastConnectionPoll','lastVolumePoll','lastMediaPoll']:
+    assert f'var {name} = Date.distantPast' in poll_state
+    assert f'pollClocks.{name} = now' in src
 
 # Off or disconnected uses neutral chrome and accent; the main speaker retains its color at reduced brightness.
 assert 'grayscaleAppearance ? 0x505050 : ThemeBackgroundPalette.softened(selectedFinish.fabric, finishID: selectedFinish.id)' in src

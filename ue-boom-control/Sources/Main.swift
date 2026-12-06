@@ -3263,6 +3263,14 @@ private struct UEBoomMenu: View {
     }
 }
 
+// Poll bookkeeping is not UI state. Keep it across SwiftUI body rebuilds
+// without publishing changes or depending on the SwiftUI State macro plugin.
+private final class PollClockState: ObservableObject {
+    var lastConnectionPoll = Date.distantPast
+    var lastVolumePoll = Date.distantPast
+    var lastMediaPoll = Date.distantPast
+}
+
 struct ContentView: View {
     @AppStorage(languageKey) private var language = "en"
     @AppStorage(startHiddenKey) private var startHidden = false
@@ -3285,9 +3293,7 @@ struct ContentView: View {
     private let clock = Timer.publish(every: 2, tolerance: 0.2, on: .main, in: .common).autoconnect()
     private let connectionClock = Timer.publish(every: 1, tolerance: 0.1, on: .main, in: .common).autoconnect()
     private let volumeClock = Timer.publish(every: 1, tolerance: 0.1, on: .main, in: .common).autoconnect()
-    @State private var lastConnectionPoll = Date.distantPast
-    @State private var lastVolumePoll = Date.distantPast
-    @State private var lastMediaPoll = Date.distantPast
+    @StateObject private var pollClocks = PollClockState()
     private var connected: Bool { model.confirmedConnected }
     private var appearanceKey: String { model.classicSelected.isEmpty ? "default" : model.classicSelected }
     private var selectedFinish: SpeakerFinish { SpeakerFinish.resolve((captureMode ? captureArg("--finish") : nil) ?? appearanceState.speakerFinishes[appearanceKey] ?? defaultSpeakerFinish) }
@@ -4152,8 +4158,8 @@ struct ContentView: View {
         .onChange(of: appearanceState.productPhotos.keys.sorted()) { _ in refreshDockIcon() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in if !captureMode { startupPreferences.refresh(); media.checkHelper(); media.refreshNowPlaying(); macVolume.refresh() } }
         .onReceive(volumeClock) { now in
-            guard !captureMode, NSApp.isActive || now.timeIntervalSince(lastVolumePoll) >= 5 else { return }
-            lastVolumePoll = now
+            guard !captureMode, NSApp.isActive || now.timeIntervalSince(pollClocks.lastVolumePoll) >= 5 else { return }
+            pollClocks.lastVolumePoll = now
             macVolume.refresh()
         }
         .onChange(of: model.classicSelected) { _ in if !captureMode { refreshVolumeEndpoints(); refreshSpeakerPhoto() } }
@@ -4169,9 +4175,9 @@ struct ContentView: View {
             guard !captureMode else { return }
             // Keep the one-second schedule/user-intent tick; only passive
             // endpoint enumeration slows down when the app is inactive.
-            let pollDue = NSApp.isActive || model.working || model.powerTransition != nil || now.timeIntervalSince(lastConnectionPoll) >= 5
+            let pollDue = NSApp.isActive || model.working || model.powerTransition != nil || now.timeIntervalSince(pollClocks.lastConnectionPoll) >= 5
             if model.ready && pollDue {
-                lastConnectionPoll = now
+                pollClocks.lastConnectionPoll = now
                 if !model.working && !model.scanning { model.refreshClassic(quiet: true) }
                 else { model.refreshAudioOutputs() }
             }
@@ -4186,8 +4192,8 @@ struct ContentView: View {
             if !model.advanced { model.pollBatteryIfDue() }
         }
         .onReceive(clock) { now in
-            guard !captureMode, NSApp.isActive || now.timeIntervalSince(lastMediaPoll) >= 8 else { return }
-            lastMediaPoll = now
+            guard !captureMode, NSApp.isActive || now.timeIntervalSince(pollClocks.lastMediaPoll) >= 8 else { return }
+            pollClocks.lastMediaPoll = now
             media.refresh(); media.refreshNowPlaying()
         }
     }
