@@ -5,6 +5,7 @@ on:
     paths:
       - 'ue-boom-control/Sources/**'
       - 'ue-boom-control/Resources/**'
+      - 'ue-boom-control/assets/approved/**'
       - 'ue-boom-control/scripts/**'
       - 'ue-boom-control/docs/**'
       - 'README.md'
@@ -61,7 +62,7 @@ jobs:
           test "$(git rev-parse FETCH_HEAD)" = "$GITHUB_SHA" || { echo 'Branch advanced; refusing to overwrite newer work.'; exit 1; }
           version="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' Resources/Info.plist)"
           test -s dist/UE-Boom-Control-arm64.dmg
-          test "$(stat -f %z dist/UE-Boom-Control-arm64.dmg)" -lt 100000000
+          test "$(stat -f %z dist/UE-Boom-Control-arm64.dmg)" -le 15000000
           (cd dist; shasum -a 256 -c SHA256SUMS.txt)
           if [[ "$UE_CAPTURE_OUTCOME" == success ]]; then
             for lang in en vi; do
