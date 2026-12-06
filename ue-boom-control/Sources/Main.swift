@@ -718,7 +718,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         } else if lastClassicConnected {
             // Losing the Mac connection does not mean that the speaker is off.
             if powerEvidence != .offRequested { powerEvidence = .unknown }
-            soundRequest = nil
+            // Keep the last sent request; disconnect is not evidence of a sound-setting change.
             log(L("Mất kết nối Classic/CoreAudio; không suy ra loa đã tắt.", "Classic/CoreAudio disconnected; physical power unknown."))
         }
         lastClassicConnected = connected
@@ -740,9 +740,9 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     }
     func offClassic() { classicWrite([0x02, 0x01, 0xB6], label: L("Tắt loa", "Power off")) { self.powerWasSent(.off) } }
     func setSpeakerSound(_ enabled: Bool) {
+        guard !working, ready, !scanning, activeClassic != nil else { return }
         guard beginUserAction(enabled ? L("Bật âm báo loa", "Enable speaker sounds") : L("Tắt âm báo loa", "Disable speaker sounds")) else { return }
-        guard !working, ready, activeClassic != nil else { return }
-        soundRequest = nil
+        // Preserve the last sent value while a new command is in progress.
         classicWrite(SoundCommandPlan.setting(enabled), followUp: SoundCommandPlan.followUp(enabled), label: enabled ? L("Bật và thử âm báo loa", "Enable and test sounds") : L("Tắt âm báo loa", "Disable speaker sounds")) { self.soundRequest = enabled }
     }
     func testSpeakerSound() { guard beginUserAction(L("Thử âm khởi động loa", "Test startup sound")) else { return }; classicWrite(SoundCommandPlan.test, label: L("Thử âm khởi động loa", "Test startup sound")) {} }
@@ -2656,10 +2656,13 @@ struct ContentView: View {
             Label(L("Âm báo bật/tắt", "Power sounds"), systemImage: "bell")
             Spacer(minLength: 4)
             Menu {
-                Button(L("Bật âm báo", "Enable sounds")) { model.setSpeakerSound(true) }
-                Button(L("Tắt âm báo", "Disable sounds")) { model.setSpeakerSound(false) }
+                Button(L("Bật âm báo", "Enable sounds")) { model.setSpeakerSound(true) }.disabled(!canAct)
+                Button(L("Tắt âm báo", "Disable sounds")) { model.setSpeakerSound(false) }.disabled(!canAct)
             } label: { Text(SoundCommandPlan.label(model.soundRequest)).font(.system(size: 11)) }
-                .menuStyle(.borderlessButton).fixedSize().disabled(!canAct)
+                // Only the commands, not the visible menu, depend on transient busy state.
+                .menuStyle(.borderlessButton).fixedSize()
+                .disabled(!model.ready || model.activeClassic == nil)
+                .transaction { $0.animation = nil }
         }.font(.system(size: 12)).help(L("Âm báo của loa qua RFCOMM. Chưa có lệnh đọc lại đã xác minh cho BOOM 3. Đã gửi là lệnh gần nhất, không phải trạng thái thật. Bật sẽ tự phát thử.", "RFCOMM power sounds. No verified readback for BOOM 3. The label is the last request, not actual state. Enabling also plays a test sound."))
     }
 
