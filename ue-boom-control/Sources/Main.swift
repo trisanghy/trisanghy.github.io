@@ -948,8 +948,9 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
                 self.volumeSession = nil
                 // A failure before reading an initial level cannot have sent a volume write.
                 // Retry once, not after an ambiguous/partially completed command.
-                if !ok, !isRead, initial == nil, !retriedOpen,
-                   self.ready, self.classicSelected == target, self.queuedPower == nil, !self.audioVolumeCancelled {
+                if !ok, initial == nil, !retriedOpen,
+                   self.ready, self.classicSelected == target, self.queuedPower == nil,
+                   self.queuedSound == nil, !self.audioVolumeCancelled {
                     retriedOpen = true
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { startRFCOMM() }
                     return
