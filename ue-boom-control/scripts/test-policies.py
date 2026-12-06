@@ -1,0 +1,47 @@
+#!/usr/bin/env python3
+"""Run portable Swift policy tests against the actual source definitions."""
+from pathlib import Path
+import tempfile, subprocess
+src=(Path(__file__).resolve().parents[1]/'Sources/Main.swift').read_text()
+def section(start,end):
+    return src[src.index(start):src.index(end,src.index(start))]
+code='import Foundation\nprivate let vietnamese = false\nprivate func L(_ vi: String, _ en: String) -> String { en }\n'
+code+=section('struct ClassicTransaction {','final class ClassicCommandSession:')
+code+=section('enum DirectVolumeRequest {','final class DirectVolumeSession:')
+code+=section('private enum MediaCommandPolicy {','final class SystemMediaController:')
+code+=section('enum TimerAction:','private let violet =')
+code+='''
+for i in -100...200 {
+    let step = DirectVolumeRequest.level(i)
+    assert(step <= 31)
+    assert(DirectVolumeRequest.percent(step) >= 0 && DirectVolumeRequest.percent(step) <= 100)
+}
+for i in UInt8(0)...UInt8(31) {
+    assert(DirectVolumeRequest.level(DirectVolumeRequest.percent(i)) == i)
+    assert(DirectVolumeRequest.step(1).desired(from: i) == min(31, i+1))
+    assert(DirectVolumeRequest.step(-1).desired(from: i) == (i == 0 ? 0 : i-1))
+    assert(DirectVolumeRequest.mute.desired(from: i) == 0)
+}
+assert(DirectVolumeRequest.unmute(17).desired(from: 0) == 17)
+assert(DirectVolumeRequest.unmute(nil).desired(from: 0) == nil)
+assert(SoundCommandPlan.setting(true) == [3,1,0x65,1])
+assert(SoundCommandPlan.followUp(false) == nil)
+assert(SoundCommandPlan.followUp(true) == [4,1,0x6c,0x60,0xc0])
+var t = ClassicTransaction()
+assert(t.move(from: .idle, to: .connecting)); assert(!t.move(from: .idle, to: .opening)); assert(t.finish()); assert(!t.finish())
+assert(MediaCommandPolicy.command(16) == "toggle-play-pause")
+assert(MediaCommandPolicy.command(17) == "next-track")
+assert(MediaCommandPolicy.command(18) == "previous-track")
+assert(TimerAction.on.rawValue == "Bật loa" && TimerAction.on.displayName == "Power on")
+assert(TimerAction.macUp.isMacVolume && !TimerAction.volumeUp.isMacVolume)
+assert(SchedulePolicy.desiredVolume(.macUp, current: 0.95, amount: 10) == 1)
+let json = Data("{\\"title\\":\\"Test\\",\\"durationMicros\\":200000000,\\"elapsedTimeNowMicros\\":50000000,\\"playing\\":true,\\"playbackRate\\":1}".utf8)
+let track = try NowPlayingSnapshot.decode(json, wall: 0, uptime: 10)!
+assert(track.position(at: 15) == 55)
+assert(NowPlayingSnapshot.clock(65) == "1:05")
+print("Policy tests passed: RFCOMM state, volume, sound, legacy schedule, media and timeline.")
+'''
+with tempfile.TemporaryDirectory() as tmp:
+    f=Path(tmp)/'Policies.swift'; f.write_text(code)
+    subprocess.run(['swiftc',str(f),'-o',str(Path(tmp)/'tests')],check=True)
+    subprocess.run([str(Path(tmp)/'tests')],check=True)

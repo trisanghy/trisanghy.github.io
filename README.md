@@ -1,141 +1,89 @@
-# TriSang — Trang giới thiệu các dự án mã nguồn mở
+# UE Boom Control for macOS
 
-Nếu bạn đang tìm Open IPTV Pro, hãy xem [sự khác nhau giữa Rust/Tauri Desktop và Electron Desktop](https://github.com/trisanghy/open-iptv-pro/blob/main/docs/DESKTOP_EDITIONS.md) để chọn phiên bản phù hợp. Cả hai đều là phiên bản chính. Trang Releases Latest cung cấp bộ cài Stable đã phát hành, không bao gồm bản Preview.
+**English** · [Tiếng Việt](README.vi.md)
 
+A native SwiftUI utility for controlling a paired Ultimate Ears BOOM 3 from a Mac. No iPhone or Android companion is required after pairing and BLE setup. This project is maintained on the `ue-boom-control` branch of [trisanghy.github.io](https://github.com/trisanghy/trisanghy.github.io). The website's `main` branch is not modified by this project.
 
-Đây là nơi mình giới thiệu các dự án công khai, chia sẻ hướng dẫn và liên kết tải ứng dụng. Nếu bạn muốn xem IPTV trực tiếp, hãy mở trình phát theo địa chỉ bên dưới.
+[CI builds](https://github.com/trisanghy/trisanghy.github.io/actions) · [Branch DMG files](https://github.com/trisanghy/trisanghy.github.io/tree/ue-boom-control/ue-boom-control/releases/latest) · [Source](ue-boom-control/Sources/Main.swift) · [Bluetooth protocol and engineering notes](ue-boom-control/docs/PROTOCOL.en.md)
 
-- Trang chủ: https://trisanghy.github.io/
-- Trình phát: https://trisanghy.github.io/open-iptv-pro/
-- Hướng dẫn: https://trisanghy.github.io/open-iptv-pro/huong-dan.html
-- Mã nguồn: https://github.com/trisanghy/open-iptv-pro/tree/web/online
-- Bộ cài: https://github.com/trisanghy/open-iptv-pro/releases/latest
+<!-- UE_BUILD_BEGIN -->
+**Awaiting the first successful CI build.**
+<!-- UE_BUILD_END -->
 
-## Cài đặt/cập nhật ứng dụng — một lệnh
+[Download ARM64 DMG](https://github.com/trisanghy/trisanghy.github.io/raw/refs/heads/ue-boom-control/ue-boom-control/releases/latest/UE-Boom-Control-arm64.dmg) · [SHA-256](ue-boom-control/releases/latest/SHA256SUMS.txt) · [Build provenance](ue-boom-control/releases/latest/BUILD.md)
 
-Không cần công cụ ngoài hệ điều hành. Thoát ứng dụng trước khi cập nhật. Script tải Stable đã công bố, kiểm tra SHA-256, cài, tạo shortcut Desktop và mở ứng dụng. Quyền macOS và UAC cần xác nhận thủ công; nếu chưa có asset Stable tương ứng, lệnh dừng.
+These links become available after a successful CI build. No repository-wide GitHub Release is created.
 
-### Open Clipboard Pro
+## Quick installation — one command
 
-**macOS Terminal**
-
-```bash
-/bin/bash -c 'set -e; p=$(mktemp); trap "rm -f \"$p\"" EXIT; curl -fsSL https://raw.githubusercontent.com/trisanghy/open-clipboard-pro/main/install/macos.sh -o "$p"; /bin/bash "$p"'
-```
-
-**Windows CMD / PowerShell**
-
-```bat
-powershell.exe -NoProfile -Command "& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/trisanghy/open-clipboard-pro/main/install/windows.ps1').Content))"
-```
-
-[Stable Releases](https://github.com/trisanghy/open-clipboard-pro/releases/latest)
-
-### Open Awake
-
-**macOS Terminal**
+Paste in macOS Terminal. The script resolves the project branch to a single immutable commit, downloads its ARM64 DMG and SHA-256 manifest, verifies the disk image and app signature, installs in `~/Applications`, opens the app and cleans project backups only after a launch check. It preserves app preferences. No Homebrew, Xcode or sudo is needed for installation.
 
 ```bash
-/bin/bash -c 'set -e; p=$(mktemp); trap "rm -f \"$p\"" EXIT; curl -fsSL https://raw.githubusercontent.com/trisanghy/keep-screen-on-apps-schedule/main/scripts/INSTALL_MAC_STABLE.sh -o "$p"; /bin/bash "$p"'
+/bin/bash -c 'set -e; f=$(mktemp); trap "rm -f \"$f\"" EXIT; curl -fsSL --retry 3 https://raw.githubusercontent.com/trisanghy/trisanghy.github.io/ue-boom-control/ue-boom-control/scripts/install.sh -o "$f"; /bin/bash "$f"'
 ```
 
-**Windows CMD / PowerShell**
-
-```bat
-powershell.exe -NoProfile -Command "& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/trisanghy/keep-screen-on-apps-schedule/main/scripts/INSTALL_WINDOWS_STABLE.ps1').Content))"
-```
-
-[Stable Releases](https://github.com/trisanghy/keep-screen-on-apps-schedule/releases/latest)
-
-### Open IPTV Pro — Electron
-
-**macOS Terminal**
+If the downloaded ad-hoc signed app is blocked after manual installation, first verify you obtained it from this repository. One-command repair for this app only (not a general Gatekeeper bypass):
 
 ```bash
-/bin/bash -c 'set -e; p=$(mktemp); trap "rm -f \"$p\"" EXIT; curl -fsSL https://raw.githubusercontent.com/trisanghy/open-iptv-pro/main/scripts/install-mac-stable.sh -o "$p"; /bin/bash "$p" electron'
+/bin/bash -c 'set -e; f=$(mktemp); trap "rm -f \"$f\"" EXIT; curl -fsSL https://raw.githubusercontent.com/trisanghy/trisanghy.github.io/ue-boom-control/ue-boom-control/scripts/fix-dmg.sh -o "$f"; /bin/bash "$f"'
 ```
 
-**Windows CMD / PowerShell**
+The install and repair scripts remove quarantine metadata **only on the verified app**. The app is ad-hoc signed, not Developer ID signed or notarized; a valid ad-hoc signature is an integrity check, not publisher authentication. Review source before running. Never disable system-wide security settings. If no successful branch DMG exists yet, the installer stops without modifying an existing installation.
 
-```bat
-powershell.exe -NoProfile -Command "& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/trisanghy/open-iptv-pro/main/scripts/install-windows-stable.ps1').Content)) -Edition electron"
-```
+## Compatibility
 
-[Stable Releases](https://github.com/trisanghy/open-iptv-pro/releases/latest)
+| Component | Support |
+|---|---|
+| CI DMG | Apple Silicon (M1 and newer), macOS 13+ deployment target |
+| Full system media controls | Apple Silicon, macOS 15+; pinned 0.9.1 media-control builds for 15 and 26+ |
+| macOS 13–14 | Bluetooth and volume target support; media helper disabled; not hardware tested |
+| Intel | Source can be explored locally; no Intel CI DMG or media support promised |
+| Speaker | BOOM 3 tested on a real unit; other UE models/firmware may behave differently |
 
-### Open IPTV Pro — Rust/Tauri
+The 0.4.24 predecessor's direct volume and media helper were confirmed on a real BOOM 3 and Mac. New bilingual and packaging changes are preview changes; CI cannot test physical Bluetooth or confirm all OS versions.
 
-**macOS Terminal**
+## Features and usage
+
+1. Pair your speaker in macOS Bluetooth settings. Open the app, allow Bluetooth access, select the speaker, and open the gear for BLE verification. Enter the Bluetooth address of the previously paired Mac (automatic detection when available). Bluetooth Standby may be needed for remote power-on.
+2. **Power and battery:** one power button or click the speaker image. Classic connection and power requests are shown separately; a disconnect does not prove physical power-off. Read linked BLE battery, refresh approximately every ten minutes, or request the speaker's spoken battery announcement.
+3. **Direct speaker volume:** the left slider reads the actual BOOM volume through RFCOMM `8E/8F`, sets via `8D`, requires ACK and readback, uses a practical 0–31 scale, and supports mute/restore and +/− on the speaker image. The exact lower endpoint varies by firmware and is not exhaustively validated. Volume bounds are clamped; no blind repeat on failure.
+4. **Mac system volume:** the right slider reflects the current output in Control Center (not necessarily the internal Mac speaker), using Standard Additions/CoreAudio. If BOOM is the active Bluetooth output, AVRCP may synchronize both sliders. No duplicate write just because the other slider updates.
+5. **Media controls:** previous, play/pause and next via [media-control](https://github.com/ungive/media-control), not app-specific AppleScript or simulated media keys. Displays track/artist, elapsed and duration, actual play state when reported and seek when supported. Does not launch Apple Music. Metadata polls about every two seconds; elapsed time is extrapolated while playing.
+6. **Power sounds:** send enable/disable through RFCOMM, with a test sound two seconds after enable in the same session. No verified sound-state readback; the displayed request is not a guaranteed speaker setting.
+7. **Schedules:** one-time or selected weekdays, daily or Mon–Fri; power on/off, play/pause, speaker or Mac volume up/down/set, mute/unmute. Jobs persist across launches. Keep the app open and Mac awake; stale occurrences older than five minutes are skipped. Scheduled media toggle requires the selected speaker as the active Bluetooth output.
+8. **Settings and diagnostics:** paired device selection, BLE scan/verification/unlink, connection troubleshooting, cancel current operation, copy diagnostic log, media helper status. The language selector is in Settings. English is default; Vietnamese is selectable and preference persists. Some legacy/raw diagnostic strings may remain Vietnamese or contain OS-provided text.
+
+Audio-source takeover, firmware update and EQ control are not implemented. They need additional protocol evidence. The app does not require Accessibility for the media helper; Bluetooth permission is required. No cloud account. Logs may contain local Bluetooth identifiers: review before sharing.
+
+## Screenshots
+
+CI captures the **actual built SwiftUI views**, in an isolated capture mode with explicitly labeled sample data. These are not design mockups and do not establish hardware connectivity. CI publishes the gallery only after every image is generated and validated. [Screenshot build provenance](ue-boom-control/screenshots/BUILD.md). If the first run has not succeeded, image links may not yet resolve.
+
+| English | Vietnamese |
+|---|---|
+| ![main English](ue-boom-control/screenshots/main-en.png) | ![main Vietnamese](ue-boom-control/screenshots/main-vi.png) |
+| ![speaker English](ue-boom-control/screenshots/speaker-en.png) | ![speaker Vietnamese](ue-boom-control/screenshots/speaker-vi.png) |
+| ![device English](ue-boom-control/screenshots/device-en.png) | ![device Vietnamese](ue-boom-control/screenshots/device-vi.png) |
+| ![paired English](ue-boom-control/screenshots/paired-en.png) | ![paired Vietnamese](ue-boom-control/screenshots/paired-vi.png) |
+| ![actions English](ue-boom-control/screenshots/actions-en.png) | ![actions Vietnamese](ue-boom-control/screenshots/actions-vi.png) |
+| ![media English](ue-boom-control/screenshots/media-en.png) | ![media Vietnamese](ue-boom-control/screenshots/media-vi.png) |
+| ![schedule English](ue-boom-control/screenshots/schedule-en.png) | ![schedule Vietnamese](ue-boom-control/screenshots/schedule-vi.png) |
+| ![settings English](ue-boom-control/screenshots/settings-en.png) | ![settings Vietnamese](ue-boom-control/screenshots/settings-vi.png) |
+
+## Build and CI
+
+Build locally from the branch (Apple Command Line Tools/SDK required):
 
 ```bash
-/bin/bash -c 'set -e; p=$(mktemp); trap "rm -f \"$p\"" EXIT; curl -fsSL https://raw.githubusercontent.com/trisanghy/open-iptv-pro/main/scripts/install-mac-stable.sh -o "$p"; /bin/bash "$p" rust'
+git clone --branch ue-boom-control --single-branch https://github.com/trisanghy/trisanghy.github.io.git ue-boom-source && cd ue-boom-source/ue-boom-control && bash scripts/build.sh
 ```
 
-**Windows CMD / PowerShell**
+Build outputs are in `ue-boom-control/dist/`; the DMG is created and verified with `hdiutil` and accompanied by SHA256SUMS.txt. `python3 scripts/test-policies.py` exercises portable Swift logic; CI then typechecks and builds using the macOS SDK, captures the actual UI, commits the verified DMG, checksum, screenshots, provenance and updated bilingual README to this branch only. The exact source commit and CI run are recorded. No GitHub Release, tag or modification to main is created; no force-push.
 
-```bat
-powershell.exe -NoProfile -Command "& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/trisanghy/open-iptv-pro/main/scripts/install-windows-stable.ps1').Content)) -Edition rust"
-```
+## Protocol and implementation
 
-[Stable Releases](https://github.com/trisanghy/open-iptv-pro/releases/latest)
+See [complete protocol contribution](ue-boom-control/docs/PROTOCOL.en.md), including raw hex, observed responses, BLE power/battery, connection establishment, ACK/readback, timeout, packet buffering, media control and unknown opcodes. See [Vietnamese protocol guide](ue-boom-control/docs/PROTOCOL.vi.md). The code does not embed a real speaker MAC or a raw Bluetooth capture.
 
-**Dùng ngay trên trình duyệt:** [Open IPTV Pro](https://trisanghy.github.io/open-iptv-pro/) không yêu cầu cài đặt. IPTV Studio và phiên bản Tizen hiện được phát triển trong Open IPTV Pro, chưa có bộ cài Stable riêng.
+## Acknowledgments
 
-## Website được cập nhật như thế nào?
-
-Nội dung giới thiệu IPTV, ảnh Web và robots lấy từ repository
-`trisanghy/open-iptv-pro`, nhánh `web/online` quản lý.
-Workflow `.github/workflows/publish-home.yml` lấy bộ tệp từ
-**cùng một SHA commit**, kiểm tra canonical, các mục chính và sơ đồ URL,
-sau đó thêm danh mục và các trang dự án do repository này quản lý trước
-khi triển khai bằng GitHub Pages.
-
-Trang chủ giới thiệu toàn bộ dự án tại / (tiếng Anh) và /vi/
-(tiếng Việt). Mỗi dự án có trang riêng:
-
-- [Open Clipboard Pro](https://trisanghy.github.io/projects/open-clipboard-pro/)
-- [Open Awake / Keep Screen On](https://trisanghy.github.io/projects/open-awake/)
-- [Open IPTV Pro](https://trisanghy.github.io/projects/open-iptv-pro/)
-
-Thêm /vi trước đường dẫn để mở bản tiếng Việt. Nội dung chính, liên kết
-và thông tin tìm kiếm có sẵn trong HTML, không cần chờ JavaScript dịch.
-Các lựa chọn ngôn ngữ khác trên trang chủ vẫn được giữ lại.
-Nội dung đã biên tập nằm ở content/project-pages.json.
-Công cụ tools/site_seo.py tạo trang, canonical, hreflang, thông tin chia sẻ
-và sitemap. Mỗi lần đồng bộ đều chạy bước này nên nội dung SEO không
-bị trang IPTV gốc ghi đè.
-
-Kiểm tra bản dựng bằng python3 tools/check_seo.py --site _site.
-Xem [quy trình SEO](docs/SEO.md) trước khi thêm trang hoặc đổi đường dẫn.
-
-Workflow chạy khi đẩy lên `main` của repository này, chạy thủ công,
-và theo lịch phút 07/37 mỗi giờ. GitHub có thể trì hoãn lịch; không đồng
-bộ tức thì. Không cần PAT, không truy cập dữ liệu IPTV riêng tư.
-
-## Thiết lập website lần đầu
-
-Repository cần tồn tại tại `trisanghy/trisanghy.github.io`, là repository
-**Public**, nhánh mặc định `main`. Gói `openiptv-user-homepage.zip`
-do GitHub Actions nhánh `web/online` tạo có sẵn `index.html`,
-`robots.txt`, `sitemap.xml`, `.github/workflows/publish-home.yml`.
-Workflow cố gắng tự kích hoạt Pages bằng `enablement: true`; nếu chính
-sách tài khoản từ chối, bật Pages Source = GitHub Actions trong Settings.
-
-Dự án `trisanghy/open-iptv-pro` tiếp tục xuất bản trình phát ở
-`/open-iptv-pro/` mà không thay thế `index.html` bằng trang giới thiệu.
-
-Google có thể thu thập dữ liệu qua sitemap nhưng không bảo đảm lập chỉ mục.
-Người dùng tự chịu trách nhiệm đối với playlist/nội dung mình có quyền xem.
-
-
-Bootstrap: repository activated on 2026-11-19; website managed by `web/online`.
-
-## Danh mục dự án tự động
-
-`tools/project_catalog.py` tạo khu vực `#du-an` trên trang chủ sau khi lấy bản IPTV gốc. Mỗi lần workflow chạy, danh sách repository công khai đang hoạt động của `trisanghy`, release Stable chính thức, bản thử nghiệm gần nhất và ba commit mới nhất trên nhánh mặc định được cập nhật từ GitHub. Repo mới tự xuất hiện; repo riêng tư, lưu trữ, vô hiệu hóa, chính repo trang chủ và hai repo loại trừ `iptv-studio`, `open-iptv-pro-tizen` không được đưa vào danh mục. `projects.json` lưu snapshot công khai. Link tải Stable chỉ xuất hiện nếu GitHub xác nhận release không phải draft/prerelease. Không công bố link launcher thử nghiệm riêng. Các nhánh Positron/Swift tiếp tục có changelog riêng, đồng bộ như trước. Thay đổi dữ liệu được xuất bản theo lịch phút 07/37; nếu GitHub API lỗi thì dùng snapshot đã kiểm tra và tiếp tục loại trừ hai repo trên. Không chỉnh sửa source của các ứng dụng khác. Tự kiểm tra overlay bằng `python3 tools/project_catalog.py --self-test`.
-
-## Kiểm toán Stable
-
-Ba dự án công khai có lệnh cài/cập nhật macOS qua Terminal ngay trên thẻ dự án và trên Release hiện hành. [Open Clipboard Pro](https://github.com/trisanghy/open-clipboard-pro/releases/latest) · [Keep Screen On](https://github.com/trisanghy/keep-screen-on-apps-schedule/releases/latest) · [Open IPTV Pro](https://github.com/trisanghy/open-iptv-pro/releases/latest).
-
-Workflow [Audit published Stable installers](https://github.com/trisanghy/trisanghy.github.io/actions/workflows/stable-audit.yml) tải bộ cài đã công bố, kiểm tra SHA-256 và chạy smoke test trình cài macOS. Kết quả thực tế xem trên Actions; không coi việc khởi chạy workflow là PASS. Không thay đổi tag, release hay tệp phát hành.
+Protocol investigation and UE Boom Control implementation by [trisanghy](https://github.com/trisanghy). Thanks to [countableSet/ue-boom-re](https://github.com/countableSet/ue-boom-re), [skilo-sh/Reversing-UE-Boom](https://github.com/skilo-sh/Reversing-UE-Boom), and [ungive/media-control](https://github.com/ungive/media-control). media-control is distributed under BSD-3-Clause; its upstream notices are retained in the packaged helper. This is an independent unofficial utility, not affiliated with Logitech or Ultimate Ears. Source is published for inspection; no new license for the application's own source is asserted without the author's approval.

@@ -1,0 +1,2633 @@
+import SwiftUI
+import CoreBluetooth
+import AppKit
+import Combine
+import IOBluetooth
+import CoreAudio
+import AudioToolbox
+import CoreGraphics
+import ApplicationServices
+
+private let languageKey = "uiLanguage.v1"
+private var vietnamese: Bool { (captureMode ? captureArg("--language") : UserDefaults.standard.string(forKey: languageKey)) == "vi" }
+private func L(_ vi: String, _ en: String) -> String { vietnamese ? vi : en }
+private let captureArgs = ProcessInfo.processInfo.arguments
+private var captureMode: Bool { captureArgs.contains("--capture-ui") }
+private func captureArg(_ key: String) -> String? {
+    guard let i = captureArgs.firstIndex(of: key), i + 1 < captureArgs.count else { return nil }; return captureArgs[i+1]
+}
+
+struct Speaker: Identifiable {
+    let id: UUID
+    var name: String
+    var rssi: Int?
+    var hint: Bool = false
+    var detail: String = L("Đã lưu", "Saved")
+}
+struct ClassicSpeaker: Identifiable, Equatable {
+    let id: String
+    let name: String
+    let connected: Bool
+}
+
+struct BluetoothAudioOutput: Equatable {
+    let name: String
+    let uid: String
+}
+
+// Only match Bluetooth output endpoints which HAL reports alive. Prefer the MAC in
+// the endpoint UID; use the exact name only if it is unambiguous on both sides.
+struct AudioMatchPolicy {
+    static func key(_ name: String) -> String {
+        name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+    static func uidMatches(_ uid: String, mac: String) -> Bool {
+        let compact = mac.lowercased().filter { $0 != ":" && $0 != "-" }
+        guard compact.count == 12, compact.allSatisfy({ "0123456789abcdef".contains($0) }) else { return false }
+        let pairs = stride(from: 0, to: 12, by: 2).map { i -> String in
+            let a = compact.index(compact.startIndex, offsetBy: i)
+            return String(compact[a..<compact.index(a, offsetBy: 2)])
+        }
+        let variants = [compact, pairs.joined(separator: ":"), pairs.joined(separator: "-"), pairs.joined(separator: "_")]
+        return variants.contains { value in
+            uid.lowercased().range(of: "(?<![0-9a-f])" + value + "(?![0-9a-f])", options: .regularExpression) != nil
+        }
+    }
+    static func matches(_ speaker: ClassicSpeaker, outputs: [BluetoothAudioOutput], paired: [ClassicSpeaker]) -> Bool {
+        if outputs.contains(where: { uidMatches($0.uid, mac: speaker.id) }) { return true }
+        let name = key(speaker.name)
+        guard !name.isEmpty, name != "không tên", name != "unknown", name != "unnamed", name != "unnamed device",
+              paired.filter({ key($0.name) == name }).count == 1 else { return false }
+        let candidates = outputs.filter { key($0.name) == name }
+        guard candidates.count == 1, let output = candidates.first else { return false }
+        // A UID that explicitly identifies another paired device wins over the name.
+        return !paired.contains { $0.id != speaker.id && uidMatches(output.uid, mac: $0.id) }
+    }
+}
+
+struct AudioOutputReader {
+    private static func address(_ selector: AudioObjectPropertySelector, scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal) -> AudioObjectPropertyAddress {
+        AudioObjectPropertyAddress(mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain)
+    }
+    private static func number(_ id: AudioObjectID, _ selector: AudioObjectPropertySelector) -> UInt32? {
+        var a = address(selector); var value: UInt32 = 0; var size = UInt32(MemoryLayout<UInt32>.size)
+        guard AudioObjectGetPropertyData(id, &a, 0, nil, &size, &value) == 0 else { return nil }
+        return value
+    }
+    private static func string(_ id: AudioObjectID, _ selector: AudioObjectPropertySelector) -> String? {
+        var a = address(selector); var value: CFString = "" as CFString
+        var size = UInt32(MemoryLayout<CFString>.size)
+        guard AudioObjectGetPropertyData(id, &a, 0, nil, &size, &value) == 0 else { return nil }
+        return value as String
+    }
+    static func outputs() -> [BluetoothAudioOutput] {
+        let system = AudioObjectID(kAudioObjectSystemObject)
+        var a = address(kAudioHardwarePropertyDevices); var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(system, &a, 0, nil, &size) == 0, size > 0 else { return [] }
+        let count = Int(size) / MemoryLayout<AudioDeviceID>.size
+        guard count > 0 else { return [] }
+        var ids = [AudioDeviceID](repeating: 0, count: count)
+        let result = ids.withUnsafeMutableBytes { buffer -> OSStatus in
+            guard let ptr = buffer.baseAddress else { return -1 }
+            return AudioObjectGetPropertyData(system, &a, 0, nil, &size, ptr)
+        }
+        guard result == 0 else { return [] }
+        return ids.prefix(Int(size) / MemoryLayout<AudioDeviceID>.size).compactMap { id in
+            guard let transport = number(id, kAudioDevicePropertyTransportType),
+                  transport == kAudioDeviceTransportTypeBluetooth || transport == kAudioDeviceTransportTypeBluetoothLE,
+                  number(id, kAudioDevicePropertyDeviceIsAlive) == 1 else { return nil }
+            var streamAddress = address(kAudioDevicePropertyStreams, scope: kAudioDevicePropertyScopeOutput)
+            var streamSize: UInt32 = 0
+            guard AudioObjectGetPropertyDataSize(id, &streamAddress, 0, nil, &streamSize) == 0, streamSize > 0,
+                  let name = string(id, kAudioObjectPropertyName) else { return nil }
+            return BluetoothAudioOutput(name: name, uid: string(id, kAudioDevicePropertyDeviceUID) ?? "")
+        }
+    }
+}
+
+enum Command: String {
+    case on = "Bật", off = "Tắt", battery = "Đọc pin"
+    var displayName: String {
+        switch self { case .on: return L("Bật", "Power on"); case .off: return L("Tắt", "Power off"); case .battery: return L("Đọc pin", "Read battery") }
+    }
+}
+
+// Establish the Classic baseband before SDP; reuse a known service record when available.
+// Transport success is not a firmware acknowledgement of the setting.
+struct ClassicTransaction {
+    enum Phase: Equatable { case idle, connecting, sdp, opening, waiting, finished }
+    private(set) var phase = Phase.idle
+    mutating func move(from: Phase, to: Phase) -> Bool {
+        guard phase == from, phase != .finished else { return false }
+        phase = to; return true
+    }
+    mutating func finish() -> Bool {
+        guard phase != .finished else { return false }; phase = .finished; return true
+    }
+}
+struct SoundCommandPlan {
+    static let test: [UInt8] = [0x04, 0x01, 0x6C, 0x60, 0xC0]
+    static func setting(_ enabled: Bool) -> [UInt8] { [0x03, 0x01, 0x65, enabled ? 0x01 : 0x00] }
+    static func followUp(_ enabled: Bool) -> [UInt8]? { enabled ? test : nil }
+    static func label(_ sent: Bool?) -> String {
+        guard let sent = sent else { return L("Chưa rõ", "Unknown") }
+        return sent ? L("Đã gửi bật", "Enable sent") : L("Đã gửi tắt", "Disable sent")
+    }
+}
+final class ClassicCommandSession: NSObject {
+    private let device: IOBluetoothDevice
+    private var packet: [UInt8]
+    private var followUpPacket: [UInt8]?
+    private var firstSent = false
+    private var testSent = false
+    private let report: (String) -> Void
+    private var completion: ((Bool, String) -> Void)?
+    private var channel: IOBluetoothRFCOMMChannel?
+    private var state = ClassicTransaction()
+    private var deadline: DispatchWorkItem?
+    private var rxCount = 0
+    init(device: IOBluetoothDevice, packet: [UInt8], followUp: [UInt8]? = nil, report: @escaping (String) -> Void, completion: @escaping (Bool, String) -> Void) {
+        self.device = device; self.packet = packet; self.followUpPacket = followUp; self.report = report; self.completion = completion
+        super.init()
+    }
+    private func hex(_ code: IOReturn) -> String { String(format: "0x%08X (%d)", UInt32(bitPattern: code), code) }
+    private func arm(_ seconds: Double, _ action: @escaping () -> Void) {
+        deadline?.cancel(); let work = DispatchWorkItem(block: action); deadline = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
+    }
+    func start() {
+        guard state.move(from: .idle, to: .connecting) else { return }
+        report(L("Classic trước lệnh=\(device.isConnected()).", "Classic connected before command=\(device.isConnected())."))
+        if device.isConnected() { prepareService(); return }
+        report(L("Mở Classic trước SDP; chờ connectionComplete.", "Open Classic before SDP; wait for connectionComplete."))
+        arm(20) { [weak self] in
+            guard let self = self, self.state.phase == .connecting else { return }
+            if self.device.isConnected() { self.report(L("Classic đã nối, callback chưa tới; tiếp tục.", "Classic connected; callback not received yet. Continuing.")); self.prepareService() }
+            else { self.finish(false, L("Classic hết thời gian (20s), chưa gửi TX. Kết nối loa trong Bluetooth macOS rồi thử lại.", "Classic timed out (20s); no TX. Connect the speaker in macOS Bluetooth and retry.")) }
+        }
+        let result = device.openConnection(self)
+        report("openConnection: \(hex(result))")
+        if result != 0 {
+            if device.isConnected() { prepareService() }
+            else { finish(false, L("Mở Classic lỗi: \(hex(result)); chưa gửi TX.", "Classic open failed: \(hex(result)); no TX.")) }
+        }
+    }
+    @objc(connectionComplete:status:)
+    func connectionComplete(_ sender: IOBluetoothDevice, status: IOReturn) {
+        DispatchQueue.main.async { [self] in
+            guard state.phase == .connecting else { return }
+            report("connectionComplete: \(hex(status)); Classic=\(device.isConnected()).")
+            guard status == 0 || device.isConnected() else { finish(false, L("Classic callback lỗi: \(hex(status)); chưa gửi TX.", "Classic callback failed: \(hex(status)); no TX.")); return }
+            prepareService()
+        }
+    }
+    private func serviceChannel() -> BluetoothRFCOMMChannelID? {
+        var records = device.services as? [IOBluetoothSDPServiceRecord] ?? []
+        if let spp = device.getServiceRecord(for: IOBluetoothSDPUUID(uuid16: 0x1101)) { records.append(spp) }
+        let preferred = records.filter { ($0.getServiceName() ?? "").localizedCaseInsensitiveContains("LWACP") }
+        let standard = device.getServiceRecord(for: IOBluetoothSDPUUID(uuid16: 0x1101)).map { [$0] } ?? []
+        for record in preferred + standard {
+            var channelID: BluetoothRFCOMMChannelID = 0
+            if record.getRFCOMMChannelID(&channelID) == 0, channelID > 0 {
+                report(L("Dịch vụ \(record.getServiceName() ?? "SPP") / RFCOMM \(channelID)", "Service \(record.getServiceName() ?? "SPP") / RFCOMM \(channelID)"))
+                return channelID
+            }
+        }
+        return nil
+    }
+    private func prepareService() {
+        guard state.phase == .connecting else { return }
+        deadline?.cancel(); deadline = nil
+        if let cached = serviceChannel() {
+            report(L("Dùng dịch vụ SDP đã lưu, không truy vấn lại.", "Using cached SDP service; no new query."))
+            openChannel(cached, from: .connecting); return
+        }
+        guard state.move(from: .connecting, to: .sdp) else { return }
+        report(L("Không có dịch vụ đã lưu; truy vấn SDP sau khi Classic đã kết nối.", "No cached service; querying SDP after Classic connection."))
+        arm(15) { [weak self] in
+            guard let self = self, self.state.phase == .sdp else { return }
+            if let cached = self.serviceChannel() { self.openChannel(cached, from: .sdp) }
+            else { self.finish(false, L("SDP hết thời gian (15s), không có LWACP/SPP; chưa gửi TX.", "SDP timed out (15s), no LWACP/SPP; no TX.")) }
+        }
+        let result = device.performSDPQuery(self)
+        if result != 0 { finish(false, L("Không khởi tạo được SDP: \(hex(result))", "Could not start SDP: \(hex(result))")) }
+    }
+    @objc(sdpQueryComplete:status:)
+    func sdpQueryComplete(_ sender: IOBluetoothDevice, status: IOReturn) {
+        DispatchQueue.main.async { [self] in
+            guard state.phase == .sdp else { return }
+            report("SDP callback: \(hex(status))")
+            guard status == 0, let channelID = serviceChannel() else { finish(false, L("SDP không có LWACP/SPP hoặc lỗi: \(hex(status)); chưa gửi TX.", "No LWACP/SPP service or SDP error: \(hex(status)); no TX.")); return }
+            openChannel(channelID, from: .sdp)
+        }
+    }
+    private func openChannel(_ channelID: BluetoothRFCOMMChannelID, from phase: ClassicTransaction.Phase) {
+        guard state.move(from: phase, to: .opening) else { return }
+        report(L("Mở RFCOMM \(channelID) có delegate nhận dữ liệu.", "Opening RFCOMM \(channelID) with receive delegate."))
+        arm(15) { [weak self] in self?.finish(false, L("RFCOMM hết thời gian mở kênh (15s); chưa gửi TX.", "RFCOMM channel open timed out (15s); no TX.")) }
+        var opened: IOBluetoothRFCOMMChannel?
+        let result = device.openRFCOMMChannelAsync(&opened, withChannelID: channelID, delegate: self)
+        channel = opened
+        if result != 0 { finish(false, L("RFCOMM mở kênh thất bại: \(hex(result)); chưa gửi TX.", "RFCOMM channel open failed: \(hex(result)); no TX.")) }
+    }
+    @objc(rfcommChannelOpenComplete:status:)
+    func rfcommChannelOpenComplete(_ opened: IOBluetoothRFCOMMChannel, status: IOReturn) {
+        DispatchQueue.main.async { [self] in
+            guard state.phase == .opening else { return }
+            channel = opened
+            guard status == 0 else { finish(false, L("RFCOMM callback lỗi: \(hex(status))", "RFCOMM callback error: \(hex(status))")); return }
+            guard state.move(from: .opening, to: .waiting) else { return }
+            report(L("RFCOMM đã mở; TX: ", "RFCOMM opened; TX: ") + packet.map { String(format: "%02X", $0) }.joined(separator: " "))
+            let result = packet.withUnsafeMutableBytes { buf in opened.writeSync(buf.baseAddress!, length: UInt16(buf.count)) }
+            guard result == 0 else { finish(false, L("RFCOMM ghi lỗi: \(hex(result))", "RFCOMM write error: \(hex(result))")); return }
+            firstSent = true
+            if followUpPacket != nil {
+                report(L("Đã ghi lệnh bật âm báo; chờ 2 giây rồi gửi lệnh thử trên cùng kênh.", "Sound-enable command written; wait two seconds and send test on the same channel."))
+                arm(2.0) { [weak self] in self?.sendFollowUp() }
+            } else { waitForResponse() }
+        }
+    }
+    private func sendFollowUp() {
+        guard state.phase == .waiting, firstSent, let opened = channel, var bytes = followUpPacket else { return }
+        followUpPacket = nil
+        report(L("TX thử âm khởi động: ", "TX startup test sound: ") + bytes.map { String(format: "%02X", $0) }.joined(separator: " "))
+        let result = bytes.withUnsafeMutableBytes { buf in opened.writeSync(buf.baseAddress!, length: UInt16(buf.count)) }
+        guard result == 0 else { finish(true, L("Đã ghi lệnh bật; gửi lệnh thử thất bại: \(hex(result)). Chưa xác nhận cài đặt.", "Enable written; test failed: \(hex(result)). Setting unconfirmed.")); return }
+        testSent = true
+        waitForResponse()
+    }
+    private func waitForResponse() {
+        arm(3) { [weak self] in
+            guard let self = self, self.state.phase == .waiting else { return }
+            let prefix = self.testSent ? L("Đã gửi bật và thử âm; ", "Enable and test sent; ") : L("Đã gửi; ", "Sent; ")
+            self.finish(true, prefix + (self.rxCount > 0 ? L("có RX, chưa giải mã xác nhận cài đặt.", "RX received; setting not independently verified.") : L("không có RX trong 3s. Chưa xác nhận cài đặt.", "no RX within 3s. Setting unconfirmed.")))
+        }
+    }
+    @objc(rfcommChannelData:data:length:)
+    func rfcommChannelData(_ source: IOBluetoothRFCOMMChannel, data: UnsafeMutableRawPointer, length: Int) {
+        guard length > 0 else { return }
+        let bytes = Data(bytes: data, count: min(length, 256))
+        DispatchQueue.main.async { [self] in
+            guard state.phase == .waiting else { return }
+            rxCount += length
+            report("RX (\(length) byte): " + bytes.map { String(format: "%02X", $0) }.joined(separator: " "))
+        }
+    }
+    @objc(rfcommChannelClosed:)
+    func rfcommChannelClosed(_ source: IOBluetoothRFCOMMChannel) {
+        DispatchQueue.main.async { [self] in
+            guard state.phase != .finished else { return }
+            let detail = testSent ? L("Đã gửi cả hai lệnh.", "Both commands sent.") : firstSent && followUpPacket != nil ? L("Đã gửi bật, chưa gửi thử âm.", "Enable sent, test not sent.") : firstSent ? L("Đã ghi lệnh.", "Command written.") : L("Chưa gửi được lệnh.", "Command not sent.")
+            finish(firstSent, L("Loa đóng RFCOMM. ", "Speaker closed RFCOMM. ") + detail + L(" Chưa xác nhận cài đặt.", " Setting unconfirmed."))
+        }
+    }
+    func cancel() { finish(false, L("Đã hủy phiên RFCOMM.", "RFCOMM session cancelled.")) }
+    private func finish(_ sent: Bool, _ message: String) {
+        guard state.finish() else { return }
+        deadline?.cancel(); deadline = nil
+        if let c = channel { _ = c.setDelegate(nil); _ = c.close() }; channel = nil
+        let callback = completion; completion = nil; callback?(sent, message)
+        // Keep the callback target alive briefly for any outstanding IOBluetooth event.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [self] in _ = self }
+    }
+}
+
+enum DirectVolumeRequest {
+    case read, set(Int), step(Int), mute, unmute(UInt8?)
+    static let maxLevel: UInt8 = 31
+    static func percent(_ level: UInt8) -> Int { Int((Double(level) * 100 / Double(maxLevel)).rounded()) }
+    static func level(_ percent: Int) -> UInt8 { UInt8((Double(min(100, max(0, percent))) * Double(maxLevel) / 100).rounded()) }
+    static func delta(_ percent: Int) -> Int { max(1, Int((Double(min(100, max(0, percent))) * Double(maxLevel) / 100).rounded())) }
+    func desired(from old: UInt8) -> UInt8? {
+        switch self {
+        case .read: return nil
+        case .set(let p): return Self.level(p)
+        case .step(let n): return UInt8(min(Int(Self.maxLevel), max(0, Int(old) + min(31, max(-31, n)))))
+        case .mute: return 0
+        case .unmute(let previous): return old > 0 ? old : previous
+        }
+    }
+}
+final class DirectVolumeSession: NSObject {
+    private let device: IOBluetoothDevice
+    private let action: DirectVolumeRequest
+    private var channel: IOBluetoothRFCOMMChannel?
+    private var state = ClassicTransaction()
+    private var deadline: DispatchWorkItem?
+    private let report: (String) -> Void
+    private var completion: ((Bool, String, UInt8?, UInt8?) -> Void)?
+    private var initial: UInt8?
+    private var confirmed: UInt8?
+    private var stage = 0 // 0 initial read, 1 set ACK, 2 readback
+    private var requested: UInt8?
+    private var buffer = [UInt8]()
+    init(device: IOBluetoothDevice, action: DirectVolumeRequest, report: @escaping (String) -> Void, completion: @escaping (Bool, String, UInt8?, UInt8?) -> Void) {
+        self.device = device; self.action = action; self.report = report; self.completion = completion
+        super.init()
+    }
+    private func hex(_ code: IOReturn) -> String { String(format: "0x%08X (%d)", UInt32(bitPattern: code), code) }
+    private func arm(_ seconds: Double, _ action: @escaping () -> Void) {
+        deadline?.cancel(); let work = DispatchWorkItem(block: action); deadline = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
+    }
+    func start() {
+        guard state.move(from: .idle, to: .connecting) else { return }
+        report(L("Classic trước lệnh=\(device.isConnected()).", "Classic connected before command=\(device.isConnected())."))
+        if device.isConnected() { prepareService(); return }
+        report(L("Mở Classic trước SDP; chờ connectionComplete.", "Open Classic before SDP; wait for connectionComplete."))
+        arm(20) { [weak self] in
+            guard let self = self, self.state.phase == .connecting else { return }
+            if self.device.isConnected() { self.report(L("Classic đã nối, callback chưa tới; tiếp tục.", "Classic connected; callback not received yet. Continuing.")); self.prepareService() }
+            else { self.finish(false, L("Classic hết thời gian (20s), chưa gửi TX. Kết nối loa trong Bluetooth macOS rồi thử lại.", "Classic timed out (20s); no TX. Connect the speaker in macOS Bluetooth and retry.")) }
+        }
+        let result = device.openConnection(self)
+        report("openConnection: \(hex(result))")
+        if result != 0 {
+            if device.isConnected() { prepareService() }
+            else { finish(false, L("Mở Classic lỗi: \(hex(result)); chưa gửi TX.", "Classic open failed: \(hex(result)); no TX.")) }
+        }
+    }
+    @objc(connectionComplete:status:)
+    func connectionComplete(_ sender: IOBluetoothDevice, status: IOReturn) {
+        DispatchQueue.main.async { [self] in
+            guard state.phase == .connecting else { return }
+            report("connectionComplete: \(hex(status)); Classic=\(device.isConnected()).")
+            guard status == 0 || device.isConnected() else { finish(false, L("Classic callback lỗi: \(hex(status)); chưa gửi TX.", "Classic callback failed: \(hex(status)); no TX.")); return }
+            prepareService()
+        }
+    }
+    private func serviceChannel() -> BluetoothRFCOMMChannelID? {
+        var records = device.services as? [IOBluetoothSDPServiceRecord] ?? []
+        if let spp = device.getServiceRecord(for: IOBluetoothSDPUUID(uuid16: 0x1101)) { records.append(spp) }
+        let preferred = records.filter { ($0.getServiceName() ?? "").localizedCaseInsensitiveContains("LWACP") }
+        let standard = device.getServiceRecord(for: IOBluetoothSDPUUID(uuid16: 0x1101)).map { [$0] } ?? []
+        for record in preferred + standard {
+            var channelID: BluetoothRFCOMMChannelID = 0
+            if record.getRFCOMMChannelID(&channelID) == 0, channelID > 0 {
+                report(L("Dịch vụ \(record.getServiceName() ?? "SPP") / RFCOMM \(channelID)", "Service \(record.getServiceName() ?? "SPP") / RFCOMM \(channelID)"))
+                return channelID
+            }
+        }
+        return nil
+    }
+    private func prepareService() {
+        guard state.phase == .connecting else { return }
+        deadline?.cancel(); deadline = nil
+        if let cached = serviceChannel() {
+            report(L("Dùng dịch vụ SDP đã lưu, không truy vấn lại.", "Using cached SDP service; no new query."))
+            openChannel(cached, from: .connecting); return
+        }
+        guard state.move(from: .connecting, to: .sdp) else { return }
+        report(L("Không có dịch vụ đã lưu; truy vấn SDP sau khi Classic đã kết nối.", "No cached service; querying SDP after Classic connection."))
+        arm(15) { [weak self] in
+            guard let self = self, self.state.phase == .sdp else { return }
+            if let cached = self.serviceChannel() { self.openChannel(cached, from: .sdp) }
+            else { self.finish(false, L("SDP hết thời gian (15s), không có LWACP/SPP; chưa gửi TX.", "SDP timed out (15s), no LWACP/SPP; no TX.")) }
+        }
+        let result = device.performSDPQuery(self)
+        if result != 0 { finish(false, L("Không khởi tạo được SDP: \(hex(result))", "Could not start SDP: \(hex(result))")) }
+    }
+    @objc(sdpQueryComplete:status:)
+    func sdpQueryComplete(_ sender: IOBluetoothDevice, status: IOReturn) {
+        DispatchQueue.main.async { [self] in
+            guard state.phase == .sdp else { return }
+            report("SDP callback: \(hex(status))")
+            guard status == 0, let channelID = serviceChannel() else { finish(false, L("SDP không có LWACP/SPP hoặc lỗi: \(hex(status)); chưa gửi TX.", "No LWACP/SPP service or SDP error: \(hex(status)); no TX.")); return }
+            openChannel(channelID, from: .sdp)
+        }
+    }
+    private func openChannel(_ channelID: BluetoothRFCOMMChannelID, from phase: ClassicTransaction.Phase) {
+        guard state.move(from: phase, to: .opening) else { return }
+        report(L("Mở RFCOMM \(channelID) có delegate nhận dữ liệu.", "Opening RFCOMM \(channelID) with receive delegate."))
+        arm(15) { [weak self] in self?.finish(false, L("RFCOMM hết thời gian mở kênh (15s); chưa gửi TX.", "RFCOMM channel open timed out (15s); no TX.")) }
+        var opened: IOBluetoothRFCOMMChannel?
+        let result = device.openRFCOMMChannelAsync(&opened, withChannelID: channelID, delegate: self)
+        channel = opened
+        if result != 0 { finish(false, L("RFCOMM mở kênh thất bại: \(hex(result)); chưa gửi TX.", "RFCOMM channel open failed: \(hex(result)); no TX.")) }
+    }
+    @objc(rfcommChannelOpenComplete:status:)
+    func rfcommChannelOpenComplete(_ opened: IOBluetoothRFCOMMChannel, status: IOReturn) {
+        DispatchQueue.main.async { [self] in
+            guard state.phase == .opening else { return }
+            channel = opened
+            guard status == 0 else { finish(false, L("RFCOMM callback lỗi: \(hex(status))", "RFCOMM callback error: \(hex(status))")); return }
+            guard state.move(from: .opening, to: .waiting) else { return }
+            report(L("RFCOMM đã mở; đọc mức âm lượng trước.", "RFCOMM opened; read initial volume first."))
+            send([0x02, 0x01, 0x8E])
+        }
+    }
+    private func send(_ packet: [UInt8]) {
+        guard state.phase == .waiting, let opened = channel else { return }
+        var bytes = packet
+        report("TX: " + bytes.map { String(format: "%02X", $0) }.joined(separator: " "))
+        let result = bytes.withUnsafeMutableBytes { buf in opened.writeSync(buf.baseAddress!, length: UInt16(buf.count)) }
+        guard result == 0 else { finish(false, L("Ghi RFCOMM lỗi: \(hex(result))", "RFCOMM write error: \(hex(result))")); return }
+        arm(4) { [weak self] in
+            guard let self = self else { return }
+            self.finish(false, L("Hết thời gian chờ phản hồi ở bước \(self.stage). Không xác nhận thành công.", "Response timed out at stage \(self.stage). Success unconfirmed."))
+        }
+    }
+    private func describe(_ value: UInt8) -> String {
+        "\(value)/31 (~\(Int((Double(value) * 100 / 31).rounded()))%)"
+    }
+    private func frame(_ bytes: [UInt8]) {
+        guard state.phase == .waiting else { return }
+        if (stage == 0 || stage == 2), bytes.count == 4, Array(bytes.prefix(3)) == [0x03, 0x01, 0x8F] {
+            let value = bytes[3]
+            guard value <= 31 else { finish(false, L("Giá trị ngoài thang thử nghiệm 0–31: \(value). Không gửi lệnh ghi.", "Value outside experimental 0–31 range: \(value). No write sent.")); return }
+            confirmed = value
+            if stage == 2 {
+                report(L("Mức đọc lại từ loa: \(describe(value))", "Speaker readback: \(describe(value))"))
+                finish(value == requested, value == requested ? L("XÁC NHẬN: mức đọc lại khớp mức yêu cầu.", "CONFIRMED: readback matches requested level.") : L("Mức đọc lại không khớp. Không xác nhận thay đổi.", "Readback differs. Change not confirmed."))
+                return
+            }
+            report(L("Mức hiện tại của loa: \(describe(value))", "Current speaker level: \(describe(value))"))
+            initial = value
+            if case .read = action { finish(true, L("Đọc âm lượng loa thành công.", "Speaker volume read successfully.")); return }
+            guard let next = action.desired(from: value) else { finish(false, L("Chưa có mức trước khi tắt tiếng; chỉnh thanh âm lượng để bật lại.", "No saved level; move the slider to unmute.")); return }
+            if next == value { finish(true, L("Đã ở mức yêu cầu hoặc chạm giới hạn.", "Already at requested level or limit.")); return }
+            confirmed = nil // do not present the old read as verified after a write
+            requested = next
+            report(L("Mức yêu cầu: \(describe(next))", "Requested level: \(describe(next))"))
+            stage = 1
+            send([0x03, 0x01, 0x8D, next])
+        } else if bytes.count == 6, Array(bytes.prefix(5)) == [0x05, 0x00, 0x00, 0x01, stage == 1 ? 0x8D : 0x8E] {
+            let status = bytes[5]
+            if status != 0 { finish(false, L("Loa trả mã trạng thái \(String(format: "%02X", status)); dừng thử.", "Speaker returned status \(String(format: "%02X", status)); stopping.")); return }
+            if stage == 1 {
+                report(L("ACK 8D 00: loa chấp nhận lệnh; chờ đọc lại.", "ACK 8D 00: command accepted; awaiting readback."))
+                deadline?.cancel()
+                stage = 2
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                    self?.send([0x02, 0x01, 0x8E])
+                }
+            }
+        }
+    }
+    @objc(rfcommChannelData:data:length:)
+    func rfcommChannelData(_ source: IOBluetoothRFCOMMChannel, data: UnsafeMutableRawPointer, length: Int) {
+        guard length > 0 else { return }
+        let bytes = Array(Data(bytes: data, count: length))
+        DispatchQueue.main.async { [self] in
+            guard state.phase == .waiting else { return }
+            report("RX: " + bytes.map { String(format: "%02X", $0) }.joined(separator: " "))
+            buffer.append(contentsOf: bytes)
+            while let head = buffer.first {
+                if head == 0 { buffer.removeFirst(); continue }
+                let n = Int(head) + 1
+                guard buffer.count >= n else { break }
+                let message = Array(buffer.prefix(n)); buffer.removeFirst(n)
+                frame(message)
+                if state.phase != .waiting { break }
+            }
+        }
+    }
+    @objc(rfcommChannelClosed:)
+    func rfcommChannelClosed(_ source: IOBluetoothRFCOMMChannel) {
+        DispatchQueue.main.async { [self] in
+            guard state.phase != .finished else { return }
+            finish(false, L("Loa đóng RFCOMM trước khi xác nhận kết quả.", "Speaker closed RFCOMM before confirmation."))
+        }
+    }
+    func cancel() { finish(false, L("Đã hủy phiên RFCOMM.", "RFCOMM session cancelled.")) }
+    private func finish(_ sent: Bool, _ message: String) {
+        guard state.finish() else { return }
+        deadline?.cancel(); deadline = nil
+        if let c = channel { _ = c.setDelegate(nil); _ = c.close() }; channel = nil
+        let callback = completion; completion = nil; callback?(sent, message, confirmed, initial)
+        // Keep the callback target alive briefly for any outstanding IOBluetooth event.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [self] in _ = self }
+    }
+}
+
+final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CBPeripheralDelegate {
+    @Published var advanced = false
+    @Published var scheduleOpen = false
+    @Published var timerDraft = Date().addingTimeInterval(3600)
+    @Published var scheduleAction = TimerAction.on
+    @Published var scheduleDays = Set<Int>()
+    @Published var scheduleAmount = 10
+    @Published var editingSchedule: UUID?
+    @Published var scheduleMessage = ""
+    @Published var devices: [Speaker] = []
+    @Published var selected: UUID? { didSet { if let selected = selected { UserDefaults.standard.set(selected.uuidString, forKey: "speaker") } } }
+    @Published var mac = captureMode ? "02:00:00:00:00:02" : (UserDefaults.standard.string(forKey: "trustedMAC") ?? "") { didSet { UserDefaults.standard.set(mac, forKey: "trustedMAC") } }
+    @Published var showAll = false
+    @Published var soundRequest: Bool?
+    @Published var wakeSent = false
+    @Published var powerEvidence: PowerEvidence = .unknown
+    private var lastClassicConnected = false
+    @Published private(set) var audioConnectedIDs = Set<String>()
+    private var audioReadInProgress = false
+    private var audioReadGeneration = UUID()
+    private var pairedSnapshot: [ClassicSpeaker] = []
+    var pairedForVolume: [ClassicSpeaker] { pairedSnapshot }
+    private var submittedPower = false
+    private var wakeGeneration = UUID()
+    @Published var autoConnect = UserDefaults.standard.object(forKey: "autoConnect") as? Bool ?? true { didSet { UserDefaults.standard.set(autoConnect, forKey: "autoConnect") } }
+    @Published var schedules: [ScheduledJob] = captureMode ? [] : SchedulePolicy.load() {
+        didSet { if !captureMode { SchedulePolicy.save(schedules) } }
+    }
+    var timerEnd: Date? { nextTimer?.due }
+    var nextTimer: ScheduledJob? { schedules.filter { $0.enabled && ($0.target == classicSelected || $0.action.isMacVolume) }.min { $0.due < $1.due } }
+    private var followup: DispatchWorkItem?
+    @Published var wakeSearching = false
+    private var wakeClassic = ""
+    private var wakeMatches = Set<UUID>()
+    @Published var classic: [ClassicSpeaker] = []
+    @Published var otherAudio: [ClassicSpeaker] = []
+    @Published var classicSelected: String = UserDefaults.standard.string(forKey: "classicSpeaker") ?? "" { didSet { if captureMode { return }; UserDefaults.standard.set(classicSelected, forKey: "classicSpeaker"); if oldValue != classicSelected { battery = nil; batteryUpdatedAt = nil; batteryPoll = BatteryPollPolicy(); soundRequest = nil; wakeSent = false; powerEvidence = .unknown; lastClassicConnected = false; wakeGeneration = UUID(); resetScheduleDraft(); followup?.cancel() } } }
+    @Published var classicBusy = false
+    private var classicSession: ClassicCommandSession?
+    private var volumeSession: DirectVolumeSession?
+    private var classicDevices: [String: IOBluetoothDevice] = [:]
+    private var scanSeen = Set<UUID>()
+    private var scanGeneration = UUID()
+    private let fastPair = CBUUID(string: "FE9F")
+    private let fastPairFull = CBUUID(string: "0000FE9F-0000-1000-8000-00805F9B34FB")
+    private let scanServices = [CBUUID(string: "61FE"), CBUUID(string: "FE9F"), CBUUID(string: "180F")]
+    var working: Bool { busy || classicBusy || drainingBLE != nil }
+    var activeClassic: ClassicSpeaker? { classic.first { $0.id == classicSelected } }
+    var linkedID: UUID? { if captureMode { return UUID(uuidString: "00000000-0000-0000-0000-000000000001") }; return UserDefaults.standard.string(forKey: "verifiedBLE." + classicSelected).flatMap { UUID(uuidString: $0) } }
+    var audioConnected: Bool { ready && activeClassic != nil && audioConnectedIDs.contains(classicSelected) }
+    var classicConnected: Bool { ready && activeClassic?.connected == true }
+    var confirmedConnected: Bool { classicConnected || audioConnected }
+    func isConnected(_ speaker: ClassicSpeaker) -> Bool { ready && (speaker.connected || audioConnectedIDs.contains(speaker.id)) }
+    var wantsOff: Bool { PowerPolicy.wantsOff(connected: confirmedConnected, evidence: powerEvidence) }
+    var powerStatus: String {
+        PowerPolicy.status(connected: confirmedConnected, evidence: powerEvidence, waiting: wakeSent)
+    }
+    @Published var scanning = false
+    @Published var busy = false
+    @Published var ready = false
+    @Published var status = L("Đang khởi tạo Bluetooth…", "Initializing Bluetooth…")
+    @Published var battery: Int?
+    @Published private(set) var batteryUpdatedAt: Date?
+    private var batteryPoll = BatteryPollPolicy()
+    private var ownsBLEConnection = false
+    @Published private var drainingBLE: UUID?
+    private var drainToken = UUID()
+    @Published var logs: [String] = []
+    @Published var actionCooling = false
+    private var actionGateReset: DispatchWorkItem?
+    private var central: CBCentralManager!
+    private var known: [UUID: CBPeripheral] = [:]
+    private var current: CBPeripheral?
+    private var command: Command?
+    private var payload = Data()
+    private var pending = Set<CBUUID>()
+    private var operationID = UUID()
+    private var timeout: DispatchWorkItem?
+    private var scanTimeout: DispatchWorkItem?
+    private var wrote = false
+    private var verifyOnly = false
+    private var bindingClassic = ""
+    private var autoBinding = ""
+    private let power = CBUUID(string: "C6D6DC0D-07F5-47EF-9B59-630622B01FD3")
+    private let batt = CBUUID(string: "2A19")
+    override init() {
+        super.init()
+        if captureMode {
+            let sample = ClassicSpeaker(id: "02-00-00-00-00-01", name: "UE BOOM 3", connected: true)
+            classic = [sample]; classicSelected = sample.id; ready = true; battery = 78
+            status = L("Dữ liệu minh họa CI · không kết nối Bluetooth", "CI sample data · no Bluetooth connection")
+            schedules = [ScheduledJob(id: UUID(), action: .volumeSet, due: Date().addingTimeInterval(3600), target: sample.id, targetName: sample.name, days: [2,3,4,5,6], hour: 20, minute: 0, amount: 40, enabled: true)]
+            return
+        }
+        if let s = UserDefaults.standard.string(forKey: "speaker"), let id = UUID(uuidString: s) { selected = id; devices = [Speaker(id: id, name: UserDefaults.standard.string(forKey: "speakerName") ?? L("Loa đã lưu", "Saved speaker"), rssi: nil)] }
+        central = CBCentralManager(delegate: self, queue: .main)
+    }
+    @discardableResult
+    private func beginUserAction(_ name: String, cooldown: Double = 0.55) -> Bool {
+        if actionCooling {
+            log(L("Bỏ qua thao tác quá nhanh: \(name).", "Ignored rapid repeat: \(name)."))
+            return false
+        }
+        actionCooling = true
+        actionGateReset?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.actionCooling = false }
+        actionGateReset = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + cooldown, execute: work)
+        return true
+    }
+    private func endUserActionGate() {
+        actionGateReset?.cancel()
+        actionGateReset = nil
+        actionCooling = false
+    }
+    var visible: [Speaker] { devices.filter { showAll || $0.id == selected || $0.hint || Self.isUE($0.name) }.sorted { a, b in
+        let ap = a.hint || Self.isUE(a.name), bp = b.hint || Self.isUE(b.name)
+        if ap != bp { return ap }; return (a.rssi ?? -999) > (b.rssi ?? -999)
+    } }
+    func refreshClassic(quiet: Bool = false) {
+        let paired = IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice] ?? []
+        var list: [ClassicSpeaker] = []; var other: [ClassicSpeaker] = []; var map: [String: IOBluetoothDevice] = [:]; var all: [ClassicSpeaker] = []
+        for d in paired {
+            let name = d.name ?? "Không tên"
+            guard let address = d.addressString, Self.macBytes(address) != nil else { continue }
+            all.append(ClassicSpeaker(id: address, name: name, connected: d.isConnected()))
+            if Self.isUE(name) || address == classicSelected {
+                if !quiet { log(L("Classic: \(name) | \(address) | kết nối=\(d.isConnected())", "Classic: \(name) | \(address) | connected=\(d.isConnected())")) }
+                map[address] = d; list.append(ClassicSpeaker(id: address, name: name, connected: d.isConnected()))
+            } else if ["jbl", "harman", "sangean", "speaker", "soundbar"].contains(where: { name.lowercased().contains($0) }) {
+                other.append(ClassicSpeaker(id: address, name: name, connected: d.isConnected()))
+            }
+        }
+        classicDevices = map; if classic != list { classic = list }; if otherAudio != other { otherAudio = other }; pairedSnapshot = all
+        if !list.contains(where: { $0.id == classicSelected }) { classicSelected = list.count == 1 ? list[0].id : "" }
+        reconcileConnection()
+        refreshAudioOutputs()
+        if !quiet { log(L("Classic: \(paired.count) thiết bị ghép đôi, \(list.count) loa UE theo tên.", "Classic: \(paired.count) paired devices, \(list.count) UE name matches.")) }
+    }
+    // Run HAL discovery off the main thread, publish results on the main queue.
+    func refreshAudioOutputs() {
+        guard ready, !audioReadInProgress else { return }
+        audioReadInProgress = true; let generation = audioReadGeneration
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let outputs = AudioOutputReader.outputs()
+            DispatchQueue.main.async {
+                guard let self = self, self.audioReadGeneration == generation else { return }
+                self.audioReadInProgress = false
+                guard self.ready else { return }
+                let snapshot = self.pairedSnapshot
+                let ids = Set(snapshot.filter { AudioMatchPolicy.matches($0, outputs: outputs, paired: snapshot) }.map(\.id))
+                if ids != self.audioConnectedIDs {
+                    self.audioConnectedIDs = ids
+                    let matched = snapshot.filter { ids.contains($0.id) }.map(\.name).joined(separator: ", ")
+                    self.log("CoreAudio: \(matched.isEmpty ? L("không có loa Bluetooth đã ghép đôi đang là đầu ra", "no paired Bluetooth speaker is an output") : matched)")
+                }
+                self.reconcileConnection()
+            }
+        }
+    }
+    private func reconcileConnection() {
+        let connected = confirmedConnected
+        if connected {
+            wakeSent = false
+            if powerEvidence == .onRequested { powerEvidence = .unknown }
+        } else if lastClassicConnected {
+            // Losing the Mac connection does not mean that the speaker is off.
+            if powerEvidence != .offRequested { powerEvidence = .unknown }
+            soundRequest = nil
+            log(L("Mất kết nối Classic/CoreAudio; không suy ra loa đã tắt.", "Classic/CoreAudio disconnected; physical power unknown."))
+        }
+        lastClassicConnected = connected
+    }
+    func connectClassic() {
+        guard beginUserAction(L("Kết nối Classic", "Classic connection")), !working, ready, let device = classicDevices[classicSelected] else { return }
+        stopScan(); classicBusy = true; let target = classicSelected
+        say(L("Đang kết nối loa qua Classic…", "Connecting via Classic…"))
+        DispatchQueue.global(qos: .userInitiated).async {
+            let result = device.isConnected() ? 0 : device.openConnection()
+            DispatchQueue.main.async {
+                self.classicBusy = false
+                self.endUserActionGate()
+                guard self.classicSelected == target else { return }
+                self.refreshClassic()
+                self.say(self.classicConnected ? L("Classic: đã kết nối.", "Classic: connected.") : self.audioConnected ? L("CoreAudio: loa đang kết nối âm thanh.", "CoreAudio: speaker audio connected.") : L("Classic: chưa xác nhận kết nối (mã \(result)). Kiểm tra Bluetooth và đầu ra âm thanh macOS.", "Classic connection unconfirmed (code \(result)). Check macOS Bluetooth and audio output."))
+            }
+        }
+    }
+    func offClassic() { classicWrite([0x02, 0x01, 0xB6], label: L("Tắt loa", "Power off")) { self.powerWasSent(.off) } }
+    func setSpeakerSound(_ enabled: Bool) {
+        guard beginUserAction(enabled ? L("Bật âm báo loa", "Enable speaker sounds") : L("Tắt âm báo loa", "Disable speaker sounds")) else { return }
+        guard !working, ready, activeClassic != nil else { return }
+        soundRequest = nil
+        classicWrite(SoundCommandPlan.setting(enabled), followUp: SoundCommandPlan.followUp(enabled), label: enabled ? L("Bật và thử âm báo loa", "Enable and test sounds") : L("Tắt âm báo loa", "Disable speaker sounds")) { self.soundRequest = enabled }
+    }
+    func testSpeakerSound() { guard beginUserAction(L("Thử âm khởi động loa", "Test startup sound")) else { return }; classicWrite(SoundCommandPlan.test, label: L("Thử âm khởi động loa", "Test startup sound")) {} }
+    func announceBattery() { guard beginUserAction(L("Đọc pin bằng loa", "Speak battery level")) else { return }; classicWrite([0x02, 0x01, 0x6B], label: L("Đọc pin bằng loa", "Speak battery level")) {} }
+    private func classicWrite(_ packet: [UInt8], followUp: [UInt8]? = nil, label: String, sent: @escaping () -> Void) {
+        guard !working, ready, let d = classicDevices[classicSelected] else { say(L("Chọn loa UE đã ghép đôi trước.", "Select a paired UE speaker first.")); return }
+        stopScan(); classicBusy = true; say(L("\(label): đang chuẩn bị Classic/RFCOMM…", "\(label): preparing Classic/RFCOMM…"))
+        let target = classicSelected
+        let session = ClassicCommandSession(device: d, packet: packet, followUp: followUp, report: { [weak self] line in
+            self?.log("\(label): \(line)")
+        }, completion: { [weak self] success, message in
+            guard let self = self else { return }
+            self.classicBusy = false; self.classicSession = nil
+            self.endUserActionGate()
+            guard self.classicSelected == target else { return }
+            if success { sent() }
+            self.say("\(label): \(message)")
+            self.refreshClassic()
+        })
+        classicSession = session; session.start()
+    }
+    var directVolumeReady: Bool { ready && !working && !scanning && !wakeSent && !actionCooling && confirmedConnected && activeClassic != nil }
+    @discardableResult
+    func runDirectVolume(_ request: DirectVolumeRequest, completion: @escaping (Bool, String, UInt8?, UInt8?) -> Void) -> Bool {
+        guard directVolumeReady, let device = classicDevices[classicSelected] else { return false }
+        let target = classicSelected
+        classicBusy = true
+        let session = DirectVolumeSession(device: device, action: request, report: { [weak self] line in
+            self?.log(L("Âm lượng BOOM: \(line)", "BOOM volume: \(line)"))
+        }, completion: { [weak self] ok, message, level, initial in
+            guard let self = self else { return }
+            self.classicBusy = false; self.volumeSession = nil
+            guard self.classicSelected == target else { completion(false, L("Đã đổi loa.", "Speaker changed."), nil, nil); return }
+            completion(ok, message, level, initial)
+        })
+        volumeSession = session; session.start(); return true
+    }
+    func selectClassic(_ d: ClassicSpeaker) {
+        guard !working, d.id != classicSelected else { return }; stopScan(); classicSelected = d.id
+        selected = linkedID; battery = nil; say(L("Đã chọn \(d.name)", "Selected \(d.name)"))
+    }
+    func togglePower() {
+        guard beginUserAction(L("Nút nguồn", "Power button")), ready, !working, !scanning, !wakeSent, activeClassic != nil else { return }
+        if wantsOff { requestOff() } else { wake() }
+    }
+    func forcePower(_ on: Bool) {
+        guard beginUserAction(on ? L("Bật loa", "Power on") : L("Tắt loa", "Power off")), ready, !working, !scanning, activeClassic != nil else { return }
+        wakeSent = false; wakeGeneration = UUID(); followup?.cancel()
+        if on { wake() } else { requestOff() }
+    }
+    func requestOff() {
+        guard ready, !working, activeClassic != nil else { return }
+        if let id = linkedID, let p = known[id] ?? central.retrievePeripherals(withIdentifiers: [id]).first {
+            known[id] = p; selected = id; run(.off)
+        } else if confirmedConnected { offClassic() }
+        else { say(L("Chưa có BLE đã xác minh để tắt loa. Kết nối loa với Mac hoặc xác minh BLE trước.", "No verified BLE link for power-off. Connect to Mac or verify BLE first.")) }
+    }
+    var batteryReading: Bool { busy && command == .battery }
+    func readLinkedBattery() {
+        guard ready, !working, !scanning, !wakeSent else { return }
+        guard let id = linkedID else { say(L("Cần xác minh BLE của loa trước khi đọc pin.", "Verify the speaker's BLE link before reading battery.")); return }
+        guard beginUserAction(L("Đọc pin", "Read battery")) else { return }
+        batteryPoll.markAttempt(target: classicSelected, now: Date())
+        selected = id; run(.battery)
+    }
+    func pollBatteryIfDue(now: Date = Date()) {
+        guard ready, !working, !scanning, !wakeSent, !actionCooling, confirmedConnected,
+              powerEvidence != .offRequested, let id = linkedID,
+              timerEnd.map({ $0.timeIntervalSince(now) > 25 }) ?? true,
+              batteryPoll.isDue(target: classicSelected, now: now) else { return }
+        batteryPoll.markAttempt(target: classicSelected, now: now)
+        selected = id; run(.battery)
+    }
+    func powerWasSent(_ c: Command) {
+        guard c != .battery, activeClassic != nil else { return }
+        followup?.cancel(); wakeGeneration = UUID()
+        let token = wakeGeneration
+        powerEvidence = c == .on ? .onRequested : .offRequested
+        wakeSent = c == .on
+        let target = classicSelected
+        DispatchQueue.main.asyncAfter(deadline: .now() + 12) { [weak self] in
+            guard let self = self, self.classicSelected == target, self.wakeGeneration == token, self.wakeSent else { return }
+            self.wakeSent = false
+            self.log(L("Chưa xác nhận kết nối Classic/CoreAudio; tạm giữ trạng thái nguồn dự kiến.", "Classic/CoreAudio connection not confirmed; keeping requested power state temporarily."))
+        }
+        // An old command is not permanent evidence of the physical power state.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 45) { [weak self] in
+            guard let self = self, self.classicSelected == target, self.wakeGeneration == token else { return }
+            if self.powerEvidence != .unknown {
+                self.powerEvidence = .unknown; self.wakeSent = false
+                self.log(L("Hết hạn trạng thái lệnh nguồn; dùng kết nối hiện tại, không suy đoán nguồn vật lý.", "Power request expired; showing connection evidence, not guessing physical power."))
+            }
+        }
+        if c == .on && autoConnect { scheduleClassicRetry(target: target, token: token, attempt: 1) }
+    }
+    private func scheduleClassicRetry(target: String, token: UUID, attempt: Int) {
+        guard attempt <= 3 else { return }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self = self, self.classicSelected == target, self.wakeGeneration == token, self.autoConnect, self.ready, self.powerEvidence == .onRequested else { return }
+            if self.working || self.scanning { self.scheduleClassicRetry(target: target, token: token, attempt: attempt + 1); return }
+            self.refreshClassic(quiet: true)
+            guard !self.confirmedConnected, let d = self.classicDevices[target] else { return }
+            self.classicBusy = true; self.say(L("Kết nối Classic sau bật loa (lần \(attempt)/3)…", "Connecting Classic after wake (attempt \(attempt)/3)…"))
+            DispatchQueue.global(qos: .userInitiated).async {
+                let result = d.openConnection()
+                DispatchQueue.main.async {
+                    self.classicBusy = false
+                    guard self.classicSelected == target, self.wakeGeneration == token else { return }
+                    self.refreshClassic()
+                    self.log(L("Classic lần \(attempt): openConnection=\(result), isConnected=\(self.activeClassic?.connected == true)", "Classic attempt \(attempt): openConnection=\(result), isConnected=\(self.activeClassic?.connected == true)"))
+                    if !self.confirmedConnected { self.scheduleClassicRetry(target: target, token: token, attempt: attempt + 1) }
+                }
+            }
+        }
+        followup = work; DispatchQueue.main.asyncAfter(deadline: .now() + (attempt == 1 ? 3 : 4), execute: work)
+    }
+    func resetScheduleDraft() {
+        editingSchedule = nil; scheduleAction = .on; scheduleDays = []; scheduleAmount = 10
+        timerDraft = Date().addingTimeInterval(3600); scheduleMessage = ""
+    }
+    func editSchedule(_ job: ScheduledJob) {
+        guard job.action.isMacVolume || job.target == classicSelected else { return }
+        editingSchedule = job.id; scheduleAction = job.action; scheduleDays = Set(job.days)
+        scheduleAmount = job.amount; timerDraft = job.due; scheduleMessage = L("Đang sửa lịch.", "Editing schedule.")
+    }
+    func saveSchedule(now: Date = Date()) {
+        guard scheduleAction.isMacVolume || activeClassic != nil else { scheduleMessage = L("Chọn loa UE trước.", "Select a UE speaker first."); return }
+        let target = scheduleAction.isMacVolume ? "mac.system" : (activeClassic?.id ?? "")
+        let targetName = scheduleAction.isMacVolume ? L("Âm lượng hệ thống Mac", "Mac system volume") : (activeClassic?.name ?? "")
+        let calendar = Calendar.current
+        let hm = calendar.dateComponents([.hour, .minute], from: timerDraft)
+        var job = ScheduledJob(id: editingSchedule ?? UUID(), action: scheduleAction, due: timerDraft, target: target, targetName: targetName, days: scheduleDays.sorted(), hour: hm.hour ?? 0, minute: hm.minute ?? 0, amount: min(100, max(scheduleAction.isSetVolume ? 0 : 1, scheduleAmount)), enabled: true)
+        if !job.days.isEmpty {
+            guard let next = SchedulePolicy.next(job, after: now, calendar: calendar) else { scheduleMessage = L("Ngày lặp không hợp lệ.", "Invalid repeat days."); return }
+            job.due = next
+        } else {
+            job.due = calendar.date(bySetting: .second, value: 0, of: timerDraft) ?? timerDraft
+            guard job.due > now else { scheduleMessage = L("Chọn thời điểm trong tương lai.", "Choose a future time."); return }
+        }
+        if let index = schedules.firstIndex(where: { $0.id == job.id }) { schedules[index] = job }
+        else { schedules.append(job) }
+        resetScheduleDraft(); scheduleMessage = L("Đã lưu lịch.", "Schedule saved.")
+        log(L("Đã lưu lịch \(job.action.rawValue) cho \(job.targetName).", "Saved schedule \(job.action.displayName) for \(job.targetName)."))
+    }
+    func removeSchedule(_ id: UUID) { schedules.removeAll { $0.id == id }; if editingSchedule == id { resetScheduleDraft() } }
+    func setScheduleEnabled(_ id: UUID, _ enabled: Bool, now: Date = Date()) {
+        guard let i = schedules.firstIndex(where: { $0.id == id }) else { return }
+        var job = schedules[i]
+        if enabled && job.due <= now {
+            guard let next = SchedulePolicy.next(job, after: now) else { scheduleMessage = L("Lịch một lần đã qua; sửa thời gian để bật lại.", "One-time schedule is past; edit its time to enable it again."); return }
+            job.due = next
+        }
+        job.enabled = enabled; schedules[i] = job
+    }
+    func pollSchedules(media: SystemMediaController, speakerVolume: DirectSpeakerVolumeController, macVolume: EndpointVolumeController, now: Date = Date()) {
+        // A missed occurrence is never replayed in a burst after sleep/relaunch.
+        for job in schedules where job.enabled && now.timeIntervalSince(job.due) > 300 {
+            advanceSchedule(job, now: now, result: L("Bỏ qua: quá 5 phút", "Skipped: more than five minutes late"))
+        }
+        let speakerReady = ready && !working && !scanning && !wakeSent && !actionCooling && activeClassic != nil
+        let eligible = schedules.filter { job in
+            guard job.enabled, job.due <= now else { return false }
+            if job.action.isMacVolume { return macVolume.available && macVolume.hasOutput }
+            guard speakerReady, job.target == classicSelected else { return false }
+            if job.action.isVolume { return speakerVolume.available && speakerVolume.hasOutput }
+            if job.action == .playPause { return confirmedConnected && media.scheduleAvailable }
+            return true
+        }
+        guard let job = eligible.min(by: { $0.due < $1.due }) else { return }
+        if job.action.isVolume {
+            if !job.action.isMacVolume {
+                guard ready, !working, !scanning, !wakeSent, !actionCooling, activeClassic?.id == job.target else { return }
+            }
+            let finish: (String) -> Void = { [weak self] result in
+                self?.log(L("Lịch \(job.action.displayName): \(result)", "Schedule \(job.action.displayName): \(result)"))
+                if let self = self, let i = self.schedules.firstIndex(where: { $0.id == job.id }) { self.schedules[i].lastResult = result }
+            }
+            let accepted = job.action.isMacVolume ? macVolume.execute(job.action, amount: job.amount, completion: finish) : speakerVolume.execute(job.action, amount: job.amount, completion: finish)
+            if accepted { advanceSchedule(job, now: now, result: L("Đang xử lý", "Working")) }
+            return
+        }
+        guard ready, !working, !scanning, !wakeSent, !actionCooling, let speaker = activeClassic else { return }
+        if !job.action.isPower {
+            guard confirmedConnected, media.scheduleAvailable else { return }
+            let accepted = media.executeScheduled(job, speaker: speaker, paired: pairedSnapshot) { [weak self] result in
+                self?.log(L("Lịch \(job.action.rawValue): \(result)", "Schedule \(job.action.displayName): \(result)"))
+                if let self = self, let i = self.schedules.firstIndex(where: { $0.id == job.id }) { self.schedules[i].lastResult = result }
+            }
+            if accepted { advanceSchedule(job, now: now, result: L("Đang gửi lệnh", "Sending command")) }
+            return
+        }
+        advanceSchedule(job, now: now, result: L("Đã yêu cầu lệnh nguồn; chưa xác nhận", "Power command requested; unconfirmed"))
+        say(L("Đến giờ \(job.action.rawValue) · \(job.targetName)", "Due: \(job.action.displayName) · \(job.targetName)"))
+        if job.action == .on { if !confirmedConnected { wake() } else { say(L("Hẹn bật: loa đã kết nối.", "Scheduled wake: speaker already connected.")) } }
+        else { wakeGeneration = UUID(); followup?.cancel(); wakeSent = false; requestOff() }
+    }
+    private func advanceSchedule(_ job: ScheduledJob, now: Date, result: String) {
+        guard let i = schedules.firstIndex(where: { $0.id == job.id && $0.due == job.due }) else { return }
+        var updated = job; updated.lastResult = result
+        if let next = SchedulePolicy.next(job, after: now) { updated.due = next }
+        else { updated.enabled = false }
+        schedules[i] = updated
+        log(L("Lịch \(job.action.rawValue): \(result)", "Schedule \(job.action.displayName): \(result)"))
+    }
+    static func isUE(_ s: String) -> Bool { let n = s.lowercased(); return n.contains("boom") || n.contains("ultimate ears") || n.hasPrefix("ue ") || n.hasPrefix("ue-") || n.contains("hyperboom") }
+    static func macBytes(_ s: String) -> [UInt8]? {
+        let raw = s.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: ":", with: "").replacingOccurrences(of: "-", with: "")
+        guard raw.count == 12, raw.utf8.allSatisfy({ (48...57).contains($0) || (65...70).contains($0) || (97...102).contains($0) }) else { return nil }
+        var out: [UInt8] = []; var i = raw.startIndex
+        for _ in 0..<6 { let j = raw.index(i, offsetBy: 2); guard let v = UInt8(raw[i..<j], radix: 16) else { return nil }; out.append(v); i = j }
+        return out
+    }
+    func log(_ text: String) { let t = DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .medium); logs.append("[\(t)] \(text)"); if logs.count > 300 { logs.removeFirst(logs.count - 300) } }
+    func say(_ text: String) { status = text; log(text) }
+    func centralManagerDidUpdateState(_ central: CBCentralManager) {
+        ready = central.state == .poweredOn
+        switch central.state {
+        case .poweredOn: say(L("Bluetooth sẵn sàng. Quét để tìm loa.", "Bluetooth ready. Scan for speakers.")); refreshClassic(); if mac.isEmpty { autoMAC() }
+        case .poweredOff: say(L("Bluetooth đang tắt. Hãy bật trong Cài đặt hệ thống.", "Bluetooth is off. Enable it in System Settings."))
+        case .unauthorized: say(L("Chưa cấp quyền Bluetooth. Mở Quyền riêng tư & Bảo mật.", "Bluetooth permission missing. Open Privacy & Security."))
+        case .unsupported: say(L("Thiết bị không hỗ trợ Bluetooth LE.", "Bluetooth LE is not supported."))
+        case .resetting: say(L("Bluetooth đang khởi động lại.", "Bluetooth is resetting."))
+        default: say(L("Đang chờ Bluetooth…", "Waiting for Bluetooth…"))
+        }
+        if !ready { drainingBLE = nil; drainToken = UUID(); classicSession?.cancel(); volumeSession?.cancel(); audioReadGeneration = UUID(); audioReadInProgress = false; audioConnectedIDs.removeAll(); followup?.cancel(); wakeGeneration = UUID(); wakeSent = false; powerEvidence = .unknown; lastClassicConnected = false; stopScan(); if busy { finish(L("Bluetooth không còn sẵn sàng.", "Bluetooth is no longer ready.")) } }
+    }
+    func scan() {
+        guard ready, !working, !scanning else { return }
+        if !wakeSearching && !beginUserAction(L("Quét BLE", "Scan BLE"), cooldown: 0.35) { return }
+        refreshClassic(); scanSeen.removeAll(); scanning = true
+        let generation = UUID(); scanGeneration = generation
+        let cached = (wakeSearching ? linkedID : selected).map { central.retrievePeripherals(withIdentifiers: [$0]) } ?? []
+        let connected = central.retrieveConnectedPeripherals(withServices: scanServices)
+        for p in cached + connected {
+            known[p.identifier] = p
+            if !devices.contains(where: { $0.id == p.identifier }) {
+                devices.append(Speaker(id: p.identifier, name: p.name ?? L("BLE đã lưu / kết nối", "Saved / connected BLE"), rssi: nil, hint: Self.isUE(p.name ?? ""), detail: L("Cache / kết nối BLE", "Cache / BLE connection")))
+            }
+        }
+        log(L("BLE cache=\(cached.count), kết nối theo dịch vụ=\(connected.count)", "BLE cache=\(cached.count), connected by service=\(connected.count)"))
+        central.scanForPeripherals(withServices: nil, options: [CBCentralManagerScanOptionAllowDuplicatesKey: true]); say(wakeSearching ? L("Đang tìm BLE của loa đã chọn trong 60 giây…", "Searching selected speaker BLE for 60 seconds…") : L("Quét BLE toàn bộ trong 60 giây. Có thể bật/tắt loa bằng nút vật lý khi đang quét.", "Scanning BLE for 60 seconds. You may use the physical speaker power button during scanning."))
+        let end = DispatchWorkItem { [weak self] in
+            guard let self = self, self.scanning, self.scanGeneration == generation else { return }
+            let auto = self.wakeSearching
+            let ids = self.wakeMatches
+            let classicID = self.wakeClassic
+            let hits = self.devices.filter { self.scanSeen.contains($0.id) && ($0.hint || Self.isUE($0.name)) }.count
+            self.stopScan()
+            if auto, self.classicSelected == classicID, ids.count == 1, let id = ids.first, let d = self.devices.first(where: { $0.id == id }) {
+                self.select(d); self.autoBinding = classicID; self.run(.on); if !self.busy { self.autoBinding = "" }; return
+            }
+            self.say(L("Quét xong: \(self.scanSeen.count) BLE, \(hits) ứng viên UE. ", "Scan complete: \(self.scanSeen.count) BLE, \(hits) UE candidates. ") + (auto ? L("Không xác định duy nhất loa. Bật Bluetooth Standby trong app UE trên điện thoại, rồi thử lại. Có thể chọn BLE thủ công nếu đã xác định đúng.", "Could not identify a unique speaker. Enable Bluetooth Standby in the UE phone app, then retry. Manually choose BLE only if identified.") : L("Chọn BLE của loa nếu cần kiểm tra GATT.", "Select speaker BLE to verify GATT if needed.")))
+        }
+        scanTimeout = end; DispatchQueue.main.asyncAfter(deadline: .now() + 60, execute: end)
+    }
+    func stopScan() { scanGeneration = UUID(); scanTimeout?.cancel(); scanTimeout = nil; if scanning { central.stopScan() }; scanning = false; wakeSearching = false; wakeMatches.removeAll() }
+    func wake() {
+        guard ready, !working, let d = classic.first(where: { $0.id == classicSelected }) else { say(L("Chọn loa đã ghép đôi trước.", "Select a paired speaker first.")); return }
+        guard Self.macBytes(mac) != nil else { say(L("Chưa có MAC hợp lệ của Mac đã ghép đôi.", "Missing valid Bluetooth address of the paired Mac.")); return }
+        stopScan()
+        if let value = UserDefaults.standard.string(forKey: "verifiedBLE." + d.id), let id = UUID(uuidString: value), let p = central.retrievePeripherals(withIdentifiers: [id]).first {
+            known[id] = p
+            if !devices.contains(where: { $0.id == id }) { devices.append(Speaker(id: id, name: d.name, rssi: nil, hint: true, detail: L("GATT đã xác minh", "Verified GATT"))) }
+            selected = id; say(L("Thử BLE đã xác minh của \(d.name)…", "Trying verified BLE for \(d.name)…")); run(.on); return
+        }
+        wakeClassic = d.id; wakeSearching = true; scan()
+    }
+    func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral, advertisementData: [String: Any], rssi RSSI: NSNumber) {
+        guard scanning else { return }
+        let name = (advertisementData[CBAdvertisementDataLocalNameKey] as? String) ?? peripheral.name ?? L("Thiết bị không tên", "Unnamed device")
+        let services = (advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID] ?? []) + (advertisementData[CBAdvertisementDataOverflowServiceUUIDsKey] as? [CBUUID] ?? []) + Array((advertisementData[CBAdvertisementDataServiceDataKey] as? [CBUUID: Data] ?? [:]).keys)
+        let manufacturer = advertisementData[CBAdvertisementDataManufacturerDataKey] as? Data
+        let prefix = manufacturer.map { Array($0.prefix(2)) } ?? []
+        let logitech = prefix == [0xE0, 0x00]
+        let fe9f = services.contains(fastPair) || services.contains(fastPairFull)
+        let serviceData = advertisementData[CBAdvertisementDataServiceDataKey] as? [CBUUID: Data] ?? [:]
+        let raw = ([manufacturer].compactMap { $0 } + Array(serviceData.values))
+        let chosenClassic = classic.first(where: { $0.id == wakeClassic })
+        let macMatch = chosenClassic.flatMap { Self.macBytes($0.id) }.map { bytes in raw.contains { blob in blob.range(of: Data(bytes)) != nil || blob.range(of: Data(bytes.reversed())) != nil } } ?? false
+        let nameMatch = chosenClassic.map { $0.name.caseInsensitiveCompare(name) == .orderedSame } ?? false
+        let connectable = (advertisementData[CBAdvertisementDataIsConnectable] as? NSNumber)?.boolValue ?? true
+        if wakeSearching && connectable && (nameMatch || macMatch) { wakeMatches.insert(peripheral.identifier) }
+        let hint = Self.isUE(name) || logitech || fe9f || macMatch
+        let markers = [logitech ? "Logitech 00E0" : nil, fe9f ? "FE9F Fast Pair" : nil].compactMap { $0 }.joined(separator: " / ")
+        let detail = markers.isEmpty ? "BLE" : markers
+        known[peripheral.identifier] = peripheral
+        let d = Speaker(id: peripheral.identifier, name: name == L("Thiết bị không tên", "Unnamed device") && hint ? L("Ứng viên UE (không tên)", "UE candidate (unnamed)") : name, rssi: RSSI.intValue == 127 ? nil : RSSI.intValue, hint: hint, detail: detail)
+        if scanSeen.insert(d.id).inserted { log("BLE: \(name) | \(d.id) | RSSI=\(RSSI) | UUID=\(services.map { $0.uuidString }.joined(separator: ",")) | MFR=\(manufacturer?.map { String(format: "%02X", $0) }.joined() ?? "") | connectable=\(advertisementData[CBAdvertisementDataIsConnectable] ?? "?")") }
+        if let index = devices.firstIndex(where: { $0.id == d.id }) {
+            var merged = d; let old = devices[index]
+            if name == L("Thiết bị không tên", "Unnamed device") && old.name != L("Thiết bị không tên", "Unnamed device") { merged.name = old.name }
+            merged.hint = d.hint || old.hint; if detail == "BLE" { merged.detail = old.detail }; devices[index] = merged
+        } else { devices.append(d) }
+    }
+    func select(_ d: Speaker) { if selected != d.id { battery = nil }; selected = d.id; UserDefaults.standard.set(d.name, forKey: "speakerName"); log(L("Đã chọn \(d.name) • \(d.id)", "Selected \(d.name) • \(d.id)")) }
+    func autoMAC() {
+        log(L("Đang đọc địa chỉ Bluetooth của Mac…", "Reading Mac Bluetooth address…"))
+        DispatchQueue.global(qos: .userInitiated).async {
+            let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/sbin/system_profiler"); p.arguments = ["SPBluetoothDataType", "-json"]; let pipe = Pipe(); p.standardOutput = pipe; p.standardError = FileHandle.nullDevice
+            var value: String? = nil
+            do { try p.run(); let data = pipe.fileHandleForReading.readDataToEndOfFile(); p.waitUntilExit(); if let obj = try? JSONSerialization.jsonObject(with: data) { value = Self.findAddress(obj) } } catch {}
+            let found = value
+            DispatchQueue.main.async { if let found = found { self.mac = found; self.say(L("Đã điền MAC Bluetooth của Mac. Loa phải từng ghép đôi với Mac này.", "Mac Bluetooth address filled in. The speaker must have been paired with this Mac.")) } else { self.say(L("Không đọc được MAC tự động. Nhập MAC Bluetooth của thiết bị đã ghép đôi.", "Cannot read MAC automatically. Enter the paired host's Bluetooth address.")) } }
+        }
+    }
+    static func findAddress(_ obj: Any) -> String? {
+        if let dict = obj as? [String: Any] {
+            for key in ["controller_address", "device_address"] where key == "controller_address" { if let s = dict[key] as? String, macBytes(s) != nil { return s } }
+            for (key, value) in dict where !key.lowercased().contains("device") { if let s = findAddress(value) { return s } }
+        } else if let arr = obj as? [Any] { for item in arr { if let s = findAddress(item) { return s } } }
+        return nil
+    }
+    func verifyLink() {
+        guard beginUserAction(L("Xác minh BLE", "Verify BLE")), !working, selected != nil, !classicSelected.isEmpty else { return }
+        verifyOnly = true; bindingClassic = classicSelected; run(.on)
+        if !busy { verifyOnly = false; bindingClassic = "" }
+    }
+    func run(_ c: Command) {
+        guard ready, !working, let id = selected else { return }
+        if c != .battery && !verifyOnly { guard let b = Self.macBytes(mac) else { say(L("MAC không hợp lệ. Cần 6 byte, ví dụ AA:BB:CC:DD:EE:FF.", "Invalid MAC. Six bytes required, e.g. AA:BB:CC:DD:EE:FF.")); return }; payload = Data(b + [c == .on ? UInt8(1) : UInt8(2)]) }
+        guard let peripheral = known[id] ?? central.retrievePeripherals(withIdentifiers: [id]).first else { say(L("Không tìm thấy loa đã lưu. Quét lại và chọn loa.", "Saved speaker not found. Scan again and select the speaker.")); return }
+        stopScan(); current = peripheral; command = c; wrote = false; submittedPower = false; pending.removeAll(); busy = true; peripheral.delegate = self
+        ownsBLEConnection = peripheral.state != .connected
+        say(L("\(c.rawValue): đang kết nối BLE với \(peripheral.name ?? "loa")…", "\(c.displayName): connecting BLE to \(peripheral.name ?? "speaker")…"))
+        let token = UUID(); operationID = token
+        let item = DispatchWorkItem { [weak self] in guard let self = self, self.busy, self.operationID == token else { return }; if self.submittedPower, let c = self.command, c != .battery { self.powerWasSent(c) }; self.finish(L("Hết thời gian. Kiểm tra loa ở gần, standby và quyền Bluetooth.", "Timed out. Check speaker proximity, standby and Bluetooth permission.")) }; timeout = item; DispatchQueue.main.asyncAfter(deadline: .now() + (c == .battery ? 9 : 22), execute: item)
+        if peripheral.state == .connected { peripheral.discoverServices(nil) } else { central.connect(peripheral, options: nil) }
+    }
+    func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) { guard busy, current === peripheral else { central.cancelPeripheralConnection(peripheral); return }; log(L("BLE đã kết nối; tìm GATT.", "BLE connected; discovering GATT.")); peripheral.discoverServices(nil) }
+    func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) { if busy, current === peripheral { finish(L("Kết nối thất bại: \(error?.localizedDescription ?? "không rõ")", "Connection failed: \(error?.localizedDescription ?? "unknown")")) } }
+    func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
+        if drainingBLE == peripheral.identifier { drainingBLE = nil; drainToken = UUID(); return }
+        guard busy, current === peripheral else { return }
+        if submittedPower, let c = command, c != .battery {
+            powerWasSent(c)
+            finish(L("BLE ngắt sau khi gửi lệnh \(c.rawValue); nguồn chưa xác nhận.", "BLE disconnected after \(c.displayName); power unconfirmed."))
+        } else { finish(L("BLE đã ngắt: \(error?.localizedDescription ?? "không rõ")", "BLE disconnected: \(error?.localizedDescription ?? "unknown")")) }
+    }
+    func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
+        guard busy, current === peripheral else { return }
+        guard error == nil, let services = peripheral.services, !services.isEmpty else { finish(L("Không đọc được dịch vụ BLE: \(error?.localizedDescription ?? "trống")", "Cannot discover BLE services: \(error?.localizedDescription ?? "empty")")); return }
+        pending = Set(services.map { $0.uuid }); for service in services { peripheral.discoverCharacteristics(nil, for: service) }
+    }
+    func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
+        guard busy, current === peripheral, !wrote, let command = command else { return }
+        pending.remove(service.uuid)
+        if let error = error { log("GATT \(service.uuid): \(error.localizedDescription)") }
+        let target = command == .battery ? batt : power
+        if let characteristic = service.characteristics?.first(where: { $0.uuid == target }) {
+            wrote = true
+            if verifyOnly {
+                guard characteristic.properties.contains(.write) || characteristic.properties.contains(.writeWithoutResponse) else { finish(L("GATT nguồn không ghi được.", "Power GATT not writable.")); return }
+                UserDefaults.standard.set(peripheral.identifier.uuidString, forKey: "verifiedBLE." + bindingClassic)
+                finish(L("Đã tìm thấy GATT nguồn UE và lưu BLE cho loa Classic đã chọn. Chưa gửi lệnh nguồn. Bấm Bật loa để thử.", "Found UE power GATT and saved BLE link for selected Classic speaker. No power command sent. Try Power on.")); return
+            }
+            if command == .battery { guard characteristic.properties.contains(.read) else { finish(L("Không hỗ trợ đọc pin.", "Battery reading not supported.")); return }; peripheral.readValue(for: characteristic) }
+            else {
+                log(L("GATT nguồn properties=\(characteristic.properties.rawValue)", "Power GATT properties=\(characteristic.properties.rawValue)"))
+                if characteristic.properties.contains(.write) { submittedPower = true; peripheral.writeValue(payload, for: characteristic, type: .withResponse) }
+                else if characteristic.properties.contains(.writeWithoutResponse) {
+                    guard peripheral.canSendWriteWithoutResponse else { finish(L("BLE chưa sẵn sàng ghi không phản hồi; thử lại.", "BLE not ready for write without response; retry.")); return }
+                    submittedPower = true; peripheral.writeValue(payload, for: characteristic, type: .withoutResponse)
+                    let token = operationID
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self, weak peripheral] in
+                        guard let self = self, let peripheral = peripheral, self.current === peripheral, self.busy, self.wrote, self.operationID == token else { return }; if !self.autoBinding.isEmpty { UserDefaults.standard.set(peripheral.identifier.uuidString, forKey: "verifiedBLE." + self.autoBinding) }; self.powerWasSent(command); self.finish(L("Đã gửi GATT không phản hồi. Kiểm tra nguồn thực tế.", "GATT write without response sent. Verify actual power."))
+                    }
+                } else { finish(L("GATT nguồn không hỗ trợ ghi.", "Power GATT does not support write.")) }
+            }
+        } else if pending.isEmpty { finish(L("Không tìm thấy GATT \(target). Có thể model hoặc firmware không hỗ trợ.", "GATT \(target) not found. Model or firmware may not support it.")) }
+    }
+    func peripheral(_ peripheral: CBPeripheral, didWriteValueFor characteristic: CBCharacteristic, error: Error?) {
+        guard busy, current === peripheral, characteristic.uuid == power else { return }
+        if let error = error { finish(L("GATT không xác nhận: \(error.localizedDescription). Hãy kiểm tra nguồn thực tế và MAC đã ghép đôi.", "GATT not acknowledged: \(error.localizedDescription). Check actual power and paired host address.")) }
+        else { if !autoBinding.isEmpty { UserDefaults.standard.set(peripheral.identifier.uuidString, forKey: "verifiedBLE." + autoBinding) }; if let c = command { powerWasSent(c) }; finish(L("Loa đã ACK lệnh \(command?.rawValue ?? "nguồn"). Kiểm tra nguồn thực tế.", "Speaker ACK for \(command?.displayName ?? "power"). Verify actual power.")) }
+    }
+    func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
+        guard busy, current === peripheral, characteristic.uuid == batt else { return }
+        if let error = error { finish(L("Đọc pin lỗi: \(error.localizedDescription)", "Battery read error: \(error.localizedDescription)")) } else if let b = characteristic.value?.first, b <= 100 { battery = Int(b); batteryUpdatedAt = Date(); finish(L("Pin: \(b)%", "Battery: \(b)%")) } else { finish(L("Không nhận được giá trị pin hợp lệ.", "No valid battery value received.")) }
+    }
+    func finish(_ message: String) {
+        operationID = UUID(); submittedPower = false; verifyOnly = false; bindingClassic = ""; autoBinding = ""
+        timeout?.cancel(); timeout = nil
+        let p = current; let shouldClose = ownsBLEConnection
+        current = nil; command = nil; ownsBLEConnection = false; pending.removeAll()
+        if let p = p, shouldClose, ready, p.state != .disconnected {
+            drainingBLE = p.identifier; let token = UUID(); drainToken = token
+            central.cancelPeripheralConnection(p)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+                guard let self = self, self.drainToken == token else { return }
+                self.drainingBLE = nil
+            }
+        }
+        busy = false; say(message)
+    }
+    func cancelCurrent() {
+        if scanning { stopScan(); say(L("Đã dừng quét.", "Scan stopped.")) }
+        else if busy { finish(L("Đã hủy thao tác; lệnh đã gửi có thể vẫn được thực hiện.", "Operation cancelled; a sent command may still take effect.")) }
+        else if let session = classicSession { session.cancel() }
+        else if let session = volumeSession { session.cancel() }
+    }
+    func copyLog() { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(logs.joined(separator: "\n"), forType: .string) }
+}
+
+
+// The media bar operates on macOS's active media session and default audio output.
+private struct OutputSnapshot: Equatable {
+    let id: AudioDeviceID
+    let name: String
+    let uid: String
+    let bluetooth: Bool
+    let builtIn: Bool
+    let volume: Double?
+    let volumeWritable: Bool
+    let mute: Bool?
+    let muteWritable: Bool
+}
+private enum VolumeReadbackPolicy {
+    static func confirmed(before: Double?, actual: Double, desired: Double) -> Bool {
+        guard actual.isFinite, desired.isFinite else { return false }
+        let tolerance = 0.04
+        if abs(actual - desired) > tolerance { return false }
+        if let before = before, abs(before - desired) > 0.005, abs(actual - before) < 0.0005 {
+            return abs(before - desired) <= 0.01
+        }
+        return true
+    }
+}
+private enum OutputControl {
+    static func address(_ selector: AudioObjectPropertySelector, scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeOutput, element: AudioObjectPropertyElement = kAudioObjectPropertyElementMain) -> AudioObjectPropertyAddress {
+        AudioObjectPropertyAddress(mSelector: selector, mScope: scope, mElement: element)
+    }
+    static func currentID() -> AudioDeviceID? {
+        var a = address(kAudioHardwarePropertyDefaultOutputDevice, scope: kAudioObjectPropertyScopeGlobal)
+        var id: AudioDeviceID = 0; var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &a, 0, nil, &size, &id) == 0, id != 0 else { return nil }
+        return id
+    }
+    // Standard Additions is the same system volume interface verified in Terminal.
+    // It controls the current output only. Never use it for an inactive endpoint.
+    static func isDefaultEndpoint(_ id: AudioDeviceID, uid: String?) -> Bool {
+        currentID() == id && isSameEndpoint(id, uid: uid)
+    }
+    static func systemScript(_ script: String, target: AudioDeviceID, uid: String?) -> String? {
+        guard isDefaultEndpoint(target, uid: uid) else { return nil }
+        let process = Process(); let pipe = Pipe()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        process.arguments = ["-e", script]
+        process.standardOutput = pipe; process.standardError = FileHandle.nullDevice
+        do { try process.run() } catch { return nil }
+        // Called only on background audio queues, with short Standard Additions scripts.
+        process.waitUntilExit()
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        guard process.terminationStatus == 0, isDefaultEndpoint(target, uid: uid) else { return nil }
+        return String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    static func systemVolume(_ target: AudioDeviceID, uid: String?) -> Double? {
+        guard let text = systemScript("output volume of (get volume settings)", target: target, uid: uid),
+              let percent = Int(text), (0...100).contains(percent) else { return nil }
+        return Double(percent) / 100
+    }
+    static func systemMute(_ target: AudioDeviceID, uid: String?) -> Bool? {
+        guard let text = systemScript("output muted of (get volume settings)", target: target, uid: uid) else { return nil }
+        if text == "true" { return true }; if text == "false" { return false }; return nil
+    }
+    static func writeSystemVolume(_ desired: Double, target: AudioDeviceID, uid: String?) -> (Bool, String) {
+        guard let before = systemVolume(target, uid: uid), isDefaultEndpoint(target, uid: uid) else { return (false, L("Không đọc được âm lượng hệ thống hoặc đầu ra đã đổi.", "Cannot read system volume or output changed.")) }
+        let percent = Int((desired * 100).rounded())
+        guard systemScript("set volume output volume \(percent)", target: target, uid: uid) != nil else { return (false, L("Lệnh âm lượng macOS không thành công hoặc đầu ra đã đổi.", "macOS volume command failed or output changed.")) }
+        for delay in [0.08, 0.18, 0.35] {
+            Thread.sleep(forTimeInterval: delay)
+            guard isDefaultEndpoint(target, uid: uid) else { return (false, L("Đầu ra đã đổi trong khi chỉnh âm lượng.", "Output changed during volume adjustment.")) }
+            if let actual = systemVolume(target, uid: uid), VolumeReadbackPolicy.confirmed(before: before, actual: actual, desired: desired) {
+                return (true, L("Đã đọc lại \(Int((actual * 100).rounded()))% · osascript (đầu ra hiện tại)", "Read back \(Int((actual * 100).rounded()))% · osascript (current output)"))
+            }
+        }
+        return (false, L("Chưa xác nhận lệnh osascript \(percent)%.", "osascript \(percent)% not confirmed."))
+    }
+    static func writable(_ id: AudioDeviceID, _ selector: AudioObjectPropertySelector, element: AudioObjectPropertyElement = kAudioObjectPropertyElementMain) -> Bool {
+        var a = address(selector, element: element); var flag: DarwinBoolean = false
+        return AudioObjectIsPropertySettable(id, &a, &flag) == 0 && flag.boolValue
+    }
+    static func volumeValue(_ id: AudioDeviceID, _ selector: AudioObjectPropertySelector, element: AudioObjectPropertyElement = kAudioObjectPropertyElementMain) -> Double? {
+        var a = address(selector, element: element); var value: Float32 = 0; var size = UInt32(MemoryLayout<Float32>.size)
+        guard AudioObjectGetPropertyData(id, &a, 0, nil, &size, &value) == 0, value.isFinite, value >= 0, value <= 1 else { return nil }
+        return Double(value)
+    }
+    // HAL exposes volume on the main element for some devices, and on the
+    // preferred stereo channels for others. Never switch the default output.
+    static func channels(_ id: AudioDeviceID) -> [AudioObjectPropertyElement] {
+        var a = address(kAudioDevicePropertyPreferredChannelsForStereo)
+        var pair: [UInt32] = [0, 0]; var size = UInt32(MemoryLayout<UInt32>.size * 2)
+        let status = pair.withUnsafeMutableBytes { buffer in
+            AudioObjectGetPropertyData(id, &a, 0, nil, &size, buffer.baseAddress!)
+        }
+        let chosen = status == 0 && pair.allSatisfy { $0 > 0 } ? pair : [1, 2]
+        return Array(Set(chosen)).sorted()
+    }
+    static func volumeRoutes(_ id: AudioDeviceID) -> [(AudioObjectPropertySelector, [AudioObjectPropertyElement])] {
+        var routes: [(AudioObjectPropertySelector, [AudioObjectPropertyElement])] = []
+        for selector in [kAudioHardwareServiceDeviceProperty_VirtualMainVolume, kAudioDevicePropertyVolumeScalar] {
+            if writable(id, selector), volumeValue(id, selector) != nil { routes.append((selector, [kAudioObjectPropertyElementMain])) }
+        }
+        let stereo = channels(id).filter { volumeValue(id, kAudioDevicePropertyVolumeScalar, element: $0) != nil }
+        if !stereo.isEmpty && stereo.allSatisfy({ writable(id, kAudioDevicePropertyVolumeScalar, element: $0) }) {
+            routes.append((kAudioDevicePropertyVolumeScalar, stereo))
+        }
+        return routes
+    }
+    static func routeValue(_ id: AudioDeviceID, _ selector: AudioObjectPropertySelector, _ elements: [AudioObjectPropertyElement]) -> Double? {
+        let values = elements.compactMap { volumeValue(id, selector, element: $0) }
+        guard !values.isEmpty, values.count == elements.count else { return nil }
+        return values.reduce(0, +) / Double(values.count)
+    }
+    static func readVolume(_ id: AudioDeviceID) -> Double? {
+        for (selector, elements) in volumeRoutes(id) { if let value = routeValue(id, selector, elements) { return value } }
+        for selector in [kAudioHardwareServiceDeviceProperty_VirtualMainVolume, kAudioDevicePropertyVolumeScalar] { if let v = volumeValue(id, selector) { return v } }
+        return routeValue(id, kAudioDevicePropertyVolumeScalar, channels(id).filter { volumeValue(id, kAudioDevicePropertyVolumeScalar, element: $0) != nil })
+    }
+    static func muteValue(_ id: AudioDeviceID, element: AudioObjectPropertyElement = kAudioObjectPropertyElementMain) -> Bool? {
+        var a = address(kAudioDevicePropertyMute, element: element); var value: UInt32 = 0; var size = UInt32(MemoryLayout<UInt32>.size)
+        guard AudioObjectGetPropertyData(id, &a, 0, nil, &size, &value) == 0 else { return nil }
+        return value != 0
+    }
+    static func snapshot() -> OutputSnapshot? { currentID().flatMap { snapshot(id: $0) } }
+    static func systemSnapshot() -> OutputSnapshot? {
+        guard let id = currentID(), let snap = snapshot(id: id, systemOnly: true), isDefaultEndpoint(id, uid: snap.uid) else { return nil }
+        return snap
+    }
+    static func snapshot(id: AudioDeviceID, systemOnly: Bool = false) -> OutputSnapshot? {
+        var aliveAddress = address(kAudioDevicePropertyDeviceIsAlive, scope: kAudioObjectPropertyScopeGlobal)
+        var alive: UInt32 = 0; var aliveSize = UInt32(MemoryLayout<UInt32>.size)
+        guard AudioObjectGetPropertyData(id, &aliveAddress, 0, nil, &aliveSize, &alive) == 0, alive == 1 else { return nil }
+        var streams = address(kAudioDevicePropertyStreams); var streamSize: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(id, &streams, 0, nil, &streamSize) == 0, streamSize > 0 else { return nil }
+        var a = address(kAudioObjectPropertyName, scope: kAudioObjectPropertyScopeGlobal)
+        var name = L("Đầu ra macOS", "macOS output") as CFString; var size = UInt32(MemoryLayout<CFString>.size)
+        _ = AudioObjectGetPropertyData(id, &a, 0, nil, &size, &name)
+        var uidAddress = address(kAudioDevicePropertyDeviceUID, scope: kAudioObjectPropertyScopeGlobal)
+        var uid = "" as CFString; var uidSize = UInt32(MemoryLayout<CFString>.size)
+        _ = AudioObjectGetPropertyData(id, &uidAddress, 0, nil, &uidSize, &uid)
+        var transportAddress = address(kAudioDevicePropertyTransportType, scope: kAudioObjectPropertyScopeGlobal)
+        var transport: UInt32 = 0; var transportSize = UInt32(MemoryLayout<UInt32>.size)
+        _ = AudioObjectGetPropertyData(id, &transportAddress, 0, nil, &transportSize, &transport)
+        let bluetooth = transport == kAudioDeviceTransportTypeBluetooth || transport == kAudioDeviceTransportTypeBluetoothLE
+        let routes = volumeRoutes(id)
+        let builtIn = transport == kAudioDeviceTransportTypeBuiltIn
+        let eligibleDefault = !(uid as String).isEmpty && isDefaultEndpoint(id, uid: uid as String)
+        let defaultVolume = eligibleDefault ? systemVolume(id, uid: uid as String) : nil
+        let defaultMute = eligibleDefault ? systemMute(id, uid: uid as String) : nil
+        if systemOnly {
+            return OutputSnapshot(id: id, name: name as String, uid: uid as String, bluetooth: bluetooth, builtIn: builtIn, volume: defaultVolume, volumeWritable: defaultVolume != nil, mute: defaultMute, muteWritable: defaultMute != nil)
+        }
+        let value = defaultVolume ?? readVolume(id)
+        let mute = defaultMute ?? muteValue(id)
+        return OutputSnapshot(id: id, name: name as String, uid: uid as String, bluetooth: bluetooth, builtIn: builtIn, volume: value, volumeWritable: defaultVolume != nil || !routes.isEmpty, mute: mute, muteWritable: defaultMute != nil || (mute != nil && writable(id, kAudioDevicePropertyMute)))
+    }
+    static func allOutputs() -> [OutputSnapshot] {
+        var a = address(kAudioHardwarePropertyDevices, scope: kAudioObjectPropertyScopeGlobal)
+        let system = AudioObjectID(kAudioObjectSystemObject); var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(system, &a, 0, nil, &size) == 0, size > 0 else { return [] }
+        var ids = [AudioDeviceID](repeating: 0, count: Int(size) / MemoryLayout<AudioDeviceID>.size)
+        let result = ids.withUnsafeMutableBytes { buf -> OSStatus in
+            guard let ptr = buf.baseAddress else { return -1 }
+            return AudioObjectGetPropertyData(system, &a, 0, nil, &size, ptr)
+        }
+        guard result == 0 else { return [] }
+        return ids.prefix(Int(size) / MemoryLayout<AudioDeviceID>.size).compactMap { snapshot(id: $0) }
+    }
+    static func isSameEndpoint(_ target: AudioDeviceID, uid: String?) -> Bool {
+        if let uid = uid {
+            var a = address(kAudioDevicePropertyDeviceUID, scope: kAudioObjectPropertyScopeGlobal)
+            var actual = "" as CFString; var size = UInt32(MemoryLayout<CFString>.size)
+            return !uid.isEmpty && AudioObjectGetPropertyData(target, &a, 0, nil, &size, &actual) == 0 && (actual as String) == uid
+        }
+        return currentID() == target
+    }
+    // Execute only on the captured UID, confirm actual HAL readback and log OSStatus.
+    // Quantized Bluetooth volume can round to a nearby step, so tolerate 4 points.
+    static func writeVolume(_ value: Double, target: AudioDeviceID, uid: String? = nil) -> (Bool, String) {
+        guard value.isFinite, isSameEndpoint(target, uid: uid) else { return (false, L("Đầu ra đã đổi hoặc UID không hợp lệ.", "Output changed or invalid UID.")) }
+        let desired = min(1, max(0, value)); var details: [String] = []
+        if isDefaultEndpoint(target, uid: uid) {
+            let result = writeSystemVolume(desired, target: target, uid: uid)
+            if result.0 { return result }
+            details.append(result.1)
+            // Never fall through after a route change during a system-volume operation.
+            guard isDefaultEndpoint(target, uid: uid) else { return (false, L("Đầu ra mặc định đã đổi.", "Default output changed.")) }
+        }
+        for (selector, elements) in volumeRoutes(target) {
+            guard isSameEndpoint(target, uid: uid) else { return (false, L("Đầu ra đã đổi.", "Output changed.")) }
+            let previous = routeValue(target, selector, elements)
+            let codes = elements.map { element -> OSStatus in
+                guard isSameEndpoint(target, uid: uid) else { return -1 }
+                var a = address(selector, element: element); var v = Float32(desired)
+                return AudioObjectSetPropertyData(target, &a, 0, nil, UInt32(MemoryLayout<Float32>.size), &v)
+            }
+            let label = "\(String(format: "%08X", selector))/\(elements): \(codes)"
+            details.append(label)
+            // Apple HAL may apply property changes asynchronously. Check off the UI thread.
+            for delay in [0.06, 0.12, 0.24, 0.40] {
+                guard isSameEndpoint(target, uid: uid) else { return (false, L("Đầu ra đã đổi.", "Output changed.")) }
+                if codes.contains(where: { $0 != 0 }) { break }
+                Thread.sleep(forTimeInterval: delay)
+                if let actual = routeValue(target, selector, elements), VolumeReadbackPolicy.confirmed(before: previous, actual: actual, desired: desired) {
+                    return (true, L("Đã đọc lại \(Int((actual * 100).rounded()))% · \(label)", "Read back \(Int((actual * 100).rounded()))% · \(label)"))
+                }
+            }
+        }
+        return (false, L("Chưa xác nhận âm lượng \(Int((desired * 100).rounded()))% · ", "Volume \(Int((desired * 100).rounded()))% not confirmed · ") + (details.isEmpty ? L("không có thuộc tính ghi", "no writable property") : details.joined(separator: " | ")))
+    }
+    static func setVolume(_ value: Double, target: AudioDeviceID, uid: String? = nil) -> Bool {
+        writeVolume(value, target: target, uid: uid).0
+    }
+    static func setMute(_ value: Bool, target: AudioDeviceID, uid: String? = nil) -> Bool {
+        guard isSameEndpoint(target, uid: uid) else { return false }
+        if isDefaultEndpoint(target, uid: uid), systemMute(target, uid: uid) != nil {
+            let script = value ? "set volume with output muted" : "set volume without output muted"
+            if systemScript(script, target: target, uid: uid) != nil {
+                Thread.sleep(forTimeInterval: 0.12)
+                if systemMute(target, uid: uid) == value { return true }
+            }
+            guard isDefaultEndpoint(target, uid: uid) else { return false }
+        }
+        guard writable(target, kAudioDevicePropertyMute) else { return false }
+        var a = address(kAudioDevicePropertyMute); var v: UInt32 = value ? 1 : 0
+        return AudioObjectSetPropertyData(target, &a, 0, nil, UInt32(MemoryLayout<UInt32>.size), &v) == 0
+    }
+}
+// System volume follows the default output, including Bluetooth.
+// This is not a readback of proprietary firmware volume.
+private enum EndpointSelection {
+    static func choose(mac: Bool, speaker: ClassicSpeaker?, paired: [ClassicSpeaker], outputs: [OutputSnapshot], defaultID: AudioDeviceID?) -> OutputSnapshot? {
+        if mac {
+            guard let id = defaultID else { return nil }
+            return outputs.first { $0.id == id && !$0.uid.isEmpty }
+        }
+        guard let speaker = speaker else { return nil }
+        let eligible = outputs.filter { $0.bluetooth && !$0.uid.isEmpty }
+        let exact = eligible.filter { AudioMatchPolicy.uidMatches($0.uid, mac: speaker.id) }
+        if !exact.isEmpty { return exact.first { $0.id == defaultID } ?? (exact.count == 1 ? exact.first : nil) }
+        let named = eligible.filter { AudioMatchPolicy.key($0.name) == AudioMatchPolicy.key(speaker.name) }
+        guard named.count == 1, let candidate = named.first,
+              AudioMatchPolicy.matches(speaker, outputs: eligible.map { BluetoothAudioOutput(name: $0.name, uid: $0.uid) }, paired: paired) else { return nil }
+        return candidate
+    }
+}
+protocol VolumeBarControl: AnyObject {
+    var volume: Double { get }
+    var busy: Bool { get }
+    var canVolume: Bool { get }
+    var canMute: Bool { get }
+    var muted: Bool { get }
+    var percent: String { get }
+    var endpointName: String { get }
+    var message: String { get }
+    func toggleMute()
+    func changeVolume(_ value: Double)
+    func editing(_ value: Bool)
+}
+final class EndpointVolumeController: ObservableObject, VolumeBarControl {
+    private let mac: Bool
+    private let queue = DispatchQueue(label: "local.ueboom.endpoint.volume", qos: .userInitiated)
+    private var target: ClassicSpeaker?
+    private var paired: [ClassicSpeaker] = []
+    private var generation = UUID()
+    private var refreshInProgress = false
+    private var volumeRevision = UUID()
+    private var dragging = false
+    private var pending: DispatchWorkItem?
+    private var feedback: DispatchWorkItem?
+    private var restored: [String: Double] = [:]
+    @Published private var output: OutputSnapshot?
+    @Published private(set) var busy = false
+    @Published private(set) var volume: Double = 0
+    @Published private(set) var boundary: String?
+    @Published private(set) var message = L("Chưa có dữ liệu âm lượng.", "No volume data yet.")
+    var report: ((String) -> Void)?
+    private var logPrefix: String { mac ? L("Âm lượng Mac", "Mac volume") : L("Âm lượng loa", "Speaker volume") }
+    init(mac: Bool) {
+        self.mac = mac
+        if captureMode {
+            output = OutputSnapshot(id: 0, name: "Sample output", uid: "sample", bluetooth: true, builtIn: false, volume: 0.52, volumeWritable: true, mute: false, muteWritable: true)
+            volume = 0.52
+        }
+    }
+    var available: Bool { !busy && !dragging && pending == nil }
+    var hasOutput: Bool { output != nil }
+    var canVolume: Bool { output?.volumeWritable == true && output?.volume != nil }
+    var canMute: Bool { !busy && !dragging && pending == nil && (output?.muteWritable == true || canVolume) }
+    var muted: Bool { output?.mute == true || output?.volume == 0 }
+    var percent: String { output?.volume == nil ? "—" : "\(Int((volume * 100).rounded()))%" }
+    var endpointName: String { output?.name ?? (mac ? L("Đầu ra hiện tại của Mac", "Current Mac output") : L("Chưa kết nối loa", "Speaker not connected")) }
+    private static func selectedOutput(mac: Bool, speaker: ClassicSpeaker?, paired: [ClassicSpeaker]) -> OutputSnapshot? {
+        if mac { return OutputControl.systemSnapshot() }
+        return EndpointSelection.choose(mac: false, speaker: speaker, paired: paired, outputs: OutputControl.allOutputs(), defaultID: OutputControl.currentID())
+    }
+    func configure(_ speaker: ClassicSpeaker?, paired: [ClassicSpeaker]) {
+        guard !mac else { return }
+        if target?.id != speaker?.id {
+            generation = UUID(); pending?.cancel(); pending = nil; feedback?.cancel(); boundary = nil; dragging = false; output = nil; volume = 0; busy = false; refreshInProgress = false
+        }
+        target = speaker; self.paired = paired
+    }
+    private func apply(_ snap: OutputSnapshot?) {
+        if output != snap { output = snap }
+        if !dragging && pending == nil { let value = snap?.volume ?? 0; if volume != value { volume = value } }
+    }
+    func refresh() {
+        guard !refreshInProgress, available else { return }
+        refreshInProgress = true
+        let token = generation, revision = volumeRevision, isMac = mac, speaker = target, list = paired
+        queue.async { [weak self] in
+            let snap = Self.selectedOutput(mac: isMac, speaker: speaker, paired: list)
+            DispatchQueue.main.async {
+                guard let self = self, self.generation == token else { return }
+                self.refreshInProgress = false
+                if self.available && self.volumeRevision == revision { self.apply(snap) }
+            }
+        }
+    }
+    func editing(_ value: Bool) {
+        if value { report?(L("\(logPrefix): nhận kéo thanh trượt", "\(logPrefix): slider drag received")) }
+        dragging = value
+        if !value, pending != nil { commitDraft() }
+    }
+    func changeVolume(_ value: Double) {
+        guard canVolume, !busy, value.isFinite else { return }
+        volumeRevision = UUID()
+        volume = min(1, max(0, value)); pending?.cancel()
+        let revision = volumeRevision
+        let work = DispatchWorkItem { [weak self] in
+            guard let self = self, self.volumeRevision == revision else { return }
+            self.commitDraft()
+        }; pending = work
+        if !dragging { DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: work) }
+    }
+    private func commitDraft() {
+        guard !dragging else { return }
+        pending?.cancel(); pending = nil
+        _ = execute(mac ? .macSet : .volumeSet, amount: Int((volume * 100).rounded()), completion: { _ in })
+    }
+    func step(_ up: Bool) {
+        _ = execute(mac ? (up ? .macUp : .macDown) : (up ? .volumeUp : .volumeDown), amount: 5, completion: { _ in })
+    }
+    func toggleMute() {
+        guard canMute else { return }
+        _ = execute(mac ? (muted ? .macUnmute : .macMute) : (muted ? .unmute : .mute), amount: 0, completion: { _ in })
+    }
+    private func flash(_ text: String) {
+        feedback?.cancel(); boundary = text
+        let work = DispatchWorkItem { [weak self] in self?.boundary = nil }; feedback = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.65, execute: work)
+    }
+    @discardableResult
+    func execute(_ action: TimerAction, amount: Int, completion: @escaping (String) -> Void) -> Bool {
+        guard available, action.isVolume, action.isMacVolume == mac else { report?(L("\(logPrefix): bỏ qua vì đang xử lý hoặc sai đích", "\(logPrefix): busy or wrong target; skipped")); return false }
+        report?(L("\(logPrefix): nhận \(action.rawValue) · \(amount)%", "\(logPrefix): received \(action.displayName) · \(amount)%"))
+        busy = true; volumeRevision = UUID()
+        let token = generation, isMac = mac, speaker = target, list = paired, restore = restored
+        queue.async { [weak self] in
+            let snap = Self.selectedOutput(mac: isMac, speaker: speaker, paired: list)
+            var result = L("Không tìm thấy đầu ra phù hợp hoặc chưa hỗ trợ âm lượng.", "No suitable output or volume control unavailable."); var limit: String?; var save: Double?
+            if let actual = snap {
+                var ok = false
+                if let value = actual.volume, let desired = SchedulePolicy.desiredVolume(action, current: value, amount: amount) {
+                    if [.volumeUp, .macUp].contains(action), value >= 0.999 { limit = L("Đã tối đa", "Maximum"); result = L("Đã đạt âm lượng tối đa.", "Maximum volume reached.") }
+                    else if [.volumeDown, .macDown].contains(action), value <= 0.001 { limit = L("Đã tối thiểu", "Minimum"); result = L("Đã đạt âm lượng tối thiểu.", "Minimum volume reached.") }
+                    else {
+                        let write = isMac ? OutputControl.writeSystemVolume(desired, target: actual.id, uid: actual.uid) : OutputControl.writeVolume(desired, target: actual.id, uid: actual.uid)
+                        ok = write.0; result = write.1
+                    }
+                } else if action.isMute || action.isUnmute {
+                    if action.isMute, let v = actual.volume, v > 0 { save = v }
+                    if isMac {
+                        let script = action.isMute ? "set volume with output muted" : "set volume without output muted"
+                        if actual.muteWritable, OutputControl.systemScript(script, target: actual.id, uid: actual.uid) != nil {
+                            Thread.sleep(forTimeInterval: 0.12)
+                            ok = OutputControl.systemMute(actual.id, uid: actual.uid) == action.isMute
+                        }
+                    } else if actual.muteWritable { ok = OutputControl.setMute(action.isMute, target: actual.id, uid: actual.uid) }
+                    if (!ok || (action.isUnmute && actual.volume == 0)), actual.volumeWritable, let v = actual.volume {
+                        func writeLevel(_ desired: Double) -> Bool {
+                            isMac ? OutputControl.writeSystemVolume(desired, target: actual.id, uid: actual.uid).0 : OutputControl.setVolume(desired, target: actual.id, uid: actual.uid)
+                        }
+                        if action.isMute { ok = writeLevel(0) }
+                        else if v > 0 { ok = isMac ? OutputControl.systemMute(actual.id, uid: actual.uid) == false : true }
+                        else if let old = restore[actual.uid] { ok = writeLevel(old) }
+                        else { result = L("Chưa có mức âm lượng trước khi tắt tiếng; chỉnh thanh âm lượng để bật lại.", "No saved pre-mute volume; move the slider to unmute.") }
+                    }
+                }
+                if ok { result = L("Đã xử lý âm lượng macOS · \(actual.name). ", "Adjusted macOS volume · \(actual.name). ") + ((result.hasPrefix("Đã đọc lại") || result.hasPrefix("Read back")) ? result : "") }
+            }
+            let updated = Self.selectedOutput(mac: isMac, speaker: speaker, paired: list)
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                guard self.generation == token else { completion(L("Đã đổi loa trong khi xử lý; không cập nhật giao diện loa mới.", "Speaker changed during operation; not updating the new speaker UI.")); return }
+                self.busy = false; self.apply(updated); self.message = result
+                self.report?("\(self.logPrefix): \(result)")
+                if let save = save, let uid = snap?.uid, (result.hasPrefix("Đã xử lý") || result.hasPrefix("Adjusted macOS volume")) { self.restored[uid] = save }
+                if let limit = limit { self.flash(limit) }
+                completion(result)
+            }
+        }
+        return true
+    }
+}
+
+final class DirectSpeakerVolumeController: ObservableObject, VolumeBarControl {
+    private weak var model: Controller?
+    private var target = ""
+    private var generation = UUID()
+    private var nextPoll = Date.distantPast
+    private var dragging = false
+    private var pending: DispatchWorkItem?
+    private var feedback: DispatchWorkItem?
+    private var saved: [String: UInt8] = [:]
+    @Published private var level: UInt8?
+    @Published private(set) var busy = false
+    @Published private(set) var volume: Double = 0
+    @Published private(set) var boundary: String?
+    @Published private(set) var message = L("Chờ kết nối loa để đọc âm lượng RFCOMM.", "Connect the speaker to read RFCOMM volume.")
+    var report: ((String) -> Void)?
+    init() { if captureMode { level = 16; volume = 16.0 / 31.0 } }
+    var available: Bool { !busy && !dragging && pending == nil && model?.directVolumeReady == true }
+    var hasOutput: Bool { model?.directVolumeReady == true }
+    var canVolume: Bool { level != nil && (captureMode || model?.directVolumeReady == true) && !busy }
+    var canMute: Bool { canVolume && available }
+    var muted: Bool { level == 0 }
+    var percent: String { level == nil ? "—" : "\(Int((volume * 100).rounded()))%" }
+    var endpointName: String { model?.activeClassic?.name ?? "BOOM Bluetooth" }
+    func configure(_ model: Controller) {
+        self.model = model
+        if target != model.classicSelected {
+            target = model.classicSelected; generation = UUID(); pending?.cancel(); pending = nil
+            feedback?.cancel(); boundary = nil; level = nil; volume = 0; busy = false; dragging = false
+            nextPoll = .distantPast
+        }
+        if !model.confirmedConnected && !busy {
+            pending?.cancel(); pending = nil; dragging = false; level = nil; volume = 0
+            nextPoll = .distantPast
+        }
+    }
+    func refresh() {
+        guard available, Date() >= nextPoll else { return }
+        _ = submit(.read, completion: { _ in })
+    }
+    func editing(_ value: Bool) {
+        dragging = value
+        if !value, pending != nil { commitDraft() }
+    }
+    func changeVolume(_ value: Double) {
+        guard canVolume, value.isFinite else { return }
+        volume = min(1, max(0, value)); pending?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.commitDraft() }; pending = work
+        if !dragging { DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work) }
+    }
+    private func commitDraft() {
+        guard !dragging else { return }
+        pending?.cancel(); pending = nil
+        let accepted = execute(.volumeSet, amount: Int((volume * 100).rounded()), completion: { _ in })
+        if !accepted { volume = Double(level ?? 0) / 31; nextPoll = .distantPast }
+    }
+    func step(_ up: Bool) {
+        _ = submit(.step(up ? 1 : -1), completion: { _ in })
+    }
+    func toggleMute() { guard canMute else { return }; _ = execute(muted ? .unmute : .mute, amount: 0, completion: { _ in }) }
+    private func flash(_ text: String) {
+        feedback?.cancel(); boundary = text
+        let work = DispatchWorkItem { [weak self] in self?.boundary = nil }; feedback = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.65, execute: work)
+    }
+    @discardableResult
+    func execute(_ action: TimerAction, amount: Int, completion: @escaping (String) -> Void) -> Bool {
+        switch action {
+        case .volumeUp: return submit(.step(DirectVolumeRequest.delta(amount)), completion: completion)
+        case .volumeDown: return submit(.step(-DirectVolumeRequest.delta(amount)), completion: completion)
+        case .volumeSet: return submit(.set(amount), completion: completion)
+        case .mute: return submit(.mute, completion: completion)
+        case .unmute: return submit(.unmute(saved[target]), completion: completion)
+        default: return false
+        }
+    }
+    @discardableResult
+    private func submit(_ request: DirectVolumeRequest, completion: @escaping (String) -> Void) -> Bool {
+        guard available, let model = model else { return false }
+        let token = generation, id = target
+        busy = true
+        let accepted = model.runDirectVolume(request) { [weak self] ok, result, value, initial in
+            guard let self = self else { return }
+            guard self.generation == token, self.target == id else { completion(L("Đã đổi loa.", "Speaker changed.")); return }
+            self.busy = false
+            self.level = value; self.volume = Double(value ?? 0) / 31
+            self.nextPoll = Date().addingTimeInterval(ok ? 5 : 12)
+            if ok, case .mute = request, let initial = initial, initial > 0 { self.saved[id] = initial }
+            if ok, case .step(let n) = request, let initial = initial {
+                if n > 0 && initial == 31 { self.flash(L("Đã tối đa", "Maximum")) }
+                if n < 0 && initial == 0 { self.flash(L("Đã tối thiểu", "Minimum")) }
+            }
+            let detail = value.map { " · \($0)/31 (\(DirectVolumeRequest.percent($0))%)" } ?? L(" · chưa có mức xác nhận", " · no confirmed level")
+            self.message = result + detail
+            self.report?(L("Âm lượng loa RFCOMM: ", "RFCOMM speaker volume: ") + self.message)
+            completion(self.message)
+        }
+        if !accepted { busy = false; return false }
+        return true
+    }
+}
+
+private enum MediaCommandPolicy {
+    static func command(_ code: Int) -> String? {
+        switch code {
+        case 16: return "toggle-play-pause"
+        case 17: return "next-track"
+        case 18: return "previous-track"
+        default: return nil
+        }
+    }
+}
+struct NowPlayingSnapshot: Equatable {
+    let title: String, artist: String, bundle: String, identity: String
+    let duration: Double?, elapsed: Double?, playing: Bool?, rate: Double
+    let received: Double
+    static func decode(_ data: Data, wall: Double = Date().timeIntervalSince1970, uptime: Double = ProcessInfo.processInfo.systemUptime) throws -> Self? {
+        let obj = try JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])
+        if obj is NSNull { return nil }
+        guard let d = obj as? [String: Any] else { throw CocoaError(.fileReadCorruptFile) }
+        func text(_ key: String) -> String { (d[key] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
+        func num(_ key: String) -> Double? { guard let n = d[key] as? NSNumber, n.doubleValue.isFinite else { return nil }; return n.doubleValue }
+        let title = text("title"), artist = text("artist"), bundle = text("bundleIdentifier")
+        guard !title.isEmpty else { return nil }
+        let playing = d["playing"] as? Bool
+        let rate = playing == true ? max(0, min(16, num("playbackRate") ?? 1)) : 0
+        let duration = (num("durationMicros").map { $0 / 1_000_000 } ?? num("duration")).flatMap { $0 > 0 && $0 < 31_536_000 ? $0 : nil }
+        var elapsed = num("elapsedTimeNowMicros").map { $0 / 1_000_000 } ?? num("elapsedTimeNow")
+        if elapsed == nil {
+            elapsed = num("elapsedTimeMicros").map { $0 / 1_000_000 } ?? num("elapsedTime")
+            if let t = num("timestampEpochMicros"), let e = elapsed, rate > 0 { elapsed = e + max(0, wall - t / 1_000_000) * rate }
+        }
+        if let e = elapsed { elapsed = max(0, min(duration ?? 31_536_000, e)) }
+        let identity = [bundle, text("uniqueIdentifier"), text("contentItemIdentifier"), title, artist, text("album")].joined(separator: "\u{1F}")
+        return Self(title: title, artist: artist, bundle: bundle, identity: identity, duration: duration, elapsed: elapsed, playing: playing, rate: rate, received: uptime)
+    }
+    func position(at uptime: Double = ProcessInfo.processInfo.systemUptime) -> Double? {
+        guard let elapsed = elapsed else { return nil }
+        return max(0, min(duration ?? 31_536_000, elapsed + max(0, uptime - received) * rate))
+    }
+    static func clock(_ seconds: Double?) -> String {
+        guard let s = seconds, s.isFinite, s >= 0, s <= 31_536_000 else { return "--:--" }
+        let n = Int(s)
+        return n >= 3600 ? String(format: "%d:%02d:%02d", n/3600, n/60%60, n%60) : String(format: "%d:%02d", n/60, n%60)
+    }
+}
+final class SystemMediaController: ObservableObject {
+    @Published private(set) var nowPlaying: NowPlayingSnapshot?
+    @Published private(set) var nowPlayingStatus = L("Chưa có nội dung đang phát", "Nothing playing")
+    @Published private(set) var seekDraft: Double?
+    init() {
+        if captureMode {
+            nowPlaying = NowPlayingSnapshot(title: "Sample Track", artist: "Demo Artist", bundle: "example.demo", identity: "sample", duration: 240, elapsed: 83, playing: true, rate: 0, received: ProcessInfo.processInfo.systemUptime)
+            helperStatus = L("Media: dữ liệu minh họa", "Media: sample data")
+        }
+    }
+    private var seekIdentity: String?
+    private var seekDragging = false
+    private var seekWork: DispatchWorkItem?
+    private var metadataPending = false
+    private var metadataEpoch = 0
+    private var metadataFailures = 0
+    var canSeek: Bool { nowPlaying?.duration != nil && nowPlaying?.elapsed != nil && !(nowPlaying?.bundle.isEmpty ?? true) && mediaPending == 0 }
+
+    @Published private(set) var helperStatus = L("Media: đang kiểm tra bộ điều khiển", "Media: checking controller")
+    var report: ((String) -> Void)?
+    private let mediaQueue = DispatchQueue(label: "local.ueboom.control.media-command", qos: .userInitiated)
+    private var mediaPending = 0
+    private var helperURL: URL? {
+        guard let root = Bundle.main.resourceURL else { return nil }
+        #if arch(arm64)
+        let major = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
+        guard major >= 15 else { return nil }
+        let folder = major >= 26 ? "MediaControl26" : "MediaControl"
+        let preferred = root.appendingPathComponent(folder + "/bin/media-control")
+        let binary = FileManager.default.isExecutableFile(atPath: preferred.path) ? preferred : root.appendingPathComponent("MediaControl/bin/media-control")
+        #else
+        let binary = root.appendingPathComponent("MediaControl/bin/media-control")
+        #endif
+        return FileManager.default.isExecutableFile(atPath: binary.path) ? binary : nil
+    }
+    func checkHelper() {
+        let status = helperURL != nil ? L("Media: media-control 0.9.1 · không cần Trợ năng", "Media: media-control 0.9.1 · no Accessibility permission needed") : L("Media: chưa có bộ điều khiển tương thích (Apple Silicon macOS 15+).", "Media: compatible helper unavailable (Apple Silicon, macOS 15+).")
+        if helperStatus != status { helperStatus = status }
+    }
+    private static func queryNowPlaying(_ binary: URL) throws -> NowPlayingSnapshot? {
+        let process = Process(); process.executableURL = binary
+        process.arguments = ["get", "--micros", "--no-artwork"]
+        let done = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in done.signal() }
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent("ue-now-" + UUID().uuidString)
+        guard FileManager.default.createFile(atPath: path.path, contents: nil), let handle = try? FileHandle(forWritingTo: path) else { throw CocoaError(.fileWriteUnknown) }
+        defer { try? handle.close(); try? FileManager.default.removeItem(at: path) }
+        process.standardOutput = handle; process.standardError = FileHandle.nullDevice
+        try process.run()
+        guard done.wait(timeout: .now() + 5) == .success else { if process.isRunning { process.terminate() }; throw CocoaError(.fileReadUnknown) }
+        guard process.terminationStatus == 0 else { throw NSError(domain: "MediaControl", code: Int(process.terminationStatus)) }
+        let data = try Data(contentsOf: path)
+        return try NowPlayingSnapshot.decode(data)
+    }
+    func refreshNowPlaying() {
+        guard !metadataPending, mediaPending == 0 else { return }
+        guard let binary = helperURL else { nowPlaying = nil; nowPlayingStatus = L("Chưa có bộ điều khiển media", "Media helper unavailable"); return }
+        metadataPending = true
+        let epoch = metadataEpoch
+        mediaQueue.async { [weak self] in
+            let result = Result { try Self.queryNowPlaying(binary) }
+            DispatchQueue.main.async {
+                guard let self = self else { return }; self.metadataPending = false
+                guard self.metadataEpoch == epoch else { self.refreshNowPlaying(); return }
+                switch result {
+                case .success(let snapshot):
+                    self.metadataFailures = 0
+                    if snapshot?.identity != self.nowPlaying?.identity { self.cancelSeek() }
+                    self.nowPlaying = snapshot
+                    self.nowPlayingStatus = snapshot == nil ? L("Chưa có nội dung đang phát", "Nothing playing") : ""
+                case .failure(let error):
+                    self.metadataFailures += 1
+                    if self.metadataFailures == 1 { self.report?("Now Playing: \(error.localizedDescription)") }
+                    if self.metadataFailures >= 2 { self.cancelSeek(); self.nowPlaying = nil; self.nowPlayingStatus = L("Không đọc được thông tin trình phát", "Unable to read playback information") }
+                }
+            }
+        }
+    }
+    private func cancelSeek() { seekWork?.cancel(); seekWork = nil; seekDraft = nil; seekIdentity = nil; seekDragging = false }
+    func editSeek(_ editing: Bool) {
+        if editing { seekDragging = true; seekWork?.cancel() }
+        else { seekDragging = false; if seekDraft != nil { commitSeek() } }
+    }
+    func changeSeek(_ value: Double) {
+        guard canSeek, let track = nowPlaying, let duration = track.duration else { return }
+        if seekIdentity != track.identity { seekIdentity = track.identity }
+        seekDraft = min(duration, max(0, value)); seekWork?.cancel()
+        if !seekDragging {
+            let work = DispatchWorkItem { [weak self] in self?.commitSeek() }; seekWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.28, execute: work)
+        }
+    }
+    private func commitSeek() {
+        guard canSeek, let binary = helperURL, let target = seekDraft, let identity = seekIdentity else { cancelSeek(); return }
+        cancelSeek(); metadataEpoch += 1; mediaPending += 1
+        mediaQueue.async { [weak self] in
+            var result = L("Bỏ qua tua: bài hát hoặc ứng dụng đã thay đổi.", "Seek skipped: track or app changed.")
+            if let current = try? Self.queryNowPlaying(binary), current.identity == identity, let duration = current.duration {
+                let seconds = String(Int(min(duration, max(0, target)).rounded(.down)))
+                result = Self.runMedia(binary, command: "seek", extra: [seconds])
+            }
+            DispatchQueue.main.async {
+                guard let self = self else { return }; self.mediaPending -= 1; self.message = result; self.report?(result); self.refreshNowPlaying()
+            }
+        }
+    }
+    private static func runMedia(_ url: URL, command: String, extra: [String] = []) -> String {
+        let process = Process()
+        process.executableURL = url
+        process.arguments = [command] + extra
+        let done = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in done.signal() }
+        let logURL = FileManager.default.temporaryDirectory.appendingPathComponent("ue-media-" + UUID().uuidString)
+        guard FileManager.default.createFile(atPath: logURL.path, contents: nil), let handle = try? FileHandle(forWritingTo: logURL) else { return L("Không tạo được nhật ký media.", "Cannot create media log.") }
+        defer { try? handle.close(); try? FileManager.default.removeItem(at: logURL) }
+        process.standardOutput = handle
+        process.standardError = handle
+        do { try process.run() } catch { return L("Không chạy được media-control: \(error.localizedDescription)", "Cannot launch media-control: \(error.localizedDescription)") }
+        guard done.wait(timeout: .now() + 8) == .success else {
+            if process.isRunning { process.terminate() }
+            return L("Media-control quá thời gian; không gửi lại tự động.", "media-control timed out; no automatic retry.")
+        }
+        let data = (try? Data(contentsOf: logURL, options: .mappedIfSafe)) ?? Data()
+        let detail = String(decoding: data.prefix(800), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        if process.terminationStatus != 0 { return L("Media-control lỗi \(process.terminationStatus)", "media-control error \(process.terminationStatus)") + (detail.isEmpty ? "" : ": " + detail) }
+        return L("Đã gửi \(command) qua media-control; chưa xác nhận trình phát thực thi.", "Sent \(command) via media-control; player execution unconfirmed.")
+    }
+
+    @Published private var output: OutputSnapshot?
+    @Published private(set) var volume: Double = 0
+    @Published private(set) var message = L("Media: điều khiển phiên phát của macOS; âm lượng: đầu ra hiện tại.", "Media: macOS playback session; volume: current output.")
+    private let queue = DispatchQueue(label: "local.ueboom.control.audio", qos: .userInitiated)
+    private var refreshing = false
+    private var dragging = false
+    private var writePending = false
+    private var mutePending = false
+    private var writeToken = UUID()
+    private var pendingVolume: DispatchWorkItem?
+    private var restoreVolume: [AudioDeviceID: Double] = [:]
+    var outputName: String { output.map { L("Âm lượng · ", "Volume · ") + $0.name } ?? L("Âm lượng · chưa có đầu ra", "Volume · no output") }
+    var scheduleAvailable: Bool { !writePending && !mutePending && !dragging && !refreshing && mediaPending == 0 && helperURL != nil }
+    var canVolume: Bool { !mutePending && output?.volumeWritable == true && output?.volume != nil }
+    var muted: Bool { output?.mute == true || output?.volume == 0 }
+    var canMute: Bool { !mutePending && !writePending && !dragging && (output?.muteWritable == true || canVolume) }
+    private func apply(_ snap: OutputSnapshot?) {
+        let changed = output?.id != snap?.id
+        if changed { pendingVolume?.cancel(); writeToken = UUID(); writePending = false; mutePending = false; dragging = false }
+        if output != snap { output = snap }
+        if changed || (!dragging && !writePending) { let v = snap?.volume ?? 0; if volume != v { volume = v } }
+    }
+    func refresh() {
+        guard !refreshing, !writePending else { return }
+        refreshing = true
+        queue.async { [weak self] in
+            let snap = OutputControl.snapshot()
+            DispatchQueue.main.async { guard let self = self else { return }; self.refreshing = false; if !self.writePending { self.apply(snap) } }
+        }
+    }
+    func editing(_ editing: Bool) { dragging = editing; if !editing && writePending { enqueueVolume(immediate: true) } }
+    func changeVolume(_ value: Double) {
+        guard canVolume else { return }
+        volume = min(1, max(0, value)); enqueueVolume(immediate: false)
+    }
+    private func enqueueVolume(immediate: Bool) {
+        guard let id = output?.id else { return }
+        pendingVolume?.cancel(); let token = UUID(); writeToken = token; writePending = true
+        let desired = volume
+        let work = DispatchWorkItem { [weak self] in
+            guard let self = self, self.writeToken == token else { return }
+            self.queue.async {
+                let ok = OutputControl.setVolume(desired, target: id)
+                let snap = OutputControl.snapshot()
+                DispatchQueue.main.async {
+                    guard self.writeToken == token else { return }; self.writePending = false
+                    if !ok { self.dragging = false; self.message = L("Không chỉnh được âm lượng: đầu ra đã đổi hoặc không hỗ trợ.", "Cannot adjust volume: output changed or unsupported.") }
+                    self.apply(snap)
+                }
+            }
+        }
+        pendingVolume = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + (immediate ? 0 : 0.10), execute: work)
+    }
+    func toggleMute() {
+        guard let snap = output, canMute, !writePending, !dragging else { return }
+        let target = snap.id; let isMuted = muted
+        let native = snap.muteWritable && (snap.mute == true || (snap.volume ?? 1) > 0 || !canVolume)
+        if !isMuted, let v = snap.volume, v > 0 { restoreVolume[target] = v }
+        let restore = restoreVolume[target] ?? 0.25
+        let token = UUID(); writeToken = token; writePending = true; mutePending = true
+        queue.async { [weak self] in
+            let ok = native ? OutputControl.setMute(!isMuted, target: target) : OutputControl.setVolume(isMuted ? restore : 0, target: target)
+            let updated = OutputControl.snapshot()
+            DispatchQueue.main.async {
+                guard let self = self, self.writeToken == token else { return }; self.writePending = false; self.mutePending = false
+                if !ok { self.message = L("Đầu ra hiện tại không hỗ trợ thao tác tắt tiếng hoặc đã đổi.", "Current output does not support mute or changed.") }
+                self.apply(updated)
+            }
+        }
+    }
+    @discardableResult
+    func executeScheduled(_ job: ScheduledJob, speaker: ClassicSpeaker, paired: [ClassicSpeaker], completion: @escaping (String) -> Void) -> Bool {
+        guard scheduleAvailable else { return false }
+        writePending = true; mutePending = true
+        let token = UUID(); writeToken = token
+        let restored = output.flatMap { restoreVolume[$0.id] } ?? 0.25
+        queue.async { [weak self] in
+            let snap = OutputControl.snapshot()
+            guard let actual = snap, actual.bluetooth,
+                  AudioMatchPolicy.matches(speaker, outputs: [BluetoothAudioOutput(name: actual.name, uid: actual.uid)], paired: paired) else {
+                DispatchQueue.main.async { guard let self = self, self.writeToken == token else { return }; self.writePending = false; self.mutePending = false; self.apply(snap); completion(L("Bỏ qua: loa đã chọn không phải đầu ra Bluetooth mặc định.", "Skipped: selected speaker is not the default Bluetooth output.")) }
+                return
+            }
+            if job.action == .playPause {
+                DispatchQueue.main.async {
+                    guard let self = self, self.writeToken == token else { return }
+                    self.writePending = false; self.mutePending = false
+                    guard OutputControl.currentID() == actual.id else { completion(L("Bỏ qua: đầu ra đã đổi.", "Skipped: output changed.")); return }
+                    if !self.send(16, completion: completion) { completion(L("Không gửi được Play/Pause: bộ điều khiển chưa sẵn sàng.", "Cannot send Play/Pause: controller unavailable.")) }
+                }
+                return
+            }
+            var ok = false
+            if let v = actual.volume, let desired = SchedulePolicy.desiredVolume(job.action, current: v, amount: job.amount) {
+                ok = OutputControl.setVolume(desired, target: actual.id)
+            } else if job.action == .mute || job.action == .unmute {
+                let desired = job.action == .mute
+                if actual.muteWritable { ok = OutputControl.setMute(desired, target: actual.id) }
+                else if actual.volumeWritable { ok = OutputControl.setVolume(desired ? 0 : ((actual.volume ?? 0) > 0 ? (actual.volume ?? restored) : restored), target: actual.id) }
+            }
+            let updated = OutputControl.snapshot()
+            let success = ok
+            DispatchQueue.main.async {
+                guard let self = self, self.writeToken == token else { return }
+                self.writePending = false; self.mutePending = false
+                if job.action == .mute, success, let previous = actual.volume, previous > 0 { self.restoreVolume[actual.id] = previous }
+                self.apply(updated)
+                completion(success ? L("Đã ghi âm lượng/tắt tiếng qua CoreAudio.", "Volume/mute written via CoreAudio.") : L("Không chỉnh được: đầu ra đã đổi hoặc không hỗ trợ.", "Cannot adjust: output changed or unsupported."))
+            }
+        }
+        return true
+    }
+    @discardableResult
+    func send(_ code: Int, completion: ((String) -> Void)? = nil) -> Bool {
+        report?(L("Media: nhận nút \(code)", "Media: button \(code) received"))
+        guard let command = MediaCommandPolicy.command(code), let binary = helperURL else {
+            checkHelper(); message = L("Không có media-control tương thích hoặc lệnh không hợp lệ.", "No compatible media-control or invalid command."); report?(message); return false
+        }
+        guard mediaPending < 4 else { message = L("Media đang xử lý; thử lại sau.", "Media is busy; try again."); report?(message); return false }
+        cancelSeek(); metadataEpoch += 1; mediaPending += 1
+        mediaQueue.async { [weak self] in
+            let result = Self.runMedia(binary, command: command)
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                self.mediaPending -= 1
+                self.message = result; self.report?(result); completion?(result); self.refreshNowPlaying()
+            }
+        }
+        return true
+    }
+}
+
+enum TimerAction: String, CaseIterable, Codable, Hashable {
+    case on = "Bật loa", off = "Tắt loa", playPause = "Phát / tạm dừng", volumeUp = "Tăng âm lượng", volumeDown = "Giảm âm lượng", volumeSet = "Đặt âm lượng", mute = "Tắt tiếng", unmute = "Bật tiếng"
+    case macUp = "Tăng âm lượng Mac", macDown = "Giảm âm lượng Mac", macSet = "Đặt âm lượng Mac", macMute = "Tắt tiếng Mac", macUnmute = "Bật tiếng Mac"
+    var isPower: Bool { self == .on || self == .off }
+    var isMacVolume: Bool { [.macUp, .macDown, .macSet, .macMute, .macUnmute].contains(self) }
+    var isVolume: Bool { !isPower && self != .playPause }
+    var isSetVolume: Bool { self == .volumeSet || self == .macSet }
+    var hasAmount: Bool { [.volumeUp, .volumeDown, .volumeSet, .macUp, .macDown, .macSet].contains(self) }
+    var isMute: Bool { self == .mute || self == .macMute }
+    var isUnmute: Bool { self == .unmute || self == .macUnmute }
+    var displayName: String {
+        if vietnamese { return isVolume && !isMacVolume ? rawValue + " loa" : rawValue }
+        switch self {
+        case .on: return "Power on"
+        case .off: return "Power off"
+        case .playPause: return "Play / pause"
+        case .volumeUp: return "Speaker volume up"
+        case .volumeDown: return "Speaker volume down"
+        case .volumeSet: return "Set speaker volume"
+        case .mute: return "Mute speaker"
+        case .unmute: return "Unmute speaker"
+        case .macUp: return "Mac volume up"
+        case .macDown: return "Mac volume down"
+        case .macSet: return "Set Mac volume"
+        case .macMute: return "Mute Mac"
+        case .macUnmute: return "Unmute Mac"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .on, .off: return "power"
+        case .playPause: return "playpause.fill"
+        case .volumeUp, .macUp: return "speaker.wave.3.fill"
+        case .volumeDown, .macDown: return "speaker.wave.1.fill"
+        case .volumeSet, .macSet: return "speaker.wave.2.fill"
+        case .mute, .macMute: return "speaker.slash.fill"
+        case .unmute, .macUnmute: return "speaker.wave.2.fill"
+        }
+    }
+}
+struct ScheduledJob: Identifiable, Codable, Equatable {
+    var id: UUID
+    var action: TimerAction
+    var due: Date
+    var target: String
+    var targetName: String
+    var days: [Int] // Calendar: 1=Sunday, 2=Monday ... 7=Saturday
+    var hour: Int
+    var minute: Int
+    var amount: Int
+    var enabled: Bool
+    var lastResult: String? = nil
+    var repeatLabel: String {
+        if days.isEmpty { return L("Một lần", "Once") }
+        if Set(days) == Set(1...7) { return L("Hằng ngày", "Daily") }
+        if Set(days) == Set(2...6) { return L("Thứ 2–6", "Mon–Fri") }
+        return [2,3,4,5,6,7,1].filter { days.contains($0) }.map { $0 == 1 ? L("CN", "Sun") : L("T\($0)", ["", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][$0]) }.joined(separator: " · ")
+    }
+}
+struct SchedulePolicy {
+    static let key = "automationSchedules.v1"
+    static func load() -> [ScheduledJob] {
+        guard let data = UserDefaults.standard.data(forKey: key), let jobs = try? JSONDecoder().decode([ScheduledJob].self, from: data) else { return [] }
+        return jobs
+    }
+    static func save(_ jobs: [ScheduledJob]) {
+        if let data = try? JSONEncoder().encode(jobs) { UserDefaults.standard.set(data, forKey: key) }
+    }
+    static func next(_ job: ScheduledJob, after now: Date, calendar: Calendar = .current) -> Date? {
+        guard (0...23).contains(job.hour), (0...59).contains(job.minute) else { return nil }
+        return Set(job.days).filter { (1...7).contains($0) }.compactMap { day in
+            calendar.nextDate(after: now, matching: DateComponents(hour: job.hour, minute: job.minute, second: 0, weekday: day), matchingPolicy: .nextTime, repeatedTimePolicy: .first, direction: .forward)
+        }.min()
+    }
+    static func desiredVolume(_ action: TimerAction, current: Double, amount: Int) -> Double? {
+        let delta = Double(min(100, max(0, amount))) / 100
+        switch action {
+        case .volumeUp, .macUp: return min(1, current + delta)
+        case .volumeDown, .macDown: return max(0, current - delta)
+        case .volumeSet, .macSet: return delta
+        default: return nil
+        }
+    }
+}
+
+struct BatteryPollPolicy {
+    private var target = ""
+    private var nextDue = Date.distantPast
+    func isDue(target: String, now: Date) -> Bool {
+        !target.isEmpty && (self.target != target || now >= nextDue)
+    }
+    mutating func markAttempt(target: String, now: Date) {
+        self.target = target; nextDue = now.addingTimeInterval(600)
+    }
+}
+
+enum PowerEvidence { case unknown, onRequested, offRequested }
+struct PowerPolicy {
+    static func wantsOff(connected: Bool, evidence: PowerEvidence) -> Bool { connected || evidence == .onRequested }
+    static func status(connected: Bool, evidence: PowerEvidence, waiting: Bool) -> String {
+        if connected { return evidence == .offRequested ? L("Đã gửi tắt · vẫn còn kết nối", "Power-off sent · still connected") : L("Đang bật · đã kết nối", "On · connected") }
+        if waiting { return L("Đã gửi bật · chờ kết nối", "Power-on sent · waiting for connection") }
+        switch evidence {
+        case .onRequested: return L("Có thể đang bật · chưa kết nối Mac", "May be on · not connected to Mac")
+        case .offRequested: return L("Đã gửi tắt · chưa xác nhận", "Power-off sent · unconfirmed")
+        case .unknown: return L("Chưa rõ nguồn · chưa kết nối Mac", "Power unknown · not connected to Mac")
+        }
+    }
+}
+
+private let violet = Color(red: 0.36, green: 0.40, blue: 0.94)
+private let muted = Color(red: 0.73, green: 0.74, blue: 0.80)
+private let green = Color(red: 0.24, green: 0.92, blue: 0.36)
+private let panel = Color(red: 0.145, green: 0.15, blue: 0.225)
+private struct Panel: ViewModifier {
+    func body(content: Content) -> some View {
+        content.padding(12).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(RoundedRectangle(cornerRadius: 10).fill(LinearGradient(colors: [panel, Color(red: 0.125, green: 0.13, blue: 0.20)], startPoint: .topLeading, endPoint: .bottomTrailing)))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color(red: 0.34, green: 0.35, blue: 0.45).opacity(0.65), lineWidth: 1).allowsHitTesting(false))
+    }
+}
+private extension View { func card() -> some View { modifier(Panel()) } }
+private struct PressFeedback: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .contentShape(Rectangle())
+            .scaleEffect(configuration.isPressed ? 0.975 : 1)
+            .opacity(configuration.isPressed ? 0.82 : 1)
+            .animation(.easeOut(duration: 0.13), value: configuration.isPressed)
+    }
+}
+private struct VolumeHotspotFeedback: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.overlay(RoundedRectangle(cornerRadius: 5).fill(violet.opacity(configuration.isPressed ? 0.35 : 0)).allowsHitTesting(false))
+            .scaleEffect(configuration.isPressed ? 0.94 : 1)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+    }
+}
+private let appBackgroundColor = Color(red: 0.095, green: 0.10, blue: 0.16)
+
+final class WindowChromeView: NSView {
+    private weak var configuredWindow: NSWindow?
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    func applyIfPossible() {
+        guard let window = window, configuredWindow !== window else { return }
+        configuredWindow = window
+        window.styleMask.remove(.fullSizeContentView)
+        window.isOpaque = true
+        window.backgroundColor = NSColor(srgbRed: 0.095, green: 0.10, blue: 0.16, alpha: 1)
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.titlebarSeparatorStyle = .none
+        window.isMovableByWindowBackground = false
+    }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        configuredWindow = nil
+        DispatchQueue.main.async { [weak self] in self?.applyIfPossible() }
+    }
+}
+struct WindowChromeConfigurator: NSViewRepresentable {
+    func makeNSView(context: Context) -> WindowChromeView { WindowChromeView(frame: .zero) }
+    func updateNSView(_ nsView: WindowChromeView, context: Context) {
+        DispatchQueue.main.async { nsView.applyIfPossible() }
+    }
+}
+
+struct SpeakerArt: View {
+    var connected: Bool
+    var isBoom3: Bool
+    var body: some View {
+        Group {
+            if isBoom3, let url = Bundle.main.url(forResource: "SpeakerArt", withExtension: "png"), let art = NSImage(contentsOf: url) {
+                Image(nsImage: art).resizable().interpolation(.high).scaledToFit()
+            } else { Image(systemName: "hifispeaker.fill").resizable().scaledToFit().padding(18).foregroundStyle(violet) }
+        }.frame(width: 100, height: 138)
+            .saturation(connected ? 1 : 0)
+            .brightness(connected ? 0 : -0.10)
+            .mask(RoundedRectangle(cornerRadius: 8))
+    }
+}
+private struct PairedSpeakerRow: View {
+    let speaker: ClassicSpeaker
+    let isSelected: Bool
+    let connected: Bool
+    let isBusy: Bool
+    let action: () -> Void
+
+    private var rowLabel: some View {
+        HStack(spacing: 7) {
+            Image(systemName: "hifispeaker")
+                .foregroundStyle(muted)
+            Circle().fill(connected ? green : Color.gray)
+                .frame(width: 6, height: 6)
+            Text(speaker.name).lineLimit(1)
+            Spacer()
+            if isSelected {
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(violet)
+            }
+        }
+        .font(.system(size: 12))
+        .padding(.horizontal, 9).padding(.vertical, 7)
+        .background(RoundedRectangle(cornerRadius: 7).fill(isSelected ? violet.opacity(0.24) : Color.clear))
+        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(isSelected ? violet.opacity(0.5) : Color.clear, lineWidth: 1).allowsHitTesting(false))
+    }
+    var body: some View {
+        Button(action: action) { rowLabel }
+            .buttonStyle(PressFeedback())
+            .disabled(isBusy)
+    }
+}
+struct ContentView: View {
+    @AppStorage(languageKey) private var language = "en"
+    @StateObject private var model = Controller()
+    @StateObject private var media = SystemMediaController()
+    @StateObject private var speakerVolume = DirectSpeakerVolumeController()
+    @StateObject private var macVolume = EndpointVolumeController(mac: true)
+    private let clock = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
+    private let volumeClock = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+    private var connected: Bool { model.confirmedConnected }
+    private var canAct: Bool { model.ready && !model.working && !model.scanning && !model.actionCooling && model.activeClassic != nil }
+    private func info(_ title: String, _ value: String, icon: String) -> some View {
+        HStack(spacing: 8) { Image(systemName: icon).frame(width: 15).foregroundStyle(.secondary); Text(title); Spacer(minLength: 4); Text(value).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.75).textSelection(.enabled) }.font(.system(size: 12))
+    }
+    private func heading(_ title: String, _ icon: String) -> some View { Label(title, systemImage: icon).font(.system(size: 14, weight: .semibold)) }
+    private var headerPanel: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "hifispeaker.fill").font(.system(size: 23)).foregroundStyle(Color(red: 0.42, green: 0.76, blue: 1)).frame(width: 40, height: 40).background(Color(red: 0.14, green: 0.25, blue: 0.53), in: RoundedRectangle(cornerRadius: 10))
+            VStack(alignment: .leading, spacing: 2) {
+                Text("UE Boom Control").font(.system(size: 21, weight: .bold))
+                Text(L("Điều khiển loa Bluetooth Ultimate Ears từ Mac", "Control Ultimate Ears Bluetooth speakers from your Mac")).font(.system(size: 12)).foregroundStyle(muted)
+            }
+            Spacer(minLength: 8)
+            Label(model.ready ? L("Bluetooth sẵn sàng", "Bluetooth ready") : L("Bluetooth chưa sẵn sàng", "Bluetooth unavailable"), systemImage: model.ready ? "checkmark.circle.fill" : "exclamationmark.circle").font(.system(size: 11)).foregroundStyle(model.ready ? green : Color.orange)
+            Button { model.scheduleOpen = false; model.advanced.toggle() } label: {
+                Image(systemName: "gearshape").font(.system(size: 16)).frame(width: 30, height: 30)
+                    .background(RoundedRectangle(cornerRadius: 7).fill(violet.opacity(model.advanced ? 0.23 : 0.08)))
+            }.buttonStyle(PressFeedback()).foregroundStyle(violet).help(L("Cài đặt", "Settings"))
+            .popover(isPresented: $model.advanced, arrowEdge: .bottom) { settingsPanel.preferredColorScheme(.dark) }
+
+        }.padding(.horizontal, 22).frame(height: 58)
+    }
+
+    private var speakerPanel: some View {
+        HStack(spacing: 13) {
+            speakerImageButton
+            VStack(alignment: .leading, spacing: 8) {
+                Text(model.activeClassic?.name ?? L("Chưa chọn loa", "No speaker selected")).font(.system(size: 20, weight: .bold)).lineLimit(1).minimumScaleFactor(0.7)
+                HStack(spacing: 5) {
+                    Circle().fill(connected ? green : model.powerEvidence == .onRequested || model.wakeSent ? Color.orange : Color.gray).frame(width: 8, height: 8)
+                    Text(model.powerStatus).font(.system(size: 12)).foregroundStyle(connected ? green : muted).lineLimit(2)
+                }
+                batteryRow
+                powerButton
+            }.frame(maxWidth: .infinity, alignment: .leading)
+        }.padding(12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+        .background(RoundedRectangle(cornerRadius: 10).fill(LinearGradient(colors: speakerColors, startPoint: .topLeading, endPoint: .bottomTrailing)))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(connected ? Color(red: 0.34, green: 0.32, blue: 0.53) : Color.white.opacity(0.12), lineWidth: 1).allowsHitTesting(false))
+        .animation(.easeInOut(duration: 0.22), value: connected)
+    }
+
+    private var speakerColors: [Color] {
+        if connected { return [Color(red: 0.18, green: 0.18, blue: 0.31), Color(red: 0.22, green: 0.17, blue: 0.35), panel] }
+        return [Color(red: 0.09, green: 0.09, blue: 0.12), Color(red: 0.12, green: 0.12, blue: 0.15)]
+    }
+    private var isBoom3: Bool {
+        let name = AudioMatchPolicy.key(model.activeClassic?.name ?? "")
+        return name.contains("boom") && !name.contains("megaboom") && !name.contains("hyperboom") && !name.contains("wonderboom")
+    }
+    private var speakerImageButton: some View {
+        ZStack {
+            speakerPowerImage
+            if isBoom3 {
+                volumeHotspot(true).position(x: 52, y: 37)
+                volumeHotspot(false).position(x: 52, y: 67)
+            }
+            if let notice = speakerVolume.boundary {
+                Text(notice).font(.system(size: 9, weight: .semibold)).foregroundStyle(.white)
+                    .padding(4).background(violet, in: Capsule()).position(x: 50, y: 122).allowsHitTesting(false)
+            }
+        }.frame(width: 100, height: 138)
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(violet.opacity(speakerVolume.boundary == nil ? 0 : 1), lineWidth: 2).allowsHitTesting(false))
+        .scaleEffect(speakerVolume.boundary == nil ? 1 : 1.04)
+        .animation(.spring(response: 0.22, dampingFraction: 0.55), value: speakerVolume.boundary)
+    }
+    private func volumeHotspot(_ up: Bool) -> some View {
+        Button { speakerVolume.step(up) } label: {
+            RoundedRectangle(cornerRadius: 5).fill(Color.white.opacity(0.001)).frame(width: 32, height: 29).contentShape(Rectangle())
+        }.buttonStyle(VolumeHotspotFeedback()).disabled(!speakerVolume.canVolume || !speakerVolume.available || model.working)
+            .help(up ? L("Tăng âm lượng loa 5%", "Speaker volume up one step") : L("Giảm âm lượng loa 5%", "Speaker volume down one step"))
+            .accessibilityLabel(up ? L("Tăng âm lượng loa", "Speaker volume up") : L("Giảm âm lượng loa", "Speaker volume down"))
+    }
+    private var speakerPowerImage: some View {
+        Button { model.togglePower() } label: {
+            SpeakerArt(connected: connected, isBoom3: isBoom3)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressFeedback())
+        .disabled(!canAct || model.wakeSent)
+        .help(model.wantsOff ? L("Bấm hình loa để tắt", "Click the speaker to turn it off") : L("Bấm hình loa để bật", "Click the speaker to turn it on"))
+        .accessibilityLabel(model.wantsOff ? L("Tắt loa", "Power off") : L("Bật loa", "Power on"))
+        .contextMenu {
+            Button(L("Gửi lệnh bật loa", "Send power-on command")) { model.forcePower(true) }.disabled(!canAct)
+            Button(L("Gửi lệnh tắt loa", "Send power-off command")) { model.forcePower(false) }.disabled(!canAct)
+        }
+    }
+
+    private var batteryRow: some View {
+        HStack(spacing: 5) {
+            Button { model.readLinkedBattery() } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "battery.75percent").foregroundStyle(model.battery == nil ? muted : green)
+                    Text(model.battery.map { "\($0)%" } ?? "—").monospacedDigit().frame(minWidth: 34, alignment: .leading)
+                }.contentShape(Rectangle())
+            }.buttonStyle(PressFeedback()).disabled(!canAct || model.linkedID == nil)
+                .help(model.batteryUpdatedAt.map { L("Lần đọc gần nhất: \($0.formatted(date: .omitted, time: .shortened)). Bấm để cập nhật.", "Last read: \($0.formatted(date: .omitted, time: .shortened)). Click to refresh.") } ?? L("Bấm để cập nhật pin BLE", "Click to refresh BLE battery"))
+            Text("|").foregroundStyle(muted)
+            Image(systemName: "antenna.radiowaves.left.and.right").foregroundStyle(muted)
+            Text("MAC: " + (model.activeClassic?.id.uppercased().replacingOccurrences(of: "-", with: ":") ?? "—")).lineLimit(1).minimumScaleFactor(0.75).foregroundStyle(muted)
+        }.font(.system(size: 11))
+    }
+
+    private var powerButton: some View {
+        Button { model.togglePower() } label: {
+            HStack(spacing: 7) {
+                ZStack {
+                    Image(systemName: "power").font(.system(size: 17)).opacity(model.working && !model.batteryReading || model.wakeSent || model.wakeSearching ? 0 : 1)
+                    if (model.working && !model.batteryReading) || model.wakeSent || model.wakeSearching { ProgressView().controlSize(.small) }
+                }.frame(width: 20, height: 20)
+                Text(model.wakeSearching ? L("Đang tìm loa…", "Finding speaker…") : model.working && !model.batteryReading ? L("Đang xử lý…", "Working…") : model.wakeSent ? L("Chờ xác nhận…", "Awaiting confirmation…") : model.wantsOff ? L("Tắt loa", "Power off") : L("Bật loa", "Power on")).font(.system(size: 14, weight: .medium)).lineLimit(1)
+            }.frame(maxWidth: .infinity).frame(height: 35).foregroundStyle(.white)
+                .background(RoundedRectangle(cornerRadius: 8).fill(LinearGradient(colors: model.wantsOff ? [Color(red: 0.23, green: 0.23, blue: 0.31), Color(red: 0.18, green: 0.18, blue: 0.25)] : [Color(red: 0.38, green: 0.43, blue: 0.99), Color(red: 0.25, green: 0.29, blue: 0.70)], startPoint: .top, endPoint: .bottom)))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.white.opacity(0.15), lineWidth: 1).allowsHitTesting(false))
+        }.buttonStyle(PressFeedback()).disabled(!canAct || model.wakeSent)
+        .contextMenu {
+            Button(L("Gửi lệnh bật loa", "Send power-on command")) { model.forcePower(true) }.disabled(!canAct)
+            Button(L("Gửi lệnh tắt loa", "Send power-off command")) { model.forcePower(false) }.disabled(!canAct)
+        }
+        .help(L("Nguồn và kết nối Mac là hai trạng thái riêng. Bấm chuột phải để chọn lệnh bật/tắt nếu trạng thái chưa rõ.", "Power and Mac connection are separate states. Right-click to send an explicit power command if uncertain."))
+    }
+
+    private var pairedPanel: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                heading(L("Thiết bị đã ghép đôi", "Paired devices"), "link")
+                Spacer()
+                Button {
+                    if model.scanning { model.stopScan() } else { model.scan() }
+                } label: { Image(systemName: model.scanning ? "stop.circle" : "arrow.clockwise") }
+                .buttonStyle(PressFeedback())
+                .disabled(model.working || model.actionCooling || !model.ready)
+                .help(L("Quét hoặc dừng quét", "Start or stop scan"))
+            }
+            if model.classic.isEmpty && model.otherAudio.isEmpty {
+                Text(L("Chưa thấy loa UE đã ghép đôi.", "No paired UE speakers found.")).font(.caption).foregroundStyle(.secondary)
+            } else {
+                ScrollView {
+                    VStack(spacing: 4) {
+                        ForEach(model.classic) { d in
+                            PairedSpeakerRow(speaker: d, isSelected: d.id == model.classicSelected, connected: model.isConnected(d), isBusy: model.working) {
+                                model.selectClassic(d)
+                            }
+                        }
+                        ForEach(model.otherAudio) { d in
+                            HStack(spacing: 7) { Image(systemName: "hifispeaker"); Circle().fill(model.isConnected(d) ? green : Color.gray).frame(width: 6, height: 6); Text(d.name).lineLimit(1); Spacer() }.font(.system(size: 12)).foregroundStyle(muted).padding(.horizontal, 9).padding(.vertical, 7).help(L("Loa Bluetooth thường; không hỗ trợ giao thức UE", "Other Bluetooth speaker; UE protocol not supported"))
+                        }
+                    }
+                }.frame(maxHeight: 100)
+            }
+            Spacer(minLength: 0)
+        }.card()
+    }
+
+    private var infoPanel: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            heading(L("Thông tin thiết bị", "Device information"), "info.circle"); Divider()
+            info("BLE", model.linkedID == nil ? L("Chưa xác minh", "Not verified") : L("Đã lưu liên kết", "Link saved"), icon: "antenna.radiowaves.left.and.right")
+            Divider()
+            HStack(spacing: 8) {
+                Image(systemName: "link").frame(width: 15).foregroundStyle(.secondary)
+                Text("Classic"); Spacer()
+                if model.classicConnected { Text(L("Đã kết nối", "Connected")).foregroundStyle(.green) }
+                else if model.audioConnected { Text(L("CoreAudio · đã kết nối", "CoreAudio · connected")).foregroundStyle(.green).lineLimit(1).minimumScaleFactor(0.7) }
+                else if model.activeClassic != nil { Button(L("Kết nối", "Connect")) { model.connectClassic() }.buttonStyle(.borderless).disabled(!canAct) }
+                else { Text(L("Chưa chọn", "Not selected")).foregroundStyle(.secondary) }
+            }.font(.system(size: 12))
+            Divider()
+            info("MAC", model.activeClassic?.id.uppercased().replacingOccurrences(of: "-", with: ":") ?? "—", icon: "number")
+            Spacer(minLength: 0)
+        }.card()
+    }
+
+    private var quickPanel: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            heading(L("Tác vụ nhanh", "Quick actions"), "bolt"); Divider()
+            HStack(spacing: 8) {
+                Label(L("Tự động kết nối", "Auto-connect"), systemImage: "link"); Spacer()
+                Toggle(L("Tự động kết nối", "Auto-connect"), isOn: $model.autoConnect).labelsHidden().toggleStyle(.switch).controlSize(.small)
+            }.font(.system(size: 11))
+            Divider()
+            soundRow
+            Divider()
+            timerRow
+            Divider()
+            HStack(spacing: 6) {
+                Label(L("Loa đọc mức pin", "Speak battery level"), systemImage: "speaker.wave.2")
+                Spacer(minLength: 4)
+                Button(L("Đọc", "Read")) { model.announceBattery() }.buttonStyle(PressFeedback()).foregroundStyle(violet).disabled(!canAct)
+            }.font(.system(size: 12)).frame(height: 19)
+            Spacer(minLength: 0)
+        }.card()
+    }
+
+    private var soundRow: some View {
+        HStack(spacing: 6) {
+            Label(L("Âm báo bật/tắt", "Power sounds"), systemImage: "bell")
+            Spacer(minLength: 4)
+            Menu {
+                Button(L("Bật âm báo", "Enable sounds")) { model.setSpeakerSound(true) }
+                Button(L("Tắt âm báo", "Disable sounds")) { model.setSpeakerSound(false) }
+            } label: { Text(SoundCommandPlan.label(model.soundRequest)).font(.system(size: 11)) }
+                .menuStyle(.borderlessButton).fixedSize().disabled(!canAct)
+        }.font(.system(size: 12)).help(L("Âm báo của loa qua RFCOMM. Chưa có lệnh đọc lại đã xác minh cho BOOM 3. Đã gửi là lệnh gần nhất, không phải trạng thái thật. Bật sẽ tự phát thử.", "RFCOMM power sounds. No verified readback for BOOM 3. The label is the last request, not actual state. Enabling also plays a test sound."))
+    }
+
+    private var timerRow: some View {
+        HStack(spacing: 6) {
+            Label(L("Lịch tự động", "Schedules"), systemImage: "timer")
+            Spacer(minLength: 4)
+            Button { model.advanced = false; model.scheduleOpen.toggle() } label: {
+                HStack(spacing: 4) {
+                    Text(model.nextTimer.map { $0.action.displayName + " · " + $0.due.formatted(date: .omitted, time: .shortened) } ?? L("Cài đặt", "Settings"))
+                        .lineLimit(1).minimumScaleFactor(0.75)
+                    Image(systemName: "chevron.right").font(.system(size: 9))
+                }
+            }.buttonStyle(PressFeedback()).foregroundStyle(violet)
+                .popover(isPresented: $model.scheduleOpen, arrowEdge: .bottom) { schedulePanel.preferredColorScheme(.dark) }
+        }.font(.system(size: 12)).frame(height: 19)
+    }
+
+    private var settingsPanel: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                heading(L("Cài đặt", "Settings"), "gearshape"); Spacer()
+                Button { model.advanced = false } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 17)) }.buttonStyle(PressFeedback()).foregroundStyle(muted)
+            }
+            Divider()
+            HStack {
+                Text(L("Ngôn ngữ", "Language")); Spacer()
+                Picker("Language", selection: $language) { Text("English").tag("en"); Text("Tiếng Việt").tag("vi") }.labelsHidden().frame(width: 150)
+            }
+            bluetoothSettings
+            diagnosticsSettings
+        }.padding(16).frame(width: 460).background(appBackgroundColor)
+    }
+    private var schedulePanel: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                heading(L("Lịch tự động", "Schedules"), "calendar.badge.clock"); Spacer()
+                Button { model.scheduleOpen = false } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 17)) }.buttonStyle(PressFeedback()).foregroundStyle(muted)
+            }
+            Divider()
+            ScrollView { timerSettings.padding(2) }.frame(height: 460)
+        }.padding(16).frame(width: 480).background(appBackgroundColor)
+    }
+    private var timerSettings: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text(L("Loa: ", "Speaker: ") + (model.activeClassic?.name ?? L("Chưa chọn", "Not selected"))).font(.caption).foregroundStyle(muted)
+                Spacer()
+                Text(L("\(model.schedules.filter { $0.enabled }.count) đang bật", "\(model.schedules.filter { $0.enabled }.count) enabled")).font(.caption).foregroundStyle(muted)
+            }
+            scheduleEditor
+            Divider()
+            HStack { Text(L("Lịch đã lưu", "Saved schedules")).fontWeight(.semibold); Spacer(); Text(L("\(model.schedules.count) lịch", "\(model.schedules.count) schedules")).foregroundStyle(muted) }
+            if model.schedules.isEmpty { Text(L("Chưa có lịch. Thêm lịch ở trên để bắt đầu.", "No schedules yet. Add one above.")).foregroundStyle(muted).padding(.vertical, 8) }
+            ForEach(model.schedules.sorted { $0.due < $1.due }) { job in scheduleRow(job) }
+            Text(L("Giữ app mở và Mac thức. Lịch lưu qua lần mở lại; quá 5 phút sẽ bỏ qua lượt cũ. Lịch âm lượng loa dùng RFCOMM trực tiếp; lịch âm lượng Mac dùng đầu ra hệ thống hiện tại, kể cả Bluetooth. Lịch Mac cũ cũng theo đầu ra hiện tại. Play/Pause chỉ chạy khi loa đã chọn là đầu ra mặc định.", "Keep the app open and Mac awake. Schedules persist; missed runs older than five minutes are skipped. Speaker volume uses RFCOMM; Mac volume uses the current system output, including Bluetooth. Play/Pause requires the selected speaker as the default output.")).font(.caption2).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true)
+        }.font(.system(size: 12))
+    }
+    private var scheduleEditor: some View {
+        VStack(alignment: .leading, spacing: 11) {
+            HStack { Text(model.editingSchedule == nil ? L("Thêm lịch", "Add schedule") : L("Sửa lịch", "Edit schedule")).font(.system(size: 14, weight: .semibold)); Spacer(); if model.editingSchedule != nil { Button(L("Hủy sửa", "Cancel edit")) { model.resetScheduleDraft() }.buttonStyle(.borderless) } }
+            HStack {
+                Label(L("Hành động", "Action"), systemImage: model.scheduleAction.icon); Spacer()
+                Picker(L("Hành động", "Action"), selection: $model.scheduleAction) { ForEach(TimerAction.allCases, id: \.self) { action in Text(action.displayName).tag(action) } }.labelsHidden().frame(width: 218)
+            }
+            if model.scheduleAction.hasAmount {
+                HStack { Text(model.scheduleAction.isSetVolume ? L("Mức âm lượng", "Volume level") : L("Thay đổi (điểm %)", "Change (percentage points)")); Spacer(); Stepper("\(model.scheduleAmount)%", value: $model.scheduleAmount, in: (model.scheduleAction.isSetVolume ? 0 : 1)...100).fixedSize() }
+            }
+            Divider()
+            HStack {
+                Label(L("Thời gian", "Time"), systemImage: "clock"); Spacer()
+                DatePicker(L("Thời gian", "Time"), selection: $model.timerDraft, displayedComponents: model.scheduleDays.isEmpty ? [.date, .hourAndMinute] : [.hourAndMinute]).labelsHidden().datePickerStyle(.compact)
+            }
+            HStack(spacing: 5) {
+                Text(L("Lặp", "Repeat")).foregroundStyle(muted); Spacer()
+                Button(L("Một lần", "Once")) { model.scheduleDays = [] }.buttonStyle(.bordered)
+                Button(L("T2–T6", "Mon–Fri")) { model.scheduleDays = Set(2...6) }.buttonStyle(.bordered)
+                Button(L("Hằng ngày", "Daily")) { model.scheduleDays = Set(1...7) }.buttonStyle(.bordered)
+            }.controlSize(.small)
+            HStack(spacing: 5) {
+                ForEach([2,3,4,5,6,7,1], id: \.self) { day in
+                    Button { if model.scheduleDays.contains(day) { model.scheduleDays.remove(day) } else { model.scheduleDays.insert(day) } } label: {
+                        Text(day == 1 ? L("CN", "Sun") : L("T\(day)", ["", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][day])).font(.system(size: 12, weight: .medium)).frame(maxWidth: .infinity).frame(height: 28)
+                            .background(RoundedRectangle(cornerRadius: 6).fill(model.scheduleDays.contains(day) ? violet.opacity(0.8) : Color.white.opacity(0.06)))
+                    }.buttonStyle(PressFeedback()).accessibilityLabel(day == 1 ? L("Chủ nhật", "Sunday") : L("Thứ \(day)", ["", "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][day]))
+                }
+            }
+            if model.scheduleDays.isEmpty {
+                HStack { Text(L("Hẹn nhanh", "Quick timer")); Spacer(); Menu(L("Chọn thời lượng", "Choose duration")) { ForEach([15,30,60,120,180,360,720,1440,2880,4320,10080], id: \.self) { minutes in Button(minutes < 60 ? L("\(minutes) phút", "\(minutes) min") : minutes < 1440 ? L("\(minutes / 60) giờ", "\(minutes / 60) h") : L("\(minutes / 1440) ngày", "\(minutes / 1440) d")) { model.timerDraft = Date().addingTimeInterval(Double(minutes * 60)) } } } }
+            }
+            Button { model.saveSchedule() } label: { Label(model.editingSchedule == nil ? L("Thêm lịch", "Add schedule") : L("Lưu thay đổi", "Save changes"), systemImage: model.editingSchedule == nil ? "plus" : "checkmark").frame(maxWidth: .infinity).padding(.vertical, 4) }.buttonStyle(.borderedProminent).disabled(model.activeClassic == nil && !model.scheduleAction.isMacVolume)
+            if !model.scheduleMessage.isEmpty { Text(model.scheduleMessage).font(.caption).foregroundStyle(muted) }
+        }.padding(12).background(RoundedRectangle(cornerRadius: 10).fill(panel))
+    }
+    private func scheduleRow(_ job: ScheduledJob) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: job.action.icon).font(.system(size: 15)).foregroundStyle(violet).frame(width: 32, height: 32).background(violet.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+            VStack(alignment: .leading, spacing: 4) {
+                Text(job.action.displayName + (job.action.hasAmount ? " · \(job.amount)%" : "")).fontWeight(.medium)
+                Text(job.due.formatted(date: .abbreviated, time: .shortened) + " · " + job.repeatLabel).font(.caption).foregroundStyle(muted)
+                Text(job.action.isMacVolume ? L("Đầu ra hiện tại của Mac", "Current Mac output") : job.targetName).font(.caption2).foregroundStyle(muted)
+                if let result = job.lastResult { Text(result).font(.caption2).foregroundStyle(muted).lineLimit(2) }
+            }
+            Spacer(minLength: 4)
+            Toggle(L("Bật lịch", "Enable schedule"), isOn: Binding(get: { model.schedules.first { $0.id == job.id }?.enabled ?? false }, set: { model.setScheduleEnabled(job.id, $0) })).labelsHidden().toggleStyle(.switch).controlSize(.small)
+            Button { model.editSchedule(job) } label: { Image(systemName: "pencil") }.buttonStyle(PressFeedback()).disabled(!job.action.isMacVolume && job.target != model.classicSelected).help(L("Sửa lịch", "Edit schedule"))
+            Button { model.removeSchedule(job.id) } label: { Image(systemName: "trash") }.buttonStyle(PressFeedback()).foregroundStyle(muted).help(L("Xóa lịch", "Delete schedule"))
+        }.padding(9).background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 8))
+    }
+    private var bluetoothSettings: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            heading("Bluetooth", "antenna.radiowaves.left.and.right")
+            Divider()
+            Text(L("MAC Bluetooth của Mac đã ghép đôi", "Paired Mac Bluetooth address")).font(.caption).foregroundStyle(muted)
+            HStack(spacing: 8) {
+                TextField(L("MAC của Mac", "Mac Bluetooth address"), text: $model.mac).textFieldStyle(.roundedBorder).font(.system(.caption, design: .monospaced))
+                Button(L("Lấy từ Mac", "Get from Mac")) { model.autoMAC() }.frame(width: 104)
+            }.disabled(model.working)
+            Divider()
+            HStack { Text(L("Hiện mọi thiết bị BLE", "Show all BLE devices")); Spacer(); Toggle(L("Hiện mọi thiết bị BLE", "Show all BLE devices"), isOn: $model.showAll).labelsHidden().toggleStyle(.switch).controlSize(.small) }
+            blePicker
+            bleActions
+            Text(L("Chỉ xác minh BLE của loa đang chọn. Âm báo RFCOMM còn thử nghiệm.", "Verify BLE only for the selected speaker. RFCOMM power sounds are experimental.")).font(.caption2).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true)
+        }.font(.system(size: 12)).controlSize(.regular).card().fixedSize(horizontal: false, vertical: true)
+    }
+    private var diagnosticsSettings: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            heading(L("Chẩn đoán & quyền", "Diagnostics & permissions"), "wrench.and.screwdriver")
+            Divider()
+            HStack { Text(L("Nhật ký Bluetooth / Media", "Bluetooth / media log")); Spacer(); Button(L("Sao chép", "Copy")) { model.copyLog() }.frame(width: 104) }
+            Divider()
+            HStack { Text(L("Thao tác hiện tại", "Current operation")); Spacer(); Button(L("Hủy", "Cancel")) { model.cancelCurrent() }.frame(width: 104).disabled(!model.busy && !model.scanning && !model.classicBusy) }
+            Divider()
+            HStack { Text(L("Điều khiển media", "Media control")); Spacer(); Button(L("Kiểm tra", "Check")) { media.checkHelper() }.frame(width: 104) }
+            Text(media.helperStatus).font(.caption).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true)
+            Text(model.status).font(.caption2).foregroundStyle(muted).lineLimit(3).frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
+            Text(media.message + L("\nLoa: ", "\nSpeaker: ") + speakerVolume.message + "\nMac: " + macVolume.message).font(.caption2).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+        }.font(.system(size: 12)).controlSize(.regular).card().fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var blePicker: some View {
+        Picker("BLE", selection: Binding<UUID?>(get: { model.selected }, set: { id in if let d = model.devices.first(where: { $0.id == id }) { model.select(d) } else { model.selected = nil } })) { Text(L("Chọn BLE", "Select BLE")).tag(nil as UUID?); ForEach(model.visible) { d in Text(d.name + (d.rssi.map { " · \($0) dBm" } ?? "") + " · " + String(d.id.uuidString.prefix(8))).tag(Optional(d.id)) } }.disabled(model.working)
+    }
+
+    private var bleActions: some View {
+        VStack(spacing: 7) {
+            HStack(spacing: 8) {
+                Button { model.verifyLink() } label: { Text(L("Xác minh BLE", "Verify BLE")).frame(maxWidth: .infinity) }.disabled(model.working || model.selected == nil || model.activeClassic == nil || !model.ready)
+                Button { UserDefaults.standard.removeObject(forKey: "verifiedBLE." + model.classicSelected); model.selected = nil; model.battery = nil; model.say(L("Đã bỏ liên kết BLE.", "BLE link removed.")) } label: { Text(L("Bỏ liên kết", "Unlink")).frame(maxWidth: .infinity) }.disabled(model.working || model.activeClassic == nil)
+            }
+            HStack { Text(L("Cài đặt hệ thống", "System Settings")); Spacer(); Button("Bluetooth macOS") { if let url = URL(string: "x-apple.systempreferences:com.apple.BluetoothSettings") { NSWorkspace.shared.open(url) } } }
+        }.buttonStyle(.bordered)
+    }
+
+    private func mediaKey(_ icon: String, _ title: String, _ code: Int, primary: Bool = false) -> some View {
+        Button { media.send(code) } label: {
+            Image(systemName: icon).font(.system(size: primary ? 18 : 15, weight: .semibold))
+                .frame(width: primary ? 42 : 34, height: primary ? 42 : 34)
+                .background(Circle().fill(primary ? violet.opacity(0.85) : Color.white.opacity(0.06)))
+        }.buttonStyle(PressFeedback()).help(title).accessibilityLabel(title)
+    }
+    private func volumeGroup(_ title: String, controller: any VolumeBarControl, left: Bool) -> some View {
+        VStack(alignment: left ? .leading : .trailing, spacing: 3) {
+            HStack(spacing: 4) {
+                Text(title).font(.system(size: 11, weight: .medium)).foregroundStyle(muted)
+                Text(left ? L("· trực tiếp", "· direct") : L("· hệ thống", "· system")).font(.system(size: 9)).foregroundStyle(muted.opacity(0.7))
+            }
+            HStack(spacing: 5) {
+                Button { controller.toggleMute() } label: {
+                    Image(systemName: controller.muted ? "speaker.slash.fill" : "speaker.wave.2.fill").font(.system(size: 13)).frame(width: 22, height: 23)
+                }.buttonStyle(PressFeedback()).disabled(!controller.canMute).help(L("Tắt / bật tiếng ", "Mute / unmute ") + title)
+                Slider(value: Binding(get: { controller.volume }, set: { controller.changeVolume($0) }), in: 0...1, onEditingChanged: { controller.editing($0) })
+                    .controlSize(.small).frame(width: 112).disabled(!controller.canVolume || controller.busy)
+                Text(controller.percent).font(.system(size: 11)).monospacedDigit().frame(width: 34, alignment: .trailing)
+            }
+        }.frame(width: 218, alignment: left ? .leading : .trailing)
+            .help(controller.endpointName + " · " + controller.message + (left ? L(" · Đọc và đặt âm lượng BOOM qua RFCOMM 0x8E/0x8D.", " · Read and set BOOM volume via RFCOMM 0x8E/0x8D.") : L(" · Đồng bộ Control Center, không tự đổi đầu ra. Nếu BOOM đang phát thì hai mức có thể đồng bộ.", " · Syncs with Control Center, does not change output. Both levels may synchronize when BOOM is active.")))
+    }
+    private var mediaPanel: some View {
+        VStack(spacing: 6) {
+            VStack(spacing: 2) {
+                Text(media.nowPlaying?.title ?? media.nowPlayingStatus)
+                    .font(.system(size: 13, weight: .semibold)).lineLimit(1).truncationMode(.tail)
+                    .help(media.nowPlaying?.title ?? media.nowPlayingStatus)
+                if let track = media.nowPlaying, !track.artist.isEmpty {
+                    Text(track.artist).font(.system(size: 10)).foregroundStyle(muted).lineLimit(1)
+                }
+            }.frame(height: 31).frame(maxWidth: .infinity)
+            HStack(spacing: 0) {
+                volumeGroup(L("Âm lượng loa", "Speaker volume"), controller: speakerVolume, left: true)
+                Spacer(minLength: 8)
+                HStack(spacing: 10) {
+                    mediaKey("backward.end.fill", L("Bài trước", "Previous track"), 18)
+                    mediaKey(media.nowPlaying?.playing == true ? "pause.fill" : "play.fill", L("Phát / Tạm dừng", "Play / Pause"), 16, primary: true)
+                    mediaKey("forward.end.fill", L("Bài tiếp", "Next track"), 17)
+                }.foregroundStyle(Color.white)
+                Spacer(minLength: 8)
+                volumeGroup(L("Âm lượng Mac", "Mac volume"), controller: macVolume, left: false)
+            }.frame(height: 48)
+            TimelineView(.periodic(from: .now, by: 0.5)) { _ in
+                let track = media.nowPlaying
+                let position = media.seekDraft ?? track?.position()
+                HStack(spacing: 8) {
+                    Text(NowPlayingSnapshot.clock(position)).frame(width: 52, alignment: .leading)
+                    if let duration = track?.duration, track?.elapsed != nil {
+                        Slider(value: Binding(get: { min(duration, media.seekDraft ?? media.nowPlaying?.position() ?? 0) }, set: { media.changeSeek($0) }), in: 0...duration, onEditingChanged: { media.editSeek($0) })
+                            .controlSize(.small).disabled(!media.canSeek).help(L("Tua đến vị trí mới nếu trình phát hỗ trợ", "Seek if supported by the player"))
+                    } else {
+                        Capsule().fill(Color.white.opacity(0.12)).frame(height: 4)
+                    }
+                    Text(NowPlayingSnapshot.clock(track?.duration)).frame(width: 52, alignment: .trailing)
+                }.font(.system(size: 10)).monospacedDigit().foregroundStyle(muted).frame(height: 18)
+            }
+        }.padding(.horizontal, 14).padding(.vertical, 9)
+            .background {
+                RoundedRectangle(cornerRadius: 10).fill(panel)
+                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.white.opacity(0.12), lineWidth: 1).allowsHitTesting(false))
+                    .allowsHitTesting(false)
+            }
+    }
+
+    private func refreshVolumeEndpoints() {
+        speakerVolume.configure(model)
+        macVolume.refresh()
+    }
+    @ViewBuilder private var captureContent: some View {
+        switch captureArg("--page") ?? "main" {
+        case "settings": settingsPanel
+        case "schedule": schedulePanel
+        case "speaker": speakerPanel.frame(width: 347, height: 174)
+        case "device": infoPanel.frame(width: 347, height: 174)
+        case "paired": pairedPanel.frame(width: 347, height: 174)
+        case "actions": quickPanel.frame(width: 347, height: 174)
+        case "media": mediaPanel.frame(width: 706)
+        default: dashboard
+        }
+    }
+    var body: some View {
+        if captureMode {
+            VStack(spacing: 4) { captureContent; Text(L("Ảnh giao diện · dữ liệu minh họa CI", "UI screenshot · CI sample data")).font(.caption2).foregroundStyle(muted) }.padding(8).background(appBackgroundColor).preferredColorScheme(.dark).tint(violet).allowsHitTesting(false)
+                .onAppear { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { Self.saveCapture() } }
+        } else { dashboard.environment(\.locale, Locale(identifier: language == "vi" ? "vi_VN" : "en_US")) }
+    }
+    private static func saveCapture() {
+        guard let path = captureArg("--output"), let view = NSApp.windows.first(where: { $0.isVisible })?.contentView else { exit(2) }
+        view.layoutSubtreeIfNeeded(); view.displayIfNeeded()
+        guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { exit(3) }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        guard rep.pixelsWide > 10, rep.pixelsHigh > 10, let png = rep.representation(using: .png, properties: [:]) else { exit(4) }
+        let colors = Set((1...8).flatMap { y in (1...8).compactMap { x in rep.colorAt(x: rep.pixelsWide*x/9, y: rep.pixelsHigh*y/9)?.description } })
+        guard colors.count > 2 else { exit(6) }
+        do { try png.write(to: URL(fileURLWithPath: path)); NSApp.terminate(nil) } catch { exit(5) }
+    }
+    private var dashboard: some View {
+        VStack(spacing: 0) {
+            headerPanel
+            Divider()
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .top, spacing: 12) {
+                    speakerPanel.frame(width: 347, height: 174)
+                    infoPanel.frame(width: 347, height: 174)
+                }
+                HStack(alignment: .top, spacing: 12) {
+                    pairedPanel.frame(width: 347, height: 174)
+                    quickPanel.frame(width: 347, height: 174)
+                }
+                mediaPanel.frame(width: 706)
+            }.padding(16)
+        }
+        .frame(width: 738)
+        .fixedSize(horizontal: true, vertical: true)
+        .background(appBackgroundColor)
+        .background(WindowChromeConfigurator().frame(width: 0, height: 0).allowsHitTesting(false))
+        .preferredColorScheme(.dark).tint(violet)
+        .onAppear {
+            guard !captureMode else { return }
+            media.report = { [weak model = model] line in model?.log(line) }
+            speakerVolume.report = { [weak model = model] line in model?.log(line) }
+            macVolume.report = { [weak model = model] line in model?.log(line) }
+            media.refresh(); media.checkHelper(); media.refreshNowPlaying(); refreshVolumeEndpoints()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in if !captureMode { media.checkHelper(); media.refreshNowPlaying(); macVolume.refresh() } }
+        .onReceive(volumeClock) { _ in if !captureMode { macVolume.refresh() } }
+        .onChange(of: model.classicSelected) { _ in if !captureMode { refreshVolumeEndpoints() } }
+        .onReceive(clock) { _ in
+            guard !captureMode else { return }
+            if model.ready {
+                if !model.working && !model.scanning { model.refreshClassic(quiet: true) }
+                else { model.refreshAudioOutputs() }
+            }
+            refreshVolumeEndpoints()
+            model.pollSchedules(media: media, speakerVolume: speakerVolume, macVolume: macVolume)
+            model.pollBatteryIfDue()
+            speakerVolume.refresh()
+            media.refresh(); media.refreshNowPlaying()
+        }
+    }
+}
+@main struct UEBoomControlApp: App {
+    var body: some Scene { Window("UE Boom Control", id: "main") { ContentView() }.windowResizability(.contentSize) }
+}
