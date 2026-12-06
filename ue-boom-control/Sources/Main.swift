@@ -9,8 +9,11 @@ import CoreGraphics
 import ApplicationServices
 import UniformTypeIdentifiers
 import ImageIO
+import ServiceManagement
 
 private let languageKey = "uiLanguage.v1"
+private let startHiddenKey = "startHidden.v1"
+private let defaultSpeakerFinish = "tropical"
 private var vietnamese: Bool { (captureMode ? captureArg("--language") : UserDefaults.standard.string(forKey: languageKey)) == "vi" }
 private func L(_ vi: String, _ en: String) -> String { vietnamese ? vi : en }
 private let captureArgs = ProcessInfo.processInfo.arguments
@@ -3058,8 +3061,60 @@ private final class LocalMediaKeys: ObservableObject {
     deinit { stop() }
 }
 
+// Main-app login item uses macOS 13+ ServiceManagement. No helper or LaunchAgent.
+private final class StartupPreferences: ObservableObject {
+    @Published private(set) var status: SMAppService.Status = .notRegistered
+    @Published private(set) var message = ""
+    var requested: Bool { status == .enabled || status == .requiresApproval }
+    init() { refresh() }
+    func refresh() {
+        guard !captureMode else { return }
+        status = SMAppService.mainApp.status
+    }
+    func setLoginItem(_ enabled: Bool) {
+        guard !captureMode else { return }
+        message = ""
+        do {
+            if enabled && !requested { try SMAppService.mainApp.register() }
+            else if !enabled && requested { try SMAppService.mainApp.unregister() }
+        } catch {
+            message = error.localizedDescription
+        }
+        refresh()
+    }
+}
+
+// Hide once per process launch, not whenever a window reappears.
+private final class StartupWindowPolicy {
+    static let shared = StartupWindowPolicy()
+    private var applied = false
+    func apply() {
+        guard !captureMode, !applied else { return }
+        applied = true
+        if UserDefaults.standard.bool(forKey: startHiddenKey) {
+            NSApp.hide(nil)
+        }
+    }
+}
+
+private struct UEBoomMenu: View {
+    @Environment(\.openWindow) private var openWindow
+    @AppStorage(languageKey) private var language = "en"
+    var body: some View {
+        Button(language == "vi" ? "Mở UE Boom Control" : "Open UE Boom Control") {
+            openWindow(id: "main")
+            NSApp.unhide(nil)
+            NSApp.activate(ignoringOtherApps: true)
+        }
+        Divider()
+        Button(language == "vi" ? "Thoát" : "Quit") { NSApp.terminate(nil) }
+    }
+}
+
 struct ContentView: View {
     @AppStorage(languageKey) private var language = "en"
+    @AppStorage(startHiddenKey) private var startHidden = false
+    @StateObject private var startupPreferences = StartupPreferences()
     @StateObject private var appearanceState = SpeakerAppearanceState()
     @StateObject private var model = Controller()
     @StateObject private var media = SystemMediaController()
@@ -3071,7 +3126,7 @@ struct ContentView: View {
     private let volumeClock = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
     private var connected: Bool { model.confirmedConnected }
     private var appearanceKey: String { model.classicSelected.isEmpty ? "default" : model.classicSelected }
-    private var selectedFinish: SpeakerFinish { SpeakerFinish.resolve((captureMode ? captureArg("--finish") : nil) ?? appearanceState.speakerFinishes[appearanceKey] ?? "night") }
+    private var selectedFinish: SpeakerFinish { SpeakerFinish.resolve((captureMode ? captureArg("--finish") : nil) ?? appearanceState.speakerFinishes[appearanceKey] ?? defaultSpeakerFinish) }
     private var selectedArtwork: NSImage? { appearanceState.loadedSpeakerPhoto ?? (isBoom3 ? (appearanceState.productPhotos[selectedFinish.id] ?? ApprovedSpeakerArt.thumbnail(selectedFinish.id)) : nil) }
     private var grayscaleAppearance: Bool { model.grayscaleAppearance }
     private var themeFabric: UInt32 { grayscaleAppearance ? 0x505050 : ThemeBackgroundPalette.softened(selectedFinish.fabric, finishID: selectedFinish.id) }
@@ -3386,6 +3441,30 @@ struct ContentView: View {
                 Label(L("Tự động kết nối", "Auto-connect"), systemImage: "link"); Spacer()
                 Toggle(L("Tự động kết nối", "Auto-connect"), isOn: $model.autoConnect).labelsHidden().toggleStyle(.switch).controlSize(.small)
             }.font(.system(size: 11))
+            Divider()
+            HStack(spacing: 8) {
+                Label(L("Khởi động cùng hệ thống", "Launch at login"), systemImage: "power")
+                Spacer(minLength: 4)
+                Toggle(L("Khởi động cùng hệ thống", "Launch at login"), isOn: Binding(get: { startupPreferences.requested }, set: { startupPreferences.setLoginItem($0) }))
+                    .labelsHidden().toggleStyle(.switch).controlSize(.small)
+            }.font(.system(size: 11))
+                .help(L("Mở UE Boom Control khi đăng nhập macOS.", "Open UE Boom Control when you sign in to macOS."))
+            if startupPreferences.status == .requiresApproval {
+                Button(L("Cho phép trong Login Items", "Allow in Login Items")) { SMAppService.openSystemSettingsLoginItems() }
+                    .buttonStyle(.plain).font(.caption2).foregroundStyle(violet)
+            }
+            if !startupPreferences.message.isEmpty {
+                Text(startupPreferences.message).font(.caption2).foregroundStyle(.orange).lineLimit(1)
+                    .help(startupPreferences.message)
+            }
+            Divider()
+            HStack(spacing: 8) {
+                Label(L("Ẩn khi khởi động", "Start hidden"), systemImage: "eye.slash")
+                Spacer(minLength: 4)
+                Toggle(L("Ẩn khi khởi động", "Start hidden"), isOn: $startHidden)
+                    .labelsHidden().toggleStyle(.switch).controlSize(.small)
+            }.font(.system(size: 11))
+                .help(L("Ẩn cửa sổ khi mở app; mở lại từ biểu tượng trên thanh menu.", "Hide the window on launch; reopen from the menu bar icon."))
             Divider()
             soundRow
             Divider()
@@ -3722,10 +3801,10 @@ struct ContentView: View {
         case "settings": settingsPanel
         case "appearance": appearanceSettings.frame(width: 460)
         case "schedule": schedulePanel
-        case "speaker": speakerPanel.frame(width: 347, height: 408)
+        case "speaker": speakerPanel.frame(width: 347, height: 476)
         case "device": infoPanel.frame(width: 347, height: 232)
         case "paired": pairedPanel.frame(width: 347, height: 174)
-        case "actions": quickPanel.frame(width: 347, height: 164)
+        case "actions": quickPanel.frame(width: 347, height: 232)
         case "media": mediaPanel.frame(width: 706)
         default: dashboard
         }
@@ -3769,10 +3848,10 @@ struct ContentView: View {
             headerPanel
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .top, spacing: 12) {
-                    speakerPanel.frame(width: 347, height: 408)
+                    speakerPanel.frame(width: 347, height: 476)
                     VStack(spacing: 12) {
                         infoPanel.frame(width: 347, height: 232)
-                        quickPanel.frame(width: 347, height: 164)
+                        quickPanel.frame(width: 347, height: 232)
                     }
                 }
                 mediaPanel.frame(width: 706)
@@ -3789,6 +3868,8 @@ struct ContentView: View {
         .onChange(of: grayscaleAppearance) { _ in refreshDockIcon() }
         .onAppear {
             guard !captureMode else { return }
+            DispatchQueue.main.async { StartupWindowPolicy.shared.apply() }
+            startupPreferences.refresh()
             media.report = { [weak model = model] line in model?.log(line) }
             speakerVolume.report = { [weak model = model] line in model?.log(line) }
             macVolume.report = { [weak model = model] line in model?.log(line) }
@@ -3797,7 +3878,7 @@ struct ContentView: View {
         }
         .onDisappear { localMediaKeys.stop() }
         .onChange(of: appearanceState.productPhotos.keys.sorted()) { _ in refreshDockIcon() }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in if !captureMode { media.checkHelper(); media.refreshNowPlaying(); macVolume.refresh() } }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in if !captureMode { startupPreferences.refresh(); media.checkHelper(); media.refreshNowPlaying(); macVolume.refresh() } }
         .onReceive(volumeClock) { _ in if !captureMode { macVolume.refresh() } }
         .onChange(of: model.classicSelected) { _ in if !captureMode { refreshVolumeEndpoints(); refreshSpeakerPhoto() } }
         // The saved device ID may not change when the paired-device list first
@@ -3831,7 +3912,10 @@ struct ContentView: View {
     }
 }
 struct UEBoomControlApp: App {
-    var body: some Scene { Window("UE Boom Control", id: "main") { ContentView() }.windowResizability(.contentSize) }
+    var body: some Scene {
+        Window("UE Boom Control", id: "main") { ContentView() }.windowResizability(.contentSize)
+        MenuBarExtra("UE Boom Control", systemImage: "speaker.wave.2") { UEBoomMenu() }
+    }
 }
 
 @main struct UEBoomControlEntry {
