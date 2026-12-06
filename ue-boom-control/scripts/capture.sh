@@ -7,7 +7,7 @@ DEST="${1:-$ROOT/screenshots}"
 mkdir -p "$DEST"
 # Do not capture an existing user's desktop or actual Bluetooth/media metadata.
 for lang in en vi; do
-  for page in main speaker device paired actions media schedule settings; do
+  for page in main speaker device paired actions media schedule settings appearance; do
     out="$DEST/$page-$lang.png"
     rm -f "$out"
     "$BIN" --capture-ui --language "$lang" --page "$page" --output "$out" > "$DEST/capture-$page-$lang.log" 2>&1 &
