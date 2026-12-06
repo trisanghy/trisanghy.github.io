@@ -2300,9 +2300,11 @@ private enum UnifiedSpeakerRender {
     private static func channel(_ rgb: UInt32, _ shift: Int) -> Double { Double((rgb >> shift) & 255) }
     private static func pattern(_ f: SpeakerFinish, _ x: Double, _ y: Double) -> (UInt32, Double) {
         // Stylized previews only for editions without verified original fabric reference.
+        guard f.group == "studio" || f.id == "unicorn" else { return (f.fabric, 0) }
         let a = sin(x * 12 + sin(y * 17) * 2)
         let b = cos(y * 22 + x * 8)
         switch f.id {
+        case "unicorn": return (a + b > 0 ? 0xe6b5d5 : 0x8cc6d9, 0.40 + 0.12 * a)
         case "jungle-bell": return (0xa8a974, a + b > 0.7 ? 0.52 : 0)
         case "ny-kitty": return (0xf0d4c9, cos(x * 19) * sin(y * 37) > 0.52 ? 0.65 : 0)
         case "frozen-kingdom": return (0xe6f4f9, a + b > 0.3 ? 0.57 : 0.08)
@@ -2502,7 +2504,7 @@ struct ContentView: View {
     private var connected: Bool { model.confirmedConnected }
     private var appearanceKey: String { model.classicSelected.isEmpty ? "default" : model.classicSelected }
     private var selectedFinish: SpeakerFinish { SpeakerFinish.resolve((captureMode ? captureArg("--finish") : nil) ?? appearanceState.speakerFinishes[appearanceKey] ?? "night") }
-    private var selectedArtwork: NSImage? { appearanceState.loadedSpeakerPhoto ?? appearanceState.productPhotos[selectedFinish.id] ?? UnifiedSpeakerRender.image(selectedFinish) }
+    private var selectedArtwork: NSImage? { appearanceState.loadedSpeakerPhoto ?? (isBoom3 ? (appearanceState.productPhotos[selectedFinish.id] ?? UnifiedSpeakerRender.image(selectedFinish)) : nil) }
     private var finishColor: Color { SpeakerFinish.color(selectedFinish.fabric) }
     private var violet: Color {
         if selectedFinish.id == "night" { return Color(red: 0.70, green: 0.72, blue: 0.78) }
@@ -2815,7 +2817,7 @@ struct ContentView: View {
                     diagnosticsSettings
                 }.padding(2)
             }.frame(height: 480)
-        }.padding(16).frame(width: 460).background(themedBackground)
+        }.padding(16).frame(width: 460).background(themedBackground).tint(violet).environment(\.speakerAccent, violet)
             .onDisappear { appearanceState.expanded = false }
     }
     private var appearanceSettings: some View {
@@ -2855,7 +2857,7 @@ struct ContentView: View {
             }
             Divider()
             ScrollView { timerSettings.padding(2) }.frame(height: 460)
-        }.padding(16).frame(width: 480).background(themedBackground)
+        }.padding(16).frame(width: 480).background(themedBackground).tint(violet).environment(\.speakerAccent, violet)
     }
     private var timerSettings: some View {
         VStack(alignment: .leading, spacing: 12) {
