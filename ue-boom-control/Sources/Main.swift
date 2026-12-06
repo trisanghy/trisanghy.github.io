@@ -1501,7 +1501,10 @@ private enum OutputControl {
         let defaultVolume = eligibleDefault ? systemVolume(id, uid: uid as String) : nil
         let defaultMute = eligibleDefault ? systemMute(id, uid: uid as String) : nil
         if systemOnly {
-            return OutputSnapshot(id: id, name: name as String, uid: uid as String, bluetooth: bluetooth, builtIn: builtIn, volume: defaultVolume, volumeWritable: defaultVolume != nil, mute: defaultMute, muteWritable: defaultMute != nil)
+            // Bluetooth HAL gain is the primary readback; Standard Additions can
+            // report a detached software volume when the route predates app launch.
+            let actualVolume = bluetooth ? (readVolume(id) ?? defaultVolume) : defaultVolume
+            return OutputSnapshot(id: id, name: name as String, uid: uid as String, bluetooth: bluetooth, builtIn: builtIn, volume: actualVolume, volumeWritable: defaultVolume != nil || (bluetooth && !routes.isEmpty), mute: defaultMute ?? muteValue(id), muteWritable: defaultMute != nil || writable(id, kAudioDevicePropertyMute))
         }
         let value = defaultVolume ?? readVolume(id)
         let mute = defaultMute ?? muteValue(id)
@@ -1529,10 +1532,10 @@ private enum OutputControl {
     }
     // Execute only on the captured UID, confirm actual HAL readback and log OSStatus.
     // Quantized Bluetooth volume can round to a nearby step, so tolerate 4 points.
-    static func writeVolume(_ value: Double, target: AudioDeviceID, uid: String? = nil) -> (Bool, String) {
+    static func writeVolume(_ value: Double, target: AudioDeviceID, uid: String? = nil, preferHAL: Bool = false) -> (Bool, String) {
         guard value.isFinite, isSameEndpoint(target, uid: uid) else { return (false, L("Đầu ra đã đổi hoặc UID không hợp lệ.", "Output changed or invalid UID.")) }
         let desired = min(1, max(0, value)); var details: [String] = []
-        if isDefaultEndpoint(target, uid: uid) {
+        if !preferHAL, isDefaultEndpoint(target, uid: uid) {
             let result = writeSystemVolume(desired, target: target, uid: uid)
             if result.0 { return result }
             details.append(result.1)
@@ -1540,10 +1543,10 @@ private enum OutputControl {
             guard isDefaultEndpoint(target, uid: uid) else { return (false, L("Đầu ra mặc định đã đổi.", "Default output changed.")) }
         }
         for (selector, elements) in volumeRoutes(target) {
-            guard isSameEndpoint(target, uid: uid) else { return (false, L("Đầu ra đã đổi.", "Output changed.")) }
+            guard isSameEndpoint(target, uid: uid), !preferHAL || isDefaultEndpoint(target, uid: uid) else { return (false, L("Đầu ra đã đổi.", "Output changed.")) }
             let previous = routeValue(target, selector, elements)
             let codes = elements.map { element -> OSStatus in
-                guard isSameEndpoint(target, uid: uid) else { return -1 }
+                guard isSameEndpoint(target, uid: uid), !preferHAL || isDefaultEndpoint(target, uid: uid) else { return -1 }
                 var a = address(selector, element: element); var v = Float32(desired)
                 return AudioObjectSetPropertyData(target, &a, 0, nil, UInt32(MemoryLayout<Float32>.size), &v)
             }
@@ -1551,13 +1554,18 @@ private enum OutputControl {
             details.append(label)
             // Apple HAL may apply property changes asynchronously. Check off the UI thread.
             for delay in [0.06, 0.12, 0.24, 0.40] {
-                guard isSameEndpoint(target, uid: uid) else { return (false, L("Đầu ra đã đổi.", "Output changed.")) }
+                guard isSameEndpoint(target, uid: uid), !preferHAL || isDefaultEndpoint(target, uid: uid) else { return (false, L("Đầu ra đã đổi.", "Output changed.")) }
                 if codes.contains(where: { $0 != 0 }) { break }
                 Thread.sleep(forTimeInterval: delay)
                 if let actual = routeValue(target, selector, elements), VolumeReadbackPolicy.confirmed(before: previous, actual: actual, desired: desired) {
                     return (true, L("Đã đọc lại \(Int((actual * 100).rounded()))% · \(label)", "Read back \(Int((actual * 100).rounded()))% · \(label)"))
                 }
             }
+        }
+        if preferHAL, isDefaultEndpoint(target, uid: uid) {
+            let fallback = writeSystemVolume(desired, target: target, uid: uid)
+            if fallback.0 { return fallback }
+            details.append(fallback.1)
         }
         return (false, L("Chưa xác nhận âm lượng \(Int((desired * 100).rounded()))% · ", "Volume \(Int((desired * 100).rounded()))% not confirmed · ") + (details.isEmpty ? L("không có thuộc tính ghi", "no writable property") : details.joined(separator: " | ")))
     }
@@ -1661,6 +1669,7 @@ final class EndpointVolumeController: ObservableObject, VolumeBarControl {
     @Published private(set) var boundary: String?
     @Published private(set) var message = L("Chưa có dữ liệu âm lượng.", "No volume data yet.")
     var report: ((String) -> Void)?
+    var onBluetoothVolumeWrite: ((AudioDeviceID, String, String, Double) -> Void)?
     private var logPrefix: String { mac ? L("Âm lượng Mac", "Mac volume") : L("Âm lượng loa", "Speaker volume") }
     init(mac: Bool) {
         self.mac = mac
@@ -1759,18 +1768,19 @@ final class EndpointVolumeController: ObservableObject, VolumeBarControl {
         guard available, action.isVolume, action.isMacVolume == mac else { report?(L("\(logPrefix): bỏ qua vì đang xử lý hoặc sai đích", "\(logPrefix): busy or wrong target; skipped")); return false }
         report?(L("\(logPrefix): nhận \(action.rawValue) · \(amount)%", "\(logPrefix): received \(action.displayName) · \(amount)%"))
         busy = true; volumeRevision = UUID()
-        let token = generation, isMac = mac, speaker = target, list = paired, restore = restored
+        let token = generation, revision = volumeRevision, isMac = mac, speaker = target, list = paired, restore = restored
         queue.async { [weak self] in
             let snap = Self.selectedOutput(mac: isMac, speaker: speaker, paired: list)
-            var result = L("Không tìm thấy đầu ra phù hợp hoặc chưa hỗ trợ âm lượng.", "No suitable output or volume control unavailable."); var limit: String?; var save: Double?
+            var result = L("Không tìm thấy đầu ra phù hợp hoặc chưa hỗ trợ âm lượng.", "No suitable output or volume control unavailable."); var limit: String?; var save: Double?; var bluetoothIntent: Double?
             if let actual = snap {
                 var ok = false
                 if let value = actual.volume, let desired = SchedulePolicy.desiredVolume(action, current: value, amount: amount) {
                     if [.volumeUp, .macUp].contains(action), value >= 0.999 { limit = L("Đã tối đa", "Maximum"); result = L("Đã đạt âm lượng tối đa.", "Maximum volume reached.") }
                     else if [.volumeDown, .macDown].contains(action), value <= 0.001 { limit = L("Đã tối thiểu", "Minimum"); result = L("Đã đạt âm lượng tối thiểu.", "Minimum volume reached.") }
                     else {
-                        let write = isMac ? OutputControl.writeSystemVolume(desired, target: actual.id, uid: actual.uid) : OutputControl.writeVolume(desired, target: actual.id, uid: actual.uid)
+                        let write = isMac && !actual.bluetooth ? OutputControl.writeSystemVolume(desired, target: actual.id, uid: actual.uid) : OutputControl.writeVolume(desired, target: actual.id, uid: actual.uid, preferHAL: isMac && actual.bluetooth)
                         ok = write.0; result = write.1
+                        if isMac && actual.bluetooth && OutputControl.isDefaultEndpoint(actual.id, uid: actual.uid) { bluetoothIntent = desired }
                     }
                 } else if action.isMute || action.isUnmute {
                     if action.isMute, let v = actual.volume, v > 0 { save = v }
@@ -1797,8 +1807,14 @@ final class EndpointVolumeController: ObservableObject, VolumeBarControl {
             DispatchQueue.main.async {
                 guard let self = self else { return }
                 guard self.generation == token else { completion(L("Đã đổi loa trong khi xử lý; không cập nhật giao diện loa mới.", "Speaker changed during operation; not updating the new speaker UI.")); return }
+                let latest = self.volumeRevision == revision
                 self.busy = false; self.apply(updated); self.message = result
                 self.report?("\(self.logPrefix): \(result)")
+                if latest, let desired = bluetoothIntent, let original = snap,
+                   updated?.id == original.id, updated?.uid == original.uid,
+                   OutputControl.isDefaultEndpoint(original.id, uid: original.uid) {
+                    self.onBluetoothVolumeWrite?(original.id, original.uid, original.name, desired)
+                }
                 if let save = save, let uid = snap?.uid, (result.hasPrefix("Đã xử lý") || result.hasPrefix("Adjusted macOS volume")) { self.restored[uid] = save }
                 if let limit = limit { self.flash(limit) }
                 completion(result)
@@ -1817,6 +1833,7 @@ final class DirectSpeakerVolumeController: ObservableObject, VolumeBarControl {
     private var draftDeadline = Date.distantPast
     private var draftDue = Date.distantPast
     private var draft: UInt8?
+    private var draftRouteGuard: (() -> Bool)?
     private var draftRevision = UUID()
     private var lastInput = Date.distantPast
     private var disconnectedSince: Date?
@@ -1877,7 +1894,7 @@ final class DirectSpeakerVolumeController: ObservableObject, VolumeBarControl {
         }
     }
     private func clearDraft() {
-        pending?.cancel(); pending = nil; draft = nil; draftRevision = UUID()
+        pending?.cancel(); pending = nil; draft = nil; draftRouteGuard = nil; draftRevision = UUID()
     }
     private func scheduleDraft(after delay: Double) {
         pending?.cancel()
@@ -1889,8 +1906,9 @@ final class DirectSpeakerVolumeController: ObservableObject, VolumeBarControl {
         pending = work
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
-    private func queueLevel(_ value: UInt8) {
+    private func queueLevel(_ value: UInt8, routeGuard: (() -> Bool)? = nil) {
         draftRevision = UUID()
+        draftRouteGuard = routeGuard
         draft = value
         volume = Double(value) / 31
         lastInput = Date()
@@ -1905,8 +1923,21 @@ final class DirectSpeakerVolumeController: ObservableObject, VolumeBarControl {
         if draft == targetLevel { return }
         queueLevel(targetLevel)
     }
+    // A Mac volume adjustment may require a direct firmware write if Bluetooth
+    // absolute-volume forwarding is stale. Only the selected, matching default
+    // BOOM can receive this intent; never change a different speaker.
+    func syncFromMac(_ value: Double, routeGuard: @escaping () -> Bool) {
+        guard value.isFinite, model?.ready == true, routeGuard(), !dragging else { return }
+        let requested = UInt8((min(1, max(0, value)) * 31).rounded())
+        // Existing direct writes read hardware first and no-op at the target.
+        queueLevel(requested, routeGuard: routeGuard)
+    }
     private func commitDraft() {
         guard let requested = draft else { return }
+        if let check = draftRouteGuard, !check() {
+            clearDraft(); volume = Double(level ?? 0) / 31
+            return
+        }
         guard Date() >= draftDue else { return }
         if Date() >= draftDeadline {
             clearDraft(); dragging = false
@@ -1923,11 +1954,12 @@ final class DirectSpeakerVolumeController: ObservableObject, VolumeBarControl {
             scheduleDraft(after: 0.045)
             return
         }
+        let routeCheck = draftRouteGuard
         clearDraft()
         // A real user write must not be rejected by the idle/dragging poll gate.
         let accepted = submit(.set(DirectVolumeRequest.percent(requested)), userIntent: true, completion: { _ in })
         if !accepted {
-            draft = requested; draftDue = Date()
+            draft = requested; draftRouteGuard = routeCheck; draftDue = Date()
             scheduleDraft(after: 0.25)
         }
     }
@@ -3906,6 +3938,15 @@ struct ContentView: View {
             media.report = { [weak model = model] line in model?.log(line) }
             speakerVolume.report = { [weak model = model] line in model?.log(line) }
             macVolume.report = { [weak model = model] line in model?.log(line) }
+            macVolume.onBluetoothVolumeWrite = { [weak model = model, weak speakerVolume = speakerVolume] id, uid, name, desired in
+                guard let model = model, let speaker = model.activeClassic,
+                      Controller.isUE(speaker.name),
+                      AudioMatchPolicy.matches(speaker, outputs: [BluetoothAudioOutput(name: name, uid: uid)], paired: model.pairedForVolume) else { return }
+                speakerVolume?.syncFromMac(desired, routeGuard: { [weak model] in
+                    guard let model = model, model.classicSelected == speaker.id, model.confirmedConnected else { return false }
+                    return OutputControl.isDefaultEndpoint(id, uid: uid)
+                })
+            }
             localMediaKeys.start(media: media, volume: macVolume, model: model)
             media.refresh(); media.checkHelper(); media.refreshNowPlaying(); refreshVolumeEndpoints(); refreshSpeakerPhoto()
         }
