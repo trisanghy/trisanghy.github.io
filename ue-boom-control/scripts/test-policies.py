@@ -18,10 +18,17 @@ assert 'guard diagnosticsEnabled else { return }' in src
 assert 'logs.removeAll(keepingCapacity: false)' in src
 assert 'isOn: $model.diagnosticsEnabled' in src
 assert 'guard diagnosticsEnabled, !logs.isEmpty else { return }' in src
-# Relative master fallback is only reached after a readback mismatch, not ACK alone.
+# Prioritize verified relative command; stale readback must not replay a step.
 assert 'send([0x04, 0x01, 0xBB, 0x00, direction])' in src
 assert 'let direction: UInt8 = target > value ? 0 : 1' in src
-assert 'relativeAttempts < 31, relativeStalls < 2' in src
+assert 'relativeAttempts < 62' in src
+assert 'relativeStalls < 2' in src
+assert 'writeOpcode == 0xBB ? 0.06 : 0.25' in src
+assert 'requestReadback(delay: relativeStalls == 1 ? 0.15 : 0.35)' in src
+assert 'relativeExpected = direction == 0 ? value + 1 : value - 1' in src
+assert 'func retarget(_ target: UInt8) -> Bool' in src
+assert 'arm(2.5)' in src
+assert 'draftDue = lastInput.addingTimeInterval(0.10)' in src
 assert 'stage == 1 ? writeOpcode : 0x8E' in src
 assert 'value == requested' in src
 # Already-powered speakers can expose the active Bluetooth audio route while Classic=false.
@@ -33,7 +40,8 @@ assert 'let matched = write.0 && level == desired' in src
 assert 'initial == level' in src
 assert 'not RFCOMM confirmation' in src
 # Launch-time control recovery and media input regressions.
-assert 'refreshService = !isRead && self.refreshedVolumeServiceTarget != target' in src
+assert 'let refreshService = retriedOpen' in src
+assert 'initial == nil, !retriedOpen' in src
 assert 'send([0x03, 0x01, 0x90, legacy])' in src
 assert 'if !ok, !isRead, !triedAudio' in src
 assert 'seekInFlight = true; metadataEpoch += 1; mediaPending += 1' in src
@@ -126,6 +134,12 @@ final class Controller {
     struct Speaker { let name = "Test" }
     var activeClassic: Speaker? = Speaker()
     var requests: [DirectVolumeRequest] = []
+    var allowRetarget = false
+    var retargets: [UInt8] = []
+    func retargetDirectVolume(_ level: UInt8) -> Bool {
+        guard allowRetarget, callback != nil else { return false }
+        retargets.append(level); return true
+    }
     var callback: ((Bool, String, UInt8?, UInt8?) -> Void)?
     func runDirectVolume(_ request: DirectVolumeRequest, completion: @escaping (Bool, String, UInt8?, UInt8?) -> Void) -> Bool {
         guard directVolumeReady else { return false }
@@ -173,7 +187,17 @@ RunLoop.main.run(until: Date().addingTimeInterval(0.5))
 assert(fake.requests.count == 6)
 if case .set(let amount) = fake.requests[5] { assert(DirectVolumeRequest.level(amount) == 18) } else { fatalError("unmute target lost") }
 fake.complete(18)
-print("Volume queue regression passed: missing drag-end, concurrent draft, rapid steps and mute restoration.")
+fake.allowRetarget = true
+control.changeVolume(0.9)
+RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+assert(fake.requests.count == 7)
+control.changeVolume(0.2)
+RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+assert(fake.retargets == [6])
+assert(fake.requests.count == 7)
+fake.complete(6)
+assert(abs(control.volume - 6.0/31.0) < 0.001)
+print("Volume queue regression passed: missing drag-end, concurrent draft, rapid steps, mute restoration and live retarget.")
 """
 with tempfile.TemporaryDirectory() as tmp:
     f=Path(tmp)/'Policies.swift'; f.write_text(code)
