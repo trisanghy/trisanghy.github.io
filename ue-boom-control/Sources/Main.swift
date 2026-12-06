@@ -1107,7 +1107,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
             if job.action.isMacVolume { return macVolume.available && macVolume.hasOutput }
             guard speakerReady, job.target == classicSelected else { return false }
             if job.action.isVolume { return speakerVolume.available && speakerVolume.hasOutput }
-            if job.action == .playPause { return confirmedConnected && media.scheduleAvailable }
+            if job.action.isPlayback { return confirmedConnected && media.scheduleAvailable }
             return true
         }
         guard let job = eligible.min(by: { $0.due < $1.due }) else { return }
@@ -2038,6 +2038,7 @@ private enum MediaCommandPolicy {
         case 17: return "next-track"
         case 18: return "previous-track"
         case 19: return "pause"
+        case 20: return "play"
         default: return nil
         }
     }
@@ -2337,12 +2338,12 @@ final class SystemMediaController: ObservableObject {
                 DispatchQueue.main.async { guard let self = self, self.writeToken == token else { return }; self.writePending = false; self.mutePending = false; self.apply(snap); completion(L("Bỏ qua: loa đã chọn không phải đầu ra Bluetooth mặc định.", "Skipped: selected speaker is not the default Bluetooth output.")) }
                 return
             }
-            if job.action == .playPause {
+            if let code = job.action.mediaCommandCode {
                 DispatchQueue.main.async {
                     guard let self = self, self.writeToken == token else { return }
                     self.writePending = false; self.mutePending = false
-                    guard OutputControl.currentID() == actual.id else { completion(L("Bỏ qua: đầu ra đã đổi.", "Skipped: output changed.")); return }
-                    if !self.send(16, completion: completion) { completion(L("Không gửi được Play/Pause: bộ điều khiển chưa sẵn sàng.", "Cannot send Play/Pause: controller unavailable.")) }
+                    guard OutputControl.isDefaultEndpoint(actual.id, uid: actual.uid) else { completion(L("Bỏ qua: đầu ra đã đổi.", "Skipped: output changed.")); return }
+                    if !self.send(code, completion: completion) { completion(L("Không gửi được lệnh phát nhạc: bộ điều khiển chưa sẵn sàng.", "Cannot send playback command: controller unavailable.")) }
                 }
                 return
             }
@@ -2392,11 +2393,20 @@ final class SystemMediaController: ObservableObject {
 }
 
 enum TimerAction: String, CaseIterable, Codable, Hashable {
-    case on = "Bật loa", off = "Tắt loa", playPause = "Phát / tạm dừng", volumeUp = "Tăng âm lượng", volumeDown = "Giảm âm lượng", volumeSet = "Đặt âm lượng", mute = "Tắt tiếng", unmute = "Bật tiếng"
+    case on = "Bật loa", off = "Tắt loa", playPause = "Phát / tạm dừng", play = "Phát", pause = "Tạm dừng", volumeUp = "Tăng âm lượng", volumeDown = "Giảm âm lượng", volumeSet = "Đặt âm lượng", mute = "Tắt tiếng", unmute = "Bật tiếng"
     case macUp = "Tăng âm lượng Mac", macDown = "Giảm âm lượng Mac", macSet = "Đặt âm lượng Mac", macMute = "Tắt tiếng Mac", macUnmute = "Bật tiếng Mac"
     var isPower: Bool { self == .on || self == .off }
     var isMacVolume: Bool { [.macUp, .macDown, .macSet, .macMute, .macUnmute].contains(self) }
-    var isVolume: Bool { !isPower && self != .playPause }
+    var mediaCommandCode: Int? {
+        switch self {
+        case .playPause: return 16
+        case .play: return 20
+        case .pause: return 19
+        default: return nil
+        }
+    }
+    var isPlayback: Bool { mediaCommandCode != nil }
+    var isVolume: Bool { !isPower && !isPlayback }
     var isSetVolume: Bool { self == .volumeSet || self == .macSet }
     var hasAmount: Bool { [.volumeUp, .volumeDown, .volumeSet, .macUp, .macDown, .macSet].contains(self) }
     var isMute: Bool { self == .mute || self == .macMute }
@@ -2407,6 +2417,8 @@ enum TimerAction: String, CaseIterable, Codable, Hashable {
         case .on: return "Power on"
         case .off: return "Power off"
         case .playPause: return "Play / pause"
+        case .play: return "Play"
+        case .pause: return "Pause"
         case .volumeUp: return "Speaker volume up"
         case .volumeDown: return "Speaker volume down"
         case .volumeSet: return "Set speaker volume"
@@ -2424,6 +2436,8 @@ enum TimerAction: String, CaseIterable, Codable, Hashable {
         switch self {
         case .on, .off: return "power"
         case .playPause: return "playpause.fill"
+        case .play: return "play.fill"
+        case .pause: return "pause.fill"
         case .volumeUp, .macUp: return "speaker.wave.3.fill"
         case .volumeDown, .macDown: return "speaker.wave.1.fill"
         case .volumeSet, .macSet: return "speaker.wave.2.fill"
@@ -3656,7 +3670,7 @@ struct ContentView: View {
             HStack { Text(L("Lịch đã lưu", "Saved schedules")).fontWeight(.semibold); Spacer(); Text(L("\(model.schedules.count) lịch", "\(model.schedules.count) schedules")).foregroundStyle(muted) }
             if model.schedules.isEmpty { Text(L("Chưa có lịch. Thêm lịch ở trên để bắt đầu.", "No schedules yet. Add one above.")).foregroundStyle(muted).padding(.vertical, 8) }
             ForEach(model.schedules.sorted { $0.due < $1.due }) { job in scheduleRow(job) }
-            Text(L("Giữ app mở và Mac thức. Lịch lưu qua lần mở lại; quá 5 phút sẽ bỏ qua lượt cũ. Lịch âm lượng loa dùng RFCOMM trực tiếp; lịch âm lượng Mac dùng đầu ra hệ thống hiện tại, kể cả Bluetooth. Lịch Mac cũ cũng theo đầu ra hiện tại. Play/Pause chỉ chạy khi loa đã chọn là đầu ra mặc định.", "Keep the app open and Mac awake. Schedules persist; missed runs older than five minutes are skipped. Speaker volume uses direct RFCOMM; Mac volume uses the current system output, including Bluetooth. Play/Pause requires the selected speaker as the default output.")).font(.caption2).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true)
+            Text(L("Giữ app mở và Mac thức. Lịch lưu qua lần mở lại; quá 5 phút sẽ bỏ qua lượt cũ. Lịch âm lượng loa dùng RFCOMM trực tiếp; lịch âm lượng Mac dùng đầu ra hệ thống hiện tại, kể cả Bluetooth. Lịch Mac cũ cũng theo đầu ra hiện tại. Phát, Tạm dừng và Phát / tạm dừng chỉ chạy khi loa đã chọn là đầu ra mặc định.", "Keep the app open and Mac awake. Schedules persist; missed runs older than five minutes are skipped. Speaker volume uses direct RFCOMM; Mac volume uses the current system output, including Bluetooth. Play, Pause and Play/Pause require the selected speaker as the default output.")).font(.caption2).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true)
         }.font(.system(size: 12))
     }
     private var scheduleEditor: some View {
