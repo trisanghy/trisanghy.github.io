@@ -3589,6 +3589,7 @@ struct ContentView: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 heading(L("Cài đặt", "Settings"), "gearshape"); Spacer()
+                Text(appVersionLabel).font(.caption.monospacedDigit()).foregroundStyle(muted).textSelection(.enabled)
                 Button { appearanceState.expanded = false; model.advanced = false } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 17)) }.buttonStyle(PressFeedback()).foregroundStyle(muted)
             }
             Divider()
@@ -3607,6 +3608,7 @@ struct ContentView: View {
                     if appearanceState.expanded { appearanceSettings }
                     bluetoothSettings
                     diagnosticsSettings
+                    aboutSettings
                 }.padding(2)
             }.frame(height: 480)
         }.padding(16).frame(width: 460)
@@ -3619,6 +3621,42 @@ struct ContentView: View {
             .tint(violet).environment(\.speakerAccent, violet)
             .transaction { $0.animation = nil }
             .onDisappear { appearanceState.expanded = false }
+    }
+    private var appVersionLabel: String {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "—"
+        return "v\(version) (\(build))"
+    }
+    private var aboutSettings: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            heading(L("Giới thiệu", "About"), "info.circle")
+            Divider()
+            HStack {
+                Text("UE Boom Control").fontWeight(.semibold)
+                Spacer()
+                Text(appVersionLabel).monospacedDigit().foregroundStyle(muted).textSelection(.enabled)
+            }
+            HStack {
+                Label("GitHub", systemImage: "chevron.left.forwardslash.chevron.right")
+                Spacer()
+                Link(destination: URL(string: "https://github.com/trisanghy")!) {
+                    HStack(spacing: 5) {
+                        Text("github.com/trisanghy")
+                        Image(systemName: "arrow.up.right").font(.caption2)
+                    }
+                }.foregroundStyle(violet)
+            }
+            HStack {
+                Label(L("Trang chủ", "Website"), systemImage: "globe")
+                Spacer()
+                Link(destination: URL(string: "https://trisanghy.github.io/")!) {
+                    HStack(spacing: 5) {
+                        Text("trisanghy.github.io")
+                        Image(systemName: "arrow.up.right").font(.caption2)
+                    }
+                }.foregroundStyle(violet)
+            }
+        }.font(.system(size: 12)).padding(9).background(RoundedRectangle(cornerRadius: 8).fill(panel))
     }
     private var appearanceSettings: some View {
         VStack(alignment: .leading, spacing: 8) {
