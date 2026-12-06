@@ -14,6 +14,10 @@ A native SwiftUI utility for controlling a paired Ultimate Ears BOOM 3 from a Ma
 
 These links become available after a successful CI build. No repository-wide GitHub Release is created.
 
+## 0.4.33 — Pause on speaker power-off
+
+Power-off requests pause the current macOS media session using an explicit pause command before disconnecting the selected connected speaker. This never toggles paused media back on. An unavailable or slow media helper does not prevent powering off; the wait is capped at 1.5 seconds. Playback control depends on a compatible media session and helper.
+
 ## 0.4.32 — Startup preferences
 
 Quick actions includes **Launch at login** (macOS Login Items via ServiceManagement) and **Start hidden**. Both are off by default; a menu bar item reopens the main window and provides Quit. Login Items approval may be required in System Settings. English and Tropical are the defaults for new preferences; previously saved language, speaker appearance and schedules are retained. Source changes do not imply a verified DMG is already published.
