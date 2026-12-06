@@ -33,19 +33,17 @@ assert 'if state.phase == .finished { _ = opened.setDelegate(nil); _ = opened.cl
 assert 'draftDue = lastInput.addingTimeInterval(0.045)' in src
 assert 'stage == 1 ? writeOpcode : 0x8E' in src
 assert 'value == requested' in src
-# Already-powered speakers can expose the active Bluetooth audio route while Classic=false.
-assert 'audioConnected && audioVolumePreferredTarget == target' in src
-assert 'EndpointSelection.choose(mac: false, speaker: speaker, paired: paired,' in src
-assert 'OutputControl.isSameEndpoint(output.id, uid: output.uid)' in src
-assert 'updated.id == output.id, updated.uid == output.uid' in src
-assert 'let matched = write.0 && level == desired' in src
-assert 'initial == level' in src
-assert 'not RFCOMM confirmation' in src
+# Physical volume never substitutes HAL readback for actual firmware volume.
+assert 'Physical speaker volume is always read and verified through LWACP.' in src
+assert 'audioVolumePreferredTarget' not in src
+assert 'self.volumeNeedsHandshake.insert(target)' in src
+assert 'volumeNeedsHandshake.remove(classicSelected)' in src
+assert '"· " + controller.endpointName' in src
 # Launch-time control recovery and media input regressions.
-assert 'let refreshService = retriedOpen' in src
+assert 'let refreshService = retriedOpen || self.volumeNeedsHandshake.contains(target)' in src
 assert 'initial == nil, !retriedOpen' in src
 assert 'send([0x03, 0x01, 0x90, legacy])' in src
-assert 'if !ok, !isRead, !triedAudio' in src
+assert 'initial == nil, !retriedOpen' in src
 assert 'seekInFlight = true; metadataEpoch += 1; mediaPending += 1' in src
 assert 'self.seekRevision == revision && !self.seekNeedsCommit' in src
 assert 'DragGesture(minimumDistance: 0, coordinateSpace: .local)' in src
