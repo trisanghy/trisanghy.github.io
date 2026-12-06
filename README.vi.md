@@ -14,6 +14,10 @@
 
 Các link sẽ hoạt động sau khi CI thành công. Không tạo GitHub Release chung của repo.
 
+## 0.4.36 — Giới thiệu và phiên bản đang chạy
+
+Cài đặt hiển thị phiên bản và số build thực tế của ứng dụng đang chạy, kèm liên kết GitHub và trang chủ của nhà phát triển trong mục Giới thiệu.
+
 ## 0.4.35 — Lịch phát và tạm dừng riêng
 
 Thêm hành động Phát và Tạm dừng riêng vào Lịch tự động, giữ nguyên hành động Phát / tạm dừng và các lịch cũ. Lệnh chỉ thực hiện khi loa đã chọn là đầu ra mặc định và bộ điều khiển media tương thích.
