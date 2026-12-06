@@ -129,7 +129,12 @@ assert 'appearanceState.advancedExpanded = false' in src
 assert 'MenuBarExtra("UE Boom Control", systemImage: "speaker.wave.2", isInserted: $showMenuBarIcon)' in src
 assert src.count('@AppStorage(menuBarIconKey) private var showMenuBarIcon = true') == 2
 assert '@AppStorage(hideDockIconKey) private var hideDockIcon = false' in src
-assert 'hidden ? .accessory : .regular' in src
+assert '(hidden && permitted) ? .accessory : .regular' in src
+assert 'guard CBManager.authorization == .allowedAlways else { return }' in src
+assert 'model.startBluetooth()' in src
+assert 'model.requestBluetoothPermission()' in src
+assert 'classicDiscoveryQueue.async' in src
+assert 'Privacy_Bluetooth' in src
 assert 'NSApp.setActivationPolicy(policy)' in src
 assert 'applicationShouldHandleReopen' in src
 assert 'window.makeKeyAndOrderFront(nil)' in src

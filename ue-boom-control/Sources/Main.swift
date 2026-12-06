@@ -777,7 +777,26 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
             return
         }
         if let s = UserDefaults.standard.string(forKey: "speaker"), let id = UUID(uuidString: s) { selected = id; devices = [Speaker(id: id, name: UserDefaults.standard.string(forKey: "speakerName") ?? L("Loa đã lưu", "Saved speaker"), rssi: nil)] }
-        central = CBCentralManager(delegate: self, queue: .main)
+    }
+    // Request Bluetooth only after a normal window can host the system prompt.
+    func startBluetooth() {
+        guard !captureMode, central == nil else { return }
+        central = CBCentralManager(delegate: self, queue: .main, options: [CBCentralManagerOptionShowPowerAlertKey: true])
+    }
+    func requestBluetoothPermission() {
+        guard !captureMode else { return }
+        if CBManager.authorization == .denied || CBManager.authorization == .restricted {
+            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Bluetooth") {
+                NSWorkspace.shared.open(url)
+            }
+        } else if central == nil {
+            startBluetooth()
+        } else if central.state == .poweredOff {
+            if let url = URL(string: "x-apple.systempreferences:com.apple.BluetoothSettings") { NSWorkspace.shared.open(url) }
+        } else if !ready {
+            // An existing central manager owns the pending OS authorization.
+            say(L("Đang chờ macOS cấp quyền Bluetooth.", "Waiting for macOS Bluetooth authorization."))
+        }
     }
     @discardableResult
     private func beginUserAction(_ name: String, cooldown: Double = 0.55) -> Bool {
@@ -801,25 +820,47 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         let ap = a.hint || Self.isUE(a.name), bp = b.hint || Self.isUE(b.name)
         if ap != bp { return ap }; return (a.rssi ?? -999) > (b.rssi ?? -999)
     } }
-    func refreshClassic(quiet: Bool = false) {
-        let paired = IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice] ?? []
-        var list: [ClassicSpeaker] = []; var other: [ClassicSpeaker] = []; var map: [String: IOBluetoothDevice] = [:]; var all: [ClassicSpeaker] = []
-        for d in paired {
-            let name = d.name ?? "Không tên"
-            guard let address = d.addressString, Self.macBytes(address) != nil else { continue }
-            all.append(ClassicSpeaker(id: address, name: name, connected: d.isConnected()))
-            if Self.isUE(name) || address == classicSelected {
-                if !quiet { log(L("Classic: \(name) | \(address) | kết nối=\(d.isConnected())", "Classic: \(name) | \(address) | connected=\(d.isConnected())")) }
-                map[address] = d; list.append(ClassicSpeaker(id: address, name: name, connected: d.isConnected()))
-            } else if ["jbl", "harman", "sangean", "speaker", "soundbar"].contains(where: { name.lowercased().contains($0) }) {
-                other.append(ClassicSpeaker(id: address, name: name, connected: d.isConnected()))
+    private let classicDiscoveryQueue = DispatchQueue(label: "local.ueboom.control.classic-discovery", qos: .utility)
+    private var classicDiscoveryPending = false
+    private var classicDiscoveryCallbacks: [() -> Void] = []
+    func refreshClassic(quiet: Bool = false, completion: (() -> Void)? = nil) {
+        guard !captureMode, ready, CBManager.authorization == .allowedAlways else { completion?(); return }
+        if let completion { classicDiscoveryCallbacks.append(completion) }
+        guard !classicDiscoveryPending else { return }
+        classicDiscoveryPending = true
+        classicDiscoveryQueue.async { [weak self] in
+            let paired = IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice] ?? []
+            let entries: [(ClassicSpeaker, IOBluetoothDevice)] = paired.compactMap { d in
+                guard let address = d.addressString, Self.macBytes(address) != nil else { return nil }
+                return (ClassicSpeaker(id: address, name: d.name ?? "Không tên", connected: d.isConnected()), d)
+            }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.classicDiscoveryPending = false
+                let callbacks = self.classicDiscoveryCallbacks
+                self.classicDiscoveryCallbacks.removeAll()
+                defer { callbacks.forEach { $0() } }
+                guard self.ready, CBManager.authorization == .allowedAlways else { return }
+                var list: [ClassicSpeaker] = []; var other: [ClassicSpeaker] = []; var map: [String: IOBluetoothDevice] = [:]
+                for (speaker, device) in entries {
+                    if Self.isUE(speaker.name) || speaker.id == self.classicSelected {
+                        if !quiet { self.log("Classic: \(speaker.name) | \(speaker.id) | connected=\(speaker.connected)") }
+                        list.append(speaker); map[speaker.id] = device
+                    } else if ["jbl", "harman", "sangean", "speaker", "soundbar"].contains(where: { speaker.name.lowercased().contains($0) }) {
+                        other.append(speaker)
+                    }
+                }
+                self.classicDevices = map
+                if self.classic != list { self.classic = list }
+                if self.otherAudio != other { self.otherAudio = other }
+                self.pairedSnapshot = entries.map { $0.0 }
+                // A transient empty snapshot must not erase a saved selection.
+                if self.classicSelected.isEmpty, list.count == 1 { self.classicSelected = list[0].id }
+                self.reconcileConnection()
+                self.refreshAudioOutputs()
+                if !quiet { self.log("Classic: \(entries.count) paired devices, \(list.count) UE name matches.") }
             }
         }
-        classicDevices = map; if classic != list { classic = list }; if otherAudio != other { otherAudio = other }; pairedSnapshot = all
-        if !list.contains(where: { $0.id == classicSelected }) { classicSelected = list.count == 1 ? list[0].id : "" }
-        reconcileConnection()
-        refreshAudioOutputs()
-        if !quiet { log(L("Classic: \(paired.count) thiết bị ghép đôi, \(list.count) loa UE theo tên.", "Classic: \(paired.count) paired devices, \(list.count) UE name matches.")) }
     }
     // Run HAL discovery off the main thread, publish results on the main queue.
     func refreshAudioOutputs() {
@@ -872,8 +913,10 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
                 self.classicBusy = false
                 self.endUserActionGate()
                 guard self.classicSelected == target else { return }
-                self.refreshClassic()
-                self.say(self.classicConnected ? L("Classic: đã kết nối.", "Classic: connected.") : self.audioConnected ? L("CoreAudio: loa đang kết nối âm thanh.", "CoreAudio: speaker audio connected.") : L("Classic: chưa xác nhận kết nối (mã \(result)). Kiểm tra Bluetooth và đầu ra âm thanh macOS.", "Classic connection unconfirmed (code \(result)). Check macOS Bluetooth and audio output."))
+                self.refreshClassic { [weak self] in
+                    guard let self, self.classicSelected == target else { return }
+                    self.say(self.classicConnected ? L("Classic: đã kết nối.", "Classic: connected.") : self.audioConnected ? L("CoreAudio: loa đang kết nối âm thanh.", "CoreAudio: speaker audio connected.") : L("Classic: chưa xác nhận kết nối (mã \(result)). Kiểm tra Bluetooth và đầu ra âm thanh macOS.", "Classic connection unconfirmed (code \(result)). Check macOS Bluetooth and audio output."))
+                }
             }
         }
     }
@@ -1065,18 +1108,23 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         let work = DispatchWorkItem { [weak self] in
             guard let self = self, self.classicSelected == target, self.wakeGeneration == token, self.autoConnect, self.ready, self.powerEvidence == .onRequested else { return }
             if self.working || self.scanning { self.scheduleClassicRetry(target: target, token: token, attempt: attempt); return }
-            self.refreshClassic(quiet: true)
-            guard !self.confirmedConnected, let d = self.classicDevices[target] else { return }
+            self.refreshClassic(quiet: true) { [weak self] in
+            guard let self, self.ready, self.classicSelected == target, self.wakeGeneration == token,
+                  self.autoConnect, self.powerEvidence == .onRequested, !self.working, !self.scanning,
+                  !self.confirmedConnected, let d = self.classicDevices[target] else { return }
             self.classicBusy = true; self.say(L("Kết nối Classic sau bật loa (lần \(attempt)/3)…", "Connecting Classic after wake (attempt \(attempt)/3)…"))
             DispatchQueue.global(qos: .userInitiated).async {
                 let result = d.openConnection()
                 DispatchQueue.main.async {
                     self.classicBusy = false
                     guard self.classicSelected == target, self.wakeGeneration == token else { return }
-                    self.refreshClassic()
-                    self.log(L("Classic lần \(attempt): openConnection=\(result), isConnected=\(self.activeClassic?.connected == true)", "Classic attempt \(attempt): openConnection=\(result), isConnected=\(self.activeClassic?.connected == true)"))
-                    if !self.confirmedConnected { self.scheduleClassicRetry(target: target, token: token, attempt: attempt + 1) }
+                    self.refreshClassic { [weak self] in
+                        guard let self, self.classicSelected == target, self.wakeGeneration == token else { return }
+                        self.log(L("Classic lần \(attempt): openConnection=\(result), isConnected=\(self.activeClassic?.connected == true)", "Classic attempt \(attempt): openConnection=\(result), isConnected=\(self.activeClassic?.connected == true)"))
+                        if !self.confirmedConnected { self.scheduleClassicRetry(target: target, token: token, attempt: attempt + 1) }
+                    }
                 }
+            }
             }
         }
         followup = work; DispatchQueue.main.asyncAfter(deadline: .now() + (attempt == 1 ? 1.5 : 3), execute: work)
@@ -3208,7 +3256,8 @@ private final class StartupPreferences: ObservableObject {
 private enum DockVisibilityPolicy {
     static func apply(hidden: Bool) {
         guard !captureMode else { return }
-        let policy: NSApplication.ActivationPolicy = hidden ? .accessory : .regular
+        let permitted = CBManager.authorization == .allowedAlways
+        let policy: NSApplication.ActivationPolicy = (hidden && permitted) ? .accessory : .regular
         if NSApp.activationPolicy() != policy {
             _ = NSApp.setActivationPolicy(policy)
         }
@@ -3236,6 +3285,7 @@ private final class StartupWindowPolicy {
     func apply() {
         guard !captureMode, !applied else { return }
         applied = true
+        guard CBManager.authorization == .allowedAlways else { return }
         if UserDefaults.standard.bool(forKey: startHiddenKey) {
             if UserDefaults.standard.bool(forKey: hideDockIconKey) {
                 // Keep the main scene and its schedule polling alive.
@@ -3420,7 +3470,13 @@ struct ContentView: View {
                 Text(L("Điều khiển loa Bluetooth Ultimate Ears từ Mac", "Control Ultimate Ears Bluetooth speakers from your Mac")).font(.system(size: 12)).foregroundStyle(muted)
             }
             Spacer(minLength: 8)
-            Label(model.ready ? L("Bluetooth sẵn sàng", "Bluetooth ready") : L("Bluetooth chưa sẵn sàng", "Bluetooth unavailable"), systemImage: model.ready ? "checkmark.circle.fill" : "exclamationmark.circle").font(.system(size: 11)).foregroundStyle(model.ready ? green : Color.orange)
+            if model.ready {
+                Label(L("Bluetooth sẵn sàng", "Bluetooth ready"), systemImage: "checkmark.circle.fill").font(.system(size: 11)).foregroundStyle(green)
+            } else {
+                Button { model.requestBluetoothPermission() } label: {
+                    Label(L("Quyền Bluetooth", "Bluetooth access"), systemImage: "exclamationmark.circle").font(.system(size: 11)).foregroundStyle(Color.orange)
+                }.buttonStyle(.plain).help(model.status)
+            }
             Button { model.scheduleOpen = false; model.advanced.toggle() } label: {
                 Image(systemName: "gearshape").font(.system(size: 16)).frame(width: 30, height: 30)
                     .background(RoundedRectangle(cornerRadius: 7).fill(violet.opacity(model.advanced ? 0.23 : 0.08)))
@@ -4133,6 +4189,12 @@ struct ContentView: View {
             DispatchQueue.main.async {
                 DockVisibilityPolicy.apply(hidden: hideDockIcon)
                 StartupWindowPolicy.shared.apply()
+                if CBManager.authorization == .notDetermined {
+                    NSApp.activate(ignoringOtherApps: true)
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                    model.startBluetooth()
+                }
             }
             startupPreferences.refresh()
             model.pauseMediaBeforePowerOff = { [weak media = media] completion in
@@ -4154,6 +4216,9 @@ struct ContentView: View {
             media.refresh(); media.checkHelper(); media.refreshNowPlaying(); refreshVolumeEndpoints(); refreshSpeakerPhoto()
         }
         .onChange(of: hideDockIcon) { hidden in DockVisibilityPolicy.apply(hidden: hidden) }
+        .onChange(of: model.ready) { ready in
+            if ready { DockVisibilityPolicy.apply(hidden: hideDockIcon) }
+        }
         .onDisappear { localMediaKeys.stop() }
         .onChange(of: appearanceState.productPhotos.keys.sorted()) { _ in refreshDockIcon() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in if !captureMode { startupPreferences.refresh(); media.checkHelper(); media.refreshNowPlaying(); macVolume.refresh() } }
