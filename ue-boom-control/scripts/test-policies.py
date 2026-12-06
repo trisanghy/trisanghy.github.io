@@ -111,7 +111,7 @@ for id in ids:
     assert w >= 100 and h >= 250 and data[25] == 6, (id,w,h)
 assert 'ApprovedSpeakerArt.thumbnail(finish.id)' in src
 assert 'ApprovedSpeakerArt.fullURL(id)' in src
-# Full artwork persists on disk in a single selection slot; no HTTP disk cache.
+# Full artwork is reused from disk, and bundled thumbnails are never generated at runtime.
 loader = src.split('private final class SpeakerAppearanceState:', 1)[1].split('// Local-only arrow shortcuts.', 1)[0]
 assert 'configuration.urlCache = nil' in loader
 assert 'configuration.requestCachePolicy = .reloadIgnoringLocalCacheData' in loader
@@ -120,17 +120,19 @@ assert 'self.requestGeneration == generation, self.selectedProductID == id' in l
 assert 'self.productPhotos = [id: result]' in loader
 assert 'productPhotos.removeAll()' in loader
 assert 'ApprovedSpeakerArt.purgeLegacyCache()' in loader
-assert 'Data(contentsOf: files.full)' in loader
-assert 'try data.write(to: files.full, options: .atomic)' in loader
+assert 'Data(contentsOf: file)' in loader
+assert 'try data.write(to: file, options: .atomic)' in loader
 assert 'if !retry { return }' in loader
+assert loader.index('Data(contentsOf: file)') < loader.index('if !retry { return }') < loader.index('session.dataTask')
+assert loader.index('try data.write(to: file, options: .atomic)') < loader.rindex('try ApprovedSpeakerArt.pruneSelectedArtwork(keeping: file)')
 assert 'UE Boom Control/Selected Artwork' in approved
-assert 'if old != full && old != thumb' in approved
-assert 'ApprovedSpeakerArt.generatedThumbnail(data)' in loader
-assert 'try? png.write(to: files.thumb, options: .atomic)' in loader
-assert 'kCGImageSourceThumbnailMaxPixelSize: 256' in approved
-assert 'configuration.urlCache = nil' in loader
+assert 'old.lastPathComponent != full.lastPathComponent' in approved
 assert 'for name in ["Approved PNG", "Product Photos v1"]' in approved
+assert 'generatedThumbnail' not in src and 'selectedThumbnails' not in src
 assert 'appearanceState.loadProduct(finish.id)' in src
+assert 'ProductPhotoPreview(image: ApprovedSpeakerArt.thumbnail(finish.id))' in src
+assert '.onChange(of: isBoom3)' in src
+assert 'refreshVolumeEndpoints(); refreshSpeakerPhoto()' in src
 
 assert 'loadCatalog(' not in src
 assert 'Approved Thumbnails' in src
