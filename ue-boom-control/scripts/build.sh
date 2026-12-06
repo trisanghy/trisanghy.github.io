@@ -62,6 +62,10 @@ xcrun --sdk macosx swiftc -swift-version 5 -parse-as-library -O -target "$(uname
 /usr/bin/plutil -lint "$app/Contents/Info.plist"
 /usr/bin/codesign --force --sign - "$app"
 /usr/bin/codesign --verify --strict "$app"
+# Decimal 15 MB budget for the installed application, not the external artwork cache.
+app_bytes="$(find "$app" -type f -exec stat -f %z {} + | awk '{n+=$1} END {printf "%.0f\n", n}')"
+echo "Installed app payload: $app_bytes bytes (maximum 15000000)"
+[[ "$app_bytes" -le 15000000 ]] || { echo 'App exceeds 15 MB budget.' >&2; exit 1; }
 
 if [[ "$(uname -m)" == arm64 && "$(sw_vers -productVersion | cut -d. -f1)" -ge 15 ]]; then
   test -x "$app/Contents/Resources/MediaControl/bin/media-control"
@@ -75,5 +79,8 @@ DMG="$DIST/UE-Boom-Control-$(uname -m).dmg"
 rm -f "$DMG"
 hdiutil create -volname 'UE Boom Control' -srcfolder "$work/dmg" -format UDZO -ov "$DMG"
 hdiutil verify "$DMG"
+dmg_bytes="$(stat -f %z "$DMG")"
+echo "DMG: $dmg_bytes bytes (maximum 15000000)"
+[[ "$dmg_bytes" -le 15000000 ]] || { echo 'DMG exceeds 15 MB budget.' >&2; exit 1; }
 (cd "$DIST"; shasum -a 256 "$(basename "$DMG")" > SHA256SUMS.txt)
 echo "Built $DMG"
