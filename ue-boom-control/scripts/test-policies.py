@@ -12,6 +12,18 @@ for required in ['queuedPower', 'cancelPassiveReadIfSafe()', 'self.stage = 2', '
     assert required in src, required
 assert '.disabled(!controller.canVolume || controller.busy)' not in src
 assert 'model.working && !model.batteryReading ? L("Đang xử lý…"' not in src
+# Diagnostic logging is opt-in, and no log is appended while disabled.
+assert '@Published var diagnosticsEnabled = false' in src
+assert 'guard diagnosticsEnabled else { return }' in src
+assert 'logs.removeAll(keepingCapacity: false)' in src
+assert 'isOn: $model.diagnosticsEnabled' in src
+assert 'guard diagnosticsEnabled, !logs.isEmpty else { return }' in src
+# Relative master fallback is only reached after a readback mismatch, not ACK alone.
+assert 'send([0x04, 0x01, 0xBB, 0x00, direction])' in src
+assert 'let direction: UInt8 = target > value ? 0 : 1' in src
+assert 'relativeAttempts < 31, relativeStalls < 2' in src
+assert 'stage == 1 ? writeOpcode : 0x8E' in src
+assert 'value == requested' in src
 # Named finish catalog and bounded absolute write/readback policy.
 for required in ['static let all: [SpeakerFinish]', 'ApprovedSpeakerArt.ids.map { resolve($0) }', 'speakerFinishes.v1', 'speakerPhotos.v1', 'writeAttempts < 3', 'writeRequested()', 'handleResponseTimeout()', 'readRetries < 1', 'send([0x03, 0x01, 0x8D, target])']:
     assert required in src, required
