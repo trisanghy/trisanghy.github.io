@@ -121,6 +121,14 @@ assert 'appearanceState.advancedExpanded.toggle()' in src
 assert 'appearanceState.advancedExpanded = false' in src
 assert 'MenuBarExtra("UE Boom Control", systemImage: "speaker.wave.2", isInserted: $showMenuBarIcon)' in src
 assert src.count('@AppStorage(menuBarIconKey) private var showMenuBarIcon = true') == 2
+assert '@AppStorage(hideDockIconKey) private var hideDockIcon = false' in src
+assert 'hidden ? .accessory : .regular' in src
+assert 'NSApp.setActivationPolicy(policy)' in src
+assert 'applicationShouldHandleReopen' in src
+assert 'window.makeKeyAndOrderFront(nil)' in src
+assert 'window.orderOut(nil)' in src
+assert '@NSApplicationDelegateAdaptor(UEBoomApplicationDelegate.self)' in src
+assert '.onChange(of: hideDockIcon)' in src
 assert 'var powerTransition: String?' in src
 assert 'ProductPhotoCatalog.sources' not in src
 # Asset regression: all 20 actual PNGs must be present, and the picker must never bulk-fetch originals.
