@@ -101,7 +101,7 @@ assert 'volume.step(key == 126)' in src
 assert 'guard model.confirmedConnected, !model.grayscaleAppearance, volume.canVolume else { return nil }' in src
 assert 'localMediaKeys.start(media: media, volume: macVolume, model: model)' not in src
 assert 'media.send(key == 123 ? 18 : 17)' in src
-assert 'volume.changeVolume(volume.volume + (key == 126 ? 0.05 : -0.05))' in src
+assert 'volume.changeVolume(volume.volume + (key == 126 ? 0.05 : -0.05))' not in src
 # Named finish catalog and bounded absolute write/readback policy.
 for required in ['static let all: [SpeakerFinish]', 'ApprovedSpeakerArt.ids.map { resolve($0) }', 'speakerFinishes.v1', 'speakerPhotos.v1', 'writeAttempts < 3', 'writeRequested()', 'handleResponseTimeout()', 'readRetries < 1', 'send([0x03, 0x01, 0x8D, target])']:
     assert required in src, required
@@ -131,7 +131,17 @@ assert re.search(r'static let revision = "[0-9a-f]{40}"', approved), "Missing im
 assert '2_000_000' not in approved
 assert json.loads(approved.split('static let ids = ', 1)[1].splitlines()[0]) == ids
 build = (Path(__file__).resolve().parent/'build.sh').read_text()
-assert 'sips -s format png -Z 256 "$art/$id.png"' in build
+assert 'prepare-thumbnails.sh' in build
+assert 'assets/approved/v1/thumbnails' in build
+assert 'cp "$art/$id.png" "$thumbs/$id.png"' in build
+thumbs = art.parent/'thumbnails'
+assert (thumbs/'REVISION').read_text().strip() == re.search(r'static let revision = "([0-9a-f]{40})"', approved).group(1)
+assert set(p.stem for p in thumbs.glob('*.png')) == set(ids)
+for id in ids:
+    data = (thumbs/(id+'.png')).read_bytes()
+    assert data[:8] == b'\x89PNG\r\n\x1a\n'
+    w,h = struct.unpack('>II',data[16:24])
+    assert min(w,h) > 0 and max(w,h) <= 256 and data[25] in (4,6), (id,w,h)
 assert 'hasAlpha: yes' in build
 assert build.split('for id in ', 1)[1].split('; do', 1)[0].split() == ids
 
