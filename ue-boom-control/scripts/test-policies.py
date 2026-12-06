@@ -27,7 +27,7 @@ assert 'writeOpcode == 0xBB ? 0.015 : 0.20' in src
 assert 'requestReadback(delay: relativeStalls == 1 ? 0.15 : 0.35)' in src
 assert 'relativeExpected = direction == 0 ? value + 1 : value - 1' in src
 assert 'func retarget(_ target: UInt8) -> Bool' in src
-assert 'let limit = refreshService ? 1.2 : 0.65' in src
+assert 'let limit = (refreshService || needsClassicHandshake) ? 1.2 : 0.65' in src
 assert 'Fast path: cached LWACP RFCOMM; skip redundant Classic connection.' in src
 assert 'if state.phase == .finished { _ = opened.setDelegate(nil); _ = opened.close() }' in src
 assert 'draftDue = lastInput.addingTimeInterval(0.045)' in src
@@ -40,7 +40,7 @@ assert 'self.volumeNeedsHandshake.insert(target)' in src
 assert 'volumeNeedsHandshake.remove(classicSelected)' in src
 assert '"· " + controller.endpointName' in src
 # Launch-time control recovery and media input regressions.
-assert 'let refreshService = retriedOpen || self.volumeNeedsHandshake.contains(target)' in src
+assert 'let needsHandshake = self.volumeNeedsHandshake.contains(target)' in src
 assert 'initial == nil, !retriedOpen' in src
 assert 'send([0x03, 0x01, 0x90, legacy])' in src
 assert 'initial == nil, !retriedOpen' in src
