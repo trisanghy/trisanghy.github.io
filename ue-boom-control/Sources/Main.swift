@@ -516,9 +516,7 @@ final class DirectVolumeSession: NSObject {
             confirmed = value
             if stage == 2 {
                 report(L("Mức đọc lại từ loa: \(describe(value))", "Speaker readback: \(describe(value))"))
-                if value == requested {
-                    finish(true, L("XÁC NHẬN: mức đọc lại khớp mức yêu cầu.", "CONFIRMED: readback matches requested level."))
-                } else if relativeMode {
+                if relativeMode {
                     guard let previous = relativeFrom, let expected = relativeExpected else {
                         finish(false, L("Thiếu mức xác nhận trước.", "Missing previous confirmed level.")); return
                     }
@@ -529,18 +527,26 @@ final class DirectVolumeSession: NSObject {
                             requestReadback(delay: relativeStalls == 1 ? 0.15 : 0.35)
                             return
                         }
-                        if relativeAttempts == 1 && writeAttempts == 0 {
+                        if value == requested {
+                            // The user may have returned to the old level while a step was in flight.
+                            // Only accept the old level after the delayed readbacks above.
+                            finish(true, L("XÁC NHẬN: mức đọc lại khớp mức yêu cầu.", "CONFIRMED: readback matches requested level."))
+                        } else if relativeAttempts == 1 && writeAttempts == 0 {
                             relativeUnavailable = true; relativeMode = false
                             report("Relative command had no confirmed effect; trying absolute compatibility path.")
                             writeRequested()
                         } else {
                             finish(false, L("Loa chưa thay đổi sau lệnh; dừng, không gửi lặp.", "Speaker did not change after command; stopping without replay."))
                         }
+                    } else if value == requested {
+                        finish(true, L("XÁC NHẬN: mức đọc lại khớp mức yêu cầu.", "CONFIRMED: readback matches requested level."))
                     } else if value != expected {
                         finish(false, L("Âm lượng thay đổi ngoài bước dự kiến; dừng.", "Volume moved outside the expected step; stopping."))
                     } else {
                         writeRelative(from: value)
                     }
+                } else if value == requested {
+                    finish(true, L("XÁC NHẬN: mức đọc lại khớp mức yêu cầu.", "CONFIRMED: readback matches requested level."))
                 } else if !legacyTried, value == initial {
                     writeLegacy(from: value)
                 } else if !relativeUnavailable {
@@ -1337,8 +1343,8 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         if scanning { stopScan(); say(L("Đã dừng quét.", "Scan stopped.")) }
         else if busy { finish(L("Đã hủy thao tác; lệnh đã gửi có thể vẫn được thực hiện.", "Operation cancelled; a sent command may still take effect.")) }
         else if let session = classicSession { session.cancel() }
-        else if let session = volumeSession { session.cancel() }
-        else if audioVolumeInFlight {
+        else if let session = volumeSession { audioVolumeCancelled = true; session.cancel() }
+        else if audioVolumeInFlight || classicBusy {
             audioVolumeCancelled = true
             say(L("Đã yêu cầu hủy; lệnh âm lượng đang gửi có thể vẫn có hiệu lực.", "Cancellation requested; an in-flight volume command may still take effect."))
         }
