@@ -6,8 +6,8 @@
       "description": "Free, open-source native clipboard manager for macOS and Windows. Advanced clipboard history, customizable shortcuts, pinned items and floating notes.",
       "branch": "main",
       "stable": {
-        "tag": "v0.2.7",
-        "date": "2026-12-02",
+        "tag": "v0.2.8",
+        "date": "2026-12-06",
         "assets": [
           "macos-screenshot.png",
           "OpenClipboardPro-i686-portable.zip",
@@ -47,19 +47,19 @@
       },
       "commits": [
         {
-          "sha": "119d314623466d11a9a4bd0c0a38e067fc3494ec",
-          "subject": "docs: add open-source notices and branch audit status [skip ci]",
+          "sha": "52dbd427df24dee851e518f8b5c68aef3972980a",
+          "subject": "Prepare v0.2.8 stable: verify streaming archive and thumbnails; publish only matching successful CI builds",
           "date": "2026-12-06"
         },
         {
-          "sha": "e5917c0f8504fbb429b2372a8074c6e975a7c912",
-          "subject": "fix(macOS): recover utility window focus and move periodic sync I/O off main thread",
-          "date": "2026-12-03"
+          "sha": "deae3a1bf51c216026c8109e1fbeab1adef7a8fa",
+          "subject": "Reduce background memory: lazy history UI, release hidden view, stream atomic archive writes and debounce snapshots",
+          "date": "2026-12-06"
         },
         {
-          "sha": "83eddf97cf197fbedc9591c12de8ce6e1c04e452",
-          "subject": "docs: clarify user guidance and product descriptions",
-          "date": "2026-12-03"
+          "sha": "9a791b6dc65db3f6f4d7c8a7363259ca41c5cb85",
+          "subject": "Use bounded 96px ImageIO thumbnails and metadata-only dimensions in clipboard history rows",
+          "date": "2026-12-06"
         }
       ]
     },
@@ -241,18 +241,18 @@
       },
       "commits": [
         {
-          "sha": "86bc0374f7ba16dff4706c1c0f5fd1734e37d568",
+          "sha": "ee6576dc6d7d2905d6fc92293d7014cc6ba195f3",
           "subject": "archive: Open Media Player test evidence [skip ci]",
           "date": "2026-12-06"
         },
         {
-          "sha": "681b4895ec4985962ffda97d1bf73edb8f4c0c4a",
-          "subject": "release(mac): build Universal 2, test on ARM and Intel, add both verified DMGs to v0.10.2",
+          "sha": "71320e989b908151e78d163cf70330be072538c9",
+          "subject": "perf(mac): avoid redundant MediaRemote setters and artwork reads; reuse spectrum analysis buffers and coefficients",
           "date": "2026-12-06"
         },
         {
-          "sha": "75c59fc97a0bd39674590b40c9e12f3bcfbed996",
-          "subject": "build: allow native Intel local source updater",
+          "sha": "0316e9e168f4120084b8a3b44612fe9f0145e958",
+          "subject": "archive: Open Media Player test evidence [skip ci]",
           "date": "2026-12-06"
         }
       ]
