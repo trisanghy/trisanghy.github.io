@@ -16,8 +16,11 @@ thumbs="$app/Contents/Resources/Approved Thumbnails"
 mkdir -p "$thumbs"
 for id in night lagoon ultraviolet heather-gray forest sunset azure-blue berry-pink cotton-white graphite unicorn tropical avocado peach lagoon-waves love graffiti monochrome-art geo-pacific camo; do
   test -s "$art/$id.png" || { echo "Missing approved PNG: $id" >&2; exit 1; }
-  /usr/bin/sips -s format png -Z 180 "$art/$id.png" --out "$thumbs/$id.png" >/dev/null
+  # Regenerate directly from the current original; preserve alpha and aspect ratio.
+  /usr/bin/sips -s format png -Z 256 "$art/$id.png" --out "$thumbs/$id.png" >/dev/null
   test -s "$thumbs/$id.png"
+  /usr/bin/sips -g hasAlpha "$thumbs/$id.png" | grep -Eq 'hasAlpha: yes'
+  echo "Regenerated thumbnail: $id"
 done
 for lang in en vi; do
   mkdir -p "$app/Contents/Resources/$lang.lproj"
