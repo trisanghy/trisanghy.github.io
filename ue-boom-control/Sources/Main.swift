@@ -2239,6 +2239,7 @@ private final class TitlebarTintView: NSView {
 final class WindowChromeView: NSView {
     private weak var configuredWindow: NSWindow?
     private weak var titlebarTint: TitlebarTintView?
+    private weak var titlebarSeamTint: TitlebarTintView?
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
     var themeColor = NSColor(srgbRed: 0.095, green: 0.10, blue: 0.16, alpha: 1)
 
@@ -2264,6 +2265,7 @@ final class WindowChromeView: NSView {
                 }
                 tint.frame = bounds
                 tint.layer?.backgroundColor = themeColor.cgColor
+                coverTitlebarSeam(parent)
                 return
             }
             child = parent
@@ -2271,6 +2273,36 @@ final class WindowChromeView: NSView {
         // Full-size transparent titlebars can instead reveal the window's background.
         titlebarTint?.removeFromSuperview()
         titlebarTint = nil
+        titlebarSeamTint?.removeFromSuperview()
+        titlebarSeamTint = nil
+    }
+
+    // The system can still draw a one-pixel baseline outside the titlebar's
+    // own bounds even with titlebarSeparatorStyle == .none. Cover only that
+    // boundary, above both native and hosting views, with the exact header tint.
+    private func coverTitlebarSeam(_ titlebar: NSView) {
+        var root = titlebar
+        while let parent = root.superview { root = parent }
+        guard root !== titlebar else { return }
+        let barRect = titlebar.convert(titlebar.bounds, to: root)
+        guard barRect.width > 0, barRect.height > 0 else { return }
+        let seamY = root.isFlipped ? barRect.maxY : barRect.minY
+        let stripRect = NSRect(x: barRect.minX, y: seamY - 2,
+                               width: barRect.width, height: 4).intersection(root.bounds)
+        guard !stripRect.isEmpty else { return }
+        let strip: TitlebarTintView
+        if let existing = titlebarSeamTint, existing.superview === root {
+            strip = existing
+        } else {
+            titlebarSeamTint?.removeFromSuperview()
+            strip = TitlebarTintView(frame: stripRect)
+            strip.wantsLayer = true
+            strip.autoresizingMask = [.width, root.isFlipped ? .maxYMargin : .minYMargin]
+            root.addSubview(strip, positioned: .above, relativeTo: nil)
+            titlebarSeamTint = strip
+        }
+        strip.frame = stripRect
+        strip.layer?.backgroundColor = themeColor.cgColor
     }
 
     func applyIfPossible() {
@@ -2288,12 +2320,14 @@ final class WindowChromeView: NSView {
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         window.titlebarSeparatorStyle = .none
+        window.toolbar?.showsBaselineSeparator = false
         tintNativeTitlebar(window)
     }
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         NotificationCenter.default.removeObserver(self)
         titlebarTint?.removeFromSuperview(); titlebarTint = nil
+        titlebarSeamTint?.removeFromSuperview(); titlebarSeamTint = nil
         configuredWindow = nil
         if let window = window {
             NotificationCenter.default.addObserver(self, selector: #selector(windowChromeChanged(_:)), name: NSWindow.didBecomeKeyNotification, object: window)
