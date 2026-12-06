@@ -26,6 +26,21 @@ assert 'class SpeakerAppearanceState: ObservableObject' in src
 assert '@Published var expanded = false' in src
 assert 'var powerTransition: String?' in src
 assert 'ProductPhotoCatalog.sources' in src
+# Asset regression: all 20 actual PNGs must be present, and the picker must never bulk-fetch originals.
+import struct
+import json
+art = Path(__file__).resolve().parents[1]/'assets/approved/v1/full'
+ids = json.loads((art/'manifest.json').read_text())['ids']
+assert len(ids) == len(set(ids)) == 20
+for id in ids:
+    data = (art/(id+'.png')).read_bytes()
+    assert data[:8] == b'\x89PNG\r\n\x1a\n'
+    w,h = struct.unpack('>II',data[16:24])
+    assert w >= 100 and h >= 250 and data[25] == 6, (id,w,h)
+assert 'ApprovedSpeakerArt.thumbnail(finish.id)' in src
+assert 'ApprovedSpeakerArt.fullURL(id)' in src
+assert 'loadCatalog(' not in src
+assert 'Approved Thumbnails' in src
 def section(start,end):
     return src[src.index(start):src.index(end,src.index(start))]
 code='import Foundation\nprivate let vietnamese = false\nprivate func L(_ vi: String, _ en: String) -> String { en }\n'

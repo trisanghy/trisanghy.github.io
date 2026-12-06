@@ -2324,23 +2324,38 @@ private enum ProductPhotoCatalog {
 // Load the exact approved AI artwork, never reconstruct the fabric procedurally.
 private enum ApprovedSpeakerArt {
     static let ids = ["night","lagoon","ultraviolet","heather-gray","forest","sunset","azure-blue","berry-pink","cotton-white","graphite","unicorn","tropical","avocado","peach","lagoon-waves","love","graffiti","monochrome-art","geo-pacific","camo"]
-    static let directory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?.appendingPathComponent("UE Boom Control/Approved Art", isDirectory: true)
-    private static let cache = NSCache<NSString, NSImage>()
-    static func image(_ id: String) -> NSImage? {
+    // Immutable asset revision. The app fetches only the chosen full PNG, never an archive.
+    static let revision = "01c32f9d66300a8e6d203a2b8ae7fa667b402e0e"
+    private static let previews = NSCache<NSString, NSImage>()
+    static func thumbnail(_ id: String) -> NSImage? {
         guard ids.contains(id) else { return nil }
-        if let hit = cache.object(forKey: id as NSString) { return hit }
-        let local = directory?.appendingPathComponent(id + ".png")
-        let bundled = Bundle.main.url(forResource: id, withExtension: "png", subdirectory: "Approved Art")
-        for url in [local, bundled].compactMap({ $0 }) {
-            if let image = NSImage(contentsOf: url), image.size.height > 0, image.size.width > 0 {
-                cache.setObject(image, forKey: id as NSString)
-                return image
-            }
-        }
-        return nil
+        if let hit = previews.object(forKey: id as NSString) { return hit }
+        guard let url = Bundle.main.url(forResource: id, withExtension: "png", subdirectory: "Approved Thumbnails"),
+              let image = NSImage(contentsOf: url) else { return nil }
+        previews.setObject(image, forKey: id as NSString)
+        return image
     }
-    static func invalidate() { cache.removeAllObjects() }
+    static func fullURL(_ id: String) -> URL? {
+        guard ids.contains(id) else { return nil }
+        return URL(string: "https://raw.githubusercontent.com/trisanghy/trisanghy.github.io/" + revision + "/ue-boom-control/assets/approved/v1/full/" + id + ".png")
+    }
+    static func cacheURL(_ id: String) -> URL? {
+        guard ids.contains(id), let root = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else { return nil }
+        let dir = root.appendingPathComponent("UE Boom Control/Approved PNG/" + revision, isDirectory: true)
+        do { try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true) }
+        catch { return nil }
+        return dir.appendingPathComponent(id + ".png")
+    }
+    static func validatedImage(_ data: Data) -> NSImage? {
+        guard data.count > 8, data.count < 2_000_000,
+              data.prefix(8).elementsEqual([137,80,78,71,13,10,26,10] as [UInt8]),
+              let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
+              image.width >= 100, image.width <= 2160, image.height >= 250, image.height <= 2160 else { return nil }
+        return NSImage(cgImage: image, size: NSSize(width: CGFloat(image.width), height: CGFloat(image.height)))
+    }
 }
+
 private struct ProductPhotoPreview: View {
     let image: NSImage?
     var body: some View {
@@ -2440,12 +2455,36 @@ private final class SpeakerAppearanceState: ObservableObject {
     private var fetching = Set<String>()
     private let session = URLSession(configuration: .ephemeral)
     func loadProduct(_ id: String, retry: Bool = false) {
-        guard productPhotos[id] == nil || retry else { return }
-        if let art = ApprovedSpeakerArt.image(id) {
-            productPhotos[id] = art
+        guard !captureMode, !fetching.contains(id), productPhotos[id] == nil || retry else { return }
+        if ApprovedSpeakerArt.ids.contains(id) {
+            guard let url = ApprovedSpeakerArt.fullURL(id) else { return }
+            let cache = ApprovedSpeakerArt.cacheURL(id)
+            if let cache = cache, let data = try? Data(contentsOf: cache), let art = ApprovedSpeakerArt.validatedImage(data) {
+                failedPhotos.remove(id)
+                if productPhotos[id] == nil { productPhotos[id] = art }
+                return
+            }
+            guard retry || !failedPhotos.contains(id) else { return }
+            failedPhotos.remove(id)
+            fetching.insert(id)
+            var request = URLRequest(url: url, timeoutInterval: 20)
+            request.setValue("UEBoomControl/approved-art-v1", forHTTPHeaderField: "User-Agent")
+            session.dataTask(with: request) { [weak self] data, response, _ in
+                var result: NSImage?
+                if let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+                   let data = data, let art = ApprovedSpeakerArt.validatedImage(data) {
+                    result = art
+                    if let cache = cache { try? data.write(to: cache, options: .atomic) }
+                }
+                DispatchQueue.main.async {
+                    guard let self = self else { return }
+                    self.fetching.remove(id)
+                    if let result = result { self.productPhotos[id] = result }
+                    else { self.failedPhotos.insert(id) }
+                }
+            }.resume()
             return
         }
-        if ApprovedSpeakerArt.ids.contains(id) { failedPhotos.insert(id); return }
         guard let address = ProductPhotoCatalog.sources[id], let url = URL(string: address),
               let cache = ProductPhotoCatalog.cacheURL(id), !fetching.contains(id) else { return }
         if let cached = NSImage(contentsOf: cache) { productPhotos[id] = cached; return }
@@ -2467,10 +2506,7 @@ private final class SpeakerAppearanceState: ObservableObject {
             }
         }.resume()
     }
-    func loadCatalog(retry: Bool = false) {
-        if retry { ApprovedSpeakerArt.invalidate() }
-        for finish in SpeakerFinish.all { loadProduct(finish.id, retry: retry) }
-    }
+
 }
 struct ContentView: View {
     @AppStorage(languageKey) private var language = "en"
@@ -2485,7 +2521,7 @@ struct ContentView: View {
     private var connected: Bool { model.confirmedConnected }
     private var appearanceKey: String { model.classicSelected.isEmpty ? "default" : model.classicSelected }
     private var selectedFinish: SpeakerFinish { SpeakerFinish.resolve((captureMode ? captureArg("--finish") : nil) ?? appearanceState.speakerFinishes[appearanceKey] ?? "night") }
-    private var selectedArtwork: NSImage? { appearanceState.loadedSpeakerPhoto ?? (isBoom3 ? (ApprovedSpeakerArt.image(selectedFinish.id) ?? appearanceState.productPhotos[selectedFinish.id]) : nil) }
+    private var selectedArtwork: NSImage? { appearanceState.loadedSpeakerPhoto ?? (isBoom3 ? (appearanceState.productPhotos[selectedFinish.id] ?? ApprovedSpeakerArt.thumbnail(selectedFinish.id)) : nil) }
     private var finishColor: Color { SpeakerFinish.color(selectedFinish.fabric) }
     private var chromeColor: NSColor {
         let rgb = selectedFinish.fabric
@@ -2616,7 +2652,7 @@ struct ContentView: View {
     private var speakerImageButton: some View {
         ZStack {
             speakerPowerImage
-            if isBoom3 && appearanceState.loadedSpeakerPhoto == nil && selectedArtwork != nil && (ApprovedSpeakerArt.image(selectedFinish.id) != nil || ProductPhotoCatalog.frontal.contains(selectedFinish.id)) {
+            if isBoom3 && appearanceState.loadedSpeakerPhoto == nil && selectedArtwork != nil && (ApprovedSpeakerArt.ids.contains(selectedFinish.id) || ProductPhotoCatalog.frontal.contains(selectedFinish.id)) {
                 volumeHotspot(true).position(x: 90, y: 56)
                 volumeHotspot(false).position(x: 90, y: 123)
             } else if isBoom3 {
@@ -2815,7 +2851,7 @@ struct ContentView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     Button {
                         appearanceState.expanded.toggle()
-                        if appearanceState.expanded { appearanceState.loadCatalog() }
+                        // Opening the picker only displays bundled small thumbnails.
                     } label: {
                         HStack { Label(L("Màu và phiên bản loa", "Speaker finish"), systemImage: "paintpalette"); Spacer(); Text(selectedFinish.name).foregroundStyle(muted); Image(systemName: appearanceState.expanded ? "chevron.up" : "chevron.down") }.padding(9)
                     }.buttonStyle(PressFeedback()).background(RoundedRectangle(cornerRadius: 8).fill(panel))
@@ -2830,21 +2866,21 @@ struct ContentView: View {
     private var appearanceSettings: some View {
         VStack(alignment: .leading, spacing: 8) {
             heading(L("Màu và phiên bản loa", "Speaker finish"), "paintpalette")
-            Text(L("20 ảnh PNG tách nền từ bộ AI đã duyệt, không dựng lại. Các bản khác giữ tên và nguồn ảnh riêng. Ảnh AI là minh họa, không xác nhận màu chính thức.", "20 transparent PNGs from the approved AI lineup, never procedurally redrawn. Other editions retain their own names and photo sources. AI imagery is illustrative, not official color verification."))
+            Text(L("20 ảnh PNG đã duyệt. Danh sách dùng ảnh nhỏ có sẵn; chỉ tải ảnh lớn của loa được chọn và lưu cache. Ảnh AI là minh họa, không xác nhận màu chính thức.", "20 approved transparent PNGs. The picker uses bundled thumbnails; only the chosen full image is downloaded and cached. AI imagery is illustrative, not official color verification."))
                 .font(.caption).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true)
             HStack {
                 Button(L("Nhập ảnh loa thật…", "Import real speaker photo…")) { importSpeakerPhoto() }.buttonStyle(.bordered)
                 if appearanceState.loadedSpeakerPhoto != nil { Button(L("Dùng hình dựng", "Use render")) { chooseFinish(selectedFinish) }.buttonStyle(.borderless) }
             }
-            Button(L("Làm mới hình", "Refresh renders")) { appearanceState.loadCatalog(retry: true) }.buttonStyle(.borderless)
+            Button(L("Tải lại ảnh đã chọn", "Retry selected image")) { appearanceState.loadProduct(selectedFinish.id, retry: true) }.buttonStyle(.borderless)
             if !appearanceState.photoMessage.isEmpty { Text(appearanceState.photoMessage).font(.caption).foregroundStyle(muted) }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) {
                 ForEach(SpeakerFinish.ordered) { finish in
                     Button { chooseFinish(finish) } label: {
                         VStack(spacing: 2) {
-                            ProductPhotoPreview(image: ApprovedSpeakerArt.image(finish.id) ?? appearanceState.productPhotos[finish.id]).frame(width: 64,height: 85)
+                            ProductPhotoPreview(image: ApprovedSpeakerArt.thumbnail(finish.id) ?? appearanceState.productPhotos[finish.id]).frame(width: 64,height: 85)
                             Text(finish.name).font(.system(size: 9, weight: .medium)).lineLimit(2).multilineTextAlignment(.center).frame(height: 24)
-                            if ApprovedSpeakerArt.ids.contains(finish.id) { Text(ApprovedSpeakerArt.image(finish.id) == nil ? L("Thiếu gói ảnh", "Art pack missing") : L("Ảnh đã duyệt", "Approved art")).font(.system(size: 8)).foregroundStyle(muted) }
+                            if ApprovedSpeakerArt.ids.contains(finish.id) { Text(appearanceState.failedPhotos.contains(finish.id) ? L("Lỗi tải ảnh lớn", "Full image unavailable") : L("Ảnh đã duyệt", "Approved art")).font(.system(size: 8)).foregroundStyle(muted) }
                             else if finish.group == "studio" { Text("myBOOM").font(.system(size: 8)).foregroundStyle(muted) }
                             else if ProductPhotoCatalog.sources[finish.id] == nil { Text(L("Nhập ảnh", "Import photo")).font(.system(size: 8)).foregroundStyle(muted) }
                         }.frame(maxWidth: .infinity).padding(4)

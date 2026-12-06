@@ -10,9 +10,15 @@ app="$work/UE Boom Control.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$ROOT/Resources/Info.plist" "$app/Contents/Info.plist"
 cp "$ROOT/Resources/"{SpeakerArt.png,AppIcon.icns} "$app/Contents/Resources/"
-if [[ -d "$ROOT/Resources/Approved Art" ]]; then
-  ditto "$ROOT/Resources/Approved Art" "$app/Contents/Resources/Approved Art"
-fi
+# Bundle only small preview images; full images are fetched separately by selection.
+art="$ROOT/assets/approved/v1/full"
+thumbs="$app/Contents/Resources/Approved Thumbnails"
+mkdir -p "$thumbs"
+for id in night lagoon ultraviolet heather-gray forest sunset azure-blue berry-pink cotton-white graphite unicorn tropical avocado peach lagoon-waves love graffiti monochrome-art geo-pacific camo; do
+  test -s "$art/$id.png" || { echo "Missing approved PNG: $id" >&2; exit 1; }
+  /usr/bin/sips -s format png -Z 180 "$art/$id.png" --out "$thumbs/$id.png" >/dev/null
+  test -s "$thumbs/$id.png"
+done
 for lang in en vi; do
   mkdir -p "$app/Contents/Resources/$lang.lproj"
   cp "$ROOT/Resources/$lang.lproj/InfoPlist.strings" "$app/Contents/Resources/$lang.lproj/"
