@@ -116,6 +116,11 @@ assert 'appearanceState.speakerFinishes[appearanceKey] = finish.id' in src
 assert 'FinishArtwork' not in src
 assert 'class SpeakerAppearanceState: ObservableObject' in src
 assert '@Published var expanded = false' in src
+assert '@Published var advancedExpanded = false' in src
+assert 'appearanceState.advancedExpanded.toggle()' in src
+assert 'appearanceState.advancedExpanded = false' in src
+assert 'MenuBarExtra("UE Boom Control", systemImage: "speaker.wave.2", isInserted: $showMenuBarIcon)' in src
+assert src.count('@AppStorage(menuBarIconKey) private var showMenuBarIcon = true') == 2
 assert 'var powerTransition: String?' in src
 assert 'ProductPhotoCatalog.sources' not in src
 # Asset regression: all 20 actual PNGs must be present, and the picker must never bulk-fetch originals.
@@ -155,7 +160,7 @@ for id in ids:
 assert 'ApprovedSpeakerArt.thumbnail(finish.id)' in src
 assert 'ApprovedSpeakerArt.fullURL(id)' in src
 # Full artwork is reused from disk, and bundled thumbnails are never generated at runtime.
-loader = src.split('private final class SpeakerAppearanceState:', 1)[1].split('// Local-only arrow shortcuts.', 1)[0]
+loader = src.split('private final class SpeakerAppearanceState:', 1)[1].split('// Local-only media shortcuts.', 1)[0]
 assert 'configuration.urlCache = nil' in loader
 assert 'configuration.requestCachePolicy = .reloadIgnoringLocalCacheData' in loader
 assert 'download?.cancel()' in loader
