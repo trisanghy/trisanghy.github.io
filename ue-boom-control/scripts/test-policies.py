@@ -8,6 +8,10 @@ for required in ['speakerPanel.frame(width: 347, height: 408)', 'infoPanel.frame
     assert required in src, required
 assert 'volumeHotspot(true).position(x: 93.6, y: 66.6)' in src
 assert 'volumeHotspot(false).position(x: 93.6, y: 120.6)' in src
+for required in ['queuedPower', 'cancelPassiveReadIfSafe()', 'self.stage = 2', 'retaining last confirmed level', 'draftDeadline', 'connectionClock', '.disabled(!controller.canVolume)']:
+    assert required in src, required
+assert '.disabled(!controller.canVolume || controller.busy)' not in src
+assert 'model.working && !model.batteryReading ? L("Đang xử lý…"' not in src
 def section(start,end):
     return src[src.index(start):src.index(end,src.index(start))]
 code='import Foundation\nprivate let vietnamese = false\nprivate func L(_ vi: String, _ en: String) -> String { en }\n'

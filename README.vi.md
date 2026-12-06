@@ -38,6 +38,10 @@ Chỉ dùng cho app lấy từ repo của bạn. Lệnh kiểm tra định danh/
 
 Cần Mac Apple Silicon và Apple Command Line Tools. Tải đúng commit mới nhất trên nhánh, build app và DMG, xác minh, cài đặt và mở app, có cơ chế khôi phục bản trước nếu lỗi. Tự xóa thư mục nguồn, file build, DMG tạm; giữ cấu hình và lịch.
 
+## Tối ưu độ ổn định 0.4.27
+
+Đọc nền không đổi chữ nút nguồn hoặc làm nháy thanh âm lượng. Khi kéo, giữ mức đang chọn và gửi yêu cầu cuối theo thứ tự; đọc lỗi giữ mức xác nhận gần nhất và ghi rõ trong chẩn đoán. Lệnh nguồn ưu tiên hơn đọc RFCOMM nền, không cắt ngang lệnh ghi. Làm mới kết nối mỗi giây, đọc volume loa mục tiêu 3 giây, thử kết nối Classic sớm hơn. Không suy đoán tắt loa chỉ vì Mac mất kết nối. Tốc độ thực tế phụ thuộc firmware và Bluetooth.
+
 ## Giao diện 0.4.26
 
 Khung loa lớn hơn, pin nhỏ ở góc trên trái (bấm để đọc lại), tên loa căn giữa và nút nguồn giữ nguyên. Gộp danh sách ghép đôi vào thông tin thiết bị; bấm trạng thái Classic khi chưa kết nối để kết nối thủ công. Thanh tiêu đề đồng màu nền gốc, icon đầu trang dùng icon app. Không đổi màu, chức năng Bluetooth, âm lượng hay media. Ảnh và DMG trên README là bản CI thành công gần nhất, có thể chưa bằng phiên bản mã nguồn mới nhất.

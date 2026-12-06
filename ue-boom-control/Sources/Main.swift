@@ -318,7 +318,7 @@ final class DirectVolumeSession: NSObject {
     private var completion: ((Bool, String, UInt8?, UInt8?) -> Void)?
     private var initial: UInt8?
     private var confirmed: UInt8?
-    private var stage = 0 // 0 initial read, 1 set ACK, 2 readback
+    private var stage = 0 // 0 initial read, 1 set ACK, 2 readback, 3 settling
     private var requested: UInt8?
     private var buffer = [UInt8]()
     init(device: IOBluetoothDevice, action: DirectVolumeRequest, report: @escaping (String) -> Void, completion: @escaping (Bool, String, UInt8?, UInt8?) -> Void) {
@@ -457,9 +457,11 @@ final class DirectVolumeSession: NSObject {
             if stage == 1 {
                 report(L("ACK 8D 00: loa chấp nhận lệnh; chờ đọc lại.", "ACK 8D 00: command accepted; awaiting readback."))
                 deadline?.cancel()
-                stage = 2
+                stage = 3
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
-                    self?.send([0x02, 0x01, 0x8E])
+                    guard let self = self, self.state.phase == .waiting, self.stage == 3 else { return }
+                    self.stage = 2
+                    self.send([0x02, 0x01, 0x8E])
                 }
             }
         }
@@ -490,6 +492,11 @@ final class DirectVolumeSession: NSObject {
         }
     }
     func cancel() { finish(false, L("Đã hủy phiên RFCOMM.", "RFCOMM session cancelled.")) }
+    func cancelPassiveReadIfSafe() {
+        // Do not interrupt an asynchronous Classic/SDP/channel open or any write.
+        guard case .read = action, state.phase == .waiting else { return }
+        finish(false, L("Ưu tiên lệnh nguồn; dừng đọc nền.", "Power priority; background read stopped."))
+    }
     private func finish(_ sent: Bool, _ message: String) {
         guard state.finish() else { return }
         deadline?.cancel(); deadline = nil
@@ -540,6 +547,8 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     @Published var classicBusy = false
     private var classicSession: ClassicCommandSession?
     private var volumeSession: DirectVolumeSession?
+    private var passiveVolumeRead = false
+    @Published private var queuedPower: Bool?
     private var classicDevices: [String: IOBluetoothDevice] = [:]
     private var scanSeen = Set<UUID>()
     private var scanGeneration = UUID()
@@ -714,19 +723,25 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         })
         classicSession = session; session.start()
     }
-    var directVolumeReady: Bool { ready && !working && !scanning && !wakeSent && !actionCooling && confirmedConnected && activeClassic != nil }
+    var directVolumeReady: Bool { queuedPower == nil && ready && !working && !scanning && !wakeSent && !actionCooling && confirmedConnected && activeClassic != nil }
     @discardableResult
     func runDirectVolume(_ request: DirectVolumeRequest, completion: @escaping (Bool, String, UInt8?, UInt8?) -> Void) -> Bool {
         guard directVolumeReady, let device = classicDevices[classicSelected] else { return false }
         let target = classicSelected
+        passiveVolumeRead = false
+        if case .read = request { passiveVolumeRead = true }
         classicBusy = true
         let session = DirectVolumeSession(device: device, action: request, report: { [weak self] line in
             self?.log(L("Âm lượng BOOM: \(line)", "BOOM volume: \(line)"))
         }, completion: { [weak self] ok, message, level, initial in
             guard let self = self else { return }
-            self.classicBusy = false; self.volumeSession = nil
-            guard self.classicSelected == target else { completion(false, L("Đã đổi loa.", "Speaker changed."), nil, nil); return }
+            self.classicBusy = false; self.volumeSession = nil; self.passiveVolumeRead = false
+            guard self.classicSelected == target else { self.queuedPower = nil; completion(false, L("Đã đổi loa.", "Speaker changed."), nil, nil); return }
             completion(ok, message, level, initial)
+            if let on = self.queuedPower {
+                self.queuedPower = nil
+                self.performUserPower(on)
+            }
         })
         volumeSession = session; session.start(); return true
     }
@@ -734,12 +749,23 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         guard !working, d.id != classicSelected else { return }; stopScan(); classicSelected = d.id
         selected = linkedID; battery = nil; say(L("Đã chọn \(d.name)", "Selected \(d.name)"))
     }
-    func togglePower() {
-        guard beginUserAction(L("Nút nguồn", "Power button")), ready, !working, !scanning, !wakeSent, activeClassic != nil else { return }
-        if wantsOff { requestOff() } else { wake() }
+    // Power gets priority over passive reads; an actual write must finish first.
+    var powerActionReady: Bool {
+        ready && (!working || volumeSession != nil) && !scanning && !wakeSent && !actionCooling && activeClassic != nil && queuedPower == nil
     }
+    func togglePower() { forcePower(!wantsOff) }
     func forcePower(_ on: Bool) {
-        guard beginUserAction(on ? L("Bật loa", "Power on") : L("Tắt loa", "Power off")), ready, !working, !scanning, activeClassic != nil else { return }
+        guard powerActionReady else { return }
+        if let session = volumeSession {
+            queuedPower = on
+            if passiveVolumeRead { session.cancelPassiveReadIfSafe() }
+            return
+        }
+        performUserPower(on)
+    }
+    private func performUserPower(_ on: Bool) {
+        guard ready, !working, !scanning, activeClassic != nil,
+              beginUserAction(on ? L("Bật loa", "Power on") : L("Tắt loa", "Power off")) else { return }
         wakeSent = false; wakeGeneration = UUID(); followup?.cancel()
         if on { wake() } else { requestOff() }
     }
@@ -792,7 +818,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         guard attempt <= 3 else { return }
         let work = DispatchWorkItem { [weak self] in
             guard let self = self, self.classicSelected == target, self.wakeGeneration == token, self.autoConnect, self.ready, self.powerEvidence == .onRequested else { return }
-            if self.working || self.scanning { self.scheduleClassicRetry(target: target, token: token, attempt: attempt + 1); return }
+            if self.working || self.scanning { self.scheduleClassicRetry(target: target, token: token, attempt: attempt); return }
             self.refreshClassic(quiet: true)
             guard !self.confirmedConnected, let d = self.classicDevices[target] else { return }
             self.classicBusy = true; self.say(L("Kết nối Classic sau bật loa (lần \(attempt)/3)…", "Connecting Classic after wake (attempt \(attempt)/3)…"))
@@ -807,7 +833,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
                 }
             }
         }
-        followup = work; DispatchQueue.main.asyncAfter(deadline: .now() + (attempt == 1 ? 3 : 4), execute: work)
+        followup = work; DispatchQueue.main.asyncAfter(deadline: .now() + (attempt == 1 ? 1.5 : 3), execute: work)
     }
     func resetScheduleDraft() {
         editingSchedule = nil; scheduleAction = .on; scheduleDays = []; scheduleAmount = 10
@@ -917,7 +943,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         case .resetting: say(L("Bluetooth đang khởi động lại.", "Bluetooth is resetting."))
         default: say(L("Đang chờ Bluetooth…", "Waiting for Bluetooth…"))
         }
-        if !ready { drainingBLE = nil; drainToken = UUID(); classicSession?.cancel(); volumeSession?.cancel(); audioReadGeneration = UUID(); audioReadInProgress = false; audioConnectedIDs.removeAll(); followup?.cancel(); wakeGeneration = UUID(); wakeSent = false; powerEvidence = .unknown; lastClassicConnected = false; stopScan(); if busy { finish(L("Bluetooth không còn sẵn sàng.", "Bluetooth is no longer ready.")) } }
+        if !ready { queuedPower = nil; drainingBLE = nil; drainToken = UUID(); classicSession?.cancel(); volumeSession?.cancel(); audioReadGeneration = UUID(); audioReadInProgress = false; audioConnectedIDs.removeAll(); followup?.cancel(); wakeGeneration = UUID(); wakeSent = false; powerEvidence = .unknown; lastClassicConnected = false; stopScan(); if busy { finish(L("Bluetooth không còn sẵn sàng.", "Bluetooth is no longer ready.")) } }
     }
     func scan() {
         guard ready, !working, !scanning else { return }
@@ -953,7 +979,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         guard ready, !working, let d = classic.first(where: { $0.id == classicSelected }) else { say(L("Chọn loa đã ghép đôi trước.", "Select a paired speaker first.")); return }
         guard Self.macBytes(mac) != nil else { say(L("Chưa có MAC hợp lệ của Mac đã ghép đôi.", "Missing valid Bluetooth address of the paired Mac.")); return }
         stopScan()
-        if let value = UserDefaults.standard.string(forKey: "verifiedBLE." + d.id), let id = UUID(uuidString: value), let p = central.retrievePeripherals(withIdentifiers: [id]).first {
+        if let value = UserDefaults.standard.string(forKey: "verifiedBLE." + d.id), let id = UUID(uuidString: value), let p = known[id] ?? central.retrievePeripherals(withIdentifiers: [id]).first {
             known[id] = p
             if !devices.contains(where: { $0.id == id }) { devices.append(Speaker(id: id, name: d.name, rssi: nil, hint: true, detail: L("GATT đã xác minh", "Verified GATT"))) }
             selected = id; say(L("Thử BLE đã xác minh của \(d.name)…", "Trying verified BLE for \(d.name)…")); run(.on); return
@@ -1361,6 +1387,7 @@ final class EndpointVolumeController: ObservableObject, VolumeBarControl {
     private var refreshInProgress = false
     private var volumeRevision = UUID()
     private var dragging = false
+    private var draftDeadline = Date.distantPast
     private var pending: DispatchWorkItem?
     private var feedback: DispatchWorkItem?
     private var restored: [String: Double] = [:]
@@ -1381,7 +1408,7 @@ final class EndpointVolumeController: ObservableObject, VolumeBarControl {
     var available: Bool { !busy && !dragging && pending == nil }
     var hasOutput: Bool { output != nil }
     var canVolume: Bool { output?.volumeWritable == true && output?.volume != nil }
-    var canMute: Bool { !busy && !dragging && pending == nil && (output?.muteWritable == true || canVolume) }
+    var canMute: Bool { output?.muteWritable == true || canVolume }
     var muted: Bool { output?.mute == true || output?.volume == 0 }
     var percent: String { output?.volume == nil ? "—" : "\(Int((volume * 100).rounded()))%" }
     var endpointName: String { output?.name ?? (mac ? L("Đầu ra hiện tại của Mac", "Current Mac output") : L("Chưa kết nối loa", "Speaker not connected")) }
@@ -1397,6 +1424,13 @@ final class EndpointVolumeController: ObservableObject, VolumeBarControl {
         target = speaker; self.paired = paired
     }
     private func apply(_ snap: OutputSnapshot?) {
+        if let old = output, let snap = snap, old.id == snap.id, old.uid == snap.uid, snap.volume == nil, old.volume != nil {
+            // A transient system read failure is not a zero-volume report.
+            return
+        }
+        if output?.id != snap?.id || output?.uid != snap?.uid {
+            pending?.cancel(); pending = nil; dragging = false; volumeRevision = UUID()
+        }
         if output != snap { output = snap }
         if !dragging && pending == nil { let value = snap?.volume ?? 0; if volume != value { volume = value } }
     }
@@ -1419,9 +1453,9 @@ final class EndpointVolumeController: ObservableObject, VolumeBarControl {
         if !value, pending != nil { commitDraft() }
     }
     func changeVolume(_ value: Double) {
-        guard canVolume, !busy, value.isFinite else { return }
+        guard canVolume, value.isFinite else { return }
         volumeRevision = UUID()
-        volume = min(1, max(0, value)); pending?.cancel()
+        volume = min(1, max(0, value)); pending?.cancel(); draftDeadline = Date().addingTimeInterval(8)
         let revision = volumeRevision
         let work = DispatchWorkItem { [weak self] in
             guard let self = self, self.volumeRevision == revision else { return }
@@ -1430,15 +1464,25 @@ final class EndpointVolumeController: ObservableObject, VolumeBarControl {
         if !dragging { DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: work) }
     }
     private func commitDraft() {
-        guard !dragging else { return }
-        pending?.cancel(); pending = nil
+        guard !dragging, pending != nil else { return }
+        pending?.cancel()
+        if busy {
+            if Date() < draftDeadline {
+                let retry = DispatchWorkItem { [weak self] in self?.commitDraft() }
+                pending = retry
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: retry)
+                return
+            }
+            pending = nil; volume = output?.volume ?? 0; return
+        }
+        pending = nil
         _ = execute(mac ? .macSet : .volumeSet, amount: Int((volume * 100).rounded()), completion: { _ in })
     }
     func step(_ up: Bool) {
         _ = execute(mac ? (up ? .macUp : .macDown) : (up ? .volumeUp : .volumeDown), amount: 5, completion: { _ in })
     }
     func toggleMute() {
-        guard canMute else { return }
+        guard canMute, available else { return }
         _ = execute(mac ? (muted ? .macUnmute : .macMute) : (muted ? .unmute : .mute), amount: 0, completion: { _ in })
     }
     private func flash(_ text: String) {
@@ -1506,6 +1550,7 @@ final class DirectSpeakerVolumeController: ObservableObject, VolumeBarControl {
     private var generation = UUID()
     private var nextPoll = Date.distantPast
     private var dragging = false
+    private var draftDeadline = Date.distantPast
     private var pending: DispatchWorkItem?
     private var feedback: DispatchWorkItem?
     private var saved: [String: UInt8] = [:]
@@ -1518,8 +1563,8 @@ final class DirectSpeakerVolumeController: ObservableObject, VolumeBarControl {
     init() { if captureMode { level = 16; volume = 16.0 / 31.0 } }
     var available: Bool { !busy && !dragging && pending == nil && model?.directVolumeReady == true }
     var hasOutput: Bool { model?.directVolumeReady == true }
-    var canVolume: Bool { level != nil && (captureMode || model?.directVolumeReady == true) && !busy }
-    var canMute: Bool { canVolume && available }
+    var canVolume: Bool { level != nil && (captureMode || model?.confirmedConnected == true) }
+    var canMute: Bool { canVolume }
     var muted: Bool { level == 0 }
     var percent: String { level == nil ? "—" : "\(Int((volume * 100).rounded()))%" }
     var endpointName: String { model?.activeClassic?.name ?? "BOOM Bluetooth" }
@@ -1545,13 +1590,24 @@ final class DirectSpeakerVolumeController: ObservableObject, VolumeBarControl {
     }
     func changeVolume(_ value: Double) {
         guard canVolume, value.isFinite else { return }
-        volume = min(1, max(0, value)); pending?.cancel()
+        volume = min(1, max(0, value)); pending?.cancel(); draftDeadline = Date().addingTimeInterval(8)
         let work = DispatchWorkItem { [weak self] in self?.commitDraft() }; pending = work
         if !dragging { DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work) }
     }
     private func commitDraft() {
-        guard !dragging else { return }
-        pending?.cancel(); pending = nil
+        guard !dragging, pending != nil else { return }
+        pending?.cancel()
+        if busy || model?.directVolumeReady != true {
+            if canVolume && Date() < draftDeadline {
+                let retry = DispatchWorkItem { [weak self] in self?.commitDraft() }
+                pending = retry
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: retry)
+                return
+            }
+            pending = nil; volume = Double(level ?? 0) / 31; nextPoll = .distantPast
+            return
+        }
+        pending = nil
         let accepted = execute(.volumeSet, amount: Int((volume * 100).rounded()), completion: { _ in })
         if !accepted { volume = Double(level ?? 0) / 31; nextPoll = .distantPast }
     }
@@ -1584,14 +1640,17 @@ final class DirectSpeakerVolumeController: ObservableObject, VolumeBarControl {
             guard let self = self else { return }
             guard self.generation == token, self.target == id else { completion(L("Đã đổi loa.", "Speaker changed.")); return }
             self.busy = false
-            self.level = value; self.volume = Double(value ?? 0) / 31
-            self.nextPoll = Date().addingTimeInterval(ok ? 5 : 12)
+            if let value = value, self.level != value { self.level = value }
+            if !self.dragging && self.pending == nil, let last = self.level {
+                let actual = Double(last) / 31; if self.volume != actual { self.volume = actual }
+            }
+            self.nextPoll = Date().addingTimeInterval(ok ? 3 : 6)
             if ok, case .mute = request, let initial = initial, initial > 0 { self.saved[id] = initial }
             if ok, case .step(let n) = request, let initial = initial {
                 if n > 0 && initial == 31 { self.flash(L("Đã tối đa", "Maximum")) }
                 if n < 0 && initial == 0 { self.flash(L("Đã tối thiểu", "Minimum")) }
             }
-            let detail = value.map { " · \($0)/31 (\(DirectVolumeRequest.percent($0))%)" } ?? L(" · chưa có mức xác nhận", " · no confirmed level")
+            let detail = value.map { " · \($0)/31 (\(DirectVolumeRequest.percent($0))%)" } ?? (self.level == nil ? L(" · chưa có mức xác nhận", " · no confirmed level") : L(" · giữ mức xác nhận gần nhất, chưa cập nhật được", " · retaining last confirmed level; refresh failed"))
             self.message = result + detail
             self.report?(L("Âm lượng loa RFCOMM: ", "RFCOMM speaker volume: ") + self.message)
             completion(self.message)
@@ -2126,6 +2185,7 @@ struct ContentView: View {
     @StateObject private var speakerVolume = DirectSpeakerVolumeController()
     @StateObject private var macVolume = EndpointVolumeController(mac: true)
     private let clock = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
+    private let connectionClock = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
     private let volumeClock = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
     private var connected: Bool { model.confirmedConnected }
     private var canAct: Bool { model.ready && !model.working && !model.scanning && !model.actionCooling && model.activeClassic != nil }
@@ -2201,7 +2261,7 @@ struct ContentView: View {
     private func volumeHotspot(_ up: Bool) -> some View {
         Button { speakerVolume.step(up) } label: {
             RoundedRectangle(cornerRadius: 5).fill(Color.white.opacity(0.001)).frame(width: 57.6, height: 52.2).contentShape(Rectangle())
-        }.buttonStyle(VolumeHotspotFeedback()).disabled(!speakerVolume.canVolume || !speakerVolume.available || model.working)
+        }.buttonStyle(VolumeHotspotFeedback()).disabled(!speakerVolume.canVolume)
             .help(up ? L("Tăng âm lượng loa một nấc", "Speaker volume up one step") : L("Giảm âm lượng loa một nấc", "Speaker volume down one step"))
             .accessibilityLabel(up ? L("Tăng âm lượng loa", "Speaker volume up") : L("Giảm âm lượng loa", "Speaker volume down"))
     }
@@ -2211,7 +2271,7 @@ struct ContentView: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(PressFeedback())
-        .disabled(!canAct || model.wakeSent)
+        .allowsHitTesting(model.powerActionReady)
         .help(model.wantsOff ? L("Bấm hình loa để tắt", "Click the speaker to turn it off") : L("Bấm hình loa để bật", "Click the speaker to turn it on"))
         .accessibilityLabel(model.wantsOff ? L("Tắt loa", "Power off") : L("Bật loa", "Power on"))
         .contextMenu {
@@ -2236,14 +2296,13 @@ struct ContentView: View {
         Button { model.togglePower() } label: {
             HStack(spacing: 7) {
                 ZStack {
-                    Image(systemName: "power").font(.system(size: 17)).opacity(model.working && !model.batteryReading || model.wakeSent || model.wakeSearching ? 0 : 1)
-                    if (model.working && !model.batteryReading) || model.wakeSent || model.wakeSearching { ProgressView().controlSize(.small) }
+                    Image(systemName: "power").font(.system(size: 17))
                 }.frame(width: 20, height: 20)
-                Text(model.wakeSearching ? L("Đang tìm loa…", "Finding speaker…") : model.working && !model.batteryReading ? L("Đang xử lý…", "Working…") : model.wakeSent ? L("Chờ xác nhận…", "Awaiting confirmation…") : model.wantsOff ? L("Tắt loa", "Power off") : L("Bật loa", "Power on")).font(.system(size: 14, weight: .medium)).lineLimit(1)
+                Text(model.wantsOff ? L("Tắt loa", "Power off") : L("Bật loa", "Power on")).font(.system(size: 14, weight: .medium)).lineLimit(1)
             }.frame(maxWidth: .infinity).frame(height: 35).foregroundStyle(.white)
                 .background(RoundedRectangle(cornerRadius: 8).fill(LinearGradient(colors: model.wantsOff ? [Color(red: 0.23, green: 0.23, blue: 0.31), Color(red: 0.18, green: 0.18, blue: 0.25)] : [Color(red: 0.38, green: 0.43, blue: 0.99), Color(red: 0.25, green: 0.29, blue: 0.70)], startPoint: .top, endPoint: .bottom)))
                 .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.white.opacity(0.15), lineWidth: 1).allowsHitTesting(false))
-        }.buttonStyle(PressFeedback()).disabled(!canAct || model.wakeSent)
+        }.buttonStyle(PressFeedback()).allowsHitTesting(model.powerActionReady)
         .contextMenu {
             Button(L("Gửi lệnh bật loa", "Send power-on command")) { model.forcePower(true) }.disabled(!canAct)
             Button(L("Gửi lệnh tắt loa", "Send power-off command")) { model.forcePower(false) }.disabled(!canAct)
@@ -2515,7 +2574,7 @@ struct ContentView: View {
                     Image(systemName: controller.muted ? "speaker.slash.fill" : "speaker.wave.2.fill").font(.system(size: 13)).frame(width: 22, height: 23)
                 }.buttonStyle(PressFeedback()).disabled(!controller.canMute).help(L("Tắt / bật tiếng ", "Mute / unmute ") + title)
                 Slider(value: Binding(get: { controller.volume }, set: { controller.changeVolume($0) }), in: 0...1, onEditingChanged: { controller.editing($0) })
-                    .controlSize(.small).frame(width: 112).disabled(!controller.canVolume || controller.busy)
+                    .controlSize(.small).frame(width: 112).disabled(!controller.canVolume)
                 Text(controller.percent).font(.system(size: 11)).monospacedDigit().frame(width: 34, alignment: .trailing)
             }
         }.frame(width: 218, alignment: left ? .leading : .trailing)
@@ -2643,7 +2702,7 @@ struct ContentView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in if !captureMode { media.checkHelper(); media.refreshNowPlaying(); macVolume.refresh() } }
         .onReceive(volumeClock) { _ in if !captureMode { macVolume.refresh() } }
         .onChange(of: model.classicSelected) { _ in if !captureMode { refreshVolumeEndpoints() } }
-        .onReceive(clock) { _ in
+        .onReceive(connectionClock) { _ in
             guard !captureMode else { return }
             if model.ready {
                 if !model.working && !model.scanning { model.refreshClassic(quiet: true) }
@@ -2653,6 +2712,9 @@ struct ContentView: View {
             model.pollSchedules(media: media, speakerVolume: speakerVolume, macVolume: macVolume)
             model.pollBatteryIfDue()
             speakerVolume.refresh()
+        }
+        .onReceive(clock) { _ in
+            guard !captureMode else { return }
             media.refresh(); media.refreshNowPlaying()
         }
     }

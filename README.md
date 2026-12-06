@@ -38,6 +38,10 @@ The install and repair scripts remove quarantine metadata **only on the verified
 
 Requires Apple Silicon and Apple Command Line Tools. Resolves branch HEAD once, builds its native app and verified DMG locally, installs with the same rollback/launch checks as the CI installer, then deletes temporary source, build files and DMG. Preferences and schedules are preserved. CI builds remain available separately.
 
+## Reliability update — 0.4.27
+
+Background reads no longer change the power-button label or disable volume sliders. A drag remains interactive while an earlier transaction finishes; the latest requested value is committed serially. Failed reads preserve the last confirmed value and report stale data in diagnostics. Power requests take priority over passive RFCOMM reads; active writes are not interrupted. Connection refresh runs every second, confirmed speaker-volume polling targets three seconds, and reconnect attempts begin sooner. Power is never assumed off merely because the Mac disconnects. Physical timing still depends on speaker firmware and radio conditions.
+
 ## Layout update — 0.4.26
 
 A larger interactive speaker card, compact clickable battery at top left, centered name and original power button. Device information and paired speakers now share one card; the Classic status retains its manual-connect action when disconnected. The title bar uses the existing navy background, and the header uses the bundled app icon. Original colors, controls, media and Bluetooth logic remain intact. The gallery and CI download show the latest successfully published build, not necessarily the newest source commit.
