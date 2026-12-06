@@ -2784,6 +2784,30 @@ private enum ApprovedSpeakerArt {
             try? FileManager.default.removeItem(at: directory)
         }
     }
+    // One persistent artwork slot; kept across launches. Only a different
+    // selected finish (or a new immutable asset revision) evicts the old files.
+    static func selectedFiles(_ id: String) throws -> (full: URL, thumb: URL) {
+        guard ids.contains(id) else { throw CocoaError(.fileReadInvalidFileName) }
+        let root = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+        let folder = root.appendingPathComponent("UE Boom Control/Selected Artwork", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let stem = revision + "-" + id
+        let full = folder.appendingPathComponent(stem + ".png")
+        let thumb = folder.appendingPathComponent(stem + "-thumb.png")
+        for old in try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) {
+            if old != full && old != thumb { try FileManager.default.removeItem(at: old) }
+        }
+        return (full, thumb)
+    }
+    static func generatedThumbnail(_ data: Data) -> Data? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: 256
+              ] as CFDictionary) else { return nil }
+        return NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
+    }
     static func validatedImage(_ data: Data) -> NSImage? {
         // Approved PNGs are not subject to a compressed file-size cap.
         guard data.count > 8,
@@ -2895,6 +2919,7 @@ private final class SpeakerAppearanceState: ObservableObject {
     @Published var expanded = false
     @Published var productPhotos: [String: NSImage] = [:]
     @Published var failedPhotos = Set<String>()
+    @Published private(set) var selectedThumbnails: [String: NSImage] = [:]
     private var selectedProductID: String?
     private var requestGeneration = UUID()
     private var download: URLSessionDataTask?
@@ -2913,14 +2938,42 @@ private final class SpeakerAppearanceState: ObservableObject {
         download = nil
         selectedProductID = nil
         if !productPhotos.isEmpty { productPhotos.removeAll() }
+        if !selectedThumbnails.isEmpty { selectedThumbnails.removeAll() }
         if !failedPhotos.isEmpty { failedPhotos.removeAll() }
     }
     func loadProduct(_ id: String, retry: Bool = false) {
         guard !captureMode, let url = ApprovedSpeakerArt.fullURL(id) else { return }
         guard retry || selectedProductID != id else { return }
-        clearProduct()
+        if selectedProductID != id {
+            clearProduct()
+            selectedProductID = id
+        } else {
+            // Explicit retry preserves the current good file until replacement.
+            requestGeneration = UUID()
+            download?.cancel()
+            download = nil
+            if !failedPhotos.isEmpty { failedPhotos.removeAll() }
+        }
+        let files = try? ApprovedSpeakerArt.selectedFiles(id)
+        // Migrate only the legacy downloaded artwork folders; custom photos
+        // and the current single-slot artwork are not part of this cleanup.
         ApprovedSpeakerArt.purgeLegacyCache()
-        selectedProductID = id
+        if let files = files {
+            if ApprovedSpeakerArt.thumbnail(id) == nil,
+               let small = NSImage(contentsOf: files.thumb) {
+                selectedThumbnails = [id: small]
+            }
+            if let data = try? Data(contentsOf: files.full),
+               let art = ApprovedSpeakerArt.validatedImage(data) {
+                if productPhotos[id] == nil { productPhotos = [id: art] }
+                if ApprovedSpeakerArt.thumbnail(id) == nil, selectedThumbnails[id] == nil,
+                   let png = ApprovedSpeakerArt.generatedThumbnail(data), let small = NSImage(data: png) {
+                    try? png.write(to: files.thumb, options: .atomic)
+                    selectedThumbnails = [id: small]
+                }
+                if !retry { return }
+            }
+        }
         let generation = requestGeneration
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 60)
         request.setValue("UEBoomControl/approved-art-v1", forHTTPHeaderField: "User-Agent")
@@ -2934,8 +2987,20 @@ private final class SpeakerAppearanceState: ObservableObject {
             DispatchQueue.main.async {
                 guard let self = self, self.requestGeneration == generation, self.selectedProductID == id else { return }
                 self.download = nil
-                if let result = result { self.productPhotos = [id: result] }
-                else { self.failedPhotos = [id] }
+                if let result = result, let data = data {
+                    // Generation check and disk commit share the main queue:
+                    // a cancelled old request cannot recreate an evicted file.
+                    if let files = files {
+                        do { try data.write(to: files.full, options: .atomic) }
+                        catch { self.photoMessage = L("Không lưu được ảnh gốc vào bộ nhớ máy.", "Could not save original artwork to disk.") }
+                    }
+                    self.productPhotos = [id: result]
+                    if ApprovedSpeakerArt.thumbnail(id) == nil,
+                       let png = ApprovedSpeakerArt.generatedThumbnail(data), let small = NSImage(data: png) {
+                        if let files = files { try? png.write(to: files.thumb, options: .atomic) }
+                        self.selectedThumbnails = [id: small]
+                    }
+                } else { self.failedPhotos = [id] }
             }
         }
         download = task
@@ -3021,7 +3086,7 @@ struct ContentView: View {
     private var connected: Bool { model.confirmedConnected }
     private var appearanceKey: String { model.classicSelected.isEmpty ? "default" : model.classicSelected }
     private var selectedFinish: SpeakerFinish { SpeakerFinish.resolve((captureMode ? captureArg("--finish") : nil) ?? appearanceState.speakerFinishes[appearanceKey] ?? "night") }
-    private var selectedArtwork: NSImage? { appearanceState.loadedSpeakerPhoto ?? (isBoom3 ? (appearanceState.productPhotos[selectedFinish.id] ?? ApprovedSpeakerArt.thumbnail(selectedFinish.id)) : nil) }
+    private var selectedArtwork: NSImage? { appearanceState.loadedSpeakerPhoto ?? (isBoom3 ? (appearanceState.productPhotos[selectedFinish.id] ?? appearanceState.selectedThumbnails[selectedFinish.id] ?? ApprovedSpeakerArt.thumbnail(selectedFinish.id)) : nil) }
     private var grayscaleAppearance: Bool { model.grayscaleAppearance }
     private var themeFabric: UInt32 { grayscaleAppearance ? 0x505050 : ThemeBackgroundPalette.softened(selectedFinish.fabric, finishID: selectedFinish.id) }
     private var themeCap: UInt32 { grayscaleAppearance ? 0x303030 : ThemeBackgroundPalette.softened(selectedFinish.cap, finishID: selectedFinish.id) }
@@ -3091,7 +3156,7 @@ struct ContentView: View {
         UserDefaults.standard.set(appearanceState.speakerFinishes, forKey: "speakerFinishes.v1")
         if let old = appearanceState.speakerPhotos.removeValue(forKey: appearanceKey) { SpeakerPhotoStore.remove(old) }
         UserDefaults.standard.set(appearanceState.speakerPhotos, forKey: "speakerPhotos.v1")
-        appearanceState.loadedSpeakerPhoto = nil; appearanceState.photoMessage = ""; appearanceState.loadProduct(finish.id, retry: true)
+        appearanceState.loadedSpeakerPhoto = nil; appearanceState.photoMessage = ""; appearanceState.loadProduct(finish.id)
         refreshDockIcon()
     }
     private func refreshSpeakerPhoto() {
@@ -3407,7 +3472,7 @@ struct ContentView: View {
     private var appearanceSettings: some View {
         VStack(alignment: .leading, spacing: 8) {
             heading(L("Màu và phiên bản loa", "Speaker finish"), "paintpalette")
-            Text(L("20 ảnh PNG đã duyệt. Chỉ giữ ảnh lớn đang chọn trong bộ nhớ; đổi mẫu sẽ tải lại và giải phóng ảnh cũ. Ảnh nhỏ có sẵn. Ảnh AI chỉ là minh họa.", "20 approved transparent PNGs. Only the selected full image stays in memory; switching downloads it again and releases the old image. Thumbnails are bundled. AI imagery is illustrative."))
+            Text(L("20 ảnh PNG đã duyệt. Chỉ lưu ảnh gốc đang chọn trên máy; đổi mẫu mới xóa ảnh cũ. Tự bổ sung ảnh nhỏ nếu thiếu. Ảnh AI chỉ là minh họa.", "20 approved transparent PNGs. Only the selected original is stored on disk; switching finishes removes the old artwork. Missing thumbnails are generated automatically. AI imagery is illustrative."))
                 .font(.caption).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true)
             HStack {
                 Button(L("Nhập ảnh loa thật…", "Import real speaker photo…")) { importSpeakerPhoto() }.buttonStyle(.bordered)
@@ -3419,7 +3484,7 @@ struct ContentView: View {
                 ForEach(SpeakerFinish.ordered) { finish in
                     Button { chooseFinish(finish) } label: {
                         VStack(spacing: 2) {
-                            ProductPhotoPreview(image: ApprovedSpeakerArt.thumbnail(finish.id)).frame(width: 64,height: 85)
+                            ProductPhotoPreview(image: ApprovedSpeakerArt.thumbnail(finish.id) ?? appearanceState.selectedThumbnails[finish.id]).frame(width: 64,height: 85)
                             Text(finish.name).font(.system(size: 9, weight: .medium)).lineLimit(2).multilineTextAlignment(.center).frame(height: 24)
                             Text(appearanceState.failedPhotos.contains(finish.id) ? L("Lỗi tải ảnh lớn", "Full image unavailable") : L("Ảnh đã duyệt", "Approved art")).font(.system(size: 8)).foregroundStyle(muted)
                         }.frame(maxWidth: .infinity).padding(4)
@@ -3736,6 +3801,7 @@ struct ContentView: View {
         }
         .onDisappear { localMediaKeys.stop() }
         .onChange(of: appearanceState.productPhotos.keys.sorted()) { _ in refreshDockIcon() }
+        .onChange(of: appearanceState.selectedThumbnails.keys.sorted()) { _ in refreshDockIcon() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in if !captureMode { media.checkHelper(); media.refreshNowPlaying(); macVolume.refresh() } }
         .onReceive(volumeClock) { _ in if !captureMode { macVolume.refresh() } }
         .onChange(of: model.classicSelected) { _ in if !captureMode { refreshVolumeEndpoints(); refreshSpeakerPhoto() } }
