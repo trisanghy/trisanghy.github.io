@@ -2784,29 +2784,23 @@ private enum ApprovedSpeakerArt {
             try? FileManager.default.removeItem(at: directory)
         }
     }
-    // One persistent artwork slot; kept across launches. Only a different
-    // selected finish (or a new immutable asset revision) evicts the old files.
-    static func selectedFiles(_ id: String) throws -> (full: URL, thumb: URL) {
+    // Originals persist across launches; the thumbnail catalog is bundle-only.
+    static func selectedFile(_ id: String) throws -> URL {
         guard ids.contains(id) else { throw CocoaError(.fileReadInvalidFileName) }
         let root = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
         let folder = root.appendingPathComponent("UE Boom Control/Selected Artwork", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let stem = revision + "-" + id
-        let full = folder.appendingPathComponent(stem + ".png")
-        let thumb = folder.appendingPathComponent(stem + "-thumb.png")
-        for old in try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) {
-            if old != full && old != thumb { try FileManager.default.removeItem(at: old) }
-        }
-        return (full, thumb)
+        return folder.appendingPathComponent(revision + "-" + id + ".png")
     }
-    static func generatedThumbnail(_ data: Data) -> Data? {
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                kCGImageSourceCreateThumbnailFromImageAlways: true,
-                kCGImageSourceCreateThumbnailWithTransform: true,
-                kCGImageSourceThumbnailMaxPixelSize: 256
-              ] as CFDictionary) else { return nil }
-        return NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
+    // Prune only after the selected original exists and has been validated.
+    // Never remove the last good original if a replacement download fails.
+    static func pruneSelectedArtwork(keeping full: URL) throws {
+        let folder = full.deletingLastPathComponent()
+        for old in try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) {
+            if old.lastPathComponent != full.lastPathComponent && old.pathExtension.lowercased() == "png" {
+                try FileManager.default.removeItem(at: old)
+            }
+        }
     }
     static func validatedImage(_ data: Data) -> NSImage? {
         // Approved PNGs are not subject to a compressed file-size cap.
@@ -2919,7 +2913,6 @@ private final class SpeakerAppearanceState: ObservableObject {
     @Published var expanded = false
     @Published var productPhotos: [String: NSImage] = [:]
     @Published var failedPhotos = Set<String>()
-    @Published private(set) var selectedThumbnails: [String: NSImage] = [:]
     private var selectedProductID: String?
     private var requestGeneration = UUID()
     private var download: URLSessionDataTask?
@@ -2938,41 +2931,34 @@ private final class SpeakerAppearanceState: ObservableObject {
         download = nil
         selectedProductID = nil
         if !productPhotos.isEmpty { productPhotos.removeAll() }
-        if !selectedThumbnails.isEmpty { selectedThumbnails.removeAll() }
         if !failedPhotos.isEmpty { failedPhotos.removeAll() }
     }
     func loadProduct(_ id: String, retry: Bool = false) {
         guard !captureMode, let url = ApprovedSpeakerArt.fullURL(id) else { return }
-        guard retry || selectedProductID != id else { return }
+        // Startup and late paired-device discovery can both call this method.
+        // Avoid duplicate requests; allow another attempt if no image was loaded.
+        guard retry || selectedProductID != id || (download == nil && productPhotos[id] == nil) else { return }
         if selectedProductID != id {
             clearProduct()
             selectedProductID = id
         } else {
-            // Explicit retry preserves the current good file until replacement.
             requestGeneration = UUID()
             download?.cancel()
             download = nil
             if !failedPhotos.isEmpty { failedPhotos.removeAll() }
         }
-        let files = try? ApprovedSpeakerArt.selectedFiles(id)
-        // Migrate only the legacy downloaded artwork folders; custom photos
-        // and the current single-slot artwork are not part of this cleanup.
-        ApprovedSpeakerArt.purgeLegacyCache()
-        if let files = files {
-            if ApprovedSpeakerArt.thumbnail(id) == nil,
-               let small = NSImage(contentsOf: files.thumb) {
-                selectedThumbnails = [id: small]
-            }
-            if let data = try? Data(contentsOf: files.full),
-               let art = ApprovedSpeakerArt.validatedImage(data) {
-                if productPhotos[id] == nil { productPhotos = [id: art] }
-                if ApprovedSpeakerArt.thumbnail(id) == nil, selectedThumbnails[id] == nil,
-                   let png = ApprovedSpeakerArt.generatedThumbnail(data), let small = NSImage(data: png) {
-                    try? png.write(to: files.thumb, options: .atomic)
-                    selectedThumbnails = [id: small]
-                }
-                if !retry { return }
-            }
+        let file: URL
+        do { file = try ApprovedSpeakerArt.selectedFile(id) }
+        catch {
+            failedPhotos = [id]
+            photoMessage = L("Không mở được thư mục lưu ảnh loa.", "Could not open speaker artwork folder.")
+            return
+        }
+        if let data = try? Data(contentsOf: file), let art = ApprovedSpeakerArt.validatedImage(data) {
+            if productPhotos[id] == nil { productPhotos = [id: art] }
+            do { try ApprovedSpeakerArt.pruneSelectedArtwork(keeping: file) }
+            catch { photoMessage = L("Không dọn được ảnh loa cũ.", "Could not remove old speaker artwork.") }
+            if !retry { return }
         }
         let generation = requestGeneration
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 60)
@@ -2987,20 +2973,18 @@ private final class SpeakerAppearanceState: ObservableObject {
             DispatchQueue.main.async {
                 guard let self = self, self.requestGeneration == generation, self.selectedProductID == id else { return }
                 self.download = nil
-                if let result = result, let data = data {
-                    // Generation check and disk commit share the main queue:
-                    // a cancelled old request cannot recreate an evicted file.
-                    if let files = files {
-                        do { try data.write(to: files.full, options: .atomic) }
-                        catch { self.photoMessage = L("Không lưu được ảnh gốc vào bộ nhớ máy.", "Could not save original artwork to disk.") }
-                    }
-                    self.productPhotos = [id: result]
-                    if ApprovedSpeakerArt.thumbnail(id) == nil,
-                       let png = ApprovedSpeakerArt.generatedThumbnail(data), let small = NSImage(data: png) {
-                        if let files = files { try? png.write(to: files.thumb, options: .atomic) }
-                        self.selectedThumbnails = [id: small]
-                    }
-                } else { self.failedPhotos = [id] }
+                guard let result = result, let data = data else { self.failedPhotos = [id]; return }
+                // Commit the original bytes first; cancelled requests cannot write
+                // after a theme change. A failed download leaves the previous file intact.
+                do { try data.write(to: file, options: .atomic) }
+                catch {
+                    self.failedPhotos = [id]
+                    self.photoMessage = L("Không lưu được ảnh gốc vào bộ nhớ máy.", "Could not save original artwork to disk.")
+                    return
+                }
+                do { try ApprovedSpeakerArt.pruneSelectedArtwork(keeping: file) }
+                catch { self.photoMessage = L("Không dọn được ảnh loa cũ.", "Could not remove old speaker artwork.") }
+                self.productPhotos = [id: result]
             }
         }
         download = task
@@ -3086,7 +3070,7 @@ struct ContentView: View {
     private var connected: Bool { model.confirmedConnected }
     private var appearanceKey: String { model.classicSelected.isEmpty ? "default" : model.classicSelected }
     private var selectedFinish: SpeakerFinish { SpeakerFinish.resolve((captureMode ? captureArg("--finish") : nil) ?? appearanceState.speakerFinishes[appearanceKey] ?? "night") }
-    private var selectedArtwork: NSImage? { appearanceState.loadedSpeakerPhoto ?? (isBoom3 ? (appearanceState.productPhotos[selectedFinish.id] ?? appearanceState.selectedThumbnails[selectedFinish.id] ?? ApprovedSpeakerArt.thumbnail(selectedFinish.id)) : nil) }
+    private var selectedArtwork: NSImage? { appearanceState.loadedSpeakerPhoto ?? (isBoom3 ? (appearanceState.productPhotos[selectedFinish.id] ?? ApprovedSpeakerArt.thumbnail(selectedFinish.id)) : nil) }
     private var grayscaleAppearance: Bool { model.grayscaleAppearance }
     private var themeFabric: UInt32 { grayscaleAppearance ? 0x505050 : ThemeBackgroundPalette.softened(selectedFinish.fabric, finishID: selectedFinish.id) }
     private var themeCap: UInt32 { grayscaleAppearance ? 0x303030 : ThemeBackgroundPalette.softened(selectedFinish.cap, finishID: selectedFinish.id) }
@@ -3472,7 +3456,7 @@ struct ContentView: View {
     private var appearanceSettings: some View {
         VStack(alignment: .leading, spacing: 8) {
             heading(L("Màu và phiên bản loa", "Speaker finish"), "paintpalette")
-            Text(L("20 ảnh PNG đã duyệt. Chỉ lưu ảnh gốc đang chọn trên máy; đổi mẫu mới xóa ảnh cũ. Tự bổ sung ảnh nhỏ nếu thiếu. Ảnh AI chỉ là minh họa.", "20 approved transparent PNGs. Only the selected original is stored on disk; switching finishes removes the old artwork. Missing thumbnails are generated automatically. AI imagery is illustrative."))
+            Text(L("20 ảnh PNG đã duyệt. Ảnh nhỏ có sẵn trong app. Mở app chỉ tải ảnh gốc nếu chưa có trên máy; đổi mẫu tải ảnh mới và xóa ảnh gốc cũ sau khi lưu thành công. Ảnh AI chỉ là minh họa.", "20 approved transparent PNGs. Thumbnails are bundled. On launch, the original is downloaded only if missing on disk; switching finishes replaces the old original after a successful save. AI imagery is illustrative."))
                 .font(.caption).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true)
             HStack {
                 Button(L("Nhập ảnh loa thật…", "Import real speaker photo…")) { importSpeakerPhoto() }.buttonStyle(.bordered)
@@ -3484,7 +3468,7 @@ struct ContentView: View {
                 ForEach(SpeakerFinish.ordered) { finish in
                     Button { chooseFinish(finish) } label: {
                         VStack(spacing: 2) {
-                            ProductPhotoPreview(image: ApprovedSpeakerArt.thumbnail(finish.id) ?? appearanceState.selectedThumbnails[finish.id]).frame(width: 64,height: 85)
+                            ProductPhotoPreview(image: ApprovedSpeakerArt.thumbnail(finish.id)).frame(width: 64,height: 85)
                             Text(finish.name).font(.system(size: 9, weight: .medium)).lineLimit(2).multilineTextAlignment(.center).frame(height: 24)
                             Text(appearanceState.failedPhotos.contains(finish.id) ? L("Lỗi tải ảnh lớn", "Full image unavailable") : L("Ảnh đã duyệt", "Approved art")).font(.system(size: 8)).foregroundStyle(muted)
                         }.frame(maxWidth: .infinity).padding(4)
@@ -3801,7 +3785,6 @@ struct ContentView: View {
         }
         .onDisappear { localMediaKeys.stop() }
         .onChange(of: appearanceState.productPhotos.keys.sorted()) { _ in refreshDockIcon() }
-        .onChange(of: appearanceState.selectedThumbnails.keys.sorted()) { _ in refreshDockIcon() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in if !captureMode { media.checkHelper(); media.refreshNowPlaying(); macVolume.refresh() } }
         .onReceive(volumeClock) { _ in if !captureMode { macVolume.refresh() } }
         .onChange(of: model.classicSelected) { _ in if !captureMode { refreshVolumeEndpoints(); refreshSpeakerPhoto() } }
