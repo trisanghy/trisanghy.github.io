@@ -14,6 +14,10 @@ A native SwiftUI utility for controlling a paired Ultimate Ears BOOM 3 from a Ma
 
 These links become available after a successful CI build. No repository-wide GitHub Release is created.
 
+## 0.4.41 — Compact settings and optional menu bar icon
+
+Bluetooth and Diagnostics & permissions are grouped under Advanced settings, collapsed by default and reset when Settings closes. The Show menu bar icon switch persists across launches and does not hide the Dock icon or stop the app.
+
 ## 0.4.40 — Space bar playback shortcut
 
 Press Space to toggle play/pause once per press while the app is active. Holding Space does not repeatedly toggle playback. Text entry, Settings and schedules keep their normal keyboard behavior.
