@@ -47,6 +47,11 @@
       },
       "commits": [
         {
+          "sha": "014be618f768839de3e9f3460e857609c8262da7",
+          "subject": "fix(mac): preserve Keychain signing identity across source, terminal and in-app updates",
+          "date": "2026-12-06"
+        },
+        {
           "sha": "52dbd427df24dee851e518f8b5c68aef3972980a",
           "subject": "Prepare v0.2.8 stable: verify streaming archive and thumbnails; publish only matching successful CI builds",
           "date": "2026-12-06"
@@ -54,11 +59,6 @@
         {
           "sha": "deae3a1bf51c216026c8109e1fbeab1adef7a8fa",
           "subject": "Reduce background memory: lazy history UI, release hidden view, stream atomic archive writes and debounce snapshots",
-          "date": "2026-12-06"
-        },
-        {
-          "sha": "9a791b6dc65db3f6f4d7c8a7363259ca41c5cb85",
-          "subject": "Use bounded 96px ImageIO thumbnails and metadata-only dimensions in clipboard history rows",
           "date": "2026-12-06"
         }
       ]
@@ -241,18 +241,18 @@
       },
       "commits": [
         {
-          "sha": "ee6576dc6d7d2905d6fc92293d7014cc6ba195f3",
-          "subject": "archive: Open Media Player test evidence [skip ci]",
+          "sha": "81fda74bb6666c54b249f03a28c614d757a6d428",
+          "subject": "Reject impossible lyric candidates early while preserving exact accepted scores",
           "date": "2026-12-06"
         },
         {
-          "sha": "71320e989b908151e78d163cf70330be072538c9",
-          "subject": "perf(mac): avoid redundant MediaRemote setters and artwork reads; reuse spectrum analysis buffers and coefficients",
+          "sha": "65bf1087c9477486d9b28b32db5356ac39e05f69",
+          "subject": "Trim common lyric matching edges and stop scoring at exact matches",
           "date": "2026-12-06"
         },
         {
-          "sha": "0316e9e168f4120084b8a3b44612fe9f0145e958",
-          "subject": "archive: Open Media Player test evidence [skip ci]",
+          "sha": "1088efc53b2a5b54368c0aa2308ba52a7e7e21a5",
+          "subject": "Use typed library view cache keys and release obsolete revisions",
           "date": "2026-12-06"
         }
       ]
