@@ -1,0 +1,89 @@
+name: UE Boom Control · build, capture, publish branch
+on:
+  push:
+    branches: [ue-boom-control]
+    paths:
+      - 'ue-boom-control/Sources/**'
+      - 'ue-boom-control/Resources/**'
+      - 'ue-boom-control/scripts/**'
+      - 'ue-boom-control/docs/**'
+      - 'README.md'
+      - 'README.vi.md'
+      - '.github/workflows/ue-boom-control.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: ue-boom-control-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build-and-release:
+    if: github.ref == 'refs/heads/ue-boom-control'
+    runs-on: macos-15
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: ue-boom-control
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+      - name: Validate source and run policy tests
+        run: |
+          test "$(uname -m)" = arm64
+          for script in scripts/*.sh; do bash -n "$script"; done
+          python3 scripts/test-policies.py
+          xcrun swiftc -frontend -parse Sources/Main.swift
+      - name: Build, typecheck, sign and verify ARM64 DMG
+        run: bash scripts/build.sh
+      - name: Capture every real SwiftUI panel in English and Vietnamese
+        run: bash scripts/capture.sh
+      - name: Upload diagnostics and build artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ue-boom-control-${{ github.run_number }}-${{ github.run_attempt }}
+          path: |
+            ue-boom-control/dist/*.dmg
+            ue-boom-control/dist/SHA256SUMS.txt
+            ue-boom-control/screenshots/
+          if-no-files-found: warn
+      - name: Publish verified DMG, screenshots and README on this branch only
+        run: |
+          set -euo pipefail
+          git fetch origin ue-boom-control
+          test "$(git rev-parse FETCH_HEAD)" = "$GITHUB_SHA" || { echo 'Branch advanced; refusing to overwrite newer work.'; exit 1; }
+          version="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' Resources/Info.plist)"
+          test -s dist/UE-Boom-Control-arm64.dmg
+          test "$(stat -f %z dist/UE-Boom-Control-arm64.dmg)" -lt 100000000
+          (cd dist; shasum -a 256 -c SHA256SUMS.txt)
+          for lang in en vi; do
+            for page in main speaker device paired actions media schedule settings; do
+              test -s "screenshots/$page-$lang.png"
+            done
+          done
+          mkdir -p releases/latest
+          cp dist/UE-Boom-Control-arm64.dmg dist/SHA256SUMS.txt releases/latest/
+          printf 'Version: %s\n\nSource commit: %s\n\nCI run: https://github.com/%s/actions/runs/%s\n\nApple Silicon, ad-hoc signed, not notarized. Build and render checks only; no physical Bluetooth test.\n' "$version" "$GITHUB_SHA" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" > releases/latest/BUILD.md
+          printf 'Source commit: %s\n\nGitHub Actions run: https://github.com/%s/actions/runs/%s\n\nActual SwiftUI render with labeled sample data (no physical speaker or real media).\n' "$GITHUB_SHA" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" > screenshots/BUILD.md
+          export UE_VERSION="$version"
+          python3 - <<'PY'
+          import os, pathlib, re
+          version, sha = os.environ['UE_VERSION'], os.environ['GITHUB_SHA']
+          run = 'https://github.com/' + os.environ['GITHUB_REPOSITORY'] + '/actions/runs/' + os.environ['GITHUB_RUN_ID']
+          for filename, label in [('README.md', 'Latest successful branch build'), ('README.vi.md', 'Bản CI thành công mới nhất trên nhánh')]:
+              path = pathlib.Path('..') / filename
+              old = path.read_text()
+              new = '<!-- UE_BUILD_BEGIN -->\n' + f'**{label}: {version}** · [CI]({run}) · Source `{sha[:12]}`\n<!-- UE_BUILD_END -->'
+              updated, count = re.subn(r'<!-- UE_BUILD_BEGIN -->.*?<!-- UE_BUILD_END -->', lambda _: new, old, flags=re.S)
+              assert count == 1, filename
+              path.write_text(updated)
+          PY
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add screenshots releases/latest ../README.md ../README.vi.md
+          if ! git diff --cached --quiet; then
+            git commit -m 'build(ue-boom): publish verified branch DMG and UI gallery [skip ci]'
+            git push origin HEAD:refs/heads/ue-boom-control
+          fi
