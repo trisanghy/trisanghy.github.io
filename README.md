@@ -40,7 +40,7 @@ This compatibility command now downloads the latest verified CI DMG instead of t
 
 ## Real product images and power feedback — 0.4.30
 
-Removed the synthetic speaker artwork. The 20 existing named editions remain selectable, including rare retail and myBOOM designs. 13 have matching external product-image sources; Denim and the six named myBOOM fabric designs require a local photo until an individual matching image is available. Images download to the Mac and are cached, with near-white border removal and original resolution preserved up to 2160 px. No claim that every source is Full HD or a camera photograph; some are manufacturer catalog renders. No third-party image binaries are bundled. If a source is offline, import your own photo or retry. The finish picker starts collapsed; the dedicated CI capture shows the expanded section but avoids network downloads. During an actual power request, the button says Turning on/off, until connection evidence or timeout; BLE ACK alone does not establish physical power. Polling volume or battery does not trigger this text.
+The picker contains exactly 20 approved illustrative PNG editions, with bundled transparent thumbnails. Only the selected full-resolution PNG is fetched; it stays in memory while selected. Changing editions cancels the previous download, releases the previous image and fetches the new image without disk caching. Legacy downloaded artwork caches are removed at launch and on selection. User-imported photos are separate and preserved. If a download fails, the bundled thumbnail remains visible and the user can retry. The four Love, Sunset Red, Berry Pink and Ultraviolet Purple backgrounds have 25% lower chroma than the original palette.
 
 | Finish | Image source |
 |---|---|
