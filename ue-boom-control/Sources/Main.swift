@@ -2713,8 +2713,11 @@ struct ContentView: View {
                 }.frame(width: 20, height: 20)
                 Text(model.powerTransition ?? (model.wantsOff ? L("Tắt loa", "Power off") : L("Bật loa", "Power on"))).font(.system(size: 14, weight: .medium)).lineLimit(1)
             }.frame(maxWidth: .infinity).frame(height: 35).foregroundStyle(.white)
-                .background(RoundedRectangle(cornerRadius: 8).fill(LinearGradient(colors: model.wantsOff ? [Color(red: 0.23, green: 0.23, blue: 0.31), Color(red: 0.18, green: 0.18, blue: 0.25)] : [finishColor.opacity(0.88), SpeakerFinish.color(selectedFinish.cap)], startPoint: .top, endPoint: .bottom)))
-                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.white.opacity(0.15), lineWidth: 1).allowsHitTesting(false))
+                .background {
+                    RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: chromeColor))
+                        .overlay(RoundedRectangle(cornerRadius: 8).fill(LinearGradient(colors: [finishColor.opacity(model.wantsOff ? 0.20 : 0.36), SpeakerFinish.color(selectedFinish.cap).opacity(0.24)], startPoint: .top, endPoint: .bottom)))
+                }
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(violet.opacity(model.powerActionReady ? 0.48 : 0.23), lineWidth: 1).allowsHitTesting(false))
         }.buttonStyle(PressFeedback()).allowsHitTesting(model.powerActionReady)
         .contextMenu {
             Button(L("Gửi lệnh bật loa", "Send power-on command")) { model.forcePower(true) }.disabled(!canAct)
