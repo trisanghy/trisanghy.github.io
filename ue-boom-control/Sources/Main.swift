@@ -13,6 +13,7 @@ import ServiceManagement
 
 private let languageKey = "uiLanguage.v1"
 private let startHiddenKey = "startHidden.v1"
+private let menuBarIconKey = "showMenuBarIcon.v1"
 private let defaultSpeakerFinish = "tropical"
 private var vietnamese: Bool { (captureMode ? captureArg("--language") : UserDefaults.standard.string(forKey: languageKey)) == "vi" }
 private func L(_ vi: String, _ en: String) -> String { vietnamese ? vi : en }
@@ -3006,6 +3007,7 @@ private final class SpeakerAppearanceState: ObservableObject {
     @Published var loadedSpeakerPhoto: NSImage?
     @Published var photoMessage = ""
     @Published var expanded = false
+    @Published var advancedExpanded = false
     @Published var productPhotos: [String: NSImage] = [:]
     @Published var failedPhotos = Set<String>()
     private var selectedProductID: String?
@@ -3209,6 +3211,7 @@ private struct UEBoomMenu: View {
 struct ContentView: View {
     @AppStorage(languageKey) private var language = "en"
     @AppStorage(startHiddenKey) private var startHidden = false
+    @AppStorage(menuBarIconKey) private var showMenuBarIcon = true
     @AppStorage("speakerImageSize.v1") private var speakerImageSize = 100
     private var speakerImagePercent: Int {
         SpeakerImageSizing.normalized((captureMode ? captureArg("--speaker-size").flatMap { Int($0) } : nil) ?? speakerImageSize)
@@ -3566,7 +3569,7 @@ struct ContentView: View {
                 Toggle(L("Ẩn khi khởi động", "Start hidden"), isOn: $startHidden)
                     .labelsHidden().toggleStyle(.switch).controlSize(.small)
             }.font(.system(size: 11))
-                .help(L("Ẩn cửa sổ khi mở app; mở lại từ biểu tượng trên thanh menu.", "Hide the window on launch; reopen from the menu bar icon."))
+                .help(L("Ẩn cửa sổ khi mở app; mở lại từ Dock hoặc biểu tượng thanh menu nếu đang bật.", "Hide the window on launch; reopen from the Dock or menu bar icon if enabled."))
             Divider()
             soundRow
             Divider()
@@ -3616,7 +3619,7 @@ struct ContentView: View {
             HStack {
                 heading(L("Cài đặt", "Settings"), "gearshape"); Spacer()
                 Text(appVersionLabel).font(.caption.monospacedDigit()).foregroundStyle(muted).textSelection(.enabled)
-                Button { appearanceState.expanded = false; model.advanced = false } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 17)) }.buttonStyle(PressFeedback()).foregroundStyle(muted)
+                Button { appearanceState.expanded = false; appearanceState.advancedExpanded = false; model.advanced = false } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 17)) }.buttonStyle(PressFeedback()).foregroundStyle(muted)
             }
             Divider()
             HStack {
@@ -3633,8 +3636,8 @@ struct ContentView: View {
                     }.buttonStyle(PressFeedback()).background(RoundedRectangle(cornerRadius: 8).fill(panel))
                     if appearanceState.expanded { appearanceSettings }
                     speakerSizeSettings
-                    bluetoothSettings
-                    diagnosticsSettings
+                    menuBarIconSettings
+                    advancedSettings
                     aboutSettings
                 }.padding(2)
             }.frame(height: 480)
@@ -3647,7 +3650,31 @@ struct ContentView: View {
             }
             .tint(violet).environment(\.speakerAccent, violet)
             .transaction { $0.animation = nil }
-            .onDisappear { appearanceState.expanded = false }
+            .onDisappear { appearanceState.expanded = false; appearanceState.advancedExpanded = false }
+    }
+    private var menuBarIconSettings: some View {
+        HStack(spacing: 8) {
+            Label(L("Hiện biểu tượng trên thanh menu", "Show menu bar icon"), systemImage: "menubar.rectangle")
+            Spacer(minLength: 4)
+            Toggle(L("Hiện biểu tượng trên thanh menu", "Show menu bar icon"), isOn: $showMenuBarIcon)
+                .labelsHidden().toggleStyle(.switch).controlSize(.small)
+        }.padding(9).background(RoundedRectangle(cornerRadius: 8).fill(panel))
+            .help(L("Ẩn hoặc hiện biểu tượng UE Boom Control trên thanh menu macOS. Không ảnh hưởng Dock hay kết nối loa.", "Show or hide UE Boom Control in the macOS menu bar. Does not affect the Dock or speaker connection."))
+    }
+    private var advancedSettings: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button { appearanceState.advancedExpanded.toggle() } label: {
+                HStack {
+                    Label(L("Cài đặt nâng cao", "Advanced settings"), systemImage: "slider.horizontal.3")
+                    Spacer()
+                    Image(systemName: appearanceState.advancedExpanded ? "chevron.up" : "chevron.down")
+                }.padding(9)
+            }.buttonStyle(PressFeedback()).background(RoundedRectangle(cornerRadius: 8).fill(panel))
+            if appearanceState.advancedExpanded || (captureMode && captureArg("--page") == "settings-advanced") {
+                bluetoothSettings
+                diagnosticsSettings
+            }
+        }
     }
     private var speakerSizeSettings: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -3955,7 +3982,7 @@ struct ContentView: View {
     }
     @ViewBuilder private var captureContent: some View {
         switch captureArg("--page") ?? "main" {
-        case "settings": settingsPanel
+        case "settings", "settings-advanced": settingsPanel
         case "appearance": appearanceSettings.frame(width: 460)
         case "schedule": schedulePanel
         case "speaker": speakerPanel.frame(width: 347, height: speakerPanelHeight)
@@ -4081,9 +4108,10 @@ struct ContentView: View {
     }
 }
 struct UEBoomControlApp: App {
+    @AppStorage(menuBarIconKey) private var showMenuBarIcon = true
     var body: some Scene {
         Window("UE Boom Control", id: "main") { ContentView() }.windowResizability(.contentSize)
-        MenuBarExtra("UE Boom Control", systemImage: "speaker.wave.2") { UEBoomMenu() }
+        MenuBarExtra("UE Boom Control", systemImage: "speaker.wave.2", isInserted: $showMenuBarIcon) { UEBoomMenu() }
     }
 }
 
