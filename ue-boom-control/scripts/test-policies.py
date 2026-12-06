@@ -113,7 +113,7 @@ assert 'loadCatalog(' not in src
 assert 'Approved Thumbnails' in src
 def section(start,end):
     return src[src.index(start):src.index(end,src.index(start))]
-code='import Foundation\nprivate let vietnamese = false\nprivate func L(_ vi: String, _ en: String) -> String { en }\n'
+code='import Foundation\n#if canImport(CoreGraphics)\nimport CoreGraphics\n#endif\nprivate let vietnamese = false\nprivate func L(_ vi: String, _ en: String) -> String { en }\n'
 code+=section('struct ClassicTransaction {','final class ClassicCommandSession:')
 code+=section('enum DirectVolumeRequest {','final class DirectVolumeSession:')
 code+=section('private enum MediaCommandPolicy {','final class SystemMediaController:')
