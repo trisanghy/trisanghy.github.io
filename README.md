@@ -14,6 +14,10 @@ A native SwiftUI utility for controlling a paired Ultimate Ears BOOM 3 from a Ma
 
 These links become available after a successful CI build. No repository-wide GitHub Release is created.
 
+## 0.4.40 — Space bar playback shortcut
+
+Press Space to toggle play/pause once per press while the app is active. Holding Space does not repeatedly toggle playback. Text entry, Settings and schedules keep their normal keyboard behavior.
+
 ## 0.4.39 — Lightweight source builds and bundled thumbnail catalog
 
 The build reuses 20 checked-in transparent PNG thumbnails (256 px), generated from approved originals only when the catalog is missing or its revision changes. CI publishes the catalog alongside the verified DMG. Full-resolution artwork remains external. The latest-source local build uses a shallow partial clone and sparse checkout of build inputs; the first catalog bootstrap may require full artwork once. The obsolete Mac-volume keyboard assertion has been corrected.
