@@ -695,6 +695,11 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     var confirmedConnected: Bool { classicConnected || audioConnected }
     func isConnected(_ speaker: ClassicSpeaker) -> Bool { ready && (speaker.connected || audioConnectedIDs.contains(speaker.id)) }
     var wantsOff: Bool { PowerPolicy.wantsOff(connected: confirmedConnected, evidence: powerEvidence) }
+    // Appearance reflects connection evidence, never asserts an unverified physical power state.
+    var grayscaleAppearance: Bool {
+        PowerPolicy.grayscaleAppearance(connected: confirmedConnected, evidence: powerEvidence,
+            turningOff: queuedPower == false || classicPowerOff || (!verifyOnly && busy && command == .off))
+    }
     var powerTransition: String? {
         if let queued = queuedPower { return queued ? L("Đang bật…", "Turning on…") : L("Đang tắt…", "Turning off…") }
         if !verifyOnly && busy && command == .on || wakeSearching || wakeSent { return L("Đang bật…", "Turning on…") }
@@ -2416,6 +2421,9 @@ struct BatteryPollPolicy {
 
 enum PowerEvidence { case unknown, onRequested, offRequested }
 struct PowerPolicy {
+    static func grayscaleAppearance(connected: Bool, evidence: PowerEvidence, turningOff: Bool) -> Bool {
+        !connected || turningOff || evidence == .offRequested
+    }
     static func wantsOff(connected: Bool, evidence: PowerEvidence) -> Bool { connected || evidence == .onRequested }
     static func status(connected: Bool, evidence: PowerEvidence, waiting: Bool) -> String {
         if connected { return evidence == .offRequested ? L("Đã gửi tắt · vẫn còn kết nối", "Power-off sent · still connected") : L("Đang bật · đã kết nối", "On · connected") }
@@ -2970,15 +2978,33 @@ struct ContentView: View {
     private var appearanceKey: String { model.classicSelected.isEmpty ? "default" : model.classicSelected }
     private var selectedFinish: SpeakerFinish { SpeakerFinish.resolve((captureMode ? captureArg("--finish") : nil) ?? appearanceState.speakerFinishes[appearanceKey] ?? "night") }
     private var selectedArtwork: NSImage? { appearanceState.loadedSpeakerPhoto ?? (isBoom3 ? (appearanceState.productPhotos[selectedFinish.id] ?? ApprovedSpeakerArt.thumbnail(selectedFinish.id)) : nil) }
-    private var finishColor: Color { SpeakerFinish.color(selectedFinish.fabric) }
+    private var grayscaleAppearance: Bool { model.grayscaleAppearance }
+    private var themeFabric: UInt32 { grayscaleAppearance ? 0x505050 : selectedFinish.fabric }
+    private var themeCap: UInt32 { grayscaleAppearance ? 0x303030 : selectedFinish.cap }
+    private var finishColor: Color { SpeakerFinish.color(themeFabric) }
     private var chromeColor: NSColor {
-        let rgb = selectedFinish.fabric
+        let rgb = themeFabric
         func component(_ shift: Int) -> CGFloat { 0.075 + CGFloat((rgb >> shift) & 255) / 255 * 0.26 }
         return NSColor(srgbRed: component(16), green: component(8), blue: component(0), alpha: 1)
     }
+    private func grayscaleDockArtwork(_ artwork: NSImage) -> NSImage? {
+        var proposed = NSRect(origin: .zero, size: artwork.size)
+        guard let source = artwork.cgImage(forProposedRect: &proposed, context: nil, hints: nil),
+              source.width > 0, source.height > 0 else { return nil }
+        let scale = min(1, 512.0 / Double(max(source.width, source.height)))
+        let w = max(1, Int(Double(source.width) * scale))
+        let h = max(1, Int(Double(source.height) * scale))
+        guard let context = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+              space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        context.interpolationQuality = .high
+        context.draw(source, in: CGRect(x: 0, y: 0, width: CGFloat(w), height: CGFloat(h)))
+        guard let image = context.makeImage() else { return nil }
+        return NSImage(cgImage: image, size: NSSize(width: CGFloat(w), height: CGFloat(h)))
+    }
     private func refreshDockIcon() {
         guard !captureMode else { return }
-        if let artwork = selectedArtwork {
+        if let original = selectedArtwork {
+            let artwork = grayscaleAppearance ? (grayscaleDockArtwork(original) ?? original) : original
             let tint = chromeColor
             let icon = NSImage(size: NSSize(width: 512, height: 512), flipped: false) { rect in
                 let tile = NSRect(x: 44, y: 44, width: 424, height: 424)
@@ -2990,10 +3016,11 @@ struct ContentView: View {
             }
             NSApplication.shared.applicationIconImage = icon
         } else if let url = Bundle.main.url(forResource: "AppIcon", withExtension: "icns"), let icon = NSImage(contentsOf: url) {
-            NSApplication.shared.applicationIconImage = icon
+            NSApplication.shared.applicationIconImage = grayscaleAppearance ? (grayscaleDockArtwork(icon) ?? icon) : icon
         }
     }
     private var violet: Color {
+        if grayscaleAppearance { return Color(white: 0.72) }
         if selectedFinish.id == "night" { return Color(red: 0.70, green: 0.72, blue: 0.78) }
         let rgb = selectedFinish.fabric
         func light(_ shift: Int) -> Double { 0.42 + 0.58 * Double((rgb >> shift) & 255) / 255 }
@@ -3003,12 +3030,12 @@ struct ContentView: View {
     private var themedBackground: some View {
         GeometryReader { proxy in
             ZStack {
-                Color(red: 0.065, green: 0.067, blue: 0.083)
-                LinearGradient(colors: [finishColor.opacity(0.62), SpeakerFinish.color(selectedFinish.cap).opacity(0.38), .black.opacity(0.36)], startPoint: .topLeading, endPoint: .bottomTrailing)
+                grayscaleAppearance ? Color(white: 0.065) : Color(red: 0.065, green: 0.067, blue: 0.083)
+                LinearGradient(colors: [finishColor.opacity(0.62), SpeakerFinish.color(themeCap).opacity(0.38), .black.opacity(0.36)], startPoint: .topLeading, endPoint: .bottomTrailing)
                 if let art = selectedArtwork {
                     Image(nsImage: art).resizable().scaledToFill()
                         .frame(width: proxy.size.width, height: proxy.size.height)
-                        .clipped().scaleEffect(1.14).blur(radius: 42).opacity(0.35)
+                        .clipped().scaleEffect(1.14).saturation(grayscaleAppearance ? 0 : 1).blur(radius: 42).opacity(0.35)
                 }
                 Color.black.opacity(0.25)
             }.frame(width: proxy.size.width, height: proxy.size.height).clipped()
@@ -3052,7 +3079,7 @@ struct ContentView: View {
         HStack(spacing: 12) {
             Group {
                 if let art = selectedArtwork {
-                    Image(nsImage: art).resizable().interpolation(.high).scaledToFit().padding(2)
+                    Image(nsImage: art).resizable().interpolation(.high).scaledToFit().saturation(grayscaleAppearance ? 0 : 1).padding(2)
                 } else {
                     Image(systemName: "hifispeaker.fill").resizable().scaledToFit().padding(7).foregroundStyle(violet)
                 }
@@ -3091,7 +3118,7 @@ struct ContentView: View {
     }
 
     private var speakerColors: [Color] {
-        [finishColor.opacity(connected ? 0.30 : 0.20), SpeakerFinish.color(selectedFinish.cap).opacity(0.15), Color.black.opacity(0.12)]
+        [finishColor.opacity(connected ? 0.30 : 0.20), SpeakerFinish.color(themeCap).opacity(0.15), Color.black.opacity(0.12)]
     }
     private var isBoom3: Bool {
         let name = AudioMatchPolicy.key(model.activeClassic?.name ?? "")
@@ -3129,6 +3156,7 @@ struct ContentView: View {
     private var speakerPowerImage: some View {
         Button { model.togglePower() } label: {
             SpeakerArt(connected: connected, isBoom3: isBoom3, finish: selectedFinish, photo: selectedArtwork)
+                .saturation(grayscaleAppearance ? 0 : 1)
                 .contentShape(Rectangle())
         }
         .buttonStyle(PressFeedback())
@@ -3163,7 +3191,7 @@ struct ContentView: View {
             }.frame(maxWidth: .infinity).frame(height: 35).foregroundStyle(.white)
                 .background {
                     RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: chromeColor))
-                        .overlay(RoundedRectangle(cornerRadius: 8).fill(LinearGradient(colors: [finishColor.opacity(model.wantsOff ? 0.20 : 0.36), SpeakerFinish.color(selectedFinish.cap).opacity(0.24)], startPoint: .top, endPoint: .bottom)))
+                        .overlay(RoundedRectangle(cornerRadius: 8).fill(LinearGradient(colors: [finishColor.opacity(model.wantsOff ? 0.20 : 0.36), SpeakerFinish.color(themeCap).opacity(0.24)], startPoint: .top, endPoint: .bottom)))
                 }
                 .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(violet.opacity(model.powerActionReady ? 0.48 : 0.23), lineWidth: 1).allowsHitTesting(false))
         }.buttonStyle(PressFeedback()).allowsHitTesting(model.powerActionReady)
@@ -3634,6 +3662,8 @@ struct ContentView: View {
         .preferredColorScheme(.dark).tint(violet)
         .environment(\.speakerAccent, violet)
         .animation(.easeInOut(duration: 0.28), value: selectedFinish.id)
+        .animation(.easeInOut(duration: 0.28), value: grayscaleAppearance)
+        .onChange(of: grayscaleAppearance) { _ in refreshDockIcon() }
         .onAppear {
             guard !captureMode else { return }
             media.report = { [weak model = model] line in model?.log(line) }
