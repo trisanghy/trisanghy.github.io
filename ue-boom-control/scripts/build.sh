@@ -10,18 +10,17 @@ app="$work/UE Boom Control.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$ROOT/Resources/Info.plist" "$app/Contents/Info.plist"
 cp "$ROOT/Resources/"{SpeakerArt.png,AppIcon.icns} "$app/Contents/Resources/"
-# Bundle only small preview images; full images are fetched separately by selection.
-art="$ROOT/assets/approved/v1/full"
+# Copy the checked-in preview catalog. Generate only for initial bootstrap or new approved artwork.
+ /bin/bash "$ROOT/scripts/prepare-thumbnails.sh"
+art="$ROOT/assets/approved/v1/thumbnails"
 thumbs="$app/Contents/Resources/Approved Thumbnails"
 mkdir -p "$thumbs"
 for id in night lagoon ultraviolet heather-gray forest sunset azure-blue berry-pink cotton-white graphite unicorn tropical avocado peach lagoon-waves love graffiti monochrome-art geo-pacific camo; do
-  test -s "$art/$id.png" || { echo "Missing approved PNG: $id" >&2; exit 1; }
-  # Regenerate directly from the current original; preserve alpha and aspect ratio.
-  /usr/bin/sips -s format png -Z 256 "$art/$id.png" --out "$thumbs/$id.png" >/dev/null
-  test -s "$thumbs/$id.png"
+  test -s "$art/$id.png"
+  cp "$art/$id.png" "$thumbs/$id.png"
   /usr/bin/sips -g hasAlpha "$thumbs/$id.png" | grep -Eq 'hasAlpha: yes'
-  echo "Regenerated thumbnail: $id"
 done
+echo "Bundled thumbnails: $(find "$thumbs" -type f -exec stat -f %z {} + | awk '{n+=$1} END{print n}') bytes"
 for lang in en vi; do
   mkdir -p "$app/Contents/Resources/$lang.lproj"
   cp "$ROOT/Resources/$lang.lproj/InfoPlist.strings" "$app/Contents/Resources/$lang.lproj/"
