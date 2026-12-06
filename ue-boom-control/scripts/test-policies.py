@@ -13,7 +13,7 @@ for required in ['queuedPower', 'cancelPassiveReadIfSafe()', 'self.stage = 2', '
 assert '.disabled(!controller.canVolume || controller.busy)' not in src
 assert 'model.working && !model.batteryReading ? L("Đang xử lý…"' not in src
 # Named finish catalog and bounded absolute write/readback policy.
-for required in ['SpeakerFinish.all', 'speakerFinishes.v1', 'speakerPhotos.v1', 'writeAttempts < 3', 'writeRequested()', 'handleResponseTimeout()', 'readRetries < 1', 'send([0x03, 0x01, 0x8D, target])']:
+for required in ['static let all: [SpeakerFinish]', 'ApprovedSpeakerArt.ids.map { resolve($0) }', 'speakerFinishes.v1', 'speakerPhotos.v1', 'writeAttempts < 3', 'writeRequested()', 'handleResponseTimeout()', 'readRetries < 1', 'send([0x03, 0x01, 0x8D, target])']:
     assert required in src, required
 assert src.count('group: "studio")') == 6
 # Standalone macOS 27 SDK uses a State macro plugin not shipped in some CLT installs.
@@ -79,6 +79,72 @@ assert(track.position(at: 15) == 55)
 assert(NowPlayingSnapshot.clock(65) == "1:05")
 print("Policy tests passed: RFCOMM state, volume, sound, legacy schedule, media and timeline.")
 '''
+# Execute the real volume queue controller with a deterministic fake Bluetooth transport.
+code += """
+protocol ObservableObject {}
+@propertyWrapper struct Published<Value> {
+    var wrappedValue: Value
+    init(wrappedValue: Value) { self.wrappedValue = wrappedValue }
+}
+let captureMode = false
+final class Controller {
+    var classicSelected = "speaker"
+    var confirmedConnected = true
+    var ready = true
+    var directVolumeReady = true
+    var powerTransition: String? = nil
+    struct Speaker { let name = "Test" }
+    var activeClassic: Speaker? = Speaker()
+    var requests: [DirectVolumeRequest] = []
+    var callback: ((Bool, String, UInt8?, UInt8?) -> Void)?
+    func runDirectVolume(_ request: DirectVolumeRequest, completion: @escaping (Bool, String, UInt8?, UInt8?) -> Void) -> Bool {
+        guard directVolumeReady else { return false }
+        requests.append(request); directVolumeReady = false; callback = completion
+        return true
+    }
+    func complete(_ level: UInt8) {
+        let cb = callback; callback = nil; directVolumeReady = true
+        cb?(true, "test", level, level)
+    }
+}
+"""
+code += section('protocol VolumeBarControl:', 'final class EndpointVolumeController:')
+code += section('final class DirectSpeakerVolumeController:', 'private enum MediaCommandPolicy')
+code += """
+let fake = Controller()
+let control = DirectSpeakerVolumeController()
+control.configure(fake)
+control.refresh()
+assert(fake.requests.count == 1)
+fake.complete(9)
+control.editing(true)
+control.changeVolume(0.95)
+RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+assert(fake.requests.count == 2)
+if case .set(let amount) = fake.requests[1] { assert(DirectVolumeRequest.level(amount) == 29) } else { fatalError("missing user write without end-edit callback") }
+control.changeVolume(0.50)
+fake.complete(29)
+assert(control.volume == 16.0 / 31.0)
+control.editing(false)
+assert(fake.requests.count == 3)
+if case .set(let amount) = fake.requests[2] { assert(DirectVolumeRequest.level(amount) == 16) } else { fatalError("queued write lost") }
+fake.complete(16)
+control.step(true); control.step(true)
+RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+assert(fake.requests.count == 4)
+if case .set(let amount) = fake.requests[3] { assert(DirectVolumeRequest.level(amount) == 18) } else { fatalError("rapid clicks lost") }
+fake.complete(18)
+control.toggleMute()
+RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+assert(fake.requests.count == 5)
+fake.complete(0)
+control.toggleMute()
+RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+assert(fake.requests.count == 6)
+if case .set(let amount) = fake.requests[5] { assert(DirectVolumeRequest.level(amount) == 18) } else { fatalError("unmute target lost") }
+fake.complete(18)
+print("Volume queue regression passed: missing drag-end, concurrent draft, rapid steps and mute restoration.")
+"""
 with tempfile.TemporaryDirectory() as tmp:
     f=Path(tmp)/'Policies.swift'; f.write_text(code)
     subprocess.run(['swiftc',str(f),'-o',str(Path(tmp)/'tests')],check=True)
