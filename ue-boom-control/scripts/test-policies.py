@@ -36,6 +36,12 @@ assert 'value == requested' in src
 # Physical volume never substitutes HAL readback for actual firmware volume.
 assert 'Physical speaker volume is always read and verified through LWACP.' in src
 assert 'audioVolumePreferredTarget' not in src
+# Settings must not flicker due to background volume or battery transactions.
+assert 'if wakeSent { wakeSent = false }' in src
+assert 'speakerVolume.refresh(allowPassiveRead: !model.advanced)' in src
+assert 'if !model.advanced { model.pollBatteryIfDue() }' in src
+assert 'Timer.publish(every: 1, on: .main, in: .common)' in src
+
 # Off or disconnected uses neutral chrome, artwork and accent without changing saved finish.
 assert 'grayscaleAppearance ? 0x505050 : selectedFinish.fabric' in src
 assert 'grayscaleAppearance ? 0x303030 : selectedFinish.cap' in src
@@ -182,6 +188,8 @@ code += """
 let fake = Controller()
 let control = DirectSpeakerVolumeController()
 control.configure(fake)
+control.refresh(allowPassiveRead: false)
+assert(fake.requests.isEmpty)
 control.refresh()
 assert(fake.requests.count == 1)
 fake.complete(9)
