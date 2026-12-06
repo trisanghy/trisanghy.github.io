@@ -14,6 +14,10 @@
 
 Các link sẽ hoạt động sau khi CI thành công. Không tạo GitHub Release chung của repo.
 
+## 0.4.40 — Phím cách phát/tạm dừng
+
+Nhấn Space để phát hoặc tạm dừng nhạc khi ứng dụng có tiêu điểm. Giữ phím không đảo trạng thái liên tục; không can thiệp khi nhập văn bản, mở Cài đặt hoặc Lịch tự động.
+
 ## 0.4.39 — Build mã nguồn gọn và lưu sẵn thumbnail
 
 Build dùng lại 20 thumbnail PNG trong suốt (256 px) lưu trong nhánh, chỉ tạo lại khi thiếu hoặc đổi revision ảnh đã duyệt. CI công bố catalog cùng DMG đã kiểm chứng. Ảnh gốc vẫn ở ngoài app. Lệnh build mới dùng shallow partial clone và sparse checkout; lần khởi tạo catalog có thể phải tải ảnh gốc một lần. Sửa kiểm thử phím âm lượng cũ.
