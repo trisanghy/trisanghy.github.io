@@ -23,12 +23,14 @@ assert 'send([0x04, 0x01, 0xBB, 0x00, direction])' in src
 assert 'let direction: UInt8 = target > value ? 0 : 1' in src
 assert 'relativeAttempts < 62' in src
 assert 'relativeStalls < 2' in src
-assert 'writeOpcode == 0xBB ? 0.06 : 0.25' in src
+assert 'writeOpcode == 0xBB ? 0.015 : 0.20' in src
 assert 'requestReadback(delay: relativeStalls == 1 ? 0.15 : 0.35)' in src
 assert 'relativeExpected = direction == 0 ? value + 1 : value - 1' in src
 assert 'func retarget(_ target: UInt8) -> Bool' in src
-assert 'arm(2.5)' in src
-assert 'draftDue = lastInput.addingTimeInterval(0.10)' in src
+assert 'let limit = refreshService ? 1.2 : 0.65' in src
+assert 'Fast path: cached LWACP RFCOMM; skip redundant Classic connection.' in src
+assert 'if state.phase == .finished { _ = opened.setDelegate(nil); _ = opened.close() }' in src
+assert 'draftDue = lastInput.addingTimeInterval(0.045)' in src
 assert 'stage == 1 ? writeOpcode : 0x8E' in src
 assert 'value == requested' in src
 # Already-powered speakers can expose the active Bluetooth audio route while Classic=false.
