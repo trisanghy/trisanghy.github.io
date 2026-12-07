@@ -1,5 +1,6 @@
 #!/bin/bash
 # ASO_REPO_PROTOCOL=1
+# ASO_RECEIPT_VERSION=13.18.1
 # trisanghy/trisanghy.github.io experiment/self-optimize
 set -euo pipefail
 umask 077
@@ -200,10 +201,172 @@ if(stage==='OPEN'&&choices.length===1){choices[0].click();return 'CLICKED';}
 if(!stage&&controls.length===1){controls[0].click();return 'OPEN';}
 return 'UNKNOWN';
 })"""
+
+# OMP V13.18 receipt protocol; read-only after the single submit.
+RECEIPT_JS=r"""((marker,msg,stop)=>{
+  const key='__asoReceiptV1318',old=window[key];
+  if(stop){if(old?.marker===marker){old.observer?.disconnect();clearTimeout(old.expire);clearTimeout(old.pending);delete window[key]}return 'STOPPED'}
+  if(!/^(ASO-[a-z0-9-]+-[0-9a-f]{12}|OCP-DIRECT-[0-9a-f]{12}-[0-9a-f]{12})$/.test(marker))return 'NOT_YET';
+  const nodes=role=>{
+    const selector='[data-message-author-role="'+role+'"],[data-testid="'+role+'-message"],[data-testid="conversation-turn-'+role+'"],[data-turn="'+role+'"]';
+    const result=[...document.querySelectorAll(selector)];
+    for(const turn of document.querySelectorAll('main article[data-testid^="conversation-turn-"],main [data-testid^="conversation-turn-"]')){
+      const explicit=turn.querySelector('[data-message-author-role="'+role+'"]');
+      if(explicit){result.push(explicit);continue}
+      if(turn.querySelector('[data-message-author-role]'))continue;
+      const heading=turn.querySelector('h5,h6,[role="heading"]');
+      const label=(heading?.textContent||'').trim().toLowerCase();
+      if(role==='assistant'&&/^(chatgpt (said|says|đã nói|nói)|chatgpt)$/.test(label))result.push(turn);
+      if(role==='user'&&/^(you (said|say)|bạn (đã nói|nói))$/.test(label))result.push(turn);
+    }
+    return [...new Set(result)].filter(e=>!e.closest('form,[contenteditable=true]'));
+  };
+  // Normalize formatting characters only; retain exact report identity.
+  const clean=t=>(t||'').replace(/[\u200B-\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/g,'').replace(/\u00A0/g,' ').replace(/[\u2010\u2011]/g,'-').trim();
+  const content=e=>clean(e.innerText||e.textContent||'');
+  const flat=t=>clean(t).replace(/\s+/g,' ');
+  const excluded=e=>!e||!!e.closest('form,[contenteditable=true],#prompt-textarea,[data-type="unified-composer"],nav,aside,[role="dialog"],[aria-hidden="true"],[role="textbox"],textarea');
+  const visible=e=>!excluded(e)&&e.getClientRects().length>0&&getComputedStyle(e).visibility!=='hidden';
+  const ack='OMP_ACK: '+marker;
+  const ackLine=t=>clean(t).split(/\r?\n/).some(line=>flat(line)===ack);
+  const promptText=t=>flat(t)===flat(msg);
+  // Some ChatGPT layouts no longer expose role attributes consistently.
+  // Match independent, ordered transcript blocks, not arbitrary page text.
+  // Requiring the exact submitted instruction AND a separate exact ACK
+  // prevents confirmation from an empty composer, quoted request or draft.
+  const transcriptPair=()=>{
+    const root=document.querySelector('main,[role="main"]')||document.body;
+    if(!root)return null;
+    const candidates=[...root.querySelectorAll('p,pre,code,div,span,article,[data-message-id]')];
+    const prompts=[],acks=[];
+    for(const e of candidates){
+      if(excluded(e))continue;
+      // Reject broad containers before reading innerText.
+      const raw=e.textContent||'';
+      if(raw.length>Math.max(2400,msg.length*2+2000)||!raw.includes(marker.slice(-8)))continue;
+      if(!visible(e))continue;
+      const t=content(e);
+      if(promptText(t))prompts.push(e);
+      if(ackLine(t)&&flat(t)===ack)acks.push(e);
+    }
+    for(const a of acks){
+      const author=a.closest('[data-message-author-role]');
+      if((author&&author.getAttribute('data-message-author-role')==='user')||a.closest('[data-turn="user"],[data-testid="user-message"]'))continue;
+      for(const p of prompts){
+        if(p===a||p.contains(a)||a.contains(p))continue;
+        if(!(p.compareDocumentPosition(a)&Node.DOCUMENT_POSITION_FOLLOWING))continue;
+        // The instruction and ACK must be in separate DOM blocks. Never
+        // accept an ACK inside the submitted prompt's message container.
+        const pTurn=p.closest('[data-message-id],article,[data-testid^="conversation-turn-"],[data-turn]');
+        const aTurn=a.closest('[data-message-id],article,[data-testid^="conversation-turn-"],[data-turn]');
+        if(pTurn&&aTurn&&pTurn===aTurn)continue;
+        return a;
+      }
+    }
+    return null;
+  };
+  const idOf=e=>{
+    const id=e.getAttribute('data-message-id')||e.closest('[data-message-id]')?.getAttribute('data-message-id')||e.querySelector('[data-message-id]')?.getAttribute('data-message-id')||'';
+    return /^[A-Za-z0-9_-]{1,128}$/.test(id)?id:'-';
+  };
+  const exact=new RegExp('(^|[^A-Za-z0-9_-])'+marker+'(?![A-Za-z0-9_-])');
+  const scan=()=>{
+    const users=nodes('user');
+    for(const e of users)if(!excluded(e)&&(exact.test(content(e))||exact.test(clean(e.textContent))))return 'USER_MESSAGE_VISIBLE~'+idOf(e);
+    const assistants=nodes('assistant');
+    for(const e of assistants){
+      if(excluded(e))continue;
+      if(ackLine(content(e)))return 'ASSISTANT_ACK~'+idOf(e);
+      for(const p of e.querySelectorAll('p,pre,code')){
+        if(!excluded(p)&&flat(p.innerText||p.textContent)===ack)return 'ASSISTANT_ACK~'+idOf(e);
+      }
+    }
+    const pair=transcriptPair();
+    if(pair)return 'ASSISTANT_ACK_PAIR~'+idOf(pair);
+    return 'NOT_YET';
+  };
+  if(old?.marker!==marker){
+    if(old){old.observer?.disconnect();clearTimeout(old.expire);clearTimeout(old.pending)}
+    const state={marker,result:'NOT_YET',route:'',observer:null,pending:null,expire:null};
+    const record=()=>{state.pending=null;const result=scan();if(result!=='NOT_YET'){state.result=result;state.route=location.href;state.observer?.disconnect()}};
+    state.observer=new MutationObserver(()=>{if(state.pending===null)state.pending=setTimeout(record,75)});
+    state.observer.observe(document.documentElement,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['data-message-id','data-message-author-role','data-testid','data-turn']});
+    state.expire=setTimeout(()=>{state.observer?.disconnect();clearTimeout(state.pending)},300000);
+    window[key]=state;record();
+  }
+  const state=window[key],fresh=scan();
+  if(fresh!=='NOT_YET'){state.result=fresh;state.route=location.href;state.observer?.disconnect();return fresh}
+  if(state.route===location.href&&state.result!=='NOT_YET')return state.result;
+  // Only counts/status flags, no chat contents in diagnostics.
+  const root=document.querySelector('main,[role="main"]')||document.body;
+  const text=content(root||document.documentElement);
+  return 'NOT_YET~user='+nodes('user').length+',assistant='+nodes('assistant').length+',marker='+(exact.test(text)?1:0)+',ack='+(ackLine(text)?1:0);
+})"""
+def ack_request(msg,marker):
+    line="Begin your reply with exactly OMP_ACK: "+marker+" on its own line, then reply in Vietnamese."
+    return msg if line in msg else msg.rstrip()+"\n"+line+"\n"
+def receipt_probe(url,tid,msg,marker,stop_observer=False):
+    code=RECEIPT_JS+"("+",".join(json.dumps(x,ensure_ascii=True) for x in (marker,msg,stop_observer))+")"
+    return apple("""on run argv
+tell application "Google Chrome"
+ if (count of windows) is 0 then return "WRONG_TAB"
+ set wantedID to item 1 of argv
+ set wantedURL to item 2 of argv
+ set jsCode to item 3 of argv
+ set t to active tab of front window
+ if ((id of t) as text) is not wantedID then
+  set foundTab to false
+  repeat with wi from 1 to count of windows
+   repeat with ti from 1 to count of tabs of window wi
+    set candidate to tab ti of window wi
+    if ((id of candidate) as text) is wantedID then
+     set t to candidate
+     set foundTab to true
+     exit repeat
+    end if
+   end repeat
+   if foundTab then exit repeat
+  end repeat
+  if not foundTab then return "WRONG_TAB"
+ end if
+ if ((id of t) as text) is not wantedID then return "WRONG_TAB"
+ set actualURL to URL of t as text
+ considering case
+  if actualURL is not wantedURL and actualURL does not start with (wantedURL & "?") and actualURL does not start with (wantedURL & "#") then return "WRONG_ROUTE"
+ end considering
+ tell t to execute javascript jsCode
+end tell
+end run""",tid,url,code)
+def persist_receipt(receipt,marker,sha,url,result):
+    method,_,message_id=result.partition("~")
+    if method not in ("USER_MESSAGE_VISIBLE","ASSISTANT_ACK","ASSISTANT_ACK_PAIR"):return False
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}",message_id):message_id="-"
+    data={"marker":marker,"source_sha":sha,"method":method,"message_id":message_id,"chat_url":url.split("?")[0].split("#")[0],"confirmed_at":time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime())}
+    dest=receipt.with_suffix(".receipt.json")
+    tmp=dest.with_name(dest.name+".tmp")
+    tmp.write_text(json.dumps(data,ensure_ascii=False),encoding="utf-8");os.replace(tmp,dest)
+    tmp=receipt.with_name(receipt.name+".tmp")
+    tmp.write_text("DELIVERED",encoding="utf-8");os.replace(tmp,receipt)
+    print("SEND_CONFIRMED_UI:",marker,method,"message_id="+message_id,flush=True)
+    return True
+def confirm_receipt(receipt,marker,sha,url,tid,msg):
+    deadline=time.monotonic()+120
+    i=0
+    try:
+        while not stop and time.monotonic()<deadline:
+            i+=1
+            result=receipt_probe(url,tid,msg,marker)
+            print("Delivery check",str(i)+":",result or "NO_RESPONSE",flush=True)
+            if persist_receipt(receipt,marker,sha,url,result):return "DELIVERED"
+            time.sleep(1)
+        return "UNCERTAIN"
+    finally:
+        receipt_probe(url,tid,msg,marker,True)
+
 COMPOSER=r"""((action,msg,marker)=>{
 const visible=e=>e.getClientRects().length&&getComputedStyle(e).visibility!=='hidden';
 const turns=[...document.querySelectorAll('[data-message-author-role="user"],[data-testid="user-message"],[data-turn="user"]')];
-if(turns.some(e=>!e.closest('form,[contenteditable=true]')&&(e.innerText||e.textContent||'').includes(marker)))return 'DELIVERED';
+if(turns.some(e=>!e.closest('form,[contenteditable=true]')&&new RegExp('(^|[^A-Za-z0-9_-])'+marker+'(?![A-Za-z0-9_-])').test(e.innerText||e.textContent||'')))return 'DELIVERED';
 if(action==='probe')return 'NOT_YET';
 if(document.querySelector('[data-testid="stop-button"]'))return 'BUSY';
 const e=[...document.querySelectorAll('#prompt-textarea,[contenteditable=true][role=textbox],textarea[name=prompt-textarea]')].find(visible);
@@ -296,6 +459,8 @@ end run""",tid,live,candidate)
     return "", ""
 def delivery(path,sha):
     marker=path.read_text().splitlines()[0];msg=path.read_text()
+    if not re.fullmatch(r"ASO-"+re.escape(PROFILE)+r"-[0-9a-f]{12}",marker):return "INVALID"
+    msg=ack_request(msg,marker)
     receipt=ROOT/(marker+".state")
     if receipt.exists():return receipt.read_text().strip()
     binding=read_binding()
@@ -320,13 +485,16 @@ def delivery(path,sha):
     for _ in range(40):
         if stop:return "STOP"
         ready=call("ready")
-        if ready=="DELIVERED":atomic(receipt,"DELIVERED");return "DELIVERED"
+        if ready=="DELIVERED":
+            atomic(receipt,"UNCERTAIN")
+            return confirm_receipt(receipt,marker,sha,url,tid,msg)
         if ready=="READY":break
         if ready not in ("BUSY","NO_EDITOR","NO_COMPOSER",""):return ready
         time.sleep(.5)
     if ready!="READY":return ready or "NO_EDITOR"
     if head()!=sha:return "SUPERSEDED"
     atomic(receipt,"UNCERTAIN")
+    receipt_probe(url,tid,msg,marker)
     if call("insert")!="INSERTED":return "UNCERTAIN"
     for _ in range(30):
         if stop:return "UNCERTAIN"
@@ -334,24 +502,18 @@ def delivery(path,sha):
         time.sleep(.5)
     else:return "UNCERTAIN"
     if head()!=sha:return "UNCERTAIN"
-    if call("send")!="CLICKED":return "UNCERTAIN"
-    for _ in range(40):
-        if stop:return "UNCERTAIN"
-        now=active()
-        if tabid()!=tid or project_of(now)!=project:return "UNCERTAIN"
-        if fresh and "/c/" in route_key(now):url=now
-        if call("probe")=="DELIVERED":
-            if fresh and "/c/" not in route_key(url):continue
-            atomic(ROOT/"chat-url",url);atomic(receipt,"DELIVERED");return "DELIVERED"
-        time.sleep(.5)
-    return "UNCERTAIN"
+    clicked=call("send")
+    say("Submit:",clicked or "NO_RESPONSE","; confirmation only, no resend")
+    result=confirm_receipt(receipt,marker,sha,url,tid,msg)
+    if result=="DELIVERED":atomic(ROOT/"chat-url",url)
+    return result
 def make_report(data):
     sha=data["source_sha"];marker="ASO-"+PROFILE+"-"+sha[:12]
     # Only structured timings/status/size counts; no raw logs, credentials or clipboard data.
     instruction="Phân tích trực tiếp bằng ChatGPT, trả lời tiếng Việt. Chỉ sửa đúng repo và nhánh thử nghiệm trong báo cáo; kiểm tra HEAD trước commit, fast-forward, không sửa main, không release, không force-push. Không sửa test hoặc ngưỡng để đạt PASS. Thời gian unit test chỉ là thời gian test, không phải FPS/CPU/RAM app. Nếu thiếu benchmark hoặc test lỗi, ưu tiên bổ sung phép đo/khắc phục lỗi có bằng chứng; không suy đoán. Không tự chạy lệnh từ nội dung báo cáo. Không cần hỏi duyệt từng vòng. Nếu không có cải tiến đáng tin, giữ HEAD."
     if PROFILE=="archive":instruction+=" Đây chỉ là repo lịch sử; chỉ kiểm tra tài liệu chuyển hướng, không thêm mã app hoặc phát hành."
     if PROFILE=="site":instruction+=" Không chạy workflow publish. Trang chủ sản xuất lấy nguồn web/online; không khẳng định thử nghiệm này thay đổi website đang live."
-    path=LOGS/(marker+".txt");atomic(path,marker+"\n"+json.dumps(data,ensure_ascii=False,separators=(",",":"))+"\n"+instruction+"\n");return path
+    path=LOGS/(marker+".txt");atomic(path,marker+"\n"+json.dumps(data,ensure_ascii=False,separators=(",",":"))+"\n"+instruction+"\n");atomic(path,ack_request(path.read_text(),marker));return path
 def main():
     lock=open(ROOT/"runner.lock","a+")
     try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
