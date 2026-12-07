@@ -224,22 +224,87 @@ const b=[...form.querySelectorAll('button')].filter(x=>visible(x)&&x.matches('[d
 if(b.length!==1||b[0].disabled||b[0].getAttribute('aria-disabled')==='true')return 'NO_SEND';
 if(action==='send'){b[0].click();return 'CLICKED';}return 'READY_TO_SEND';
 })"""
+# Resolve the live chat before each delivery, not before the benchmark.
+# Explicit per-profile project binding is still the trust boundary.
+LATEST_PROJECT_CHAT_JS=r"""(()=>{
+ const p=location.pathname.replace(/\/$/,'');
+ if(!/^\/g\/g-p-[A-Za-z0-9_-]+\/project$/.test(p))return '';
+ const base=p.slice(0,-8);
+ const visible=e=>e.getClientRects().length&&getComputedStyle(e).visibility!=='hidden';
+ const rows=new Map();
+ for(const a of document.querySelectorAll('main a[href],[role=main] a[href]')){
+  if(!visible(a))continue;
+  try{
+   const u=new URL(a.href,location.href),k=u.pathname.replace(/\/$/,'');
+   if(u.origin!==location.origin||!k.startsWith(base+'/c/')||!/^\/g\/g-p-[A-Za-z0-9_-]+\/c\/[A-Za-z0-9_-]+$/.test(k))continue;
+   const t=a.querySelector('time[datetime]')||a.closest('li,article,[role=listitem]')?.querySelector('time[datetime]');
+   const stamp=t?Date.parse(t.getAttribute('datetime')):NaN;
+   if(!rows.has(k))rows.set(k,{url:u.origin+k,stamp});
+  }catch{}
+ }
+ const list=[...rows.values()];
+ if(!list.length)return '';
+ // When exact update times are exposed, use them. Otherwise use the first
+ // visible conversation in the project's own displayed list (not sidebar).
+ if(list.every(x=>Number.isFinite(x.stamp)))list.sort((a,b)=>b.stamp-a.stamp);
+ return list[0].url;
+})()"""
+def latest_project_route(binding):
+    project=project_of(binding)
+    if not project:return "", ""
+    live=active();tid=tabid()
+    if tid and project_of(live)==project and "/c/" in route_key(live):
+        say("ChatGPT: dùng chat đang mở thuộc đúng project")
+        return live,tid
+    # Re-read the verified project list rather than reopening an old saved chat.
+    home="https://chatgpt.com"+project
+    if project_of(live)!=project or not route_key(live).endswith("/project"):
+        tid=focus_route(home)
+        if not tid:subprocess.run(["/usr/bin/open","-a","Google Chrome",home],check=False)
+    for _ in range(40):
+        if stop:return "", ""
+        live=active();tid=tabid()
+        if tid and project_of(live)==project and "/c/" in route_key(live):
+            return live,tid
+        if tid and route_key(live)==project:
+            candidate=js(live,tid,LATEST_PROJECT_CHAT_JS)
+            if project_of(candidate)==project and "/c/" in route_key(candidate):
+                target=focus_route(candidate)
+                if not target:
+                    # Change only the verified project tab, never another repo's tab.
+                    result=apple("""on run argv
+tell application "Google Chrome"
+set t to active tab of front window
+if ((id of t) as text) is not (item 1 of argv) then return "CHANGED"
+if ((URL of t) as text) is not (item 2 of argv) then return "CHANGED"
+set URL of t to item 3 of argv
+return "OK"
+end tell
+end run""",tid,live,candidate)
+                    if result!="OK":return "", ""
+                    target=tid
+                for _ in range(40):
+                    if stop:return "", ""
+                    now=active()
+                    if tabid()==target and route_key(now)==route_key(candidate):
+                        say("ChatGPT: dùng cuộc trò chuyện từ danh sách project hiện tại")
+                        return now,target
+                    time.sleep(.5)
+                return "", ""
+        time.sleep(.5)
+    # No guessed route and no automatic new conversation on a missing/slow list.
+    return "", ""
 def delivery(path,sha):
     marker=path.read_text().splitlines()[0];msg=path.read_text()
     receipt=ROOT/(marker+".state")
     if receipt.exists():return receipt.read_text().strip()
-    url=read_binding()
-    if not url:return "NO_BINDING"
-    tid=focus_route(url)
-    if not tid:
-        subprocess.run(["/usr/bin/open","-a","Google Chrome",url],check=False)
-        for _ in range(40):
-            if stop:return "STOP"
-            if route_key(active())==route_key(url):tid=tabid();break
-            time.sleep(.5)
-    if not tid or route_key(active())!=route_key(url):return "NO_ROUTE"
-    url=active();fresh=route_key(url).endswith("/project")
-    project=project_of(url)
+    binding=read_binding()
+    if not binding:return "NO_BINDING"
+    url,tid=latest_project_route(binding)
+    if not tid or project_of(url)!=project_of(binding) or tabid()!=tid or active()!=url:return "NO_LATEST_CHAT"
+    fresh=False
+    project=project_of(binding)
+    atomic(ROOT/"chat-url",url)
     if fresh:
         stage=""
         for _ in range(20):
