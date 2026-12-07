@@ -241,19 +241,19 @@
       },
       "commits": [
         {
-          "sha": "81fda74bb6666c54b249f03a28c614d757a6d428",
-          "subject": "Reject impossible lyric candidates early while preserving exact accepted scores",
-          "date": "2026-12-06"
+          "sha": "6e911a76a653b8cfe06cbea20b6fd358c8be93ec",
+          "subject": "perf(mac): avoid redundant Metal command status polling on spectrum frames",
+          "date": "2026-12-07"
         },
         {
-          "sha": "65bf1087c9477486d9b28b32db5356ac39e05f69",
-          "subject": "Trim common lyric matching edges and stop scoring at exact matches",
-          "date": "2026-12-06"
+          "sha": "79d1b205c99c382625a087d836535005f92813e8",
+          "subject": "Defer overlapping bulk metadata work for priority music enrichment",
+          "date": "2026-12-07"
         },
         {
-          "sha": "1088efc53b2a5b54368c0aa2308ba52a7e7e21a5",
-          "subject": "Use typed library view cache keys and release obsolete revisions",
-          "date": "2026-12-06"
+          "sha": "dc3d379d48617bd3559afaf39f69e15b5d92d125",
+          "subject": "Experiment: cache eager timed lyric row measurements at stable width",
+          "date": "2026-12-07"
         }
       ]
     },
