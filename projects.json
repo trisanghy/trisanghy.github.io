@@ -241,18 +241,18 @@
       },
       "commits": [
         {
-          "sha": "6e911a76a653b8cfe06cbea20b6fd358c8be93ec",
-          "subject": "perf(mac): avoid redundant Metal command status polling on spectrum frames",
+          "sha": "015821672c280d2bc4a554cfc568e9057bd17a2c",
+          "subject": "archive: Open Media Player test evidence [skip ci]",
           "date": "2026-12-07"
         },
         {
-          "sha": "79d1b205c99c382625a087d836535005f92813e8",
-          "subject": "Defer overlapping bulk metadata work for priority music enrichment",
+          "sha": "f6dd5046401ffa3d6b1b9404f5d90dc1cf1b2589",
+          "subject": "perf(mac): retain overlapping spectrum PCM tail for sequential decode",
           "date": "2026-12-07"
         },
         {
-          "sha": "dc3d379d48617bd3559afaf39f69e15b5d92d125",
-          "subject": "Experiment: cache eager timed lyric row measurements at stable width",
+          "sha": "ae1319f16adbf8011e99f2f8e58eecd78a6512f3",
+          "subject": "perf(mac): suspend unused Cast discovery and count actual discovery polls",
           "date": "2026-12-07"
         }
       ]
