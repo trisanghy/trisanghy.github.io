@@ -1,6 +1,6 @@
 #!/bin/bash
 # ASO_REPO_PROTOCOL=1
-# ASO_RECEIPT_VERSION=13.20.2
+# ASO_RECEIPT_VERSION=13.23.0
 # trisanghy/trisanghy.github.io experiment/self-optimize
 set -euo pipefail
 umask 077
@@ -377,16 +377,21 @@ def confirm_receipt(receipt,marker,sha,url,tid,msg):
     try:
         while not stop and time.monotonic()<deadline:
             i+=1
-            live=active()
-            if tabid()==tid and project_of(live)==project_of(url) and ("/c/" in route_key(live)) and (route_key(url).endswith("/project") or route_key(live)==route_key(url)):
+            live,found=chat_snapshot(tid)
+            if found and (same_before_paste(url,live) or (not conversation_url(url) and conversation_url(live))):
                 url=live
             result=receipt_probe(url,tid,msg,marker)
             print("Delivery check",str(i)+":",result or "NO_RESPONSE",flush=True)
-            if persist_receipt(receipt,marker,sha,url,result):return "DELIVERED"
+            if persist_receipt(receipt,marker,sha,url,result):
+                if conversation_url(url):
+                    atomic(ROOT/"chat-url",url)
+                    print("OMP_CHAT_URL_SAVED",flush=True)
+                return "DELIVERED"
             time.sleep(1)
         return "UNCERTAIN"
     finally:
         receipt_probe(url,tid,msg,marker,True)
+
 
 COMPOSER=r"""((action,msg,marker)=>{
  const visible=e=>!!e&&e.getClientRects().length>0&&getComputedStyle(e).visibility!=='hidden';
@@ -394,7 +399,7 @@ COMPOSER=r"""((action,msg,marker)=>{
  if(turns.some(e=>!e.closest('form,[contenteditable=true]')&&new RegExp('(^|[^A-Za-z0-9_-])'+marker+'(?![A-Za-z0-9_-])').test(e.innerText||e.textContent||'')))return 'DELIVERED';
  if(action==='probe')return 'NOT_YET';
  if(document.querySelector('[data-testid="stop-button"],button[aria-label="Stop generating"],button[aria-label="Dừng tạo"]'))return 'BUSY';
- const e=[...document.querySelectorAll('#prompt-textarea,[contenteditable="true"][role="textbox"],textarea[name="prompt-textarea"],form [contenteditable="true"],[data-type="unified-composer"] [contenteditable="true"],[contenteditable="true"].ProseMirror,[contenteditable="true"][data-placeholder],form textarea')].find(visible);
+ const e=[...document.querySelectorAll('#prompt-textarea,[contenteditable="true"][role="textbox"],textarea[name="prompt-textarea"],form [contenteditable="true"],[data-type="unified-composer"] [contenteditable="true"],[contenteditable="true"].ProseMirror,[contenteditable="true"][data-placeholder],[data-testid=composer] [contenteditable=true],main [contenteditable=true][aria-multiline=true],form textarea')].find(visible);
  if(!e||e.disabled||e.getAttribute('aria-disabled')==='true')return 'NO_EDITOR';
  const form=e.closest('form')||e.closest('[data-type="unified-composer"]')||e.parentElement?.parentElement;
  if(!form)return 'NO_COMPOSER';
@@ -503,7 +508,7 @@ end run""",tid,live,candidate)
 OMP_UI=r"""(()=>{
   if(location.hostname!=='chatgpt.com'&&location.hostname!=='chat.openai.com')return 'WRONG_SITE';
   const visible=e=>!!e&&e.getClientRects().length>0&&getComputedStyle(e).visibility!=='hidden';
-  const editor=[...document.querySelectorAll('#prompt-textarea,[contenteditable="true"][role="textbox"],textarea[name="prompt-textarea"],form [contenteditable="true"],[data-type="unified-composer"] [contenteditable="true"],[contenteditable="true"].ProseMirror,[contenteditable="true"][data-placeholder],form textarea')].find(visible);
+  const editor=[...document.querySelectorAll('#prompt-textarea,[contenteditable="true"][role="textbox"],textarea[name="prompt-textarea"],form [contenteditable="true"],[data-type="unified-composer"] [contenteditable="true"],[contenteditable="true"].ProseMirror,[contenteditable="true"][data-placeholder],[data-testid=composer] [contenteditable=true],main [contenteditable=true][aria-multiline=true],form textarea')].find(visible);
   const form=editor?.closest('form')||editor?.closest('[data-type="unified-composer"]')||editor?.parentElement?.parentElement;
   const norm=s=>(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\u0111/g,'d').replace(/\u0110/g,'D').toLowerCase().replace(/\s+/g,' ').trim();
   const quota=/usage limit|rate limit|message limit|model limit|try again (in|after)|limit for (gpt|this model)|han muc|gioi han su dung|gioi han tin nhan|thu lai sau/;
@@ -570,7 +575,7 @@ OMP_UI=r"""(()=>{
   }
   if(!editor)return 'NO_EDITOR';
   if(disabled)return 'EDITOR_DISABLED';
-  const draft=(editor.innerText||editor.value||'').trim();
+  const draft=(editor.value??editor.textContent??'').replace(/[\u200b\u200c\u200d\ufeff]/g,'').trim();
   const attachment=[...(form||document).querySelectorAll('button[aria-label],button[title]')].some(e=>visible(e)&&/remove (file|attachment)|delete attachment|xóa (tệp|tệp đính kèm)|gỡ (tệp|tệp đính kèm)/i.test((e.getAttribute('aria-label')||'')+' '+(e.title||'')));
   if(draft||attachment)return 'DRAFT_EXISTS';
   return 'READY';
@@ -668,7 +673,7 @@ end run""",tid,url,project)
 def omp_native_insert(url,tid,msg):
     # OMP native Cmd+V recovery, only after two empty observations of the
     # same verified document. Never retry an observed draft or possible send.
-    load=r"""(()=>{const e=[...document.querySelectorAll('#prompt-textarea,[contenteditable="true"][role="textbox"],textarea[name="prompt-textarea"],form [contenteditable="true"],[data-type="unified-composer"] [contenteditable="true"],[contenteditable="true"].ProseMirror,[contenteditable="true"][data-placeholder],form textarea')].find(x=>x.getClientRects().length&&!x.disabled&&x.getAttribute('aria-disabled')!=='true'&&(x.isContentEditable||x.tagName==='TEXTAREA'));if(!e)return '';return String(Math.floor(performance.timeOrigin))})()"""
+    load=r"""(()=>{const e=[...document.querySelectorAll('#prompt-textarea,[contenteditable="true"][role="textbox"],textarea[name="prompt-textarea"],form [contenteditable="true"],[data-type="unified-composer"] [contenteditable="true"],[contenteditable="true"].ProseMirror,[contenteditable="true"][data-placeholder],[data-testid=composer] [contenteditable=true],main [contenteditable=true][aria-multiline=true],form textarea')].find(x=>x.getClientRects().length&&!x.disabled&&x.getAttribute('aria-disabled')!=='true'&&(x.isContentEditable||x.tagName==='TEXTAREA'));if(!e)return '';return String(Math.floor(performance.timeOrigin))})()"""
     token=js(url,tid,load)
     if not re.fullmatch(r"[0-9]{10,}",token or ""):return False
     for sample in range(2):
@@ -676,7 +681,7 @@ def omp_native_insert(url,tid,msg):
         if not sample:time.sleep(3)
     try:subprocess.run(["/usr/bin/pbcopy"],input=msg.encode("utf-8"),check=True,timeout=5)
     except (OSError,subprocess.SubprocessError):return False
-    focus=r"""(()=>{const e=[...document.querySelectorAll('#prompt-textarea,[contenteditable="true"][role="textbox"],textarea[name="prompt-textarea"],form [contenteditable="true"],[data-type="unified-composer"] [contenteditable="true"],[contenteditable="true"].ProseMirror,[contenteditable="true"][data-placeholder],form textarea')].find(x=>x.getClientRects().length&&!x.disabled&&(x.isContentEditable||x.tagName==='TEXTAREA'));if(!e)return 'NO_EDITOR';e.focus();return document.hasFocus()&&(document.activeElement===e||e.contains(document.activeElement))?'FOCUSED':'FOCUS_LOST'})()"""
+    focus=r"""(()=>{const e=[...document.querySelectorAll('#prompt-textarea,[contenteditable="true"][role="textbox"],textarea[name="prompt-textarea"],form [contenteditable="true"],[data-type="unified-composer"] [contenteditable="true"],[contenteditable="true"].ProseMirror,[contenteditable="true"][data-placeholder],[data-testid=composer] [contenteditable=true],main [contenteditable=true][aria-multiline=true],form textarea')].find(x=>x.getClientRects().length&&!x.disabled&&(x.isContentEditable||x.tagName==='TEXTAREA'));if(!e)return 'NO_EDITOR';e.focus();return document.hasFocus()&&(document.activeElement===e||e.contains(document.activeElement))?'FOCUSED':'FOCUS_LOST'})()"""
     result=apple("""on run argv
 tell application "Google Chrome"
 activate
@@ -699,39 +704,115 @@ end run""",tid,url,load,token,OMP_UI,focus)
     print("OMP_NATIVE_PASTE:",result or "UNCERTAIN",flush=True)
     return result=="PASTE_KEY_SENT"
 
-def omp_prepare(url,tid,project):
-    if not omp_single_tab(url,tid):return "", "", "TAB_CLEANUP_FAILED"
+# OMP active-composer delivery parity 13.23: no project/title binding.
+def live_chat_url(url):
+    return bool(re.match(r"^https://(?:chatgpt\.com|chat\.openai\.com)(?:/|$)",url or ""))
+def conversation_url(url):
+    return bool(re.search(r"/c/[A-Za-z0-9_-]+/?$",url.split("?")[0].split("#")[0])) and live_chat_url(url)
+def chat_snapshot(tid=""):
+    raw=apple("""on run argv
+set wantedID to item 1 of argv
+tell application "Google Chrome"
+  if (count of windows) is 0 then return ""
+  if wantedID is "" then
+    set t to active tab of front window
+    set u to URL of t as text
+    if u starts with "https://chatgpt.com/" or u starts with "https://chat.openai.com/" then return ((id of t) as text) & "|" & u
+  end if
+  repeat with wi from 1 to count of windows
+    repeat with ti from 1 to count of tabs of window wi
+      set t to tab ti of window wi
+      set u to URL of t as text
+      if ((id of t) as text) is wantedID or (wantedID is "" and (u starts with "https://chatgpt.com/" or u starts with "https://chat.openai.com/")) then
+        return ((id of t) as text) & "|" & u
+      end if
+    end repeat
+  end repeat
+end tell
+return ""
+end run""",tid)
+    found,sep,url=raw.partition("|")
+    return (url,found) if sep and found.isdigit() and live_chat_url(url) else ("","")
+def focus_pinned(url,tid):
+    return apple("""on run argv
+set wantedID to item 1 of argv
+set wantedURL to item 2 of argv
+tell application "Google Chrome"
+  repeat with wi from 1 to count of windows
+    repeat with ti from 1 to count of tabs of window wi
+      set t to tab ti of window wi
+      if ((id of t) as text) is wantedID and ((URL of t) as text) is wantedURL then
+        set active tab index of window wi to ti
+        set index of window wi to 1
+        activate
+        return "OK"
+      end if
+    end repeat
+  end repeat
+end tell
+return ""
+end run""",tid,url)=="OK"
+def active_chat_target(saved="",open_missing=True):
+    url,tid=chat_snapshot()
+    if tid or not open_missing:return url,tid
+    dest=saved if conversation_url(saved) else "https://chatgpt.com/"
+    subprocess.run(["/usr/bin/open","-a","Google Chrome",dest],check=False)
+    for _ in range(20):
+        if stop:return "",""
+        url,tid=chat_snapshot()
+        if tid:return url,tid
+        time.sleep(.5)
+    return "",""
+def chat_destination(url):
+    match=re.match(r"^(https://(?:chatgpt\.com|chat\.openai\.com)/g/g-p-[A-Za-z0-9_-]+)(?:/c/|/project|$)",url)
+    if match and "/c/" in url:return match[1]+"/project"
+    return "https://chatgpt.com/"
+def same_before_paste(a,b):
+    a=a.split("?")[0].split("#")[0].rstrip("/")
+    b=b.split("?")[0].split("#")[0].rstrip("/")
+    return a==b or (conversation_url(a) and conversation_url(b) and a.rsplit("/",1)[1]==b.rsplit("/",1)[1])
+def omp_prepare(url,tid,project=None):
     rotated=False
-    deadline=time.monotonic()+180
-    while not stop and time.monotonic()<deadline:
-        if tabid()!=tid or active()!=url:return "", "", "WRONG_TAB"
+    deadline=time.monotonic()+20
+    while not stop:
+        live,found=chat_snapshot(tid)
+        if not found:return "", "", "WRONG_TAB"
+        if same_before_paste(url,live):url=live
+        elif rotated and not conversation_url(live):url=live
+        else:return "", "", "WRONG_TAB"
+        if not focus_pinned(url,tid):return "", "", "WRONG_TAB"
         state=js(url,tid,OMP_UI)
-        if state=="READY":return url,tid,"READY"
-        if state in ("QUOTA_OR_RATE_LIMIT","DRAFT_EXISTS"):return "", "",state
-        if state in ("THREAD_FULL","CHAT_ARCHIVED") and not rotated:
-            url,tid=omp_rotate(url,tid,project)
-            if not tid:return "", "", "ROTATION_FAILED"
+        if state=="READY":
+            if not omp_single_tab(url,tid):print("OMP_TAB_CLEANUP_DEFERRED",flush=True)
+            if not focus_pinned(url,tid):return "", "", "WRONG_TAB"
+            return url,tid,"READY"
+        if state in ("QUOTA_OR_RATE_LIMIT","DRAFT_EXISTS","BUSY"):return url,tid,state
+        if not rotated and (state in ("THREAD_FULL","CHAT_ARCHIVED","CONVERSATION_LOAD_TEMPORARY") or time.monotonic()>=deadline):
+            if state in ("WRONG_TAB","WRONG_SITE"):return "", "",state
+            dest=chat_destination(url)
+            if same_before_paste(url,dest):return "", "", "NO_EDITOR"
+            result=apple("""on run argv
+tell application "Google Chrome"
+  set t to active tab of front window
+  if ((id of t) as text) is not (item 1 of argv) or ((URL of t) as text) is not (item 2 of argv) then return "CHANGED"
+  set URL of t to item 3 of argv
+  return "OK"
+end tell
+end run""",tid,url,dest)
+            if result!="OK":return "", "", "WRONG_TAB"
             rotated=True
-            deadline=time.monotonic()+180
-            continue
-        if state=="CONVERSATION_LOAD_TEMPORARY" and not rotated:
-            # A conversation load error is not an account quota. Wait, then
-            # inspect the same verified route before opening a fresh composer.
-            for _ in range(120):
+            deadline=time.monotonic()+30
+            for _ in range(20):
                 if stop:return "", "", "STOP"
-                time.sleep(1)
-            if tabid()!=tid or active()!=url:return "", "", "WRONG_TAB"
-            state=js(url,tid,OMP_UI)
-            if state=="QUOTA_OR_RATE_LIMIT":return "", "",state
-            if state=="CONVERSATION_LOAD_TEMPORARY":
-                url,tid=omp_rotate(url,tid,project)
-                if not tid:return "", "", "ROTATION_FAILED"
-                rotated=True
-            deadline=time.monotonic()+180
+                new,found=chat_snapshot(tid)
+                if found and same_before_paste(new,dest):url=new;break
+                time.sleep(.5)
+            else:return "", "", "NO_EDITOR"
             continue
-        if state in ("THREAD_FULL","CHAT_ARCHIVED","CONVERSATION_LOAD_TEMPORARY","WRONG_SITE"):return "", "",state
+        if time.monotonic()>=deadline:return "", "", "NO_EDITOR"
         time.sleep(1)
-    return "", "", "NO_EDITOR"
+    return "", "", "STOP"
+
 
 def delivery(path,sha):
     result="NO_LATEST_CHAT"
@@ -749,24 +830,13 @@ def delivery_locked(path,sha):
     msg=ack_request(msg,marker)
     receipt=ROOT/(marker+".state")
     if receipt.exists():return receipt.read_text().strip()
-    binding=read_binding()
-    if not binding:return "NO_BINDING"
-    url,tid=latest_project_route(binding)
-    if not tid or project_of(url)!=project_of(binding) or tabid()!=tid or active()!=url:return "NO_LATEST_CHAT"
-    project=project_of(binding)
-    url,tid,status=omp_prepare(url,tid,"https://chatgpt.com"+project)
+    try:saved=(ROOT/"chat-url").read_text().strip()
+    except OSError:saved=""
+    url,tid=active_chat_target(saved)
+    if not tid:return "NO_LATEST_CHAT"
+    original_url,original_tid=url,tid
+    url,tid,status=omp_prepare(url,tid)
     if status!="READY":return status
-    fresh=False
-    atomic(ROOT/"chat-url",url)
-    if fresh:
-        stage=""
-        for _ in range(20):
-            if stop:return "STOP"
-            x=js(url,tid,HIGH_JS+"("+json.dumps(stage)+")")
-            if x=="HIGH":break
-            if x in ("OPEN","CLICKED"):stage=x
-            time.sleep(.5)
-        else:return "HIGH_UNVERIFIED"
     def call(action):
         return js(url,tid,COMPOSER+"("+",".join(json.dumps(x,ensure_ascii=True) for x in (action,msg,marker))+")")
     ready=""
@@ -793,9 +863,6 @@ def delivery_locked(path,sha):
     clicked=call("send")
     say("Submit:",clicked or "NO_RESPONSE","; confirmation only, no resend")
     result=confirm_receipt(receipt,marker,sha,url,tid,msg)
-    if result=="DELIVERED":
-        live=active()
-        if tabid()==tid and project_of(live)==project:atomic(ROOT/"chat-url",live)
     return result
 def make_report(data):
     sha=data["source_sha"];marker="ASO-"+PROFILE+"-"+sha[:12]
