@@ -1,6 +1,6 @@
 #!/bin/bash
 # ASO_REPO_PROTOCOL=1
-# ASO_RECEIPT_VERSION=13.51.2
+# ASO_RECEIPT_VERSION=13.51.3
 # trisanghy/trisanghy.github.io experiment/self-optimize
 set -euo pipefail
 umask 077
@@ -13,7 +13,7 @@ exec python3 - "$@" <<'ASO_PY'
 REPO="trisanghy.github.io"
 BRANCH="experiment/self-optimize"
 PROFILE="site"
-RUNNER_VERSION="13.23.2"
+RUNNER_VERSION="13.23.3"
 COMMIT_POLL_SECONDS=2
 LIMITATIONS="Static local structure and sizes only; no Lighthouse, runtime performance or deployment."
 import os,sys,re,json,time,tempfile,pathlib,subprocess,signal,shutil,hashlib,statistics,fcntl,urllib.parse,html.parser,xml.etree.ElementTree as ET
@@ -411,7 +411,7 @@ def confirm_receipt(receipt,marker,sha,url,tid,msg):
         receipt_probe(url,tid,msg,marker,True)
 
 
-COMPOSER=r"""((action,msg,marker)=>{
+COMPOSER=r"""((action,msg,marker,recovery=false)=>{
  const visible=e=>!!e&&e.isConnected&&e.getClientRects().length>0&&getComputedStyle(e).visibility!=='hidden';
  const users=[...document.querySelectorAll('[data-message-author-role="user"],[data-testid="user-message"],[data-turn="user"]')];
  const exact=new RegExp('(^|[^A-Za-z0-9_-])'+marker+'(?![A-Za-z0-9_-])');
@@ -429,9 +429,34 @@ COMPOSER=r"""((action,msg,marker)=>{
  const filename=marker+'-report.txt';
  const short=marker+' - Đọc đầy đủ báo cáo đính kèm. Begin your reply with exactly OMP_ACK: '+marker+' on its own line, then reply in Vietnamese.';
  const inline=()=>canon(read()).includes(canon(msg))&&read().includes(marker);
- const attachment=()=>[...form.querySelectorAll('[title],[aria-label],span,p,div')].some(x=>visible(x)&&[x.title,x.getAttribute('aria-label'),x.childElementCount===0?x.textContent:''].some(t=>(t||'').trim()===filename));
- const otherFile=()=>[...form.querySelectorAll('button[aria-label],button[title]')].some(b=>visible(b)&&/^(remove|delete|xoa|go) (file|attachment|image|tep|van ban|anh)(\s|$)/.test(label(b)));
- const ready=()=>inline()||(attachment()&&canon(read()).includes(canon(short)));
+ // Recover only our single, identifiable existing report card; never repaste an unknown card.
+ const cardState=()=>{
+   const norm=s=>(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d').toLowerCase();
+   const remove=b=>visible(b)&&/^(remove|delete|xoa|go) (file|attachment|image|tep|van ban|anh)(\s|$)/.test(label(b));
+   let observed=false;
+   for(let root=form,n=0;root&&n<10&&root!==document.body&&root.tagName!=='MAIN';root=root.parentElement,n++){
+     if(root.querySelector('[data-message-author-role],[data-turn="user"],[data-turn="assistant"],[data-testid^="conversation-turn-"]'))break;
+     const cards=[...root.querySelectorAll('button[aria-label],button[title]')].filter(remove);
+     const nodes=[...root.querySelectorAll('[title],[aria-label],span,p,div')].filter(x=>visible(x)&&x!==e&&!e.contains(x));
+     const fields=nodes.flatMap(x=>[x.title,x.getAttribute('aria-label'),x.childElementCount===0?x.textContent:'']).filter(Boolean);
+     const named=fields.some(x=>x.trim()===filename);
+     if(cards.length>1)return 'OTHER';
+     if(named)return 'OWN';
+     if(!cards.length)continue;
+     observed=true;
+     if(!recovery||cards.length!==1)continue;
+     const details=fields.join('\n');
+     const localized=/van ban da dan|pasted text|report-sanitized\.txt/.test(norm(details));
+     const ids=[...new Set(details.match(/ASO-[a-z0-9-]+-[0-9a-f]{12}|OCP-DIRECT-[0-9a-f]{12}-[0-9a-f]{12}|OMP-SELFOPT3-\d+-\d+/g)||[])];
+     if(ids.some(x=>x!==marker))return 'OTHER';
+     const prefix=[...details.matchAll(/([A-Za-z0-9_-]+)(?:…|\.{2,3})/g)].some(m=>m[1].length>=Math.max(12,marker.length-4)&&marker.startsWith(m[1]));
+     if(localized&&(exact.test(details)||prefix)&&(!canon(read())||canon(read())===canon(short)))return 'OWN';
+   }
+   return observed?'OTHER':'NONE';
+ };
+ const attachment=()=>cardState()==='OWN';
+ const otherFile=()=>cardState()==='OTHER';
+ const ready=()=>!otherFile()&&(inline()||(attachment()&&canon(read()).includes(canon(short))));
  const append=value=>{
    const old=read(),suffix=(old?'\n\n':'')+value;
    e.focus();
@@ -881,6 +906,7 @@ def deliver_v1351(receipt,marker,sha,source,msg,saved,head_fn):
     state=receipt.read_text().strip() if receipt.exists() else ""
     routefile=receipt.with_suffix(".route")
     paste_doc=receipt.with_suffix(".paste-document")
+    card_journal=receipt.with_suffix(".paste-card.json")
     def write(p,v):
         tmp=p.with_name(p.name+".tmp")
         tmp.write_text(v,encoding="utf-8");os.replace(tmp,p)
@@ -922,9 +948,23 @@ def deliver_v1351(receipt,marker,sha,source,msg,saved,head_fn):
             if stop:return "STOP"
             part=base64.b64encode(data[i:i+18000]).decode("ascii")
             if js(url,tid,"(()=>{const s=window.__asoPayload1351;if(!s||s.marker!=="+json.dumps(marker)+")return 'NO_STAGE';s.parts.push("+json.dumps(part)+");return 'OK'})()")!="OK":return "NO_EDITOR"
-        args=",".join(json.dumps(x,ensure_ascii=True) for x in (action,marker,token))
-        code=r"""((action,marker,token)=>{const s=window.__asoPayload1351;delete window.__asoPayload1351;if(!s||s.marker!==marker||s.token!==token||String(Math.floor(performance.timeOrigin))!==token)return 'DOCUMENT_CHANGED';const bytes=[];for(const p of s.parts)for(const c of atob(p))bytes.push(c.charCodeAt(0));const msg=new TextDecoder('utf-8',{fatal:true}).decode(Uint8Array.from(bytes));return ("""+COMPOSER+r""")(action,msg,marker)})("""+args+")"
-        return js(url,tid,code)
+        proof={"marker":marker,"source_sha":source,"payload_sha256":hashlib.sha256(data).hexdigest(),"tab":str(tid),"document":token,"route":url.split("?")[0].split("#")[0]}
+        try:journal=json.loads(card_journal.read_text())
+        except (OSError,ValueError,TypeError):journal={}
+        # A recovered localized/truncated card must be on the exact document
+        # where our own staged upload was positively observed.
+        recovery=journal==dict(proof,dispatched=True)
+        if action=="insert":
+            try:expected_doc=paste_doc.read_text().strip()
+            except OSError:return "DOCUMENT_CHANGED"
+            if expected_doc!=token:return "DOCUMENT_CHANGED"
+            write(card_journal,json.dumps(dict(proof,dispatched=False),sort_keys=True))
+        args=",".join(json.dumps(x,ensure_ascii=True) for x in (action,marker,token,recovery))
+        code=r"""((action,marker,token,recovery)=>{const s=window.__asoPayload1351;delete window.__asoPayload1351;if(!s||s.marker!==marker||s.token!==token||String(Math.floor(performance.timeOrigin))!==token)return 'DOCUMENT_CHANGED';const bytes=[];for(const p of s.parts)for(const c of atob(p))bytes.push(c.charCodeAt(0));const msg=new TextDecoder('utf-8',{fatal:true}).decode(Uint8Array.from(bytes));return ("""+COMPOSER+r""")(action,msg,marker,recovery)})("""+args+")"
+        result=js(url,tid,code)
+        if action=="insert" and result in ("FILE_STAGED","INSERTED"):
+            write(card_journal,json.dumps(dict(proof,dispatched=True),sort_keys=True))
+        return result
     # Exact receipt takes precedence, including a manually submitted draft.
     result=receipt_probe(url,tid,msg,marker)
     if persist_receipt(receipt,marker,source,url,result):return "DELIVERED"
