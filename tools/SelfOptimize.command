@@ -1,18 +1,24 @@
 #!/bin/bash
 # ASO_REPO_PROTOCOL=1
-# ASO_RECEIPT_VERSION=13.23.0
+# ASO_RECEIPT_VERSION=13.23.1
 # trisanghy/trisanghy.github.io experiment/self-optimize
 set -euo pipefail
 umask 077
 [[ "$(uname -s)" == Darwin ]] || { echo 'macOS required'; exit 1; }
 command -v python3 >/dev/null || { echo 'Python 3 required'; exit 2; }
+if [[ -f "${BASH_SOURCE[0]:-}" ]]; then
+  export ASO_RUNNING_DIGEST="$(/usr/bin/shasum -a 256 "${BASH_SOURCE[0]}" | /usr/bin/awk '{print $1}')"
+fi
 exec python3 - "$@" <<'ASO_PY'
 REPO="trisanghy.github.io"
 BRANCH="experiment/self-optimize"
 PROFILE="site"
+RUNNER_VERSION="13.23.1"
+COMMIT_POLL_SECONDS=2
 LIMITATIONS="Static local structure and sizes only; no Lighthouse, runtime performance or deployment."
 import os,sys,re,json,time,tempfile,pathlib,subprocess,signal,shutil,hashlib,statistics,fcntl,urllib.parse,html.parser,xml.etree.ElementTree as ET
 from pathlib import Path
+import threading
 REMOTE="https://github.com/trisanghy/"+REPO+".git"
 REF="refs/heads/"+BRANCH
 ROOT=Path.home()/"Library/Application Support/AllSelfOptimize"/"profiles"/PROFILE
@@ -20,10 +26,12 @@ ROOT.mkdir(parents=True,exist_ok=True,mode=0o700)
 LOGS=Path.home()/"Library/Logs/AllSelfOptimize"/PROFILE
 LOGS.mkdir(parents=True,exist_ok=True,mode=0o700)
 stop=False
+manual_stop=False
 child=None
 def say(*x):print(*x,flush=True)
 def stop_handler(*_):
-    global stop
+    global stop,manual_stop
+    manual_stop=True
     stop=True
     if child and child.poll() is None:
         try:os.killpg(child.pid,signal.SIGTERM)
@@ -43,6 +51,7 @@ def head():
     return m[1] if m else ""
 def run(label,args,cwd,env,logdir,timeout=300):
     global child
+    if stop:return {"name":label,"status":"STOP","exit":None,"wall_s":0.0}
     start=time.monotonic();status="FAIL";rc=None
     say("Kiểm thử:",label)
     with (logdir/(label+".log")).open("wb") as log:
@@ -63,6 +72,7 @@ def run(label,args,cwd,env,logdir,timeout=300):
                 rc=child.returncode;status="PASS" if rc==0 else "FAIL"
         except FileNotFoundError:status="MISSING_TOOL"
         finally:child=None
+    if stop:status="STOP"
     result={"name":label,"status":status,"exit":rc,"wall_s":round(time.monotonic()-start,3)}
     # unittest returns exit zero for an empty discovery; do not award PASS.
     if label in ("studio-unit","lite-unit") and status=="PASS":
@@ -99,6 +109,24 @@ def measure(sha):
         env={"PATH":os.environ.get("PATH","/usr/bin:/bin"),"HOME":str(fakehome),"TMPDIR":str(temp/"tmp"),"LANG":"en_US.UTF-8","CI":"1","GIT_CONFIG_NOSYSTEM":"1","GIT_CONFIG_GLOBAL":"/dev/null","GIT_TERMINAL_PROMPT":"0","PYTHONDONTWRITEBYTECODE":"1"}
         clone=run("checkout",["/usr/bin/git","clone","--quiet","--single-branch","--depth","1","--branch",BRANCH,REMOTE,str(src)],temp,env,logdir,180)
         if clone["status"]!="PASS" or cmd(["/usr/bin/git","-C",str(src),"rev-parse","HEAD"])!=sha:return None
+        launcher=src/"tools/SelfOptimize.command"
+        raw=launcher.read_bytes()
+        source=raw.decode("utf-8")
+        version=re.search(r'^RUNNER_VERSION="([0-9.]+)"$',source,re.M)
+        if not version or "# ASO_REPO_PROTOCOL=1" not in source or not all(x in source for x in ('REPO="'+REPO+'"','BRANCH="'+BRANCH+'"','PROFILE="'+PROFILE+'"')):
+            say("Runner checkout sai danh tính.");return {"fatal_runner":True}
+        current=os.environ.get("ASO_RUNNING_DIGEST","")
+        if version[1]!=RUNNER_VERSION or (current and hashlib.sha256(raw).hexdigest()!=current):
+            parts=source.split("<<'ASO_PY'\n",1)
+            if len(parts)!=2 or not re.search(r"\nASO_PY\n?$",parts[1]):return {"fatal_runner":True}
+            try:compile(re.sub(r"\nASO_PY\n?$","\n",parts[1]),str(launcher),"exec")
+            except SyntaxError:return {"fatal_runner":True}
+            if run("runner-reload-syntax",["/bin/bash","-n",str(launcher)],temp,env,logdir,30)["status"]!="PASS":return {"fatal_runner":True}
+            candidate=ROOT/"reload-runner.command"
+            temp_candidate=ROOT/"reload-runner.tmp"
+            temp_candidate.write_bytes(raw);temp_candidate.chmod(0o700);os.replace(temp_candidate,candidate)
+            say("Tự nạp runner:",version[1],"|",sha[:12])
+            return {"reload_runner":str(candidate)}
         checks=[]
         def task(name,args,cwd=src,timeout=300):
             if stop:return False
@@ -135,6 +163,7 @@ def measure(sha):
             # No production publish workflows, live installers or external link requests.
             for name in ("index.html","robots.txt","sitemap.xml","projects.json"):
                 checks.append({"name":"exists-"+name,"status":"PASS" if (src/name).is_file() else "FAIL"})
+        if stop:return None
         audit=static_audit(src)
         if PROFILE=="site":
             checks.append({"name":"structured-data-parse","status":"PASS" if audit["structured_parse_errors"]==0 else "FAIL"})
@@ -872,28 +901,64 @@ def make_report(data):
     if PROFILE=="archive":instruction+=" Đây chỉ là repo lịch sử; chỉ kiểm tra tài liệu chuyển hướng, không thêm mã app hoặc phát hành."
     if PROFILE=="site":instruction+=" Không chạy workflow publish. Trang chủ sản xuất lấy nguồn web/online; không khẳng định thử nghiệm này thay đổi website đang live."
     path=LOGS/(marker+".txt");atomic(path,marker+"\n"+json.dumps(data,ensure_ascii=False,separators=(",",":"))+"\n"+instruction+"\n");atomic(path,ack_request(path.read_text(),marker));return path
+def measure_watched(sha):
+    global stop
+    done=threading.Event()
+    newer=[]
+    def watch():
+        global stop
+        while not done.wait(COMMIT_POLL_SECONDS):
+            if stop:return
+            remote=cmd(["/usr/bin/git","ls-remote","--exit-code",REMOTE,REF],8)
+            m=re.fullmatch(r"([0-9a-f]{40})\s+"+re.escape(REF),remote)
+            if m and m[1]!=sha and not done.is_set() and not manual_stop:
+                newer.append(m[1]);stop=True
+                say("SUPERSEDED:",sha[:12],"->",m[1][:12],"| dừng benchmark cũ, ưu tiên bản mới")
+                return
+    worker=threading.Thread(target=watch,name="aso-head-watch",daemon=True)
+    worker.start()
+    try:data=measure(sha)
+    finally:
+        done.set()
+        worker.join()
+        stop=manual_stop
+    if newer:return {"superseded_sha":newer[-1]}
+    return data
+
 def main():
     lock=open(ROOT/"runner.lock","a+")
     try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
     except BlockingIOError:say("Repo đang có phiên chạy.");return 1
     last=""
+    say("Runner",RUNNER_VERSION,"| kiểm tra commit mỗi",COMMIT_POLL_SECONDS,"giây; ưu tiên commit mới")
     # Each distinct SHA gets one local report; a receipt prevents duplicate automatic submit.
     while not stop:
         sha=head()
         if not sha or sha==last:
             if "--once" in sys.argv:return 0 if last else 1
-            for _ in range(15):
+            for _ in range(COMMIT_POLL_SECONDS):
                 if stop:break
                 time.sleep(1)
             continue
         existing=LOGS/("ASO-"+PROFILE+"-"+sha[:12]+".txt")
         if not existing.is_file():
             say("Đang đo commit",sha)
-            data=measure(sha)
+            data=measure_watched(sha)
             if stop:break
+            if data and data.get('superseded_sha'):
+                say('Bỏ kết quả vòng bị hủy; tải commit mới.')
+                continue
             if data is None:
                 say("Checkout thay đổi hoặc thất bại; không gửi.")
                 time.sleep(5);continue
+            if data.get("fatal_runner"):
+                say("Runner không hợp lệ; chờ commit tiếp theo.");last=sha
+                if "--once" in sys.argv:return 3
+                continue
+            if data.get("reload_runner"):
+                lock.close()
+                os.execv("/bin/bash",["/bin/bash",data["reload_runner"]]+sys.argv[1:])
+            if head()!=sha:continue
             existing=make_report(data)
         if head()!=sha:continue
         say("Báo cáo:",existing)
