@@ -241,18 +241,18 @@
       },
       "commits": [
         {
+          "sha": "c573e4bf8f9f9e068b8cebb74be7a5a0870c3f91",
+          "subject": "archive: Open Media Player test evidence [skip ci]",
+          "date": "2026-12-08"
+        },
+        {
+          "sha": "c0546203e487673a289a5a49ab186f1f1ab981ef",
+          "subject": "Add optional single menu-bar control with single/double/triple click playback",
+          "date": "2026-12-08"
+        },
+        {
           "sha": "015821672c280d2bc4a554cfc568e9057bd17a2c",
           "subject": "archive: Open Media Player test evidence [skip ci]",
-          "date": "2026-12-07"
-        },
-        {
-          "sha": "f6dd5046401ffa3d6b1b9404f5d90dc1cf1b2589",
-          "subject": "perf(mac): retain overlapping spectrum PCM tail for sequential decode",
-          "date": "2026-12-07"
-        },
-        {
-          "sha": "ae1319f16adbf8011e99f2f8e58eecd78a6512f3",
-          "subject": "perf(mac): suspend unused Cast discovery and count actual discovery polls",
           "date": "2026-12-07"
         }
       ]
