@@ -1,6 +1,6 @@
 #!/bin/bash
 # ASO_REPO_PROTOCOL=1
-# ASO_RECEIPT_VERSION=13.23.1
+# ASO_RECEIPT_VERSION=13.23.2
 # trisanghy/trisanghy.github.io experiment/self-optimize
 set -euo pipefail
 umask 077
@@ -13,7 +13,7 @@ exec python3 - "$@" <<'ASO_PY'
 REPO="trisanghy.github.io"
 BRANCH="experiment/self-optimize"
 PROFILE="site"
-RUNNER_VERSION="13.23.1"
+RUNNER_VERSION="13.23.2"
 COMMIT_POLL_SECONDS=2
 LIMITATIONS="Static local structure and sizes only; no Lighthouse, runtime performance or deployment."
 import os,sys,re,json,time,tempfile,pathlib,subprocess,signal,shutil,hashlib,statistics,fcntl,urllib.parse,html.parser,xml.etree.ElementTree as ET
@@ -114,7 +114,7 @@ def measure(sha):
         source=raw.decode("utf-8")
         version=re.search(r'^RUNNER_VERSION="([0-9.]+)"$',source,re.M)
         if not version or "# ASO_REPO_PROTOCOL=1" not in source or not all(x in source for x in ('REPO="'+REPO+'"','BRANCH="'+BRANCH+'"','PROFILE="'+PROFILE+'"')):
-            say("Runner checkout sai danh tính.");return {"fatal_runner":True}
+            say("Bộ kiểm thử tải về không đúng dự án hoặc nhánh.");return {"fatal_runner":True}
         current=os.environ.get("ASO_RUNNING_DIGEST","")
         if version[1]!=RUNNER_VERSION or (current and hashlib.sha256(raw).hexdigest()!=current):
             parts=source.split("<<'ASO_PY'\n",1)
@@ -125,7 +125,7 @@ def measure(sha):
             candidate=ROOT/"reload-runner.command"
             temp_candidate=ROOT/"reload-runner.tmp"
             temp_candidate.write_bytes(raw);temp_candidate.chmod(0o700);os.replace(temp_candidate,candidate)
-            say("Tự nạp runner:",version[1],"|",sha[:12])
+            say("Tự nạp bộ kiểm thử mới:",version[1],"|",sha[:12])
             return {"reload_runner":str(candidate)}
         checks=[]
         def task(name,args,cwd=src,timeout=300):
@@ -410,7 +410,7 @@ def confirm_receipt(receipt,marker,sha,url,tid,msg):
             if found and (same_before_paste(url,live) or (not conversation_url(url) and conversation_url(live))):
                 url=live
             result=receipt_probe(url,tid,msg,marker)
-            print("Delivery check",str(i)+":",result or "NO_RESPONSE",flush=True)
+            print("Kiểm tra xác nhận báo cáo lần",str(i)+":",result or "NO_RESPONSE",flush=True)
             if persist_receipt(receipt,marker,sha,url,result):
                 if conversation_url(url):
                     atomic(ROOT/"chat-url",url)
@@ -491,7 +491,7 @@ def latest_project_route(binding):
     if not project:return "", ""
     live=active();tid=tabid()
     if tid and project_of(live)==project and "/c/" in route_key(live):
-        say("ChatGPT: dùng chat đang mở thuộc đúng project")
+        say("ChatGPT: dùng cuộc trò chuyện đang mở thuộc đúng dự án")
         return live,tid
     # Re-read the verified project list rather than reopening an old saved chat.
     home="https://chatgpt.com"+project
@@ -525,7 +525,7 @@ end run""",tid,live,candidate)
                     if stop:return "", ""
                     now=active()
                     if tabid()==target and route_key(now)==route_key(candidate):
-                        say("ChatGPT: dùng cuộc trò chuyện từ danh sách project hiện tại")
+                        say("ChatGPT: dùng cuộc trò chuyện từ danh sách dự án hiện tại")
                         return now,target
                     time.sleep(.5)
                 return "", ""
@@ -848,7 +848,7 @@ def delivery(path,sha):
     for attempt in range(3):
         if stop:return "STOP"
         result=omp_shared_delivery(delivery_locked,path,sha)
-        say("Handoff",attempt+1,result)
+        say("Chuyển báo cáo lần",attempt+1,result)
         # Only retry pre-paste failures, never uncertain draft or submit.
         if result not in ("NO_EDITOR","NO_COMPOSER","NO_LATEST_CHAT","TAB_CLEANUP_FAILED","WRONG_TAB","BUSY"):return result
         if attempt<2:time.sleep(5)
@@ -890,7 +890,7 @@ def delivery_locked(path,sha):
     else:return "UNCERTAIN"
     if head()!=sha:return "UNCERTAIN"
     clicked=call("send")
-    say("Submit:",clicked or "NO_RESPONSE","; confirmation only, no resend")
+    say("Gửi báo cáo:",clicked or "NO_RESPONSE","; chỉ xác nhận, không gửi trùng")
     result=confirm_receipt(receipt,marker,sha,url,tid,msg)
     return result
 def make_report(data):
@@ -942,7 +942,7 @@ def main():
             continue
         existing=LOGS/("ASO-"+PROFILE+"-"+sha[:12]+".txt")
         if not existing.is_file():
-            say("Đang đo commit",sha)
+            say("Đang đo hiệu năng phiên bản",sha)
             data=measure_watched(sha)
             if stop:break
             if data and data.get('superseded_sha'):
@@ -952,7 +952,7 @@ def main():
                 say("Checkout thay đổi hoặc thất bại; không gửi.")
                 time.sleep(5);continue
             if data.get("fatal_runner"):
-                say("Runner không hợp lệ; chờ commit tiếp theo.");last=sha
+                say("Bộ kiểm thử không hợp lệ; chờ phiên bản tiếp theo.");last=sha
                 if "--once" in sys.argv:return 3
                 continue
             if data.get("reload_runner"):
