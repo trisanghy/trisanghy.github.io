@@ -1,6 +1,6 @@
 #!/bin/bash
 # ASO_REPO_PROTOCOL=1
-# ASO_RECEIPT_VERSION=13.18.1
+# ASO_RECEIPT_VERSION=13.20.1
 # trisanghy/trisanghy.github.io experiment/self-optimize
 set -euo pipefail
 umask 077
@@ -377,6 +377,9 @@ def confirm_receipt(receipt,marker,sha,url,tid,msg):
     try:
         while not stop and time.monotonic()<deadline:
             i+=1
+            live=active()
+            if tabid()==tid and project_of(live)==project_of(url) and ("/c/" in route_key(live)) and (route_key(url).endswith("/project") or route_key(live)==route_key(url)):
+                url=live
             result=receipt_probe(url,tid,msg,marker)
             print("Delivery check",str(i)+":",result or "NO_RESPONSE",flush=True)
             if persist_receipt(receipt,marker,sha,url,result):return "DELIVERED"
@@ -386,28 +389,43 @@ def confirm_receipt(receipt,marker,sha,url,tid,msg):
         receipt_probe(url,tid,msg,marker,True)
 
 COMPOSER=r"""((action,msg,marker)=>{
-const visible=e=>e.getClientRects().length&&getComputedStyle(e).visibility!=='hidden';
-const turns=[...document.querySelectorAll('[data-message-author-role="user"],[data-testid="user-message"],[data-turn="user"]')];
-if(turns.some(e=>!e.closest('form,[contenteditable=true]')&&new RegExp('(^|[^A-Za-z0-9_-])'+marker+'(?![A-Za-z0-9_-])').test(e.innerText||e.textContent||'')))return 'DELIVERED';
-if(action==='probe')return 'NOT_YET';
-if(document.querySelector('[data-testid="stop-button"]'))return 'BUSY';
-const e=[...document.querySelectorAll('#prompt-textarea,[contenteditable=true][role=textbox],textarea[name=prompt-textarea]')].find(visible);
-if(!e||e.disabled||e.getAttribute('aria-disabled')==='true')return 'NO_EDITOR';
-const form=e.closest('form')||e.closest('[data-type=unified-composer]');
-if(!form)return 'NO_COMPOSER';
-const text=()=>e.value??e.innerText??'';
-const canon=s=>s.replace(/\s+/g,' ').trim();
-const attachments=[...form.querySelectorAll('[data-testid],[aria-label]')].some(b=>visible(b)&&/remove (file|attachment)|file-attachment|pasted-text|xóa tệp/i.test((b.getAttribute('data-testid')||'')+' '+(b.getAttribute('aria-label')||'')));
-if(action==='ready')return text().trim()||attachments?'DRAFT':'READY';
-if(action==='insert'){
- if(text().trim()||attachments)return 'DRAFT';
- e.focus();if(e.isContentEditable){if(!document.execCommand('insertText',false,msg))return 'FAILED';}
- else{const set=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')?.set;if(!set)return 'FAILED';set.call(e,msg);e.dispatchEvent(new Event('input',{bubbles:true}));}return 'INSERTED';
-}
-if(attachments||canon(text())!==canon(msg)||!text().includes(marker))return 'DRAFT_CHANGED';
-const b=[...form.querySelectorAll('button')].filter(x=>visible(x)&&x.matches('[data-testid=send-button],#composer-submit-button,[data-testid=composer-send-button]'));
-if(b.length!==1||b[0].disabled||b[0].getAttribute('aria-disabled')==='true')return 'NO_SEND';
-if(action==='send'){b[0].click();return 'CLICKED';}return 'READY_TO_SEND';
+ const visible=e=>!!e&&e.getClientRects().length>0&&getComputedStyle(e).visibility!=='hidden';
+ const turns=[...document.querySelectorAll('[data-message-author-role="user"],[data-testid="user-message"],[data-turn="user"]')];
+ if(turns.some(e=>!e.closest('form,[contenteditable=true]')&&new RegExp('(^|[^A-Za-z0-9_-])'+marker+'(?![A-Za-z0-9_-])').test(e.innerText||e.textContent||'')))return 'DELIVERED';
+ if(action==='probe')return 'NOT_YET';
+ if(document.querySelector('[data-testid="stop-button"],button[aria-label="Stop generating"],button[aria-label="Dừng tạo"]'))return 'BUSY';
+ const e=[...document.querySelectorAll('#prompt-textarea,[contenteditable="true"][role="textbox"],textarea[name="prompt-textarea"],form [contenteditable="true"],[data-type="unified-composer"] [contenteditable="true"],[contenteditable="true"].ProseMirror,[contenteditable="true"][data-placeholder],form textarea')].find(visible);
+ if(!e||e.disabled||e.getAttribute('aria-disabled')==='true')return 'NO_EDITOR';
+ const form=e.closest('form')||e.closest('[data-type="unified-composer"]')||e.parentElement?.parentElement;
+ if(!form)return 'NO_COMPOSER';
+ const text=()=>e.value??e.innerText??'';
+ const norm=x=>x.replace(/\r\n/g,'\n').replace(/\u00a0/g,' ').replace(/[\u200b\u200c\u200d\ufeff]/g,'').trim();
+ // ProseMirror may represent line breaks as paragraphs and empty trailing blocks.
+ // Preserve non-whitespace characters exactly; ignore layout-only whitespace.
+ const canonical=x=>norm(x).replace(/\s+/g,' ');
+ const same=()=>canonical(text())===canonical(msg)&&text().includes(marker);
+ const attachments=[...form.querySelectorAll('button[aria-label],button[title],[data-testid]')].some(b=>visible(b)&&/remove (file|attachment)|delete attachment|xóa (tệp|tệp đính kèm)|gỡ tệp|file-attachment|pasted-text/i.test((b.getAttribute('aria-label')||'')+' '+(b.title||'')+' '+(b.getAttribute('data-testid')||'')));
+ if(action==='ready')return text().trim()||attachments?'DRAFT_EXISTS':'READY';
+ if(action==='insert'){
+  if(text().trim()||attachments)return 'DRAFT_EXISTS';
+  e.focus();
+  if(e.isContentEditable){if(!document.execCommand('insertText',false,msg))return 'INSERT_FAILED';}
+  else{const setter=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')?.set;if(!setter)return 'INSERT_FAILED';setter.call(e,msg);e.dispatchEvent(new Event('input',{bubbles:true}));}
+  return 'INSERTED';
+ }
+ if(attachments||!same())return 'DRAFT_CHANGED';
+ const label=b=>[b.getAttribute('aria-label'),b.title,b.getAttribute('data-testid')].filter(Boolean).join(' ').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d').trim().toLowerCase();
+ const isSend=b=>b.matches('[data-testid="send-button"],#composer-submit-button,[data-testid="composer-send-button"]')||/^(send( prompt| message)?|gui( loi nhac| tin nhan| yeu cau)?)(\s|$)/.test(label(b));
+ let button=null;
+ for(let root=e.parentElement,n=0;root&&n<14&&root!==document.body&&root.tagName!=='MAIN';root=root.parentElement,n++){
+  if(root.querySelector('[data-message-author-role]'))break;
+  const candidates=[...root.querySelectorAll('button')].filter(b=>visible(b)&&isSend(b));
+  if(candidates.length>1)return 'AMBIGUOUS_SEND';
+  if(candidates.length===1){button=candidates[0];break;}
+ }
+ if(!button||button.disabled||button.matches(':disabled')||button.getAttribute('aria-disabled')==='true')return 'NO_SEND';
+ if(action==='send'){button.click();return 'CLICKED';}
+ return 'READY_TO_SEND';
 })"""
 # Resolve the live chat before each delivery, not before the benchmark.
 # Explicit per-profile project binding is still the trust boundary.
@@ -453,6 +471,7 @@ def latest_project_route(binding):
             return live,tid
         if tid and route_key(live)==project:
             candidate=js(live,tid,LATEST_PROJECT_CHAT_JS)
+            if not candidate and js(live,tid,OMP_UI)=="READY":return live,tid
             if project_of(candidate)==project and "/c/" in route_key(candidate):
                 target=focus_route(candidate)
                 if not target:
@@ -479,7 +498,209 @@ end run""",tid,live,candidate)
         time.sleep(.5)
     # No guessed route and no automatic new conversation on a missing/slow list.
     return "", ""
+
+# OMP V13.20 delivery parity: shared Chrome lock, exact destination, single tab.
+OMP_UI=r"""(()=>{
+  if(location.hostname!=='chatgpt.com'&&location.hostname!=='chat.openai.com')return 'WRONG_SITE';
+  const visible=e=>!!e&&e.getClientRects().length>0&&getComputedStyle(e).visibility!=='hidden';
+  const editor=[...document.querySelectorAll('#prompt-textarea,[contenteditable="true"][role="textbox"],textarea[name="prompt-textarea"],form [contenteditable="true"],[data-type="unified-composer"] [contenteditable="true"],[contenteditable="true"].ProseMirror,[contenteditable="true"][data-placeholder],form textarea')].find(visible);
+  const form=editor?.closest('form')||editor?.closest('[data-type="unified-composer"]')||editor?.parentElement?.parentElement;
+  const norm=s=>(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\u0111/g,'d').replace(/\u0110/g,'D').toLowerCase().replace(/\s+/g,' ').trim();
+  const quota=/usage limit|rate limit|message limit|model limit|try again (in|after)|limit for (gpt|this model)|han muc|gioi han su dung|gioi han tin nhan|thu lai sau/;
+  const full=/maximum length (for|of) (this|the) conversation|conversation (has reached|reached|is at) (its |the )?(maximum|length limit)|this conversation is (too long|full)|conversation length limit|maximum conversation length|ban da dat (den )?(thoi luong|do dai|gioi han do dai) toi da (cua|cho) cuoc tro chuyen|cuoc tro chuyen (nay )?(da dat|da den|da vuot|qua dai)|do dai toi da (cua )?cuoc tro chuyen|(?:maximum|limit) (?:number of )?(?:messages|turns) (?:in|for) this (?:chat|conversation)|(?:gioi han|so luot|so tin nhan|do dai) (?:toi da |cho phep )?(?:cua|cho|trong) (?:cuoc tro chuyen|doan chat) nay|(?:cuoc tro chuyen|doan chat) nay (?:da |bi )?(?:het luot|het gioi han|dat gioi han)/;
+  const conversationLoadError=/(?:khong the|khong) tai (?:duoc )?cuoc tro chuyen (?:nay )?(?:do|vi) gioi han tam thoi|(?:unable|failed|could not|cannot) to load (?:this |the )?conversation (?:due to|because of) (?:a )?temporary (?:limit|restriction)/;
+  const explicitQuota=/usage limit|rate limit|message limit|model limit|limit for (gpt|this model)|han muc|gioi han su dung|gioi han tin nhan/;
+  const archivedNotice=/this (chat|conversation) (is|has been) archived|(?:cuoc tro chuyen|doan chat) (?:nay )?da (?:duoc )?luu tru/;
+  const outside=e=>!e.closest('[data-message-author-role],pre,code,[contenteditable="true"]');
+  const notices=[...document.querySelectorAll('[role="alert"],[role="status"],[data-testid*="error"],[data-testid*="banner"],[data-sonner-toast],[data-testid*="toast"]')].filter(e=>visible(e)&&outside(e));
+  const leafNotices=[];
+  for(const e of document.querySelectorAll('main p,main span,main div')){
+    if(e.childElementCount!==0||!outside(e)||e.closest('[data-testid*="conversation-turn"],[data-turn],[data-message-id]'))continue;
+    const t=norm(e.textContent);
+    if(t.length>8&&t.length<500&&(full.test(t)||quota.test(t)||conversationLoadError.test(t)||archivedNotice.test(t))&&visible(e))leafNotices.push(t);
+  }
+  const uiCopy=form?.cloneNode(true);
+  uiCopy?.querySelectorAll('#prompt-textarea,[contenteditable],textarea,input').forEach(e=>e.remove());
+  const text=norm(notices.map(e=>e.innerText||'').join(' ' )+' '+(uiCopy?.textContent||''));
+  // Some localized banners are plain divs outside the composer and have no alert role.
+  // Require the actual new-chat action plus a matching nearby notice, not transcript prose.
+  const buttons=[...document.querySelectorAll('button,a,[role="button"]')].filter(e=>visible(e)&&outside(e));
+  let threadNotice=false, quotaNotice=false;
+  for(const button of buttons){
+    const label=norm([button.innerText,button.getAttribute('aria-label'),button.title].filter(Boolean).join(' '));
+    if(!/^(bat dau (mot )?(cuoc |doan )?tro chuyen moi|start (a )?new (chat|conversation))(\s|$)/.test(label))continue;
+    for(let box=button.parentElement,n=0;box&&n<5&&box!==document.body&&box.tagName!=='MAIN';box=box.parentElement,n++){
+      if(box.querySelector('[data-message-author-role="user"]'))break;
+      const t=norm(box.innerText);
+      if(t.length>1500)break;
+      if(quota.test(t)&&!full.test(t))quotaNotice=true;
+      if(full.test(t)){threadNotice=true;break;}
+    }
+  }
+  // The archived composer footer may be outside main and outside an alert.
+  // Use a real visible unarchive action with an adjacent archived notice.
+  const unarchiveAction=/^(unarchive( (this )?(chat|conversation))?|bo luu tru( (cuoc tro chuyen|doan chat))?|huy luu tru( (cuoc tro chuyen|doan chat))?)([.!])?$/;
+  for(const b of buttons){
+    if(![b.innerText,b.getAttribute('aria-label'),b.title].some(t=>unarchiveAction.test(norm(t))))continue;
+    for(let e=b.parentElement,n=0;e&&n<6&&e!==document.body;n++,e=e.parentElement){
+      if(e.querySelector('[data-message-author-role]'))break;
+      const t=norm(e.innerText);
+      if(t.length>1200)break;
+      if(archivedNotice.test(t))return 'CHAT_ARCHIVED';
+    }
+    if(!editor)return 'CHAT_ARCHIVED';
+  }
+  const visibleNotices=[text,...leafNotices,...notices.map(e=>norm(e.innerText))];
+  if(visibleNotices.some(t=>explicitQuota.test(t)&&!full.test(t)&&!conversationLoadError.test(t)))return 'QUOTA_OR_RATE_LIMIT';
+  if(visibleNotices.some(t=>conversationLoadError.test(t)))return 'CONVERSATION_LOAD_TEMPORARY';
+  if(visibleNotices.some(t=>archivedNotice.test(t)))return 'CHAT_ARCHIVED';
+  const threadFull=full.test(text)||threadNotice||leafNotices.some(t=>full.test(t));
+  const accountQuota=quotaNotice||notices.some(e=>{const t=norm(e.innerText);return quota.test(t)&&!full.test(t)})||leafNotices.some(t=>quota.test(t)&&!full.test(t));
+  if(accountQuota||(quota.test(text)&&!threadFull))return 'QUOTA_OR_RATE_LIMIT';
+  if(threadFull)return 'THREAD_FULL';
+  if(document.querySelector('[data-testid="stop-button"],button[aria-label="Stop generating"],button[aria-label="Dừng tạo"]'))return 'BUSY';
+  const disabled=!editor||editor.getAttribute('aria-disabled')==='true'||editor.disabled||editor.getAttribute('contenteditable')==='false';
+  if(disabled){
+    // Archived/read-only is an explicit UI state, not just an absent editor
+    // during a slow page load. Only inspect notices and visible UI actions.
+    const archived=/this (chat|conversation) (is|has been) archived|(?:cuoc tro chuyen|doan chat) (?:nay )?da (?:duoc )?luu tru/;
+    const unarchive=/^(unarchive( (this )?(chat|conversation))?|bo luu tru( (cuoc tro chuyen|doan chat))?|huy luu tru( (cuoc tro chuyen|doan chat))?)([.!])?$/;
+    const archiveNotice=[...document.querySelectorAll('main p,main span,main div')].some(e=>e.childElementCount===0&&outside(e)&&!e.closest('[data-testid*="conversation-turn"],[data-turn],[data-message-id]')&&visible(e)&&archived.test(norm(e.textContent)));
+    if(archived.test(text)||archiveNotice||buttons.some(b=>[b.innerText,b.getAttribute('aria-label'),b.title].some(t=>unarchive.test(norm(t)))))return 'CHAT_ARCHIVED';
+  }
+  if(!editor)return 'NO_EDITOR';
+  if(disabled)return 'EDITOR_DISABLED';
+  const draft=(editor.innerText||editor.value||'').trim();
+  const attachment=[...(form||document).querySelectorAll('button[aria-label],button[title]')].some(e=>visible(e)&&/remove (file|attachment)|delete attachment|xóa (tệp|tệp đính kèm)|gỡ (tệp|tệp đính kèm)/i.test((e.getAttribute('aria-label')||'')+' '+(e.title||'')));
+  if(draft||attachment)return 'DRAFT_EXISTS';
+  return 'READY';
+})()"""
+def omp_shared_delivery(fn,*args):
+    folder=Path.home()/"Library/Application Support/AllSelfOptimize"
+    folder.mkdir(parents=True,exist_ok=True,mode=0o700)
+    with (folder/"chrome-delivery.lock").open("a+") as lock:
+        while not stop:
+            try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB);break
+            except BlockingIOError:time.sleep(1)
+        else:return "STOP"
+        try:return fn(*args)
+        finally:fcntl.flock(lock,fcntl.LOCK_UN)
+def omp_single_tab(url,tid):
+    result=apple("""-- Locate the pinned destination by stable ID after every close. Chrome can
+-- change the active index when a tab to its left is removed.
+on pinTarget(keepWindow, wantedTab, wantedURL)
+  tell application "Google Chrome"
+    set w to window id keepWindow
+    set tabCount to count of tabs of w
+    repeat with j from 1 to tabCount
+      set t to tab j of w
+      if ((id of t) as text) is wantedTab then
+        considering case
+          if ((URL of t) as text) is not wantedURL then error "Conversation URL changed"
+        end considering
+        set active tab index of w to j
+        set index of w to 1
+        return j
+      end if
+    end repeat
+    error "Chrome tab changed"
+  end tell
+end pinTarget
+on run argv
+  set wantedURL to item 1 of argv
+  set wantedTab to item 2 of argv
+  tell application "Google Chrome"
+    if (count of windows) is 0 then error "No Chrome window"
+    set keepWindow to id of front window
+    set keepTab to active tab of front window
+    if ((id of keepTab) as text) is not wantedTab then error "Chrome tab changed"
+    considering case
+      if ((URL of keepTab) as text) is not wantedURL then error "Conversation URL changed"
+    end considering
+    if (count of windows) is 1 and (count of tabs of front window) is 1 then return "CHROME_SINGLE_TAB closed=0"
+    set closedCount to 0
+    repeat 2 times
+      set windowIDs to id of every window
+      repeat with wid in windowIDs
+        if (contents of wid) is not keepWindow then
+          my pinTarget(keepWindow, wantedTab, wantedURL)
+          set otherWindow to window id (contents of wid)
+          set closedCount to closedCount + (count of tabs of otherWindow)
+          close otherWindow
+        end if
+      end repeat
+      repeat with n from (count of tabs of window id keepWindow) to 1 by -1
+        set keepIndex to my pinTarget(keepWindow, wantedTab, wantedURL)
+        if n is not keepIndex then
+          close (tab n of window id keepWindow)
+          set closedCount to closedCount + 1
+        end if
+      end repeat
+      my pinTarget(keepWindow, wantedTab, wantedURL)
+      if (count of windows) is 1 and (count of tabs of front window) is 1 then return "CHROME_SINGLE_TAB closed=" & closedCount
+      delay 0.2
+    end repeat
+    error "Chrome cleanup incomplete"
+  end tell
+end run""",url,tid)
+    print(result or "CHROME_SINGLE_TAB_FAILED",flush=True)
+    return result.startswith("CHROME_SINGLE_TAB")
+def omp_rotate(url,tid,project):
+    result=apple("""on run argv
+tell application "Google Chrome"
+set t to active tab of front window
+if ((id of t) as text) is not (item 1 of argv) then return "CHANGED"
+if ((URL of t) as text) is not (item 2 of argv) then return "CHANGED"
+set URL of t to item 3 of argv
+return "OK"
+end tell
+end run""",tid,url,project)
+    if result!="OK":return "", ""
+    for _ in range(60):
+        if stop:return "", ""
+        now=active()
+        if tabid()==tid and now.split("?")[0].split("#")[0].rstrip("/")==project:
+            if omp_single_tab(now,tid):return now,tid
+            return "", ""
+        time.sleep(.5)
+    return "", ""
+def omp_prepare(url,tid,project):
+    if not omp_single_tab(url,tid):return "", "", "TAB_CLEANUP_FAILED"
+    rotated=False
+    deadline=time.monotonic()+180
+    while not stop and time.monotonic()<deadline:
+        if tabid()!=tid or active()!=url:return "", "", "WRONG_TAB"
+        state=js(url,tid,OMP_UI)
+        if state=="READY":return url,tid,"READY"
+        if state in ("QUOTA_OR_RATE_LIMIT","DRAFT_EXISTS"):return "", "",state
+        if state in ("THREAD_FULL","CHAT_ARCHIVED") and not rotated:
+            url,tid=omp_rotate(url,tid,project)
+            if not tid:return "", "", "ROTATION_FAILED"
+            rotated=True
+            deadline=time.monotonic()+180
+            continue
+        if state=="CONVERSATION_LOAD_TEMPORARY" and not rotated:
+            # A conversation load error is not an account quota. Wait, then
+            # inspect the same verified route before opening a fresh composer.
+            for _ in range(120):
+                if stop:return "", "", "STOP"
+                time.sleep(1)
+            if tabid()!=tid or active()!=url:return "", "", "WRONG_TAB"
+            state=js(url,tid,OMP_UI)
+            if state=="QUOTA_OR_RATE_LIMIT":return "", "",state
+            if state=="CONVERSATION_LOAD_TEMPORARY":
+                url,tid=omp_rotate(url,tid,project)
+                if not tid:return "", "", "ROTATION_FAILED"
+                rotated=True
+            deadline=time.monotonic()+180
+            continue
+        if state in ("THREAD_FULL","CHAT_ARCHIVED","CONVERSATION_LOAD_TEMPORARY","WRONG_SITE"):return "", "",state
+        time.sleep(1)
+    return "", "", "NO_EDITOR"
+
 def delivery(path,sha):
+    return omp_shared_delivery(delivery_locked,path,sha)
+def delivery_locked(path,sha):
     marker=path.read_text().splitlines()[0];msg=path.read_text()
     if not re.fullmatch(r"ASO-"+re.escape(PROFILE)+r"-[0-9a-f]{12}",marker):return "INVALID"
     msg=ack_request(msg,marker)
@@ -489,8 +710,10 @@ def delivery(path,sha):
     if not binding:return "NO_BINDING"
     url,tid=latest_project_route(binding)
     if not tid or project_of(url)!=project_of(binding) or tabid()!=tid or active()!=url:return "NO_LATEST_CHAT"
-    fresh=False
     project=project_of(binding)
+    url,tid,status=omp_prepare(url,tid,"https://chatgpt.com"+project)
+    if status!="READY":return status
+    fresh=False
     atomic(ROOT/"chat-url",url)
     if fresh:
         stage=""
@@ -527,7 +750,9 @@ def delivery(path,sha):
     clicked=call("send")
     say("Submit:",clicked or "NO_RESPONSE","; confirmation only, no resend")
     result=confirm_receipt(receipt,marker,sha,url,tid,msg)
-    if result=="DELIVERED":atomic(ROOT/"chat-url",url)
+    if result=="DELIVERED":
+        live=active()
+        if tabid()==tid and project_of(live)==project:atomic(ROOT/"chat-url",live)
     return result
 def make_report(data):
     sha=data["source_sha"];marker="ASO-"+PROFILE+"-"+sha[:12]
