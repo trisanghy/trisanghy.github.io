@@ -1,6 +1,6 @@
 #!/bin/bash
 # ASO_REPO_PROTOCOL=1
-# ASO_RECEIPT_VERSION=13.51.1
+# ASO_RECEIPT_VERSION=13.51.2
 # trisanghy/trisanghy.github.io experiment/self-optimize
 set -euo pipefail
 umask 077
@@ -462,7 +462,8 @@ COMPOSER=r"""((action,msg,marker)=>{
        pickers[0].files=dt.files;pickers[0].dispatchEvent(new Event('change',{bubbles:true}));
        return 'FILE_STAGED';
      }
-     return 'FILE_PICKER_UNAVAILABLE';
+     if(msg.length>60000)return 'FILE_PICKER_UNAVAILABLE';
+     // Bounded inline fallback if no unique text-file picker exists.
    }
    return append(msg)?'INSERTED':'INSERT_FAILED';
  }
@@ -718,7 +719,7 @@ end run""",tid,url,project)
     for _ in range(60):
         if stop:return "", ""
         now=active()
-        if tabid()==tid and now.split("?")[0].split("#")[0].rstrip("/")==project:
+        if tabid()==tid and same_before_paste(now,project):
             if omp_single_tab(now,tid):return now,tid
             return "", ""
         time.sleep(.5)
@@ -806,7 +807,8 @@ end tell
 return ""
 end run""",tid,url)=="OK"
 def active_chat_target(saved="",open_missing=True,strict=False):
-    url,tid=chat_snapshot()
+    running=subprocess.run(["/usr/bin/pgrep","-x","Google Chrome"],capture_output=True).returncode==0
+    url,tid=chat_snapshot() if running else ("","")
     if tid and (not strict or same_before_paste(url,saved)):return url,tid
     if not open_missing:return "",""
     if strict and not live_chat_url(saved):return "",""
@@ -878,6 +880,7 @@ def omp_prepare(url,tid,project=None,allow_rotate=True):
 def deliver_v1351(receipt,marker,sha,source,msg,saved,head_fn):
     state=receipt.read_text().strip() if receipt.exists() else ""
     routefile=receipt.with_suffix(".route")
+    paste_doc=receipt.with_suffix(".paste-document")
     def write(p,v):
         tmp=p.with_name(p.name+".tmp")
         tmp.write_text(v,encoding="utf-8");os.replace(tmp,p)
@@ -897,6 +900,12 @@ def deliver_v1351(receipt,marker,sha,source,msg,saved,head_fn):
         result=receipt_probe(url,tid,msg,marker)
         return "DELIVERED" if persist_receipt(receipt,marker,source,url,result) else "UNCERTAIN"
     url,tid,status=omp_prepare(url,tid,allow_rotate=not bool(state))
+    if status=="CONVERSATION_LOAD_TEMPORARY" and not state:
+        # Reload only the pinned route, before any attempted report insert.
+        if head_fn()!=sha:return "SUPERSEDED"
+        js(url,tid,"(()=>{setTimeout(()=>location.reload(),50);return 'RELOADING'})()")
+        time.sleep(3)
+        return "NO_EDITOR"
     if status!="READY":return status
     remember(url)
     def call(action):
@@ -927,7 +936,22 @@ def deliver_v1351(receipt,marker,sha,source,msg,saved,head_fn):
     if ready=="READY":
         # A previous asynchronous upload with no visible receipt is not proof
         # that nothing happened. Preserve rather than send a duplicate.
-        if state=="PASTE_PENDING":return "PREPARED"
+        if state=="PASTE_PENDING":
+            # A reload of the same exact route may have discarded a never-
+            # submitted draft. Require a changed document and two ready
+            # observations. No retry after a durable submit intent.
+            try:old_doc=paste_doc.read_text().strip()
+            except OSError:return "PREPARED"
+            now_doc=js(url,tid,"String(Math.floor(performance.timeOrigin))")
+            if not re.fullmatch(r"[0-9]{10,}",now_doc or "") or now_doc==old_doc:return "PREPARED"
+            time.sleep(3)
+            if stop or head_fn()!=sha or call("ready")!="READY" or js(url,tid,"String(Math.floor(performance.timeOrigin))")!=now_doc:return "PREPARED"
+            result=receipt_probe(url,tid,msg,marker)
+            if persist_receipt(receipt,marker,source,url,result):return "DELIVERED"
+            if not result.startswith("NOT_YET"):return "PREPARED"
+        current_doc=js(url,tid,"String(Math.floor(performance.timeOrigin))")
+        if not re.fullmatch(r"[0-9]{10,}",current_doc or ""):return "NO_EDITOR"
+        write(paste_doc,current_doc)
         write(receipt,"PASTE_PENDING")
         inserted=call("insert")
         print("OMP_BROWSER_PASTE",inserted,flush=True)
