@@ -291,6 +291,30 @@
           "date": "2026-12-06"
         }
       ]
+    },
+    {
+      "name": "ue-boom-control",
+      "description": "Native macOS controller for Ultimate Ears BOOM 3: power, battery, direct volume, media and schedules.",
+      "branch": "main",
+      "stable": null,
+      "preview": null,
+      "commits": [
+        {
+          "sha": "f332ee62925409826f0ec6cb4d82dd461c76af97",
+          "subject": "ci: regenerate 22 Retina screenshots and publish cache-busted README gallery",
+          "date": "2026-12-09"
+        },
+        {
+          "sha": "2478998327c7ff6939a51ed5bd0a472c588569ad",
+          "subject": "fix(ci): show idle media and unknown speaker volume in disconnected capture [skip ci]",
+          "date": "2026-12-09"
+        },
+        {
+          "sha": "0124debebb2e59af9b685862ca6055cc5505667a",
+          "subject": "ci: require full artwork, Retina captures and disconnected dashboard [skip ci]",
+          "date": "2026-12-09"
+        }
+      ]
     }
   ]
 }
