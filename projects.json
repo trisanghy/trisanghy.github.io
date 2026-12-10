@@ -241,19 +241,19 @@
       },
       "commits": [
         {
-          "sha": "c573e4bf8f9f9e068b8cebb74be7a5a0870c3f91",
-          "subject": "archive: Open Media Player test evidence [skip ci]",
-          "date": "2026-12-08"
+          "sha": "b6537711f955a00b54b1286080bffb01a018039b",
+          "subject": "Lab: promote benchmarked OMP 0.10.2.190 source and isolated CI prerelease [verify release] [lab prerelease]",
+          "date": "2026-12-10"
         },
         {
-          "sha": "c0546203e487673a289a5a49ab186f1f1ab981ef",
-          "subject": "Add optional single menu-bar control with single/double/triple click playback",
-          "date": "2026-12-08"
+          "sha": "9535e7438be7da17eba3328b4a0daec2955eb5dc",
+          "subject": "OMP runner V13.251: distinguish capture analysis from inter-sample gaps",
+          "date": "2026-12-10"
         },
         {
-          "sha": "015821672c280d2bc4a554cfc568e9057bd17a2c",
-          "subject": "archive: Open Media Player test evidence [skip ci]",
-          "date": "2026-12-07"
+          "sha": "67416476cd52e6b11f135ae375affd86b9115b95",
+          "subject": "OMP runner V13.250: preserve cached startup profiling context",
+          "date": "2026-12-10"
         }
       ]
     },
@@ -300,19 +300,19 @@
       "preview": null,
       "commits": [
         {
-          "sha": "f332ee62925409826f0ec6cb4d82dd461c76af97",
-          "subject": "ci: regenerate 22 Retina screenshots and publish cache-busted README gallery",
-          "date": "2026-12-09"
+          "sha": "365d081a06975f9561383ccd9372b05206479123",
+          "subject": "build(ue-boom): publish verified branch DMG and UI gallery [skip ci]",
+          "date": "2026-12-10"
         },
         {
-          "sha": "2478998327c7ff6939a51ed5bd0a472c588569ad",
-          "subject": "fix(ci): show idle media and unknown speaker volume in disconnected capture [skip ci]",
-          "date": "2026-12-09"
+          "sha": "3d8d66f740131c3d99b43eb13840bedcc65c3a20",
+          "subject": "fix(capture): correct Retina bitmap initializer and simplify PNG export (0.4.46)",
+          "date": "2026-12-10"
         },
         {
-          "sha": "0124debebb2e59af9b685862ca6055cc5505667a",
-          "subject": "ci: require full artwork, Retina captures and disconnected dashboard [skip ci]",
-          "date": "2026-12-09"
+          "sha": "0aa1bfb5d78cff5afbac3c55622d38f2819674fd",
+          "subject": "fix(ci): define disconnected capture fixture and test truthful volume display",
+          "date": "2026-12-10"
         }
       ]
     }
