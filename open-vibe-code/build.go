@@ -37,7 +37,7 @@ func beginBuild(repair bool) error {
  if c==nil || c.Project=="" {return errors.New("Hãy chọn dự án trước.")}
  p,e:=validProject(c.Project); if e!=nil{return e}
  if repair && (!ready || buildChat!=c.ID || buildProject!=p || buildView.Status!="error") {return errors.New("Chưa có lỗi để sửa hoặc trợ lý chưa sẵn sàng.")}
- ctx,cc:=context.WithCancel(context.Background())
+ ctx,cc:=context.WithTimeout(context.Background(),90*time.Minute)
  cancel=cc;running=true;buildChat=c.ID;buildProject=p
  buildView=BuildView{Status:"running",Stage:"Đang chuẩn bị",Percent:5,Limit:repairLimit}
  autoRepair=repair
@@ -123,7 +123,7 @@ func executeBuild(ctx context.Context,id,root string,start int) {
   if status=="done"||status=="partial"{buildView.Percent=100}
   buildDiagnostic=diagnostic;active=nil
   if status=="error"&&autoRepair&&ready&&buildView.Round<repairLimit&&ctx.Err()==nil{if c:=selected();c!=nil&&c.ID==id{startRepair(parent,c,root);return}}
-  running=false;cancel=nil;save();if status=="done"||status=="partial"{startNext()}
+  running=false;if cancel!=nil{cancel()};cancel=nil;save();if status=="done"||status=="partial"{startNext()}
  }
  steps,b,t,e:=planBuild(root)
  if e!=nil{finish("error","Chưa thể chạy thử","Hãy để trợ lý kiểm tra dự án.",e.Error());return}

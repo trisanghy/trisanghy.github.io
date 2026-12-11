@@ -3,7 +3,7 @@ from playwright.sync_api import sync_playwright
 root=pathlib.Path(__file__).resolve().parent.parent
 out=pathlib.Path(os.environ.get('OVC_SCREENSHOTS',str(root/'screenshots')));out.mkdir(parents=True,exist_ok=True)
 html=(root/'index.html').read_text(encoding='utf-8')
-base={'version':'0.4.0','theme':'light','ready':True,'running':False,'setup':'Sẵn sàng','selected':'1','chats':[{'id':'1','title':'Tối ưu Open Media Player','project':'~/Developer/open-media-player','model':'opencode/deepseek-v4.1-flash-free','messages':[]},{'id':'2','title':'Sửa giao diện Clipboard','project':'','model':'opencode/deepseek-v4.1-flash-free','messages':[]},{'id':'3','title':'Kiểm thử ứng dụng IPTV','project':'','model':'opencode/deepseek-v4.1-flash-free','messages':[]}]}
+base={'version':'0.5.0','theme':'light','ready':True,'running':False,'setup':'Sẵn sàng','selected':'1','chats':[{'id':'1','title':'Tối ưu Open Media Player','project':'~/Developer/open-media-player','model':'opencode/deepseek-v4.1-flash-free','messages':[]},{'id':'2','title':'Sửa giao diện Clipboard','project':'','model':'opencode/deepseek-v4.1-flash-free','messages':[]},{'id':'3','title':'Kiểm thử ứng dụng IPTV','project':'','model':'opencode/deepseek-v4.1-flash-free','messages':[]}]}
 messages=[{'role':'user','text':'Kiểm tra lỗi video bị giật khi chuyển sang PiP. Tìm nguyên nhân, sửa và chạy kiểm thử nhé.'},{'role':'assistant','status':'done','text':'### Kết quả kiểm thử minh họa\nMình đã rà soát luồng chuyển video sang PiP.\n\n**Thay đổi đề xuất**\n• Đồng bộ kích thước cửa sổ với khung video.\n• Hạn chế cập nhật giao diện không cần thiết.\n• Kiểm tra lại trạng thái phát khi chuyển cửa sổ.\n\n**Trạng thái:** Đây là dữ liệu giả lập để kiểm tra giao diện, không phải kết quả sửa repo thật.','tools':['[Đọc mã nguồn] PlayerView.swift (giả lập)','[Kiểm thử] swift test (giả lập)','[Git] git diff --stat (giả lập)']}]
 with sync_playwright() as p:
  browser=p.chromium.launch(headless=True,args=['--no-sandbox'],executable_path=os.environ.get('OVC_CHROMIUM') or None)
@@ -26,7 +26,7 @@ with sync_playwright() as p:
   assert page.locator('#buildPercent').inner_text()==str(percent)+'%'
   assert page.locator('#buildRepair').is_visible()==(status=='error')
   page.screenshot(path=str(out/(name+'.png')),animations='disabled');page.close()
- for name,button in [('12-library','library'),('13-new-app','newApp'),('14-versions','versions'),('15-queue','queueBtn')]:
+ for name,button in [('12-library','library'),('13-new-app','newApp'),('14-versions','versions'),('15-queue','queueBtn'),('16-compare','picturesBtn')]:
   st=copy.deepcopy(base);st['projects']=[st['chats'][0]['project']];st['snapshots']=[{'id':'demo','project':st['chats'][0]['project'],'when':'12/12/2026 04:30:00'}];st['queue']=[{'text':'Thêm chế độ tối cho ứng dụng'}]
   page=browser.new_page(viewport={'width':1440,'height':900},device_scale_factor=1)
   fixture='window.fetch=async function(url){const path=url.split("/").pop();return {ok:true,json:async()=>path==="state"?'+json.dumps(st,ensure_ascii=False)+':path==="models"?["opencode/deepseek-v4.1-flash-free"]:true}};'
@@ -34,4 +34,4 @@ with sync_playwright() as p:
   page.locator('#'+button).click();page.wait_for_selector('dialog[open]')
   page.screenshot(path=str(out/(name+'.png')),animations='disabled');page.close()
  browser.close()
-print('Captured 15 UI fixture screenshots:',out)
+print('Captured 16 UI fixture screenshots:',out)

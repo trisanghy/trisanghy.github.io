@@ -31,7 +31,7 @@ import (
 //go:embed index.html
 var page []byte
 
-const version = "0.4.0"
+const version = "0.5.0"
 const cloud = "opencode/deepseek-v4.1-flash-free"
 
 var mu sync.Mutex
@@ -77,6 +77,8 @@ type State struct {
  Projects []string `json:"projects"`
  Snapshots []Snapshot `json:"snapshots"`
  Queue []Queued `json:"queue"`
+ Pictures []Picture `json:"pictures"`
+ Notice string `json:"notice"`
 }
 type View struct {
 	State
@@ -253,14 +255,18 @@ func main() {
 			go func() { time.Sleep(150 * time.Millisecond); os.Exit(0) }()
 			return
 		}
-		if running && action != "theme" && action != "send" && action != "clearQueue" {
+		if running && action != "theme" && action != "send" && action != "clearQueue" && action != "picture" {
 			writeErr(w, errors.New("Đang xử lý. Dừng tác vụ trước khi thay đổi phiên."))
 			return
 		}
 		switch action {
 		case "newProject", "openProject", "restore", "openFiles", "resumeQueue", "clearQueue", "exportSource":
 			if e:=workspaceAction(action,q);e!=nil{writeErr(w,e);return}
-		case "new":
+		case "picture":
+  data,e:=pictureData(q.ID);if e!=nil{writeErr(w,e);return};json.NewEncoder(w).Encode(map[string]string{"data":data});return
+ case "preview", "exportApp", "capture", "importGitHub", "checkUpdate":
+  if e:=extraAction(action,q);e!=nil{writeErr(w,e);return}
+ case "new":
 			newChat()
 		case "select":
 			for _, c := range store.Chats {
@@ -743,6 +749,7 @@ func downloadNode(target string) error {
 	_ = os.RemoveAll(target)
 	return os.Rename(tmp, target)
 }
+type retryKey struct{}
 func run(ctx context.Context, id, project, model, session, text string, files []string, repair bool) {
 	update := func(fn func(*Chat, *Message)) {
 		mu.Lock()
@@ -755,7 +762,15 @@ func run(ctx context.Context, id, project, model, session, text string, files []
 			}
 		}
 	}
+	toolUsed:=false
 	finish := func(s string, e error) {
+		if s=="error"&&!toolUsed&&ctx.Err()==nil&&strings.HasPrefix(model,"opencode/") {
+			var diagnostic,answer string
+			update(func(c *Chat,m *Message){diagnostic=strings.Join(m.Tools," ");answer=m.Text})
+			if e!=nil{diagnostic+=" "+e.Error()}
+			n,_:=ctx.Value(retryKey{}).(int)
+			if n<2&&answer==""&&quotaError(diagnostic){if next:=nextFree(model);next!=""{update(func(c *Chat,m *Message){c.Model=next;c.Session=session;m.Status="running";m.Tools=nil});mu.Lock();active=nil;store.Notice="Trợ lý miễn phí đang bận. Đã tự chuyển sang trợ lý dự phòng.";save();mu.Unlock();run(context.WithValue(ctx,retryKey{},n+1),id,project,next,session,text,files,repair);return}}
+		}
 		update(func(c *Chat, m *Message) {
 			m.Status = s
 			if e != nil {
@@ -770,7 +785,7 @@ func run(ctx context.Context, id, project, model, session, text string, files []
 		}
 		if repair { buildView.Status = "error"; buildView.Stage = "Chưa sửa được lỗi"; if s == "stopped" { buildView.Status = "stopped"; buildView.Stage = "Đã dừng" } }
 		running = false
-		cancel = nil
+		if cancel!=nil{cancel()};cancel = nil
 		save()
 		if s=="done" {startNext()}
 		mu.Unlock()
@@ -844,6 +859,7 @@ func run(ctx context.Context, id, project, model, session, text string, files []
 	sc.Buffer(make([]byte, 4096), 8<<20)
 	for sc.Scan() {
 		line := sc.Text()
+		var ev struct{Type string `json:"type"`};if json.Unmarshal([]byte(line),&ev)!=nil||ev.Type=="tool_use"||ev.Type=="tool" {toolUsed=true}
 		update(func(c *Chat, m *Message) { parseEvent(c, m, line) })
 	}
 	scanErr := sc.Err()

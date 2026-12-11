@@ -74,8 +74,8 @@ func workspaceAction(action string,q Req)error{
   old:=*s
   go func(){e:=copySource(ctx,filepath.Join(dir,"snapshots",old.ID),p)
    mu.Lock();defer mu.Unlock();running=false;cancel=nil
-   if e!=nil{os.RemoveAll(p);setup="Không khôi phục được: "+e.Error();return}
-   newChat();n:=selected();n.Project=p;n.Title="Khôi phục "+old.When;rememberProject(p);save()
+   if e!=nil{os.RemoveAll(p);store.Notice="Không khôi phục được: "+e.Error();save();return}
+   newChat();n:=selected();n.Project=p;n.Title="Khôi phục "+old.When;rememberProject(p);store.Notice="Đã khôi phục bản riêng.";save()
   }();return nil
  case "openFiles":
   if c==nil||c.Project==""{return errors.New("Chưa chọn ứng dụng.")}
@@ -86,7 +86,7 @@ func workspaceAction(action string,q Req)error{
   folder:=filepath.Join(dir,"exports");if e=os.MkdirAll(folder,0700);e!=nil{return e}
   dst:=filepath.Join(folder,"source-"+uid()[:10]+".zip")
   ctx,cc:=context.WithCancel(context.Background());cancel=cc;running=true
-  go func(){e:=exportZIP(ctx,p,dst);mu.Lock();running=false;cancel=nil;if e!=nil{setup="Không xuất được bản sao: "+e.Error()};mu.Unlock();if e==nil{_ = openNative(folder)}}();return nil
+  go func(){e:=exportZIP(ctx,p,dst);mu.Lock();running=false;cancel=nil;if e!=nil{store.Notice="Không xuất được bản sao: "+e.Error()}else{store.Notice="Đã xuất bản sao mã nguồn."};save();mu.Unlock();if e==nil{_ = openNative(folder)}}();return nil
  }
  return errors.New("Thao tác chưa được hỗ trợ.")
 }
