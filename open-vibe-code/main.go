@@ -31,7 +31,7 @@ import (
 //go:embed index.html
 var page []byte
 
-const version = "0.2.0"
+const version = "0.3.0"
 const cloud = "opencode/deepseek-v4.1-flash-free"
 
 var mu sync.Mutex
@@ -82,6 +82,7 @@ type View struct {
 	Setup   string   `json:"setup"`
 	Logs    []string `json:"logs"`
 	Version string   `json:"version"`
+	Build BuildView `json:"build"`
 }
 type Req struct {
 	Attachments []Attachment `json:"attachments,omitempty"`
@@ -139,7 +140,7 @@ func status(s string) {
 func view(w http.ResponseWriter) {
 	mu.Lock()
 	defer mu.Unlock()
-	json.NewEncoder(w).Encode(View{store, ready, running, setup, logs, version})
+	json.NewEncoder(w).Encode(View{store, ready, running, setup, logs, version, currentBuild()})
 }
 func writeErr(w http.ResponseWriter, e error) {
 	w.WriteHeader(400)
@@ -312,9 +313,11 @@ func main() {
 			}
 			setup = "Đang chuẩn bị…"
 			go bootstrap()
+		case "build", "repair":
+			if e := beginBuild(action == "repair"); e != nil { writeErr(w,e); return }
 		case "send":
 			if !ready {
-				writeErr(w, errors.New("OpenCode chưa sẵn sàng."))
+				writeErr(w, errors.New("Trợ lý đang chuẩn bị. Vui lòng thử lại."))
 				return
 			}
 			c := selected()
@@ -352,7 +355,7 @@ func main() {
 			ctx, cc := context.WithCancel(context.Background())
 			cancel = cc
 			save()
-			go run(ctx, c.ID, c.Project, c.Model, c.Session, s, paths)
+			go run(ctx, c.ID, c.Project, c.Model, c.Session, s, paths, false)
 		default:
 			writeErr(w, errors.New("Không hỗ trợ"))
 			return
@@ -363,6 +366,7 @@ func main() {
 	setup = "Đang chuẩn bị…"
 	if os.Getenv("OVC_NO_BROWSER") != "1" {
 		go openBrowser(url)
+		go installDesktopShortcut()
 	}
 	go bootstrap()
 	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
@@ -483,7 +487,7 @@ func bootstrap() {
 	}
 	agent = a
 	ready = true
-	setup = "OpenCode đã sẵn sàng"
+	setup = "Trợ lý đã sẵn sàng"
 }
 func check(a command) bool {
 	ctx, cc := context.WithTimeout(context.Background(), 20*time.Second)
@@ -562,12 +566,12 @@ func installAgent() (command, error) {
 		}
 	}
 	if _, e := os.Stat(node); e != nil {
-		status("Đang tải Node.js chính thức…")
+		status("Đang tải thành phần cần thiết…")
 		if e = downloadNode(nodeRoot); e != nil {
 			return command{}, e
 		}
 	}
-	status("Đang cài OpenCode CLI…")
+	status("Đang chuẩn bị trợ lý AI…")
 	if e := os.MkdirAll(prefix, 0700); e != nil {
 		return command{}, e
 	}
@@ -734,7 +738,7 @@ func downloadNode(target string) error {
 	_ = os.RemoveAll(target)
 	return os.Rename(tmp, target)
 }
-func run(ctx context.Context, id, project, model, session, text string, files []string) {
+func run(ctx context.Context, id, project, model, session, text string, files []string, repair bool) {
 	update := func(fn func(*Chat, *Message)) {
 		mu.Lock()
 		defer mu.Unlock()
@@ -754,8 +758,13 @@ func run(ctx context.Context, id, project, model, session, text string, files []
 			}
 		})
 		mu.Lock()
-		running = false
 		active = nil
+		if repair && s == "done" && ctx.Err() == nil {
+			buildView.Status = "running"; buildView.Stage = "Kiểm tra lại kết quả"; buildView.Percent = 35
+			save(); mu.Unlock(); executeBuild(ctx, id, project, 35); return
+		}
+		if repair { buildView.Status = "error"; buildView.Stage = "Chưa sửa được lỗi"; if s == "stopped" { buildView.Status = "stopped"; buildView.Stage = "Đã dừng" } }
+		running = false
 		cancel = nil
 		save()
 		mu.Unlock()
