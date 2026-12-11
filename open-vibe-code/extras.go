@@ -73,6 +73,7 @@ func extraAction(action string,q Req)error{
  root,e:=validProject(c.Project);if e!=nil{return e}
  switch action{
  case "preview","exportApp":
+  if action=="exportApp"&&!hasFile(root,"go.mod"){return exportExistingWeb(root)}
   if action=="preview"{
    for _,p:=range []string{"dist/index.html","build/index.html","index.html"}{
     f:=filepath.Join(root,filepath.FromSlash(p));if info,e:=os.Lstat(f);e==nil&&info.Mode().IsRegular(){return openNative(f)}
@@ -84,11 +85,13 @@ func extraAction(action string,q Req)error{
   ctx,cc:=context.WithTimeout(context.Background(),20*time.Minute);running=true;cancel=cc;store.Notice="Đang tạo bản chạy…";save()
   go func(){
    // Ensure it is a main package; go build of a library is not a runnable export.
-   check:=exec.CommandContext(ctx,"go","list","-f","{{.Name}}",".");check.Dir=root;prepare(check)
-   b,e:=check.Output()
+   e:=ensureTools(ctx,root)
+   check:=exec.CommandContext(ctx,goProgram(),"list","-f","{{.Name}}",".");check.Dir=root;prepare(check)
+   check.Env=append(os.Environ(),"PATH="+toolPath());var b []byte;if e==nil{b,e=check.Output()}
    if e==nil&&strings.TrimSpace(string(b))!="main"{e=errors.New("Dự án không có chương trình chính.")}
-   if e==nil{cmd:=exec.Command("go","build","-o",target,".");cmd.Dir=root;prepare(cmd);e=runExtra(ctx,cmd)}
+   if e==nil{cmd:=exec.Command(goProgram(),"build","-o",target,".");cmd.Dir=root;cmd.Env=append(os.Environ(),"PATH="+toolPath());prepare(cmd);e=runExtra(ctx,cmd)}
    if e==nil{if s,x:=os.Stat(target);x!=nil||!s.Mode().IsRegular()||s.Size()==0{e=errors.New("Không tìm thấy tệp chạy.")}}
+   if e==nil&&action=="exportApp"&&runtime.GOOS=="darwin"{e=packageMacApp(ctx,out,target)}
    mu.Lock();running=false;cancel=nil;cc();if e!=nil{store.Notice="Chưa tạo được bản chạy. Hãy dùng Chạy thử để kiểm tra lỗi."}else{store.Notice="Đã tạo bản chạy cho máy này."};save();mu.Unlock()
    if e==nil{if action=="preview"{cmd:=exec.Command(target);cmd.Dir=root;if cmd.Start()==nil{go cmd.Wait()}}else{_ = openNative(out)}}
   }();return nil

@@ -58,6 +58,7 @@ func startRepair(ctx context.Context,c *Chat,p string){
 }
 type buildStep struct {label string; argv []string}
 func hasFile(root,name string) bool {s,e:=os.Stat(filepath.Join(root,name));return e==nil&&!s.IsDir()}
+func hasBuildProject(root string)bool{return hasFile(root,"go.mod")||hasFile(root,"package.json")||hasFile(root,"Cargo.toml")||hasFile(root,"Package.swift")}
 func planBuild(root string) ([]buildStep,bool,bool,error) {
  var steps []buildStep
  add:=func(label string,args ...string){steps=append(steps,buildStep{label,args})}
@@ -98,13 +99,13 @@ func buildCommand(root string,step buildStep) *exec.Cmd {
   if os.PathSeparator=='\\'{node=filepath.Join(nodeRoot,"node.exe");npm=filepath.Join(nodeRoot,"node_modules","npm","bin","npm-cli.js")}
   if _,e:=os.Stat(npm);e==nil{
    c:=exec.Command(node,append([]string{npm},args[1:]...)...)
-   c.Dir=root;c.Env=append(os.Environ(),"PATH="+filepath.Dir(node)+string(os.PathListSeparator)+os.Getenv("PATH"),"CI=true");prepare(c);return c
+   c.Dir=root;c.Env=append(os.Environ(),"PATH="+filepath.Dir(node)+string(os.PathListSeparator)+toolPath(),"CI=true");prepare(c);return c
   }
   if os.PathSeparator=='\\' {
    if npmPath,e:=exec.LookPath("npm.cmd");e==nil{args=append([]string{"cmd.exe","/d","/c",npmPath},args[1:]...)}
   }
  }
- c:=exec.Command(args[0],args[1:]...);c.Dir=root;c.Env=append(os.Environ(),"CI=true");prepare(c);return c
+ exe:=args[0];if exe=="go"{exe=goProgram()};c:=exec.Command(exe,args[1:]...);c.Dir=root;c.Env=append(os.Environ(),"PATH="+toolPath(),"CI=true");prepare(c);return c
 }
 // Keep the last 32KiB only, even for very verbose builds.
 type tailWriter struct{data []byte}
@@ -125,8 +126,10 @@ func executeBuild(ctx context.Context,id,root string,start int) {
   if status=="error"&&autoRepair&&ready&&buildView.Round<repairLimit&&ctx.Err()==nil{if c:=selected();c!=nil&&c.ID==id{startRepair(parent,c,root);return}}
   running=false;if cancel!=nil{cancel()};cancel=nil;save();if status=="done"||status=="partial"{startNext()}
  }
+ if e:=ensureTools(ctx,root);e!=nil{mu.Lock();autoRepair=false;mu.Unlock();status:="error";if ctx.Err()!=nil{status="stopped"};finish(status,"Chưa chuẩn bị được thành phần","Kiểm tra kết nối mạng rồi chạy thử lại.",e.Error());return}
  steps,b,t,e:=planBuild(root)
- if e!=nil{finish("error","Chưa thể chạy thử","Hãy để trợ lý kiểm tra dự án.",e.Error());return}
+ if e!=nil{mu.Lock();autoRepair=false;mu.Unlock();finish("error","Chưa thể chạy thử","Hãy để trợ lý kiểm tra dự án.",e.Error());return}
+ for _,step:=range steps{if step.argv[0]=="cargo"||step.argv[0]=="swift"{if _,e:=exec.LookPath(step.argv[0]);e!=nil{mu.Lock();autoRepair=false;mu.Unlock();finish("error","Thiếu thành phần hệ thống","Dự án này cần bộ công cụ riêng của hệ điều hành.",e.Error());return}}}
  for i,step:=range steps{
   if ctx.Err()!=nil{finish("stopped","Đã dừng","Bạn có thể chạy thử lại.","");return}
   mu.Lock();buildView.Stage=step.label;buildView.Percent=start+(90-start)*i/len(steps);if buildView.Percent<5{buildView.Percent=5};mu.Unlock()

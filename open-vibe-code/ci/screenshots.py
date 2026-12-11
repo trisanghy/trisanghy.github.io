@@ -3,7 +3,7 @@ from playwright.sync_api import sync_playwright
 root=pathlib.Path(__file__).resolve().parent.parent
 out=pathlib.Path(os.environ.get('OVC_SCREENSHOTS',str(root/'screenshots')));out.mkdir(parents=True,exist_ok=True)
 html=(root/'index.html').read_text(encoding='utf-8')
-base={'version':'0.6.0','theme':'light','ready':True,'running':False,'setup':'Sẵn sàng','selected':'1','chats':[{'id':'1','title':'Tối ưu Open Media Player','project':'~/Developer/open-media-player','model':'opencode/deepseek-v4.1-flash-free','messages':[]},{'id':'2','title':'Sửa giao diện Clipboard','project':'','model':'opencode/deepseek-v4.1-flash-free','messages':[]},{'id':'3','title':'Kiểm thử ứng dụng IPTV','project':'','model':'opencode/deepseek-v4.1-flash-free','messages':[]}]}
+base={'version':'0.7.0','theme':'light','ready':True,'running':False,'setup':'Sẵn sàng','selected':'1','chats':[{'id':'1','title':'Tối ưu Open Media Player','project':'~/Developer/open-media-player','model':'opencode/deepseek-v4.1-flash-free','messages':[]},{'id':'2','title':'Sửa giao diện Clipboard','project':'','model':'opencode/deepseek-v4.1-flash-free','messages':[]},{'id':'3','title':'Kiểm thử ứng dụng IPTV','project':'','model':'opencode/deepseek-v4.1-flash-free','messages':[]}]}
 messages=[{'role':'user','text':'Kiểm tra lỗi video bị giật khi chuyển sang PiP. Tìm nguyên nhân, sửa và chạy kiểm thử nhé.'},{'role':'assistant','status':'done','text':'### Kết quả kiểm thử minh họa\nMình đã rà soát luồng chuyển video sang PiP.\n\n**Thay đổi đề xuất**\n• Đồng bộ kích thước cửa sổ với khung video.\n• Hạn chế cập nhật giao diện không cần thiết.\n• Kiểm tra lại trạng thái phát khi chuyển cửa sổ.\n\n**Trạng thái:** Đây là dữ liệu giả lập để kiểm tra giao diện, không phải kết quả sửa repo thật.','tools':['[Đọc mã nguồn] PlayerView.swift (giả lập)','[Kiểm thử] swift test (giả lập)','[Git] git diff --stat (giả lập)']}]
 with sync_playwright() as p:
  browser=p.chromium.launch(headless=True,args=['--no-sandbox'],executable_path=os.environ.get('OVC_CHROMIUM') or None)
@@ -15,6 +15,7 @@ with sync_playwright() as p:
   page.set_content(html.replace('<script>','<script>'+fixture,1));page.wait_for_selector('.welcome' if not chat else '.msg.assistant')
   if dialog:page.locator('#'+dialog).click();page.wait_for_selector('dialog[open]')
   if chat:assert not page.locator('.tools').is_visible()
+  assert page.locator('#autoCheck').is_checked()
   page.screenshot(path=str(out/(name+'.png')),animations='disabled');page.close()
  for name,theme,status,percent,stage,message in [('09-build-running','light','running',48,'Đang tạo bản chạy thử','Ứng dụng đang tự làm việc.'),('10-build-error','dark','error',48,'Chạy thử chưa thành công','Bấm nút bên dưới để trợ lý kiểm tra, sửa và thử lại.'),('11-build-success','light','done',100,'Chạy thử thành công','Đã tạo bản chạy và các bài kiểm tra đã thành công.')]:
   st=copy.deepcopy(base);st['theme']=theme;st['running']=status=='running';st['build']={'status':status,'percent':percent,'stage':stage,'message':message,'canRepair':status=='error'}

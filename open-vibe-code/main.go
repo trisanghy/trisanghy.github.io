@@ -31,7 +31,7 @@ import (
 //go:embed index.html
 var page []byte
 
-const version = "0.6.0"
+const version = "0.7.0"
 const cloud = "opencode/deepseek-v4.1-flash-free"
 
 var mu sync.Mutex
@@ -68,6 +68,7 @@ type Chat struct {
 	Project  string    `json:"project"`
 	Model    string    `json:"model"`
  Mode string `json:"mode"`
+ ManualCheck bool `json:"manualCheck"`
 	Session  string    `json:"session,omitempty"`
 	Messages []Message `json:"messages"`
 }
@@ -130,6 +131,7 @@ func newChat() {
 		c.Project = old.Project
 		c.Model = old.Model
 		c.Mode = old.Mode
+		c.ManualCheck = old.ManualCheck
 	}
 	store.Chats = append([]Chat{c}, store.Chats...)
 	store.Selected = c.ID
@@ -265,6 +267,8 @@ func main() {
 		switch action {
 		case "newProject", "openProject", "restore", "openFiles", "resumeQueue", "clearQueue", "exportSource":
 			if e:=workspaceAction(action,q);e!=nil{writeErr(w,e);return}
+		case "autoCheck":
+			if c:=selected();c!=nil{c.ManualCheck=q.Text=="off";save()}
 		case "mode":
 			if e:=changeMode(q.Text);e!=nil{writeErr(w,e);return}
 		case "offline":
@@ -493,7 +497,7 @@ func pickFolder() (string, error) {
 }
 func (a command) cmd(args ...string) *exec.Cmd {
 	c := exec.Command(a.Exe, append(append([]string{}, a.Args...), args...)...)
-	c.Env = append(os.Environ(), "PATH="+a.Path+string(os.PathListSeparator)+os.Getenv("PATH"), "NO_COLOR=1")
+	c.Env = append(os.Environ(), "PATH="+a.Path+string(os.PathListSeparator)+toolPath(), "NO_COLOR=1")
 	return c
 }
 func bootstrap() {
@@ -636,6 +640,8 @@ func get(u string, limit int64) ([]byte, error) {
 	return b, e
 }
 func downloadNode(target string) error {
+ nodeInstallMu.Lock();defer nodeInstallMu.Unlock()
+ node:=filepath.Join(target,"bin","node");if runtime.GOOS=="windows"{node=filepath.Join(target,"node.exe")};if _,e:=os.Stat(node);e==nil{return nil}
 	b, e := get("https://nodejs.org/dist/index.json", 8<<20)
 	if e != nil {
 		return e
@@ -796,13 +802,17 @@ func run(ctx context.Context, id, project, model, session, text string, files []
 		running = false
 		if cancel!=nil{cancel()};cancel = nil
 		save()
-		if s=="done" {startNext()}
+		if s=="done" {
+			if c:=selected();!repair&&toolUsed&&c!=nil&&c.ID==id&&!c.ManualCheck&&hasBuildProject(project){if x:=beginBuild(false);x==nil{autoRepair=true;mu.Unlock();return}}
+			startNext()
+		}
 		mu.Unlock()
 	}
 	if ctx.Err() != nil {
 		finish("stopped", nil)
 		return
 	}
+	if e:=ensureTools(ctx,project);e!=nil{finish("error",e);return}
 	if e:=autoSnapshot(ctx,project);e!=nil{finish("error",fmt.Errorf("Không sao lưu được: %w",e));return}
 	if branch, e := protectBranch(ctx, project); e != nil {
 		finish("error", e)
