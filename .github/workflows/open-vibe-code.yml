@@ -68,3 +68,27 @@ jobs:
           name: Screenshots-${{ runner.os }}
           path: open-vibe-code/screenshots/*.png
           if-no-files-found: error
+
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/experiment/open-vibe-code'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: OpenVibeCode-*
+          merge-multiple: true
+          path: release-files
+      - name: Publish tested prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          v=$(sed -nE 's/^const version = "([0-9]+\.[0-9]+\.[0-9]+)"$/\1/p' open-vibe-code/main.go)
+          test -n "$v"
+          tag="ovc-v$v"
+          if gh release view "$tag" >/dev/null 2>&1; then echo "Version already published; not replacing"; exit 0; fi
+          gh release create "$tag" --target "$GITHUB_SHA" --prerelease --latest=false --title "Open Vibe Code $v" --notes "Windows and macOS CI passed. Experimental channel; unsigned Windows and ad-hoc signed macOS." release-files/OpenVibeCode-Windows-x64.zip release-files/OpenVibeCode-macOS-Universal.zip

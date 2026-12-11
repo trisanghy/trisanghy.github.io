@@ -1,4 +1,4 @@
-OPEN VIBE CODE 0.9.0 — BẢN THỬ NGHIỆM
+OPEN VIBE CODE 0.10.0 — BẢN THỬ NGHIỆM
 
 WINDOWS (64-bit): mở OpenVibeCode.exe. Không cần quyền Administrator.
 MAC (Intel hoặc Apple Silicon): giải nén ZIP, mở Open Vibe Code.app. Ứng dụng chưa được Apple notarize hoặc ký Developer ID, nên hệ điều hành có thể chặn. Chỉ mở nếu bạn tin cậy tệp và mã nguồn. Không tắt cơ chế bảo mật toàn hệ thống. Nếu macOS không cho mở, có thể tự build từ mã nguồn.
@@ -41,3 +41,6 @@ v0.8.0: Biểu tượng riêng cho Desktop Windows và bundle macOS; launcher th
 
 
 v0.9.0: Điều khiển điện thoại qua Tailscale đã kết nối. Chỉ mở trên IP riêng Tailscale, token ngẫu nhiên mỗi lần bật, ghép với đúng dự án. Không chia sẻ API chính, không có truy cập tệp/thay đổi cấu hình từ xa. Tailscale phải cài/đăng nhập trước; chưa kiểm thử thiết bị thật. Liên kết HTTP đi qua mạng riêng được Tailscale mã hóa; không dùng trên mạng công cộng. Không chia sẻ link.
+
+
+v0.10.0: Kênh prerelease ovc-v* riêng trên GitHub, chỉ phát hành sau CI Windows/macOS thành công. Tự kiểm tra khi mở; bấm Cập nhật ngay để tải ZIP, kiểm tra SHA-256 do GitHub công bố và mở bản mới. Không cập nhật trong khi làm việc. Không phải chứng chỉ nhà phát hành độc lập; Mac chưa notarize, Windows chưa Authenticode. Giữ bản cũ trên máy. Chưa kiểm thử cập nhật giữa hai máy thật.

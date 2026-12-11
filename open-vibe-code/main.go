@@ -31,7 +31,7 @@ import (
 //go:embed index.html
 var page []byte
 
-const version = "0.9.0"
+const version = "0.10.0"
 const cloud = "opencode/deepseek-v4.1-flash-free"
 
 var mu sync.Mutex
@@ -91,6 +91,7 @@ type View struct {
 	Version string   `json:"version"`
 	Build BuildView `json:"build"`
  Remote RemoteView `json:"remote"`
+ Update UpdateView `json:"update"`
 }
 type Req struct {
 	Attachments []Attachment `json:"attachments,omitempty"`
@@ -150,7 +151,7 @@ func status(s string) {
 func view(w http.ResponseWriter) {
 	mu.Lock()
 	defer mu.Unlock()
-	json.NewEncoder(w).Encode(View{store, ready, running, setup, logs, version, currentBuild(), remoteView()})
+	json.NewEncoder(w).Encode(View{store, ready, running, setup, logs, version, currentBuild(), remoteView(), updateState})
 }
 func writeErr(w http.ResponseWriter, e error) {
 	w.WriteHeader(400)
@@ -278,6 +279,10 @@ func main() {
 			if e:=changeMode(q.Text);e!=nil{writeErr(w,e);return}
 		case "offline":
 			if e:=beginOffline();e!=nil{writeErr(w,e);return}
+		case "findUpdate":
+			go checkRelease()
+		case "installUpdate":
+			if e:=beginUpdate();e!=nil{writeErr(w,e);return}
 		case "picture":
   data,e:=pictureData(q.ID);if e!=nil{writeErr(w,e);return};json.NewEncoder(w).Encode(map[string]string{"data":data});return
  case "preview", "exportApp", "capture", "importGitHub", "checkUpdate":
@@ -398,6 +403,7 @@ func main() {
 	}
 	go bootstrap()
 	go resumeOfflineServer()
+	go checkRelease()
 	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	_ = srv.Serve(l)
 }
