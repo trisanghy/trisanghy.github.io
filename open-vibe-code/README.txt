@@ -1,4 +1,4 @@
-OPEN VIBE CODE 0.7.0 — BẢN THỬ NGHIỆM
+OPEN VIBE CODE 0.8.0 — BẢN THỬ NGHIỆM
 
 WINDOWS (64-bit): mở OpenVibeCode.exe. Không cần quyền Administrator.
 MAC (Intel hoặc Apple Silicon): giải nén ZIP, mở Open Vibe Code.app. Ứng dụng chưa được Apple notarize hoặc ký Developer ID, nên hệ điều hành có thể chặn. Chỉ mở nếu bạn tin cậy tệp và mã nguồn. Không tắt cơ chế bảo mật toàn hệ thống. Nếu macOS không cho mở, có thể tự build từ mã nguồn.
@@ -35,3 +35,6 @@ v0.6.0: Chế độ Tự động / Nhanh / Suy nghĩ kỹ / Không cần Interne
 
 
 v0.7.0: Tự tải Go chính thức khi thiếu (kiểm SHA-256, cài trong thư mục dữ liệu, không cần admin); tự chuẩn bị Node.js cho dự án web. Tự chạy thử và sửa lại tối đa 5 vòng sau khi AI dùng công cụ với dự án nhận diện được; có ô tắt Tự chạy thử. Không tự lặp sửa khi thiếu SDK hoặc không nhận diện được dự án. Xuất Go: EXE Windows hoặc .app và DMG macOS (ad-hoc, chưa notarize); web: ZIP từ dist/build đã có index.html. Không hỗ trợ mọi loại ứng dụng hoặc xuất Android. Chưa tự kiểm thử tải SDK qua mạng hoặc thực thi bộ cài trên máy thật.
+
+
+v0.8.0: Biểu tượng riêng cho Desktop Windows và bundle macOS; launcher theo phiên bản để không mở nhầm bản cũ. Thanh thao tác rút gọn và Công cụ khác. CI có bài kiểm tra tạo một dự án Go thật, chạy kiểm thử thành công rồi chủ động gây lỗi để xác nhận trạng thái thất bại không báo 100%. Chưa kiểm thử shortcut trên Desktop thật, không tự cài bộ công cụ Xcode/Android/Rust; chưa có điều khiển từ xa và cập nhật bộ cài tự động.

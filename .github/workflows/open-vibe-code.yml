@@ -30,6 +30,9 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force dist
           $env:CGO_ENABLED='0'; $env:GOARCH='amd64'
+          go run ./ci/icon dist
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Remove-Item dist/OpenVibeCode.icns
           go build -trimpath -ldflags '-s -w -H windowsgui' -o dist/OpenVibeCode.exe .
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item README.txt dist/
@@ -40,7 +43,8 @@ jobs:
         run: |
           set -euo pipefail
           app='dist/Open Vibe Code.app/Contents'
-          mkdir -p "$app/MacOS"
+          mkdir -p "$app/MacOS" "$app/Resources"
+          go run ./ci/icon "$app/Resources"
           CGO_ENABLED=0 GOARCH=arm64 go build -trimpath -ldflags '-s -w' -o /tmp/ovc-arm64 .
           CGO_ENABLED=0 GOARCH=amd64 go build -trimpath -ldflags '-s -w' -o /tmp/ovc-amd64 .
           lipo -create /tmp/ovc-arm64 /tmp/ovc-amd64 -output "$app/MacOS/OpenVibeCode"
