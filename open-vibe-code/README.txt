@@ -1,0 +1,22 @@
+OPEN VIBE CODE 0.2.0 — BẢN THỬ NGHIỆM
+
+WINDOWS (64-bit): mở OpenVibeCode.exe. Không cần quyền Administrator.
+MAC (Intel hoặc Apple Silicon): giải nén ZIP, mở Open Vibe Code.app. Ứng dụng chưa được Apple notarize hoặc ký Developer ID, nên hệ điều hành có thể chặn. Chỉ mở nếu bạn tin cậy tệp và mã nguồn. Không tắt cơ chế bảo mật toàn hệ thống. Nếu macOS không cho mở, có thể tự build từ mã nguồn.
+
+Lần đầu: ứng dụng kiểm tra OpenCode CLI hiện có, nếu không có bản tương thích sẽ tải Node.js 22 LTS từ nodejs.org, kiểm SHA-256, rồi cài @opencode/cli từ npm vào thư mục dữ liệu riêng. Cần internet. Nếu lỗi, bấm Thử lại. Không cần Node cài sẵn. Cửa sổ ứng dụng sử dụng Edge/Chrome hoặc trình duyệt mặc định. Đóng cửa sổ không nhất thiết kết thúc tiến trình; bấm Thoát ứng dụng.
+
+1. Chọn thư mục mã nguồn tin cậy (không chọn cả ổ đĩa / home).
+2. Chọn model cloud miễn phí hoặc model Ollama/LM Studio đã chạy trên máy. Model mặc định DeepSeek V4.1 Flash Free. Cloud có thể đổi giá, hạn mức hoặc yêu cầu kết nối tài khoản. Không đảm bảo luôn miễn phí. Không tự đổi local sang cloud. Để dùng offline, cài Ollama hoặc LM Studio riêng, tải model hỗ trợ tool calling, chạy local server, nhấn nút quét.
+3. Gõ lỗi hoặc yêu cầu. Có thể gửi ảnh / log (tối đa 3 tệp, 5 MB mỗi tệp, tổng 12 MB). Model cần hỗ trợ ảnh để đọc ảnh. Enter gửi, Shift+Enter xuống dòng.
+4. Agent chạy với --auto, tự đọc, sửa, chạy lệnh, kiểm thử; xem nhật ký bên dưới. Bấm nút vuông để dừng. Chỉ chạy một tác vụ một lần.
+5. Nếu Git có sẵn và đang ở main/master/lab hoặc detached HEAD, chương trình thử tạo nhánh vibecode/... trước khi gửi yêu cầu. Nếu không tạo được, dừng. Agent nhận hướng dẫn không push, không force-push, chỉ commit khi người dùng yêu cầu. Đây là hướng dẫn, không phải sandbox hay bảo đảm chống sửa ngoài dự án. Agent có quyền người dùng hiện tại; chỉ chạy với dự án tin cậy, nên sao lưu trước. Cloud có thể nhận nội dung mã nguồn; không đưa bí mật vào chat.
+
+Kiểm thử: Go test và go vet; biên dịch chéo Windows x64/macOS arm64/x64; backend Linux với CLI giả lập đã qua kiểm tra xác thực, cấu hình, gửi, tệp, đọc sự kiện, lịch sử phiên, đổi giao diện, chat mới. JavaScript syntax check, giao diện sáng/tối kiểm tra với dữ liệu giả lập trong Chromium. Chưa chạy thực tế trên Windows/macOS, chưa xác minh tải CLI thật, provider cloud hoặc model local vì môi trường build không có kết nối npm. Ảnh giao diện là ảnh chụp giao diện thật với dữ liệu thử, không phải bằng chứng đã kết nối AI thật.
+
+Mã nguồn Go không có thư viện ngoài. Build: go test ./...; go build .
+Windows: GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -ldflags="-H windowsgui" -o OpenVibeCode.exe . (cú pháp shell POSIX).
+macOS: GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -o OpenVibeCode . (đổi amd64 nếu Intel).
+
+Tài liệu engine: https://opencode.ai/docs/cli/commands/ và https://opencode.ai/docs/models/
+
+v0.2.0: Giao diện workspace sáng/tối, thẻ gợi ý, thanh dự án và composer thiết kế mới. CI chụp 8 trạng thái giao diện trên Windows và macOS bằng fixture giả lập; không phải kết quả chạy AI thật.

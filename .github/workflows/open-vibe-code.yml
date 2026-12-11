@@ -1,0 +1,66 @@
+name: Open Vibe Code CI
+on:
+  push:
+    branches: ['experiment/open-vibe-code']
+    paths: ['open-vibe-code/**', '.github/workflows/open-vibe-code.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: open-vibe-code
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23.x'
+          cache: false
+      - run: go test ./...
+      - run: go vet ./...
+      - name: Build Windows portable
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist
+          $env:CGO_ENABLED='0'; $env:GOARCH='amd64'
+          go build -trimpath -ldflags '-s -w' -o dist/OpenVibeCode.exe .
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item README.txt dist/
+          Compress-Archive -Path dist/* -DestinationPath OpenVibeCode-Windows-x64.zip
+      - name: Build macOS Universal app
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          app='dist/Open Vibe Code.app/Contents'
+          mkdir -p "$app/MacOS"
+          CGO_ENABLED=0 GOARCH=arm64 go build -trimpath -ldflags '-s -w' -o /tmp/ovc-arm64 .
+          CGO_ENABLED=0 GOARCH=amd64 go build -trimpath -ldflags '-s -w' -o /tmp/ovc-amd64 .
+          lipo -create /tmp/ovc-arm64 /tmp/ovc-amd64 -output "$app/MacOS/OpenVibeCode"
+          cp ci/Info.plist "$app/Info.plist"
+          chmod +x "$app/MacOS/OpenVibeCode"
+          codesign --force --sign - 'dist/Open Vibe Code.app'
+          ditto -c -k --sequesterRsrc --keepParent 'dist/Open Vibe Code.app' OpenVibeCode-macOS-Universal.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OpenVibeCode-${{ runner.os }}
+          path: open-vibe-code/OpenVibeCode-*.zip
+          if-no-files-found: error
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install playwright==1.49.1
+      - run: python -m playwright install chromium
+      - run: python ci/screenshots.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Screenshots-${{ runner.os }}
+          path: open-vibe-code/screenshots/*.png
+          if-no-files-found: error
