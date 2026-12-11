@@ -1,4 +1,4 @@
-OPEN VIBE CODE 0.13.0 — BẢN THỬ NGHIỆM
+OPEN VIBE CODE 0.14.0 — BẢN THỬ NGHIỆM
 
 WINDOWS (64-bit): mở OpenVibeCode.exe. Không cần quyền Administrator.
 MAC (Intel hoặc Apple Silicon): giải nén ZIP, mở Open Vibe Code.app. Ứng dụng chưa được Apple notarize hoặc ký Developer ID, nên hệ điều hành có thể chặn. Chỉ mở nếu bạn tin cậy tệp và mã nguồn. Không tắt cơ chế bảo mật toàn hệ thống. Nếu macOS không cho mở, có thể tự build từ mã nguồn.
@@ -53,3 +53,6 @@ v0.12.0: Android Gradle dự án app hoặc thư mục android/ (Capacitor). T�
 
 
 v0.13.0: Nhận diện dự án Apple, kiểm tra Xcode first launch, dùng DEVELOPER_DIR cục bộ, mở App Store/Xcode hoặc yêu cầu Command Line Tools nếu thiếu. Có nút tải thành phần iOS bằng xcodebuild -downloadPlatform iOS khi Xcode đã sẵn sàng. C++ Windows mở trang Microsoft nếu thiếu. Không tự chấp nhận điều khoản, đăng nhập hoặc nâng quyền. Chưa hỗ trợ chọn scheme/build mọi dự án Xcode.
+
+
+v0.14.0: Kiểm tra kết nối AI thật trên máy đang chạy, gửi chuỗi ngẫu nhiên từ thư mục trống với model đã chọn, không gửi mã nguồn/lịch sử, không tự cho phép công cụ. Chỉ báo thành công nếu nhận đúng phản hồi JSON. CI chạy kiểm tra mạng OpenCode thật riêng trên Windows/macOS; lỗi dịch vụ ngoài không chặn đóng gói. Chưa có quyền chạy trên máy cá nhân người dùng.

@@ -31,7 +31,7 @@ import (
 //go:embed index.html
 var page []byte
 
-const version = "0.13.0"
+const version = "0.14.0"
 const cloud = "opencode/deepseek-v4.1-flash-free"
 
 var mu sync.Mutex
@@ -92,6 +92,7 @@ type View struct {
 	Build BuildView `json:"build"`
  Remote RemoteView `json:"remote"`
  Update UpdateView `json:"update"`
+ AIProbe ProbeView `json:"aiProbe"`
 }
 type Req struct {
 	Attachments []Attachment `json:"attachments,omitempty"`
@@ -151,7 +152,7 @@ func status(s string) {
 func view(w http.ResponseWriter) {
 	mu.Lock()
 	defer mu.Unlock()
-	json.NewEncoder(w).Encode(View{store, ready, running, setup, logs, version, currentBuild(), remoteView(), updateState})
+	json.NewEncoder(w).Encode(View{store, ready, running, setup, logs, version, currentBuild(), remoteView(), updateState, probeState})
 }
 func writeErr(w http.ResponseWriter, e error) {
 	w.WriteHeader(400)
@@ -279,6 +280,8 @@ func main() {
 			if e:=changeMode(q.Text);e!=nil{writeErr(w,e);return}
 		case "offline":
 			if e:=beginOffline();e!=nil{writeErr(w,e);return}
+		case "testAI":
+			if e:=beginProbe();e!=nil{writeErr(w,e);return}
 		case "prepareApple", "prepareIOS", "prepareCpp":
 			if e:=beginPlatformSetup(action);e!=nil{writeErr(w,e);return}
 		case "prepareAndroid":

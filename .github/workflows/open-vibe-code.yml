@@ -92,3 +92,24 @@ jobs:
           tag="ovc-v$v"
           if gh release view "$tag" >/dev/null 2>&1; then echo "Version already published; not replacing"; exit 0; fi
           gh release create "$tag" --target "$GITHUB_SHA" --prerelease --latest=false --title "Open Vibe Code $v" --notes "Windows and macOS CI passed. Experimental channel; unsigned Windows and ad-hoc signed macOS." release-files/OpenVibeCode-Windows-x64.zip release-files/OpenVibeCode-macOS-Universal.zip
+
+  live-ai:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: open-vibe-code
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23.x'
+          cache: false
+      - name: Real OpenCode model smoke test (not a fixture)
+        env:
+          OVC_LIVE_AI: '1'
+        run: go test -v -count=1 -timeout=13m -run '^TestLiveAI$' .
