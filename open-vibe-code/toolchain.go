@@ -31,13 +31,14 @@ func goProgram()string{
 }
 func toolPath()string{
  node:=filepath.Join(dir,"engine","node");if runtime.GOOS!="windows"{node=filepath.Join(node,"bin")}
- return strings.Join([]string{filepath.Dir(localGo()),node,filepath.Dir(cargoProgram()),javaBin(),os.Getenv("PATH")},string(os.PathListSeparator))
+ parts:=[]string{filepath.Dir(localGo()),node};if p:=cargoProgram();filepath.IsAbs(p){parts=append(parts,filepath.Dir(p))};if p:=javaBin();p!=""{parts=append(parts,p)};parts=append(parts,os.Getenv("PATH"));return strings.Join(parts,string(os.PathListSeparator))
 }
 func toolNotice(msg string){
  mu.Lock();store.Notice=msg;save();mu.Unlock()
 }
 func ensureTools(ctx context.Context,root string)error{
  if ctx.Err()!=nil{return ctx.Err()}
+ if hasFile(root,"Package.swift")||hasXcodeProject(root){if e:=ensureApple(ctx,hasXcodeProject(root));e!=nil{return e}}
  if androidRoot(root)!=""{if e:=ensureAndroid(ctx,root);e!=nil{return e}}
  if hasFile(root,"Cargo.toml"){if e:=ensureRust(ctx);e!=nil{return e}}
  if hasFile(root,"go.mod"){if e:=ensureGo(ctx);e!=nil{return e}}

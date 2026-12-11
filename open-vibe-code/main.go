@@ -31,7 +31,7 @@ import (
 //go:embed index.html
 var page []byte
 
-const version = "0.12.0"
+const version = "0.13.0"
 const cloud = "opencode/deepseek-v4.1-flash-free"
 
 var mu sync.Mutex
@@ -279,6 +279,8 @@ func main() {
 			if e:=changeMode(q.Text);e!=nil{writeErr(w,e);return}
 		case "offline":
 			if e:=beginOffline();e!=nil{writeErr(w,e);return}
+		case "prepareApple", "prepareIOS", "prepareCpp":
+			if e:=beginPlatformSetup(action);e!=nil{writeErr(w,e);return}
 		case "prepareAndroid":
 			if q.Text!="accept"{writeErr(w,errors.New("Cần xác nhận điều khoản Android."));return};beginAndroidSetup()
 		case "prepareRust":

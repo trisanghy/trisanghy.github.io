@@ -28,7 +28,7 @@ func cargoProgram()string{
 func toolEnv()[]string{
  e:=os.Environ()
  if strings.HasPrefix(cargoProgram(),rustRoot()+string(os.PathSeparator)){e=append(e,"CARGO_HOME="+filepath.Join(rustRoot(),"cargo"),"RUSTUP_HOME="+filepath.Join(rustRoot(),"rustup"))}
- return androidEnv(e)
+ return appleEnv(androidEnv(e))
 }
 func rustHost(platform,arch string)(string,error){
  switch platform{

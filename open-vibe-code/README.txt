@@ -1,4 +1,4 @@
-OPEN VIBE CODE 0.12.0 — BẢN THỬ NGHIỆM
+OPEN VIBE CODE 0.13.0 — BẢN THỬ NGHIỆM
 
 WINDOWS (64-bit): mở OpenVibeCode.exe. Không cần quyền Administrator.
 MAC (Intel hoặc Apple Silicon): giải nén ZIP, mở Open Vibe Code.app. Ứng dụng chưa được Apple notarize hoặc ký Developer ID, nên hệ điều hành có thể chặn. Chỉ mở nếu bạn tin cậy tệp và mã nguồn. Không tắt cơ chế bảo mật toàn hệ thống. Nếu macOS không cho mở, có thể tự build từ mã nguồn.
@@ -50,3 +50,6 @@ v0.11.0: Tự chuẩn bị Rust khi thấy Cargo.toml, dùng rustup-init chính 
 
 
 v0.12.0: Android Gradle dự án app hoặc thư mục android/ (Capacitor). Tự tải Java 17 Temurin và Android command-line tools chính thức, kiểm SHA-256, cài platform-tools, nền tảng compileSdk và build-tools sau khi người dùng xác nhận điều khoản. Chạy assembleDebug và testDebugUnitTest. Chưa kiểm thử tải SDK thật; dự án khác cấu trúc, SDK/NDK hoặc Java khác có thể cần thêm cấu hình.
+
+
+v0.13.0: Nhận diện dự án Apple, kiểm tra Xcode first launch, dùng DEVELOPER_DIR cục bộ, mở App Store/Xcode hoặc yêu cầu Command Line Tools nếu thiếu. Có nút tải thành phần iOS bằng xcodebuild -downloadPlatform iOS khi Xcode đã sẵn sàng. C++ Windows mở trang Microsoft nếu thiếu. Không tự chấp nhận điều khoản, đăng nhập hoặc nâng quyền. Chưa hỗ trợ chọn scheme/build mọi dự án Xcode.
