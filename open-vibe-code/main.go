@@ -31,7 +31,7 @@ import (
 //go:embed index.html
 var page []byte
 
-const version = "0.10.0"
+const version = "0.11.0"
 const cloud = "opencode/deepseek-v4.1-flash-free"
 
 var mu sync.Mutex
@@ -279,6 +279,8 @@ func main() {
 			if e:=changeMode(q.Text);e!=nil{writeErr(w,e);return}
 		case "offline":
 			if e:=beginOffline();e!=nil{writeErr(w,e);return}
+		case "prepareRust":
+			beginRustSetup()
 		case "findUpdate":
 			go checkRelease()
 		case "installUpdate":
@@ -508,7 +510,7 @@ func pickFolder() (string, error) {
 }
 func (a command) cmd(args ...string) *exec.Cmd {
 	c := exec.Command(a.Exe, append(append([]string{}, a.Args...), args...)...)
-	c.Env = append(os.Environ(), "PATH="+a.Path+string(os.PathListSeparator)+toolPath(), "NO_COLOR=1")
+	c.Env = append(toolEnv(), "PATH="+a.Path+string(os.PathListSeparator)+toolPath(), "NO_COLOR=1")
 	return c
 }
 func bootstrap() {

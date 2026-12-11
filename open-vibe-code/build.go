@@ -105,7 +105,7 @@ func buildCommand(root string,step buildStep) *exec.Cmd {
    if npmPath,e:=exec.LookPath("npm.cmd");e==nil{args=append([]string{"cmd.exe","/d","/c",npmPath},args[1:]...)}
   }
  }
- exe:=args[0];if exe=="go"{exe=goProgram()};c:=exec.Command(exe,args[1:]...);c.Dir=root;c.Env=append(os.Environ(),"PATH="+toolPath(),"CI=true");prepare(c);return c
+ exe:=args[0];if exe=="go"{exe=goProgram()}else if exe=="cargo"{exe=cargoProgram()};c:=exec.Command(exe,args[1:]...);c.Dir=root;c.Env=append(toolEnv(),"PATH="+toolPath(),"CI=true");prepare(c);return c
 }
 // Keep the last 32KiB only, even for very verbose builds.
 type tailWriter struct{data []byte}
@@ -129,7 +129,7 @@ func executeBuild(ctx context.Context,id,root string,start int) {
  if e:=ensureTools(ctx,root);e!=nil{mu.Lock();autoRepair=false;mu.Unlock();status:="error";if ctx.Err()!=nil{status="stopped"};finish(status,"Chưa chuẩn bị được thành phần","Kiểm tra kết nối mạng rồi chạy thử lại.",e.Error());return}
  steps,b,t,e:=planBuild(root)
  if e!=nil{mu.Lock();autoRepair=false;mu.Unlock();finish("error","Chưa thể chạy thử","Hãy để trợ lý kiểm tra dự án.",e.Error());return}
- for _,step:=range steps{if step.argv[0]=="cargo"||step.argv[0]=="swift"{if _,e:=exec.LookPath(step.argv[0]);e!=nil{mu.Lock();autoRepair=false;mu.Unlock();finish("error","Thiếu thành phần hệ thống","Dự án này cần bộ công cụ riêng của hệ điều hành.",e.Error());return}}}
+ for _,step:=range steps{if step.argv[0]=="swift"{if _,e:=exec.LookPath(step.argv[0]);e!=nil{mu.Lock();autoRepair=false;mu.Unlock();finish("error","Thiếu thành phần hệ thống","Dự án này cần bộ công cụ riêng của hệ điều hành.",e.Error());return}}}
  for i,step:=range steps{
   if ctx.Err()!=nil{finish("stopped","Đã dừng","Bạn có thể chạy thử lại.","");return}
   mu.Lock();buildView.Stage=step.label;buildView.Percent=start+(90-start)*i/len(steps);if buildView.Percent<5{buildView.Percent=5};mu.Unlock()
