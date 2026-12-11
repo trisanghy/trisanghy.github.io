@@ -31,7 +31,7 @@ import (
 //go:embed index.html
 var page []byte
 
-const version = "0.5.0"
+const version = "0.6.0"
 const cloud = "opencode/deepseek-v4.1-flash-free"
 
 var mu sync.Mutex
@@ -67,6 +67,7 @@ type Chat struct {
 	Title    string    `json:"title"`
 	Project  string    `json:"project"`
 	Model    string    `json:"model"`
+ Mode string `json:"mode"`
 	Session  string    `json:"session,omitempty"`
 	Messages []Message `json:"messages"`
 }
@@ -128,6 +129,7 @@ func newChat() {
 	if old := selected(); old != nil {
 		c.Project = old.Project
 		c.Model = old.Model
+		c.Mode = old.Mode
 	}
 	store.Chats = append([]Chat{c}, store.Chats...)
 	store.Selected = c.ID
@@ -244,6 +246,7 @@ func main() {
 			return
 		}
 		if action == "quit" {
+			if localServer!=nil{killTree(localServer)}
 			if cancel != nil {
 				cancel()
 			}
@@ -262,6 +265,10 @@ func main() {
 		switch action {
 		case "newProject", "openProject", "restore", "openFiles", "resumeQueue", "clearQueue", "exportSource":
 			if e:=workspaceAction(action,q);e!=nil{writeErr(w,e);return}
+		case "mode":
+			if e:=changeMode(q.Text);e!=nil{writeErr(w,e);return}
+		case "offline":
+			if e:=beginOffline();e!=nil{writeErr(w,e);return}
 		case "picture":
   data,e:=pictureData(q.ID);if e!=nil{writeErr(w,e);return};json.NewEncoder(w).Encode(map[string]string{"data":data});return
  case "preview", "exportApp", "capture", "importGitHub", "checkUpdate":
@@ -315,6 +322,7 @@ func main() {
 			c.Project = p
 			rememberProject(p)
 			c.Model = q.Model
+			if strings.HasPrefix(q.Model,"opencode/"){c.Mode="auto"}else{c.Mode="offline"}
 			save()
 		case "retry":
 			if ready {
@@ -380,6 +388,7 @@ func main() {
 		go installDesktopShortcut()
 	}
 	go bootstrap()
+	go resumeOfflineServer()
 	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	_ = srv.Serve(l)
 }
@@ -806,6 +815,9 @@ func run(ctx context.Context, id, project, model, session, text string, files []
 		return
 	}
 	prompt := "Bạn là coding agent. Trả lời bằng tiếng Việt. Thực hiện trực tiếp yêu cầu trong dự án đã chọn, không chỉ tư vấn. Đọc AGENTS.md nếu có, kiểm tra git status và nhánh trước khi sửa. Không ghi đè thay đổi có sẵn của người dùng; không sửa main/master/lab (tạo nhánh thử nghiệm nếu đang ở nhánh đó); không force-push, không push, không đọc bí mật, không sửa ngoài dự án. Chỉ commit khi người dùng yêu cầu, không tạo commit rỗng. Tự chạy kiểm thử phù hợp, báo lỗi thực tế, không bịa kết quả. Không hỏi lại nếu có thể tự quyết định an toàn; nếu không thể thực hiện, báo rõ. Yêu cầu:\n" + text
+	var mode string
+	update(func(c *Chat,m *Message){mode=c.Mode})
+	if mode=="fast"{prompt+="\nƯu tiên sửa ngắn gọn, đúng phạm vi; vẫn phải kiểm tra."}else if mode=="careful"{prompt+="\nRà soát kỹ nguyên nhân, trường hợp biên và kiểm thử hồi quy."}
 	args := []string{"run", "--standalone", "--auto", "--format", "json", "--agent", "build", "--model", model}
 	if session != "" {
 		args = append(args, "--session", session)
@@ -842,7 +854,7 @@ func run(ctx context.Context, id, project, model, session, text string, files []
 		finish("error", e)
 		return
 	}
-	watchDone:=make(chan struct{});defer close(watchDone)
+	watchDone:=make(chan struct{})
 	go func(){select{case <-ctx.Done():killTree(c);case <-watchDone:}}()
 	var wg sync.WaitGroup
 	wg.Add(1)
@@ -868,6 +880,7 @@ func run(ctx context.Context, id, project, model, session, text string, files []
 	}
 	wg.Wait()
 	e = c.Wait()
+	close(watchDone)
 	if ctx.Err() != nil {
 		finish("stopped", nil)
 	} else if scanErr != nil {

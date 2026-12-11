@@ -1,4 +1,4 @@
-OPEN VIBE CODE 0.5.0 — BẢN THỬ NGHIỆM
+OPEN VIBE CODE 0.6.0 — BẢN THỬ NGHIỆM
 
 WINDOWS (64-bit): mở OpenVibeCode.exe. Không cần quyền Administrator.
 MAC (Intel hoặc Apple Silicon): giải nén ZIP, mở Open Vibe Code.app. Ứng dụng chưa được Apple notarize hoặc ký Developer ID, nên hệ điều hành có thể chặn. Chỉ mở nếu bạn tin cậy tệp và mã nguồn. Không tắt cơ chế bảo mật toàn hệ thống. Nếu macOS không cho mở, có thể tự build từ mã nguồn.
@@ -29,3 +29,6 @@ v0.4.0: Thư viện dự án, tạo dự án mới, hàng chờ tối đa 10, t�
 
 
 v0.5.0: Mở trang HTML hoặc tạo và mở tệp chạy Go; xuất tệp chạy Go cho máy hiện tại. Tải kho GitHub HTTPS bằng Git có sẵn (không tự đăng nhập). Chụp toàn màn hình sau 3 giây theo yêu cầu, lưu cục bộ, so sánh hai ảnh. Kiểm tra phiên bản GitHub, không tự thay thế tệp chạy chưa ký. Tự chuyển tối đa 2 lần giữa các AI cloud miễn phí nếu gặp lỗi giới hạn trước khi dùng công cụ hoặc trả lời; không chuyển offline sang cloud. Chưa tự cài toàn bộ SDK, chưa điều khiển điện thoại hay tự cập nhật bộ cài.
+
+
+v0.6.0: Chế độ Tự động / Nhanh / Suy nghĩ kỹ / Không cần Internet. Chọn Không cần Internet để tự tải bộ Ollama chính thức từ GitHub releases (bắt buộc SHA-256 của asset) và Qwen3 4B hoặc 8B theo RAM, chạy trên loopback, một model, một yêu cầu đồng thời. Cần mạng khi cài lần đầu; chưa kiểm thử trực tiếp tải model và GPU trên máy thật. Không tự chuyển offline sang cloud. Trợ lý có thể chạy các lệnh dự án nên không phải sandbox mạng. Cập nhật app chỉ kiểm tra phiên bản, chưa tự thay thế tệp thực thi. Chưa có điều khiển từ điện thoại hoặc tự cài toàn bộ SDK hệ thống.
