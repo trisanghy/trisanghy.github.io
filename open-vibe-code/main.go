@@ -31,7 +31,7 @@ import (
 //go:embed index.html
 var page []byte
 
-const version = "0.3.0"
+const version = "0.4.0"
 const cloud = "opencode/deepseek-v4.1-flash-free"
 
 var mu sync.Mutex
@@ -73,7 +73,10 @@ type Chat struct {
 type State struct {
 	Chats    []Chat `json:"chats"`
 	Selected string `json:"selected"`
-	Theme    string `json:"theme"`
+	Theme string `json:"theme"`
+ Projects []string `json:"projects"`
+ Snapshots []Snapshot `json:"snapshots"`
+ Queue []Queued `json:"queue"`
 }
 type View struct {
 	State
@@ -228,6 +231,7 @@ func main() {
 		mu.Lock()
 		defer mu.Unlock()
 		if action == "stop" {
+			store.Queue=nil;save()
 			if cancel != nil {
 				cancel()
 			}
@@ -249,11 +253,13 @@ func main() {
 			go func() { time.Sleep(150 * time.Millisecond); os.Exit(0) }()
 			return
 		}
-		if running && action != "theme" {
+		if running && action != "theme" && action != "send" && action != "clearQueue" {
 			writeErr(w, errors.New("Đang xử lý. Dừng tác vụ trước khi thay đổi phiên."))
 			return
 		}
 		switch action {
+		case "newProject", "openProject", "restore", "openFiles", "resumeQueue", "clearQueue", "exportSource":
+			if e:=workspaceAction(action,q);e!=nil{writeErr(w,e);return}
 		case "new":
 			newChat()
 		case "select":
@@ -301,6 +307,7 @@ func main() {
 				return
 			}
 			c.Project = p
+			rememberProject(p)
 			c.Model = q.Model
 			save()
 		case "retry":
@@ -350,12 +357,10 @@ func main() {
 				writeErr(w, e)
 				return
 			}
-			c.Messages = append(c.Messages, Message{Role: "user", Text: s, Files: names}, Message{Role: "assistant", Status: "running"})
-			running = true
-			ctx, cc := context.WithCancel(context.Background())
-			cancel = cc
-			save()
-			go run(ctx, c.ID, c.Project, c.Model, c.Session, s, paths, false)
+			if running {
+ if len(store.Queue)>=10 {writeErr(w,errors.New("Hàng chờ đã đầy (10 yêu cầu)."));return}
+ store.Queue=append(store.Queue,Queued{Chat:c.ID,Project:c.Project,Text:s,Paths:paths,Names:names});save()
+ }else{startRequest(c,s,paths,names)}
 		default:
 			writeErr(w, errors.New("Không hỗ trợ"))
 			return
@@ -767,12 +772,14 @@ func run(ctx context.Context, id, project, model, session, text string, files []
 		running = false
 		cancel = nil
 		save()
+		if s=="done" {startNext()}
 		mu.Unlock()
 	}
 	if ctx.Err() != nil {
 		finish("stopped", nil)
 		return
 	}
+	if e:=autoSnapshot(ctx,project);e!=nil{finish("error",fmt.Errorf("Không sao lưu được: %w",e));return}
 	if branch, e := protectBranch(ctx, project); e != nil {
 		finish("error", e)
 		return
@@ -820,6 +827,8 @@ func run(ctx context.Context, id, project, model, session, text string, files []
 		finish("error", e)
 		return
 	}
+	watchDone:=make(chan struct{});defer close(watchDone)
+	go func(){select{case <-ctx.Done():killTree(c);case <-watchDone:}}()
 	var wg sync.WaitGroup
 	wg.Add(1)
 	go func() {

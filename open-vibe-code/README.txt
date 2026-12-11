@@ -1,4 +1,4 @@
-OPEN VIBE CODE 0.3.0 — BẢN THỬ NGHIỆM
+OPEN VIBE CODE 0.4.0 — BẢN THỬ NGHIỆM
 
 WINDOWS (64-bit): mở OpenVibeCode.exe. Không cần quyền Administrator.
 MAC (Intel hoặc Apple Silicon): giải nén ZIP, mở Open Vibe Code.app. Ứng dụng chưa được Apple notarize hoặc ký Developer ID, nên hệ điều hành có thể chặn. Chỉ mở nếu bạn tin cậy tệp và mã nguồn. Không tắt cơ chế bảo mật toàn hệ thống. Nếu macOS không cho mở, có thể tự build từ mã nguồn.
@@ -23,3 +23,6 @@ v0.2.0: Giao diện workspace sáng/tối, thẻ gợi ý, thanh dự án và co
 
 
 v0.3.0: Nút Chạy thử cạnh nút gửi; tự nhận diện Go, Node, Rust, Swift Package; hiển thị tiến độ theo bước, không hiện lệnh. Kết quả dựa trên mã thoát thực tế. Nếu lỗi, nút Kiểm tra, sửa và chạy lại yêu cầu AI sửa rồi tự kiểm tra lại. Không tự cài mọi SDK hệ thống; dự án khác hoặc thiếu bộ công cụ có thể cần trợ lý xử lý. Shortcut Desktop được thử tạo khi mở lần đầu với quyền người dùng. macOS vẫn chưa notarize. Ảnh CI dùng dữ liệu giả lập.
+
+
+v0.4.0: Thư viện dự án, tạo dự án mới, hàng chờ tối đa 10, tự sửa tối đa 5 vòng sau khi bấm sửa, bản sao mã nguồn tối đa 512 MB / 30.000 tệp mỗi bản (5 bản/dự án, 15 toàn bộ). Không sao lưu thư mục phụ thuộc/cache/symlink; khôi phục tạo bản riêng, không ghi đè. Xuất ZIP mã nguồn, không phải bộ cài. Hàng chờ có tệp đính kèm không tự chạy lại sau khởi động. Chưa triển khai điều khiển từ xa, cài SDK/AI offline, cập nhật ứng dụng tự động, xuất bộ cài đa nền tảng hoặc tự chụp ứng dụng của người dùng.
