@@ -58,11 +58,15 @@ func startRepair(ctx context.Context,c *Chat,p string){
 }
 type buildStep struct {label string; argv []string}
 func hasFile(root,name string) bool {s,e:=os.Stat(filepath.Join(root,name));return e==nil&&!s.IsDir()}
-func hasBuildProject(root string)bool{return hasFile(root,"go.mod")||hasFile(root,"package.json")||hasFile(root,"Cargo.toml")||hasFile(root,"Package.swift")}
+func hasBuildProject(root string)bool{return androidRoot(root)!=""|| hasFile(root,"go.mod")||hasFile(root,"package.json")||hasFile(root,"Cargo.toml")||hasFile(root,"Package.swift")}
 func planBuild(root string) ([]buildStep,bool,bool,error) {
  var steps []buildStep
  add:=func(label string,args ...string){steps=append(steps,buildStep{label,args})}
  switch {
+ case androidRoot(root)!="":
+  add("Đang tạo bản Android","ovc-gradle","assembleDebug")
+  add("Đang kiểm tra Android","ovc-gradle","testDebugUnitTest")
+  return steps,true,true,nil
  case hasFile(root,"go.mod"):
   add("Đang tạo bản chạy thử","go","build","./...")
   add("Đang kiểm tra hoạt động","go","test","./...")
@@ -91,6 +95,7 @@ func planBuild(root string) ([]buildStep,bool,bool,error) {
 }
 func buildCommand(root string,step buildStep) *exec.Cmd {
  args:=step.argv
+ if args[0]=="ovc-gradle"{return gradleCommand(root,args[1:]...)}
  if args[0]=="npm" {
   // The bundled runtime also works when Node.js was not installed by the user.
   nodeRoot:=filepath.Join(dir,"engine","node")
