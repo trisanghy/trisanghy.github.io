@@ -73,6 +73,7 @@ func extraAction(action string,q Req)error{
  root,e:=validProject(c.Project);if e!=nil{return e}
  switch action{
  case "preview","exportApp":
+  if action=="exportApp"&&androidRoot(root)!=""{return beginAPKExport(root)}
   if action=="exportApp"&&!hasFile(root,"go.mod"){return exportExistingWeb(root)}
   if action=="preview"{
    for _,p:=range []string{"dist/index.html","build/index.html","index.html"}{

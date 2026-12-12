@@ -62,3 +62,6 @@ v0.15.0: Telegram bot riêng, long polling HTTPS, không mở cổng, token ch�
 
 
 v0.16.0: Thông báo kết thúc lượt xử lý hoặc build, không tự gửi nhật ký/mã nguồn. /result lấy phản hồi văn bản gần nhất theo yêu cầu; /queue đếm hàng chờ. Không tự phát lại yêu cầu Telegram cũ quá 5 phút. Thông báo chỉ cho dự án và tài khoản đã duyệt; mất kết nối có thể bỏ lỡ thông báo.
+
+
+v0.17.0: Xuất ứng dụng Android: chạy assembleDebug, tìm APK debug trong thư mục đầu ra Gradle, kiểm cấu trúc ZIP/manifest, sao chép vào thư mục xuất và mở thư mục. Không phải xác minh chữ ký APK hoặc bản release; chưa kiểm thử dự án Android thật trên máy cá nhân.
