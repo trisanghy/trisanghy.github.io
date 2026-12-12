@@ -129,7 +129,7 @@ func executeBuild(ctx context.Context,id,root string,start int) {
   if status=="done"||status=="partial"{buildView.Percent=100}
   buildDiagnostic=diagnostic;active=nil
   if status=="error"&&autoRepair&&ready&&buildView.Round<repairLimit&&ctx.Err()==nil{if c:=selected();c!=nil&&c.ID==id{startRepair(parent,c,root);return}}
-  running=false;if cancel!=nil{cancel()};cancel=nil;save();if status=="done"||status=="partial"{startNext()}
+  running=false;if cancel!=nil{cancel()};cancel=nil;save();telegramEvent(id,root,fmt.Sprintf("%s · %d%%",stage,buildView.Percent));if status=="done"||status=="partial"{startNext()}
  }
  if e:=ensureTools(ctx,root);e!=nil{mu.Lock();autoRepair=false;mu.Unlock();status:="error";if ctx.Err()!=nil{status="stopped"};finish(status,"Chưa chuẩn bị được thành phần","Kiểm tra kết nối mạng rồi chạy thử lại.",e.Error());return}
  steps,b,t,e:=planBuild(root)

@@ -59,3 +59,6 @@ v0.14.0: Kiểm tra kết nối AI thật trên máy đang chạy, gửi chuỗi
 
 
 v0.15.0: Telegram bot riêng, long polling HTTPS, không mở cổng, token chỉ trong RAM. Ghép bằng liên kết ngẫu nhiên hết hạn 5 phút và xác nhận tài khoản trên máy tính. Chỉ tin nhắn riêng từ đúng ID và dự án đã ghép. /status /build /repair /stop, gửi yêu cầu thường. Không tự đổi webhook bot khác, không ghi token, không nhận file hay lệnh shell riêng. Cần nhập token BotFather và thử với bot thật; Telegram không phải kênh offline.
+
+
+v0.16.0: Thông báo kết thúc lượt xử lý hoặc build, không tự gửi nhật ký/mã nguồn. /result lấy phản hồi văn bản gần nhất theo yêu cầu; /queue đếm hàng chờ. Không tự phát lại yêu cầu Telegram cũ quá 5 phút. Thông báo chỉ cho dự án và tài khoản đã duyệt; mất kết nối có thể bỏ lỡ thông báo.

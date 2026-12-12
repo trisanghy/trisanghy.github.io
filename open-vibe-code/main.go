@@ -31,7 +31,7 @@ import (
 //go:embed index.html
 var page []byte
 
-const version = "0.15.0"
+const version = "0.16.0"
 const cloud = "opencode/deepseek-v4.1-flash-free"
 
 var mu sync.Mutex
@@ -831,8 +831,9 @@ func run(ctx context.Context, id, project, model, session, text string, files []
 		save()
 		if s=="done" {
 			if c:=selected();!repair&&toolUsed&&c!=nil&&c.ID==id&&!c.ManualCheck&&hasBuildProject(project){if x:=beginBuild(false);x==nil{autoRepair=true;mu.Unlock();return}}
+			telegramEvent(id,project,"Trợ lý đã hoàn tất lượt xử lý. Dùng /result để xem phản hồi.")
 			startNext()
-		}
+		}else if s=="stopped"{telegramEvent(id,project,"Đã dừng tác vụ.")}else{telegramEvent(id,project,"Trợ lý chưa hoàn thành yêu cầu. Dùng /status hoặc xem trên máy tính.")}
 		mu.Unlock()
 	}
 	if ctx.Err() != nil {

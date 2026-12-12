@@ -30,6 +30,7 @@ type telegramSession struct {
  started int64
  owner,pending int64
  pendingName string
+ events chan string
 }
 var telegram *telegramSession
 var telegramToken=regexp.MustCompile(`^[0-9]{5,20}:[A-Za-z0-9_-]{20,150}$`)
@@ -48,7 +49,7 @@ func startTelegram(raw string)error{
  token:=strings.TrimSpace(raw);if !telegramToken.MatchString(token){return errors.New("Mã bot chưa đúng. Hãy lấy mã từ BotFather.")}
  if telegram!=nil{return errors.New("Ngắt kết nối bot hiện tại trước.")}
  ctx,cc:=context.WithCancel(context.Background())
- t:=&telegramSession{ctx:ctx,close:cc,token:token,code:uid(),chat:c.ID,project:c.Project,status:"connecting",message:"Đang kiểm tra bot…",expires:time.Now().Add(5*time.Minute),started:time.Now().Unix()}
+ t:=&telegramSession{ctx:ctx,close:cc,token:token,code:uid(),chat:c.ID,project:c.Project,status:"connecting",message:"Đang kiểm tra bot…",expires:time.Now().Add(5*time.Minute),started:time.Now().Unix(),events:make(chan string,16)}
  telegram=t;go t.poll();return nil
 }
 func approveTelegram(id string)error{
@@ -56,7 +57,7 @@ func approveTelegram(id string)error{
  if t==nil||t.owner!=0||t.pending==0||time.Now().After(t.expires)||id!=strconv.FormatInt(t.pending,10){return errors.New("Yêu cầu ghép nối không còn hiệu lực.")}
  c:=selected();if c==nil||c.ID!=t.chat||c.Project!=t.project{return errors.New("Ứng dụng đã thay đổi. Hãy ghép nối lại.")}
  t.owner=t.pending;t.pending=0;t.status="paired";t.message="Đã kết nối Telegram. Chỉ tài khoản được duyệt có quyền điều khiển.";t.code=""
- go t.send(t.owner,"Đã kết nối Open Vibe Code. Gửi yêu cầu bằng tiếng Việt hoặc /help để xem các nút.");return nil
+ go t.send(t.owner,"Đã kết nối Open Vibe Code. Gửi yêu cầu bằng tiếng Việt hoặc /help để xem các lệnh.");go t.notify();return nil
 }
 type tgMessage struct{
  Date int64
@@ -105,6 +106,22 @@ func (t *telegramSession) poll(){
   }
  }
 }
+// Caller holds mu. Only the approved project receives terminal task notifications.
+func telegramEvent(id,project,msg string){
+ t:=telegram;if t==nil||t.owner==0||t.chat!=id||t.project!=project||t.ctx.Err()!=nil{return}
+ c:=selected();if c==nil||c.ID!=id||c.Project!=project{return}
+ select{case t.events<-msg:default:}
+}
+func(t *telegramSession)notify(){
+ for{select{case <-t.ctx.Done():return;case m:=<-t.events:
+  mu.Lock();c:=selected();ok:=telegram==t&&c!=nil&&c.ID==t.chat&&c.Project==t.project;id:=t.owner;mu.Unlock()
+  if ok{t.send(id,m)}
+ }}
+}
+func telegramLastResult(c *Chat)string{
+ for i:=len(c.Messages)-1;i>=0;i--{m:=c.Messages[i];if m.Role!="assistant"{continue};if m.Status=="running"{return "Trợ lý đang xử lý yêu cầu mới nhất."};if strings.TrimSpace(m.Text)==""{return "Chưa có phản hồi văn bản. Xem /status để biết trạng thái."};return "Phản hồi gần nhất ("+m.Status+"):\n"+m.Text}
+ return "Chưa có phản hồi."
+}
 func privateTelegram(m *tgMessage)bool{return m.Chat.Type=="private"&&m.Chat.ID>0&&m.From.ID==m.Chat.ID&&!m.From.IsBot}
 func (t *telegramSession) handle(m *tgMessage)string{
  if !privateTelegram(m){return ""}
@@ -118,9 +135,12 @@ func (t *telegramSession) handle(m *tgMessage)string{
   return ""
  }
  if m.From.ID!=t.owner{return ""}
+ if m.Date>0&&time.Now().Unix()-m.Date>300{return "Yêu cầu đã quá 5 phút, vui lòng gửi lại."}
  c:=selected();if c==nil||c.ID!=t.chat||c.Project!=t.project{return "Ứng dụng trên máy tính đã thay đổi. Hãy kết nối lại trên máy tính."}
  switch s{
- case "/start","/help":return "Gửi nội dung muốn sửa bằng tiếng Việt.\n/status — trạng thái\n/build — chạy thử\n/repair — sửa và chạy lại\n/stop — dừng tác vụ"
+ case "/start","/help":return "Gửi nội dung muốn sửa bằng tiếng Việt.\n/status — trạng thái\n/build — chạy thử\n/repair — sửa và chạy lại\n/stop — dừng tác vụ\n/result — xem phản hồi gần nhất\n/queue — số yêu cầu đang chờ"
+ case "/result":return telegramLastResult(c)
+ case "/queue":return fmt.Sprintf("Có %d yêu cầu trong hàng chờ.",len(store.Queue))
  case "/status":
   b:=currentBuild();status:="Sẵn sàng";if !ready{status="Đang chuẩn bị AI"};if running{status="Đang làm việc"}
   return fmt.Sprintf("%s\n%s · %d yêu cầu chờ\n%s %d%%",c.Title,status,len(store.Queue),b.Stage,b.Percent)

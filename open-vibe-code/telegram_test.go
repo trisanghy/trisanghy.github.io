@@ -12,3 +12,9 @@ func TestTelegramPairingAndScope(t *testing.T){
  s.owner=42;if s.handle(m)!=""{t.Fatal("unauthorized user")}
  m.From.ID=42;m.Chat.ID=42;m.Text="/build";if s.handle(m)==""{t.Fatal("expected scope refusal")}
 }
+
+func TestTelegramLastResult(t *testing.T){
+ c:=&Chat{Messages:[]Message{{Role:"user",Text:"secret prompt"},{Role:"assistant",Text:"result",Status:"done",Tools:[]string{"secret log"}}}}
+ if got:=telegramLastResult(c);got!="Phản hồi gần nhất (done):\nresult"{t.Fatal(got)}
+ c.Messages=append(c.Messages,Message{Role:"assistant",Status:"running"});if got:=telegramLastResult(c);got!="Trợ lý đang xử lý yêu cầu mới nhất."{t.Fatal(got)}
+}
