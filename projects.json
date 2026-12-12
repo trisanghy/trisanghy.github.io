@@ -297,7 +297,15 @@
       "description": "Native macOS controller for Ultimate Ears BOOM 3: power, battery, direct volume, media and schedules.",
       "branch": "main",
       "stable": null,
-      "preview": null,
+      "preview": {
+        "tag": "android-v0.4.22",
+        "date": "2026-12-12",
+        "assets": [
+          "BOOM-Control-0.4.22.apk",
+          "SHA256SUMS.txt",
+          "SIGNING.txt"
+        ]
+      },
       "commits": [
         {
           "sha": "365d081a06975f9561383ccd9372b05206479123",
