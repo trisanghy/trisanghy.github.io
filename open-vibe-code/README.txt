@@ -56,3 +56,6 @@ v0.13.0: Nhận diện dự án Apple, kiểm tra Xcode first launch, dùng DEVE
 
 
 v0.14.0: Kiểm tra kết nối AI thật trên máy đang chạy, gửi chuỗi ngẫu nhiên từ thư mục trống với model đã chọn, không gửi mã nguồn/lịch sử, không tự cho phép công cụ. Chỉ báo thành công nếu nhận đúng phản hồi JSON. CI chạy kiểm tra mạng OpenCode thật riêng trên Windows/macOS; lỗi dịch vụ ngoài không chặn đóng gói. Chưa có quyền chạy trên máy cá nhân người dùng.
+
+
+v0.15.0: Telegram bot riêng, long polling HTTPS, không mở cổng, token chỉ trong RAM. Ghép bằng liên kết ngẫu nhiên hết hạn 5 phút và xác nhận tài khoản trên máy tính. Chỉ tin nhắn riêng từ đúng ID và dự án đã ghép. /status /build /repair /stop, gửi yêu cầu thường. Không tự đổi webhook bot khác, không ghi token, không nhận file hay lệnh shell riêng. Cần nhập token BotFather và thử với bot thật; Telegram không phải kênh offline.

@@ -61,7 +61,7 @@ func beginUpdate()error{
   mu.Lock()
   if e!=nil{cc();running=false;cancel=nil;updateState.Status="available";updateState.Message="Chưa cập nhật được: "+e.Error();mu.Unlock();return}
   // The old process saves its state before starting the new executable.
-  save();stopRemote();if localServer!=nil{killTree(localServer)}
+  save();stopRemote();stopTelegram();if localServer!=nil{killTree(localServer)}
   var c *exec.Cmd
   if runtime.GOOS=="darwin"{c=exec.Command("open","-n",target)}else{c=exec.Command(target);c.Dir=filepath.Dir(target)}
   e=c.Start();if e!=nil{cc();running=false;cancel=nil;updateState.Status="available";updateState.Message="Chưa mở được bản mới.";mu.Unlock();return}

@@ -31,7 +31,7 @@ import (
 //go:embed index.html
 var page []byte
 
-const version = "0.14.0"
+const version = "0.15.0"
 const cloud = "opencode/deepseek-v4.1-flash-free"
 
 var mu sync.Mutex
@@ -93,6 +93,7 @@ type View struct {
  Remote RemoteView `json:"remote"`
  Update UpdateView `json:"update"`
  AIProbe ProbeView `json:"aiProbe"`
+ Telegram TelegramView `json:"telegram"`
 }
 type Req struct {
 	Attachments []Attachment `json:"attachments,omitempty"`
@@ -152,7 +153,7 @@ func status(s string) {
 func view(w http.ResponseWriter) {
 	mu.Lock()
 	defer mu.Unlock()
-	json.NewEncoder(w).Encode(View{store, ready, running, setup, logs, version, currentBuild(), remoteView(), updateState, probeState})
+	json.NewEncoder(w).Encode(View{store, ready, running, setup, logs, version, currentBuild(), remoteView(), updateState, probeState, telegramView()})
 }
 func writeErr(w http.ResponseWriter, e error) {
 	w.WriteHeader(400)
@@ -252,6 +253,7 @@ func main() {
 		}
 		if action == "quit" {
 			stopRemote()
+			stopTelegram()
 			if localServer!=nil{killTree(localServer)}
 			if cancel != nil {
 				cancel()
@@ -264,6 +266,7 @@ func main() {
 			go func() { time.Sleep(150 * time.Millisecond); os.Exit(0) }()
 			return
 		}
+		if action=="telegramOff"{stopTelegram();json.NewEncoder(w).Encode(true);return}
 		if action=="remoteOff"{stopRemote();json.NewEncoder(w).Encode(true);return}
 		if running && action != "theme" && action != "send" && action != "clearQueue" && action != "picture" {
 			writeErr(w, errors.New("Đang xử lý. Dừng tác vụ trước khi thay đổi phiên."))
@@ -272,6 +275,10 @@ func main() {
 		switch action {
 		case "newProject", "openProject", "restore", "openFiles", "resumeQueue", "clearQueue", "exportSource":
 			if e:=workspaceAction(action,q);e!=nil{writeErr(w,e);return}
+		case "telegramOn":
+			if e:=startTelegram(q.Text);e!=nil{writeErr(w,e);return}
+		case "telegramApprove":
+			if e:=approveTelegram(q.ID);e!=nil{writeErr(w,e);return}
 		case "remoteOn":
 			if e:=startRemote();e!=nil{writeErr(w,e);return}
 		case "autoCheck":
