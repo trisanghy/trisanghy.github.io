@@ -21,6 +21,7 @@ type Snapshot struct {
  When string `json:"when"`
 }
 type Queued struct {
+ ID string `json:"id"`
  Chat string `json:"chat"`
  Project string `json:"project"`
  Text string `json:"text"`
@@ -40,19 +41,32 @@ func startRequest(c *Chat,s string,paths,names []string){
  save()
  go run(ctx,c.ID,c.Project,c.Model,c.Session,s,paths,false)
 }
-// Caller holds mu. Never run another request if the last one failed or was stopped.
+// Caller holds mu. FIFO within each conversation; never dispatch another project's request.
+func nextQueueIndex(c *Chat)int{
+ if c==nil{return -1};for i,q:=range store.Queue{if q.Chat==c.ID&&q.Project==c.Project{return i}};return -1
+}
+func queueProblem(q Queued)string{
+ if len(q.Names)!=len(q.Paths){return "Tệp đính kèm đã mất sau khi khởi động lại. Hãy xóa yêu cầu này và gửi lại kèm tệp."}
+ for _,p:=range q.Paths{if i,e:=os.Stat(p);e!=nil||!i.Mode().IsRegular(){return "Tệp đính kèm không còn trên máy. Hãy gửi lại yêu cầu."}}
+ return ""
+}
+func resumeSelected()error{
+ if running||!ready{return errors.New("Trợ lý chưa sẵn sàng hoặc đang bận.")}
+ c:=selected();i:=nextQueueIndex(c);if i<0{return errors.New("Không có yêu cầu chờ cho cuộc trò chuyện đang mở.")}
+ q:=store.Queue[i];if msg:=queueProblem(q);msg!=""{return errors.New(msg)}
+ if _,e:=validProject(c.Project);e!=nil{return e}
+ store.Queue=append(store.Queue[:i],store.Queue[i+1:]...)
+ startRequest(c,q.Text,q.Paths,q.Names);return nil
+}
 func startNext(){
- if running||!ready||len(store.Queue)==0{return}
- q:=store.Queue[0];c:=selected()
- if c==nil||c.ID!=q.Chat||c.Project!=q.Project{return}
- if len(q.Names)!=len(q.Paths){return}
- store.Queue=store.Queue[1:]
- startRequest(c,q.Text,q.Paths,q.Names)
+ if running||!ready||nextQueueIndex(selected())<0{return}
+ if e:=resumeSelected();e!=nil{store.Notice="Hàng chờ tạm dừng: "+e.Error();save()}
 }
 func workspaceAction(action string,q Req)error{
  c:=selected()
  if action=="clearQueue"{store.Queue=nil;save();return nil}
- if action=="resumeQueue"{startNext();return nil}
+ if action=="resumeQueue"{return resumeSelected()}
+ if action=="removeQueued"{for i,x:=range store.Queue{if x.ID==q.ID{store.Queue=append(store.Queue[:i],store.Queue[i+1:]...);save();return nil}};return errors.New("Yêu cầu không còn trong hàng chờ.")}
  switch action{
  case "newProject":
   root:=filepath.Join(dir,"projects");if e:=os.MkdirAll(root,0700);e!=nil{return e}

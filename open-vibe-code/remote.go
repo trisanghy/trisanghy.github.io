@@ -63,7 +63,7 @@ func startRemote()error{
   case "/api/send":
    s:=strings.TrimSpace(q.Text);if s==""||len([]rune(s))>20000||!ready{writeErr(w,errors.New("Yêu cầu chưa hợp lệ hoặc trợ lý chưa sẵn sàng."));return}
    if _,e:=validProject(c.Project);e!=nil{writeErr(w,e);return}
-   if running{if len(store.Queue)>=10{writeErr(w,errors.New("Hàng chờ đã đầy."));return};store.Queue=append(store.Queue,Queued{Chat:c.ID,Project:c.Project,Text:s});save()}else{startRequest(c,s,nil,nil)}
+   if running{if len(store.Queue)>=10{writeErr(w,errors.New("Hàng chờ đã đầy."));return};store.Queue=append(store.Queue,Queued{ID:uid(),Chat:c.ID,Project:c.Project,Text:s});save()}else{startRequest(c,s,nil,nil)}
   case "/api/build","/api/repair":
    if running{writeErr(w,errors.New("Đang thực hiện tác vụ khác."));return}
    if e:=beginBuild(r.URL.Path=="/api/repair");e!=nil{writeErr(w,e);return}

@@ -31,7 +31,7 @@ import (
 //go:embed index.html
 var page []byte
 
-const version = "0.17.0"
+const version = "0.18.0"
 const cloud = "opencode/deepseek-v4.1-flash-free"
 
 var mu sync.Mutex
@@ -174,6 +174,7 @@ func main() {
 	if selected() == nil {
 		newChat()
 	}
+	for i:=range store.Queue{if store.Queue[i].ID==""{store.Queue[i].ID=uid()}}
 	for i := range store.Chats {
 		for j := range store.Chats[i].Messages {
 			if store.Chats[i].Messages[j].Status == "running" {
@@ -268,12 +269,12 @@ func main() {
 		}
 		if action=="telegramOff"{stopTelegram();json.NewEncoder(w).Encode(true);return}
 		if action=="remoteOff"{stopRemote();json.NewEncoder(w).Encode(true);return}
-		if running && action != "theme" && action != "send" && action != "clearQueue" && action != "picture" {
+		if running && action != "theme" && action != "send" && action != "clearQueue" && action != "removeQueued" && action != "picture" {
 			writeErr(w, errors.New("Đang xử lý. Dừng tác vụ trước khi thay đổi phiên."))
 			return
 		}
 		switch action {
-		case "newProject", "openProject", "restore", "openFiles", "resumeQueue", "clearQueue", "exportSource":
+		case "newProject", "openProject", "restore", "openFiles", "resumeQueue", "clearQueue", "removeQueued", "exportSource":
 			if e:=workspaceAction(action,q);e!=nil{writeErr(w,e);return}
 		case "telegramOn":
 			if e:=startTelegram(q.Text);e!=nil{writeErr(w,e);return}
@@ -316,6 +317,7 @@ func main() {
 			store.Theme = q.Theme
 			save()
 		case "delete":
+			kept:=store.Queue[:0];for _,x:=range store.Queue{if x.Chat!=q.ID{kept=append(kept,x)}};store.Queue=kept
 			for i, c := range store.Chats {
 				if c.ID == q.ID {
 					store.Chats = append(store.Chats[:i], store.Chats[i+1:]...)
@@ -403,7 +405,7 @@ func main() {
 			}
 			if running {
  if len(store.Queue)>=10 {writeErr(w,errors.New("Hàng chờ đã đầy (10 yêu cầu)."));return}
- store.Queue=append(store.Queue,Queued{Chat:c.ID,Project:c.Project,Text:s,Paths:paths,Names:names});save()
+ store.Queue=append(store.Queue,Queued{ID:uid(),Chat:c.ID,Project:c.Project,Text:s,Paths:paths,Names:names});save()
  }else{startRequest(c,s,paths,names)}
 		default:
 			writeErr(w, errors.New("Không hỗ trợ"))

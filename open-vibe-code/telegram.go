@@ -153,6 +153,6 @@ func (t *telegramSession) handle(m *tgMessage)string{
  if strings.HasPrefix(s,"/"){return "Lệnh chưa hỗ trợ. Dùng /help."}
  if !ready{return "Trợ lý chưa sẵn sàng."}
  if _,e:=validProject(c.Project);e!=nil{return "Thư mục ứng dụng không còn hợp lệ."}
- if running{if len(store.Queue)>=10{return "Hàng chờ đã đầy."};store.Queue=append(store.Queue,Queued{Chat:c.ID,Project:c.Project,Text:s});save();return "Đã đưa yêu cầu vào hàng chờ."}
+ if running{if len(store.Queue)>=10{return "Hàng chờ đã đầy."};store.Queue=append(store.Queue,Queued{ID:uid(),Chat:c.ID,Project:c.Project,Text:s});save();return "Đã đưa yêu cầu vào hàng chờ."}
  startRequest(c,s,nil,nil);return "Đã nhận yêu cầu. Dùng /status để theo dõi."
 }
