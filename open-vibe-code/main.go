@@ -31,7 +31,7 @@ import (
 //go:embed index.html
 var page []byte
 
-const version = "0.18.0"
+const version = "0.18.1"
 const cloud = "opencode/deepseek-v4.1-flash-free"
 
 var mu sync.Mutex

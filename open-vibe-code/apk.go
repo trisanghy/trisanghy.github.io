@@ -18,12 +18,13 @@ func validAPK(p string)bool{
 }
 // Only collect debug APKs from a conventional Gradle output directory.
 func collectAPK(root string)([]string,error){
+ root,e:=filepath.Abs(root);if e!=nil{return nil,e};root,e=filepath.EvalSymlinks(root);if e!=nil{return nil,e}
  var paths []string
  for _,rel:=range []string{"app/build/outputs/apk","build/outputs/apk"}{
   p:=filepath.Join(root,filepath.FromSlash(rel))
   real,e:=filepath.EvalSymlinks(p);if os.IsNotExist(e){continue};if e!=nil{return nil,e}
-  if real!=p{return nil,errors.New("Thư mục kết quả có liên kết ngoài dự án.")}
-  e=filepath.WalkDir(p,func(path string,d os.DirEntry,e error)error{
+  inside,e:=filepath.Rel(root,real);if e!=nil||!filepath.IsLocal(inside)||inside=="."{return nil,errors.New("Thư mục kết quả có liên kết ngoài dự án.")}
+  e=filepath.WalkDir(real,func(path string,d os.DirEntry,e error)error{
    if e!=nil{return e};if d.Type()&os.ModeSymlink!=0{return nil}
    if d.IsDir(){return nil}
    n:=strings.ToLower(d.Name());if !strings.HasSuffix(n,".apk")||!strings.Contains(n,"debug")||strings.Contains(n,"androidtest"){return nil}

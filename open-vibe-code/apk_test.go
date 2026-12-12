@@ -8,3 +8,9 @@ func TestCollectAPK(t *testing.T){
  }
  paths,e:=collectAPK(root);if e!=nil||len(paths)!=1||filepath.Base(paths[0])!="app-debug.apk"{t.Fatalf("%v %v",paths,e)}
 }
+
+func TestAPKRejectOutsideDirectory(t *testing.T){
+ root:=t.TempDir();p:=filepath.Join(root,"app","build","outputs");if e:=os.MkdirAll(p,0700);e!=nil{t.Fatal(e)}
+ other:=t.TempDir();if e:=os.Symlink(other,filepath.Join(p,"apk"));e!=nil{t.Skip("Symlink unavailable")}
+ if _,e:=collectAPK(root);e==nil{t.Fatal("outside directory accepted")}
+}

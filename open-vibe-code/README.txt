@@ -68,3 +68,6 @@ v0.17.0: Xuất ứng dụng Android: chạy assembleDebug, tìm APK debug trong
 
 
 v0.18.0: Hàng chờ FIFO theo từng cuộc trò chuyện/dự án, có nút bỏ từng yêu cầu và thông báo nếu tệp đính kèm mất. Không bị chặn bởi yêu cầu dự án khác. Khóa gửi trong khi yêu cầu HTTP đang gửi để tránh gửi trùng; giữ nội dung mới gõ. Không tự chạy hàng chờ cũ sau khởi động lại.
+
+
+v0.18.1: Sửa lỗi CI xuất APK trên macOS/Windows do hệ thống chuẩn hóa đường dẫn. Kiểm tra đường dẫn tuyệt đối của thư mục gốc rồi xác minh kết quả nằm bên trong dự án; không cho phép liên kết ra ngoài. Thêm kiểm thử hồi quy.
