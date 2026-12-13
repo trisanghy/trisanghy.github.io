@@ -74,3 +74,6 @@ v0.18.1: Sửa lỗi CI xuất APK trên macOS/Windows do hệ thống chuẩn h
 
 
 v0.19.0: Hiện model được chọn dưới ô gửi; lưu model được yêu cầu theo từng câu trả lời và cập nhật khi fallback. Chỉ gọi là model phản hồi khi sự kiện có modelID/providerID, không suy đoán model lịch sử.
+
+
+v0.20.0: Lưu token do OpenCode báo qua step_finish và hiển thị dưới câu trả lời, thống kê lịch sử trong Lượng AI đã dùng. Không suy đoán hạn mức còn lại hoặc cộng các loại token có thể chồng lặp.

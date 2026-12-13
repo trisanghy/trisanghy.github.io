@@ -31,7 +31,7 @@ import (
 //go:embed index.html
 var page []byte
 
-const version = "0.19.0"
+const version = "0.20.0"
 const cloud = "opencode/deepseek-v4.1-flash-free"
 
 var mu sync.Mutex
@@ -58,6 +58,7 @@ type Attachment struct {
 type Message struct {
  Model string `json:"model,omitempty"`
  ReportedModel string `json:"reportedModel,omitempty"`
+ Usage *TokenUsage `json:"usage,omitempty"`
 	Files  []string `json:"files,omitempty"`
 	Role   string   `json:"role"`
 	Text   string   `json:"text"`
@@ -1004,6 +1005,7 @@ func parseEvent(c *Chat, m *Message, line string) {
 	case "step_start":
 		addTool(m, "Bắt đầu bước xử lý")
 	case "step_finish":
+		accumulateUsage(m,line)
 		addTool(m, "Kết thúc bước xử lý")
 	case "error":
 		m.Status = "error"
