@@ -31,10 +31,13 @@ type publicModel struct{
 }
 func zeroPrice(p *float64)bool{return p!=nil&&*p==0}
 func freeCatalog(raw []byte)([]string,error){
- var res struct{Data []publicModel}
+ var res struct{Data []json.RawMessage}
  if e:=json.Unmarshal(raw,&res);e!=nil{return nil,e}
  seen:=map[string]bool{};var result []string
- for _,m:=range res.Data{
+ for _,rawModel:=range res.Data{
+  var m publicModel
+  // Skip unrecognized pricing schemas for individual models, never reject every free model because a paid model changes format.
+  if json.Unmarshal(rawModel,&m)!=nil{continue}
   if m.Owned!="opencode"||m.Type!="chat"||!safeModelID.MatchString(m.ID)||m.Cost==nil||m.Cost.Text==nil||m.Cost.Text.Input==nil||m.Cost.Text.Output==nil||m.Capabilities==nil||m.Capabilities.Tools==nil||!m.Capabilities.Tools.Supported{continue}
   t:=m.Cost.Text
   if !zeroPrice(t.Input.Price)||!zeroPrice(t.Output.Price){continue}

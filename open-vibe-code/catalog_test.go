@@ -8,3 +8,8 @@ func TestFreeCatalog(t *testing.T){
  if e!=nil||len(out)!=1||out[0]!="opencode/new-free"{t.Fatalf("%v %v",out,e)}
  if _,e:=freeCatalog([]byte(`{"data":[`+paid+`]}`));e==nil{t.Fatal("paid accepted")}
 }
+
+func TestCatalogSkipsUnknownPaidSchema(t *testing.T){
+ raw:=[]byte(`{"data":[{"id":"paid","type":"chat","owned_by":"opencode","cost":{"text":{"input":{"price":1,"cache":{"write":{"5m":2}}}}}},{"id":"known-free","type":"chat","owned_by":"opencode","cost":{"text":{"input":{"price":0},"output":{"price":0}}},"capabilities":{"tools":{"supported":true}}}]}`)
+ out,e:=freeCatalog(raw);if e!=nil||len(out)!=1||out[0]!="opencode/known-free"{t.Fatalf("%v %v",out,e)}
+}

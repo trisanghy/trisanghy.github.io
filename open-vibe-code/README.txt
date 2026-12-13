@@ -100,3 +100,6 @@ v0.24.0: Thay toàn bộ icon ký tự của giao diện desktop và điều khi
 
 
 v0.25.0: Thiết lập ban đầu tự chạy trước khi nhận yêu cầu, kiểm tra Node/OpenCode, Go, Git, bảng giá và kết nối AI thật (tối đa 3 model). Trên Windows x64 thiếu Git tự tải MinGit chính thức đã xác minh SHA256; Go/Git có cảnh báo riêng nếu không cài được. Android/Rust/Xcode tiếp tục chuẩn bị theo dự án. Hộp lỗi hiển thị nguyên nhân và chi tiết kỹ thuật; không chỉ báo Có lỗi. CI live-ai kiểm thử chính luồng thiết lập với thư mục dữ liệu mới. Không cấp quyền quản trị ngầm.
+
+
+v0.25.1: Bỏ qua từng model có schema giá chưa hỗ trợ, không làm hỏng cả danh sách. Không chọn model chưa xác minh miễn phí. Chặn phát hành nếu smoke test AI thật lỗi.
