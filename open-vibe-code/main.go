@@ -31,7 +31,7 @@ import (
 //go:embed index.html
 var page []byte
 
-const version = "0.20.0"
+const version = "0.21.0"
 const cloud = "opencode/deepseek-v4.1-flash-free"
 
 var mu sync.Mutex
@@ -72,6 +72,7 @@ type Chat struct {
 	Model    string    `json:"model"`
  Mode string `json:"mode"`
  ManualCheck bool `json:"manualCheck"`
+ Paused *PausedRequest `json:"paused,omitempty"`
 	Session  string    `json:"session,omitempty"`
 	Messages []Message `json:"messages"`
 }
@@ -285,7 +286,11 @@ func main() {
 			if e:=approveTelegram(q.ID);e!=nil{writeErr(w,e);return}
 		case "remoteOn":
 			if e:=startRemote();e!=nil{writeErr(w,e);return}
-		case "autoCheck":
+		case "resumePaused":
+ if e:=resumePaused();e!=nil{writeErr(w,e);return}
+ case "discardPaused":
+ if c:=selected();c!=nil{c.Paused=nil;save()}
+ case "autoCheck":
 			if c:=selected();c!=nil{c.ManualCheck=q.Text=="off";save()}
 		case "mode":
 			if e:=changeMode(q.Text);e!=nil{writeErr(w,e);return}
@@ -811,22 +816,25 @@ func run(ctx context.Context, id, project, model, session, text string, files []
 	}
 	update(func(c *Chat,m *Message){m.Model=model})
 	toolUsed:=false
+ agentStarted,providerQuota,stderrQuota:=false,false,false
 	finish := func(s string, e error) {
-		if s=="error"&&!toolUsed&&ctx.Err()==nil&&strings.HasPrefix(model,"opencode/") {
-			var diagnostic,answer string
-			update(func(c *Chat,m *Message){diagnostic=strings.Join(m.Tools," ");answer=m.Text})
-			if e!=nil{diagnostic+=" "+e.Error()}
+ quota:=s=="error"&&agentStarted&&ctx.Err()==nil&&(providerQuota||stderrQuota)
+		if quota&&!toolUsed&&strings.HasPrefix(model,"opencode/") {
+			var answer string
+			update(func(c *Chat,m *Message){answer=m.Text})
 			n,_:=ctx.Value(retryKey{}).(int)
-			if n<2&&answer==""&&quotaError(diagnostic){if next:=nextFree(model);next!=""{update(func(c *Chat,m *Message){c.Model=next;c.Session=session;m.Status="running";m.Tools=nil;m.Model=next;m.ReportedModel=""});mu.Lock();active=nil;store.Notice="Trợ lý miễn phí đang bận. Đã tự chuyển sang trợ lý dự phòng.";save();mu.Unlock();run(context.WithValue(ctx,retryKey{},n+1),id,project,next,session,text,files,repair);return}}
+			if n<2&&answer==""{if next:=nextFree(model);next!=""{update(func(c *Chat,m *Message){c.Model=next;c.Session=session;m.Status="running";m.Tools=nil;m.Model=next;m.ReportedModel=""});mu.Lock();active=nil;store.Notice="Trợ lý miễn phí đang bận. Đã tự chuyển sang trợ lý dự phòng.";save();mu.Unlock();run(context.WithValue(ctx,retryKey{},n+1),id,project,next,session,text,files,repair);return}}
 		}
 		update(func(c *Chat, m *Message) {
 			m.Status = s
+ if quota&&!repair{names:=[]string{};if len(c.Messages)>=2{names=append(names,c.Messages[len(c.Messages)-2].Files...)};c.Paused=&PausedRequest{Text:text,Partial:last(m.Text,8000),Names:names,Paths:append([]string(nil),files...),Model:model,HadTools:toolUsed}}
 			if e != nil {
 				m.Tools = append(m.Tools, e.Error())
 			}
 		})
 		mu.Lock()
 		active = nil
+ if quota{store.Notice="AI báo giới hạn sử dụng. Yêu cầu được giữ lại; hãy chọn trợ lý khác hoặc tiếp tục khi sẵn sàng."}
 		if repair && s == "done" && ctx.Err() == nil {
 			buildView.Status = "running"; buildView.Stage = "Kiểm tra lại kết quả"; buildView.Percent = 35
 			save(); mu.Unlock(); executeBuild(ctx, id, project, 35); return
@@ -898,7 +906,8 @@ func run(ctx context.Context, id, project, model, session, text string, files []
 		finish("error", e)
 		return
 	}
-	watchDone:=make(chan struct{})
+	agentStarted=true
+ watchDone:=make(chan struct{})
 	go func(){select{case <-ctx.Done():killTree(c);case <-watchDone:}}()
 	var wg sync.WaitGroup
 	wg.Add(1)
@@ -908,6 +917,7 @@ func run(ctx context.Context, id, project, model, session, text string, files []
 		sc.Buffer(make([]byte, 4096), 2<<20)
 		for sc.Scan() {
 			s := sc.Text()
+ if quotaError(s){stderrQuota=true}
 			update(func(c *Chat, m *Message) { addTool(m, last(s, 1500)) })
 		}
 	}()
@@ -915,7 +925,7 @@ func run(ctx context.Context, id, project, model, session, text string, files []
 	sc.Buffer(make([]byte, 4096), 8<<20)
 	for sc.Scan() {
 		line := sc.Text()
-		var ev struct{Type string `json:"type"`};if json.Unmarshal([]byte(line),&ev)!=nil||ev.Type=="tool_use"||ev.Type=="tool" {toolUsed=true}
+		var ev struct{Type string `json:"type"`};if json.Unmarshal([]byte(line),&ev)!=nil||ev.Type=="tool_use"||ev.Type=="tool" {toolUsed=true};if ev.Type=="error"&&quotaError(line){providerQuota=true}
 		update(func(c *Chat, m *Message) { parseEvent(c, m, line) })
 	}
 	scanErr := sc.Err()

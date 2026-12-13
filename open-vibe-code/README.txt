@@ -77,3 +77,6 @@ v0.19.0: Hiện model được chọn dưới ô gửi; lưu model được yêu
 
 
 v0.20.0: Lưu token do OpenCode báo qua step_finish và hiển thị dưới câu trả lời, thống kê lịch sử trong Lượng AI đã dùng. Không suy đoán hạn mức còn lại hoặc cộng các loại token có thể chồng lặp.
+
+
+v0.21.0: Phát hiện giới hạn từ sự kiện lỗi AI/stderr sau khi tiến trình AI đã mở; không coi lỗi tải SDK là giới hạn AI. Giữ yêu cầu chưa xong trong lịch sử theo cuộc trò chuyện, có nút Tiếp tục, Dùng AI trên máy và Bỏ yêu cầu. Không tự chạy lại khi đã dùng công cụ hoặc trả lời dở. Đổi model lúc tiếp tục tạo session mới; kiểm tra trạng thái dự án trước khi làm tiếp. Tệp đính kèm cần gửi lại nếu khởi động lại. Lượt tự sửa build bị giới hạn vẫn cần chạy lại từ popup build. Không tự chuyển dữ liệu sang cloud.
