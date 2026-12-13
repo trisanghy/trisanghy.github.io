@@ -27,7 +27,7 @@ jobs:
         shell: pwsh
         run: |
           if (Test-Path 'C:\mingw64\bin') { 'C:\mingw64\bin' | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append }
-      - run: go mod download
+      - run: go mod download github.com/webview/webview_go
       - run: go test ./...
       - run: go vet ./...
       - name: Verify Windows installer against published release
@@ -123,7 +123,7 @@ jobs:
         with:
           go-version: '1.23.x'
           cache: false
-      - run: go mod download
+      - run: go mod download github.com/webview/webview_go
       - name: Real OpenCode model smoke test (not a fixture)
         env:
           OVC_LIVE_AI: '1'
