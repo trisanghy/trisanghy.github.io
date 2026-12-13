@@ -298,29 +298,30 @@
       "branch": "main",
       "stable": null,
       "preview": {
-        "tag": "android-v0.4.22",
-        "date": "2026-12-12",
+        "tag": "lab-android-v0.4.35-lab.9",
+        "date": "2026-12-13",
         "assets": [
-          "BOOM-Control-0.4.22.apk",
+          "BOOM-Control-0.4.35-lab.9.apk",
+          "CERTIFICATE-SHA256.txt",
           "SHA256SUMS.txt",
           "SIGNING.txt"
         ]
       },
       "commits": [
         {
-          "sha": "365d081a06975f9561383ccd9372b05206479123",
+          "sha": "7b147e6dca40a5fb1b01db0b230d9edc0593487f",
           "subject": "build(ue-boom): publish verified branch DMG and UI gallery [skip ci]",
-          "date": "2026-12-10"
+          "date": "2026-12-13"
         },
         {
-          "sha": "3d8d66f740131c3d99b43eb13840bedcc65c3a20",
-          "subject": "fix(capture): correct Retina bitmap initializer and simplify PNG export (0.4.46)",
-          "date": "2026-12-10"
+          "sha": "e34faccf52830c0815076338c38904a7f423dede",
+          "subject": "Synchronize calibrated rubber buttons and immutable artwork revision",
+          "date": "2026-12-13"
         },
         {
-          "sha": "0aa1bfb5d78cff5afbac3c55622d38f2819674fd",
-          "subject": "fix(ci): define disconnected capture fixture and test truthful volume display",
-          "date": "2026-12-10"
+          "sha": "8de75285812a90cc2146b577b4721ef3edde3f5e",
+          "subject": "build(ue-boom): publish verified branch DMG and UI gallery [skip ci]",
+          "date": "2026-12-12"
         }
       ]
     }
