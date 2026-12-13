@@ -296,7 +296,23 @@
       "name": "ue-boom-control",
       "description": "Native macOS controller for Ultimate Ears BOOM 3: power, battery, direct volume, media and schedules.",
       "branch": "main",
-      "stable": null,
+      "stable": {
+        "tag": "android-v0.4.55",
+        "date": "2026-12-13",
+        "assets": [
+          "android-01-home.png",
+          "android-02-expanded.png",
+          "android-02b-restored-expanded.png",
+          "android-03-no-legacy.png",
+          "android-04-settings.png",
+          "android-05-appearance.png",
+          "android-06-size-popup.png",
+          "android-BUILD.txt",
+          "BOOM-Control-0.4.55.apk",
+          "SHA256SUMS.txt",
+          "SIGNING.txt"
+        ]
+      },
       "preview": {
         "tag": "lab-android-v0.4.35-lab.9",
         "date": "2026-12-13",
@@ -309,19 +325,19 @@
       },
       "commits": [
         {
-          "sha": "7b147e6dca40a5fb1b01db0b230d9edc0593487f",
-          "subject": "build(ue-boom): publish verified branch DMG and UI gallery [skip ci]",
+          "sha": "d2da3ecb73505e01cff60266e3d00e7aec5922b5",
+          "subject": "docs: link published stable macOS and Android releases on main [skip ci]",
           "date": "2026-12-13"
         },
         {
-          "sha": "e34faccf52830c0815076338c38904a7f423dede",
-          "subject": "Synchronize calibrated rubber buttons and immutable artwork revision",
+          "sha": "0c8c2065f08f11bb37cf592749b2744081331e14",
+          "subject": "stable: import verified Android 0.4.55 into main and promote macOS 0.4.49 and Android signed releases",
           "date": "2026-12-13"
         },
         {
-          "sha": "8de75285812a90cc2146b577b4721ef3edde3f5e",
-          "subject": "build(ue-boom): publish verified branch DMG and UI gallery [skip ci]",
-          "date": "2026-12-12"
+          "sha": "5a002d3fde0329cf0877e80a77741cfc50063fa4",
+          "subject": "docs: confirm successful mobile captures and APK 0.4.55 release [skip ci]",
+          "date": "2026-12-13"
         }
       ]
     }
