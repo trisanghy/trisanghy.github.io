@@ -44,7 +44,7 @@ func changeMode(mode string)error{
  c:=selected();if c==nil{return errors.New("Chưa có cuộc trò chuyện.")}
  switch mode{
  case "auto","fast","careful":
-  choices:=freeChoices();if len(choices)==0{return errors.New("Chưa có AI miễn phí được xác minh.")};c.Mode=mode;c.Model=choices[0];if mode=="fast"&&len(choices)>1{c.Model=choices[1]};save();return nil
+  choices:=freeChoices();if len(choices)==0{return errors.New("Chưa có AI miễn phí được xác minh.")};old:=c.Model;c.FixedModel=false;c.Mode=mode;c.Model=choices[0];if mode=="fast"&&len(choices)>1{c.Model=choices[1]};if old!=c.Model{c.Session=""};save();return nil
  case "offline":
   if strings.HasPrefix(c.Model,"ollama/")||strings.HasPrefix(c.Model,"lmstudio/"){c.Mode=mode;save();return nil}
   return beginOffline()
@@ -60,7 +60,7 @@ func beginOffline()error{
   model,e:=prepareOffline(ctx)
   mu.Lock();defer mu.Unlock();cc();running=false;cancel=nil
   if e!=nil{store.Notice="Chưa chuẩn bị được AI trên máy: "+e.Error()}else{
-   for i:=range store.Chats{if store.Chats[i].ID==id{store.Chats[i].Model="ollama/"+model;store.Chats[i].Mode="offline";store.Chats[i].Session=""}}
+   for i:=range store.Chats{if store.Chats[i].ID==id{store.Chats[i].Model="ollama/"+model;store.Chats[i].Mode="offline";store.Chats[i].FixedModel=true;store.Chats[i].Session=""}}
    store.Notice="AI trên máy đã sẵn sàng. Không tự chuyển sang trợ lý trực tuyến."
   };save()
  }();return nil

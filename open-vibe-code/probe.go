@@ -60,7 +60,7 @@ func beginProbe()error{
  a,model:=agent,c.Model
  ctx,cc:=context.WithTimeout(context.Background(),3*time.Minute);cancel=cc;running=true
  probeState=ProbeView{Status:"running",Model:model,Machine:runtime.GOOS+"/"+runtime.GOARCH,Message:"Đang gửi một yêu cầu kiểm tra nhỏ, không dùng mã nguồn của bạn."}
- go func(){v,e:=runProbe(ctx,a,model);mu.Lock();cc();running=false;cancel=nil;if e!=nil&&v.Message==""{v.Message=fmt.Sprintf("Không kiểm tra được trợ lý: %s",probeMessage(e.Error()))};probeState=v;mu.Unlock()}()
+ go func(){v,e:=runProbe(ctx,a,model);mu.Lock();cc();running=false;cancel=nil;if e!=nil&&v.Message==""{v.Message=fmt.Sprintf("Không kiểm tra được trợ lý: %s",probeMessage(e.Error()))};probeState=v;recordModelProbe(v);save();mu.Unlock()}()
  return nil
 }
 var _ *exec.Cmd

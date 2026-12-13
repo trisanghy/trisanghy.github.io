@@ -3,7 +3,7 @@ from playwright.sync_api import sync_playwright
 root=pathlib.Path(__file__).resolve().parent.parent
 out=pathlib.Path(os.environ.get('OVC_SCREENSHOTS',str(root/'screenshots')));out.mkdir(parents=True,exist_ok=True)
 html=(root/'index.html').read_text(encoding='utf-8')
-base={'version':'0.26.1','theme':'light','ready':True,'running':False,'setup':'Sẵn sàng','selected':'1','chats':[{'id':'1','title':'Tối ưu Open Media Player','project':'~/Developer/open-media-player','model':'opencode/deepseek-v4.1-flash-free','messages':[]},{'id':'2','title':'Sửa giao diện Clipboard','project':'','model':'opencode/deepseek-v4.1-flash-free','messages':[]},{'id':'3','title':'Kiểm thử ứng dụng IPTV','project':'','model':'opencode/deepseek-v4.1-flash-free','messages':[]}]}
+base={'version':'0.27.0','theme':'light','ready':True,'running':False,'setup':'Sẵn sàng','selected':'1','chats':[{'id':'1','title':'Tối ưu Open Media Player','project':'~/Developer/open-media-player','model':'opencode/deepseek-v4.1-flash-free','messages':[]},{'id':'2','title':'Sửa giao diện Clipboard','project':'','model':'opencode/deepseek-v4.1-flash-free','messages':[]},{'id':'3','title':'Kiểm thử ứng dụng IPTV','project':'','model':'opencode/deepseek-v4.1-flash-free','messages':[]}]}
 messages=[{'role':'user','text':'Kiểm tra lỗi video bị giật khi chuyển sang PiP. Tìm nguyên nhân, sửa và chạy kiểm thử nhé.'},{'role':'assistant','status':'done','text':'### Kết quả kiểm thử minh họa\nMình đã rà soát luồng chuyển video sang PiP.\n\n**Thay đổi đề xuất**\n• Đồng bộ kích thước cửa sổ với khung video.\n• Hạn chế cập nhật giao diện không cần thiết.\n• Kiểm tra lại trạng thái phát khi chuyển cửa sổ.\n\n**Trạng thái:** Đây là dữ liệu giả lập để kiểm tra giao diện, không phải kết quả sửa repo thật.','tools':['[Đọc mã nguồn] PlayerView.swift (giả lập)','[Kiểm thử] swift test (giả lập)','[Git] git diff --stat (giả lập)']}]
 with sync_playwright() as p:
  browser=p.chromium.launch(headless=True,args=['--no-sandbox'],executable_path=os.environ.get('OVC_CHROMIUM') or None)
@@ -46,5 +46,9 @@ with sync_playwright() as p:
  st=copy.deepcopy(base);st['chats'][0]['messages']=messages
  fixture='window.fetch=async function(url){const path=url.split("/").pop();return {ok:true,json:async()=>path==="state"?'+json.dumps(st,ensure_ascii=False)+':path==="models"?["opencode/deepseek-v4.1-flash-free"]:true}};'
  page.set_content(html.replace('<script>','<script>'+fixture,1));page.wait_for_selector('.msg.assistant');page.screenshot(path=str(out/'20-svg-hidpi.png'),animations='disabled');page.close()
+ page=browser.new_page(viewport={'width':1440,'height':900},device_scale_factor=2)
+ st=copy.deepcopy(base);st['modelStats']={'opencode/deepseek-v4.1-flash-free':{'status':'limited','attempts':3,'limited':1,'input':1200,'output':300,'reportedSteps':2,'at':'2026-12-13T12:00:00Z'}}
+ fixture='window.fetch=async function(url){const path=url.split("/").pop();return {ok:true,json:async()=>path==="state"?'+json.dumps(st,ensure_ascii=False)+':path==="models"?["opencode/deepseek-v4.1-flash-free","opencode/mimo-v2.6-flash-free"]:true}};'
+ page.set_content(html.replace('<script>','<script>'+fixture,1));page.wait_for_selector('.welcome');page.locator('#chooseAI').click();page.wait_for_selector('#modelPicker[open]');assert page.locator('#modelRows').get_by_text('Đã gặp giới hạn',exact=True).count()==1;assert page.locator('#modelRows').get_by_text('Còn lại: chưa có dữ liệu',exact=False).count()>=1;page.screenshot(path=str(out/'21-model-picker.png'),animations='disabled');page.close()
  browser.close()
-print('Captured 20 UI fixture screenshots:',out)
+print('Captured 21 UI fixture screenshots:',out)

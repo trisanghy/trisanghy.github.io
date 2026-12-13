@@ -109,3 +109,6 @@ v0.26.0: Thiết lập đề nghị kết nối GitHub bằng CLI chính thức 
 
 
 v0.26.1: Hiện trạng thái và tên tài khoản GitHub rõ ràng. Mở kho có sẵn bằng danh sách hoặc địa chỉ GitHub/GitHub Pages gốc (owner.github.io), tải về thư mục riêng và tạo nhánh làm việc local. Không ghi vào kho cũ. AI được hướng dẫn không quét thư mục người dùng và tự tạo mã nguồn trong dự án trống. Đây là hướng dẫn agent, không phải sandbox hệ điều hành. Danh sách tối đa 100 kho gần nhất, có thể nhập kho khác. Chưa có cơ chế lưu lên kho có sẵn từ bản làm việc này.
+
+
+v0.27.0: Chọn model trực tiếp dưới ô chat. Cố định model theo cuộc trò chuyện, không tự chuyển khi bị giới hạn; chế độ tự động vẫn được chọn riêng. Ghi nhận lượt thực thi, token do OpenCode báo và trạng thái quan sát gần nhất của mỗi model, kể cả lần fallback; không suy diễn phần trăm/lượt còn lại. Bộ đếm mới bắt đầu từ phiên bản này, không bao gồm ứng dụng khác hay toàn bộ tài khoản. Kiểm tra thực tế từng model qua nút kiểm tra AI hiện có; không tự gửi yêu cầu để đoán hạn mức. Model offline không có quota OpenCode.

@@ -31,7 +31,7 @@ import (
 //go:embed index.html
 var page []byte
 
-const version = "0.26.1"
+const version = "0.27.0"
 const cloud = "opencode/deepseek-v4.1-flash-free"
 
 var mu sync.Mutex
@@ -72,6 +72,7 @@ type Chat struct {
 	Project  string    `json:"project"`
 	Model    string    `json:"model"`
  Mode string `json:"mode"`
+ FixedModel bool `json:"fixedModel,omitempty"`
  ManualCheck bool `json:"manualCheck"`
  Paused *PausedRequest `json:"paused,omitempty"`
 	Session  string    `json:"session,omitempty"`
@@ -89,6 +90,7 @@ type State struct {
  GithubSetupDone bool `json:"githubSetupDone"`
  CloudProjects map[string]CloudProject `json:"cloudProjects,omitempty"`
  LinkedRepos map[string]string `json:"linkedRepos,omitempty"`
+ ModelStats map[string]ModelStat `json:"modelStats,omitempty"`
 }
 type View struct {
 	State
@@ -147,6 +149,7 @@ func newChat() {
 		c.Project = old.Project
 		c.Model = old.Model
 		c.Mode = old.Mode
+ c.FixedModel = old.FixedModel
 		c.ManualCheck = old.ManualCheck
 	}
 	store.Chats = append([]Chat{c}, store.Chats...)
@@ -325,7 +328,9 @@ func main() {
  if c:=selected();c!=nil{c.Paused=nil;save()}
  case "autoCheck":
 			if c:=selected();c!=nil{c.ManualCheck=q.Text=="off";save()}
-		case "mode":
+		case "chooseModel":
+ if e:=chooseModel(q.Model);e!=nil{writeErr(w,e);return}
+ case "mode":
 			if e:=changeMode(q.Text);e!=nil{writeErr(w,e);return}
 		case "offline":
 			if e:=beginOffline();e!=nil{writeErr(w,e);return}
@@ -394,8 +399,7 @@ func main() {
 			}
 			c.Project = p
 			rememberProject(p)
-			c.Model = q.Model
-			if strings.HasPrefix(q.Model,"opencode/"){c.Mode="auto"}else{c.Mode="offline"}
+			if c.Model!=q.Model{c.Session="";c.Model=q.Model;c.FixedModel=true;if strings.HasPrefix(q.Model,"opencode/"){c.Mode="auto"}else{c.Mode="offline"}}
 			save()
 		case "retry":
 			if ready {
@@ -584,7 +588,7 @@ func bootstrap() {
   ready=false;initialState.Status="error";initialState.Message=err.Error();setup="Lỗi thiết lập: "+err.Error();return
  }
  agent=a
- if c:=selected();c!=nil&&model!=""&&c.Model!=model{c.Model=model;c.Session="";save()}
+ if c:=selected();c!=nil&&!c.FixedModel&&model!=""&&c.Model!=model{c.Model=model;c.Session="";save()}
  ready=true;initialState.Status="done";initialState.Stage=5;initialState.Message="Đã kiểm tra kết nối AI thật.";setup="Trợ lý đã sẵn sàng"
 }
 func check(a command) bool {
@@ -853,14 +857,16 @@ func run(ctx context.Context, id, project, model, session, text string, files []
 	}
 	update(func(c *Chat,m *Message){m.Model=model})
 	toolUsed:=false
+ fixed:=false;update(func(c *Chat,m *Message){fixed=c.FixedModel})
  agentStarted,providerQuota,stderrQuota:=false,false,false
 	finish := func(s string, e error) {
  quota:=s=="error"&&agentStarted&&ctx.Err()==nil&&(providerQuota||stderrQuota)
-		if quota&&!toolUsed&&strings.HasPrefix(model,"opencode/") {
+		if agentStarted{mu.Lock();for i:=range store.Chats{c:=&store.Chats[i];if c.ID==id&&len(c.Messages)>0{m:=&c.Messages[len(c.Messages)-1];recordModelAttempt(model,s,quota,m.Usage);break}};save();mu.Unlock()}
+ if quota&&!fixed&&!toolUsed&&strings.HasPrefix(model,"opencode/") {
 			var answer string
 			update(func(c *Chat,m *Message){answer=m.Text})
 			n,_:=ctx.Value(retryKey{}).(int)
-			if n<2&&answer==""{if next:=nextFree(model);next!=""{update(func(c *Chat,m *Message){c.Model=next;c.Session=session;m.Status="running";m.Tools=nil;m.Model=next;m.ReportedModel=""});mu.Lock();active=nil;store.Notice="Trợ lý miễn phí đang bận. Đã tự chuyển sang trợ lý dự phòng.";save();mu.Unlock();run(context.WithValue(ctx,retryKey{},n+1),id,project,next,session,text,files,repair);return}}
+			if n<2&&answer==""{if next:=nextFree(model);next!=""{update(func(c *Chat,m *Message){c.Model=next;c.Session="";m.Status="running";m.Tools=nil;m.Model=next;m.ReportedModel="";m.Usage=nil;m.Failure=""});mu.Lock();active=nil;store.Notice="Trợ lý miễn phí đang bận. Đã tự chuyển sang trợ lý dự phòng.";save();mu.Unlock();run(context.WithValue(ctx,retryKey{},n+1),id,project,next,"",text,files,repair);return}}
 		}
 		update(func(c *Chat, m *Message) {
 			m.Status = s

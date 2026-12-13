@@ -39,7 +39,7 @@ func prepareInitial(ctx context.Context)(command,string,error){
   if ctx.Err()!=nil{return a,"",ctx.Err()}
   // Bounded time and attempts. No user project or history is sent.
   pc,cc:=context.WithTimeout(ctx,75*time.Second);v,err:=runProbe(pc,a,m);cc()
-  mu.Lock();probeState=v;mu.Unlock()
+  mu.Lock();probeState=v;recordModelProbe(v);save();mu.Unlock()
   if err==nil{return a,m,nil}
   failures=append(failures,m+": "+v.Message+" "+err.Error())
   if len(failures)>=3{break}
