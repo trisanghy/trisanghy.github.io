@@ -31,7 +31,7 @@ import (
 //go:embed index.html
 var page []byte
 
-const version = "0.22.0"
+const version = "0.23.0"
 const cloud = "opencode/deepseek-v4.1-flash-free"
 
 var mu sync.Mutex
@@ -169,6 +169,7 @@ func main() {
 		panic(e)
 	}
 	dir = filepath.Join(base, "OpenVibeCode")
+ if smoke:=os.Getenv("OVC_NATIVE_SMOKE");smoke!=""{dir=filepath.Join(filepath.Dir(smoke),"config")}
 	if e = os.MkdirAll(dir, 0700); e != nil {
 		panic(e)
 	}
@@ -234,6 +235,11 @@ func main() {
 			writeErr(w, e)
 			return
 		}
+		if action == "externalLink" {
+ mu.Lock();link:=telegramView().Link;mu.Unlock()
+ if q.Text!="https://t.me/BotFather"&&q.Text!="https://developer.android.com/studio/terms"&&(link==""||q.Text!=link){writeErr(w,errors.New("Liên kết không được hỗ trợ."));return}
+ if e:=openExternalLink(q.Text);e!=nil{writeErr(w,e);return};json.NewEncoder(w).Encode(true);return
+ }
 		if action == "browse" {
 			p, e := pickFolder()
 			if e != nil {
@@ -421,19 +427,29 @@ func main() {
 		}
 		json.NewEncoder(w).Encode(true)
 	})
-	fmt.Println(url)
-	setup = "Đang chuẩn bị…"
-	if os.Getenv("OVC_NO_BROWSER") != "1" {
-		go openBrowser(url)
-		go installDesktopShortcut()
-	}
-	go bootstrap()
-	go resumeOfflineServer()
-	go checkRelease()
- go func(){ctx,cc:=context.WithTimeout(context.Background(),15*time.Second);defer cc();_ = refreshFree(ctx)}()
-	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
-	_ = srv.Serve(l)
+ smoke:=os.Getenv("OVC_NATIVE_SMOKE")!=""
+ setup = "Đang chuẩn bị…"
+ if smoke{ready=true;setup="Kiểm thử cửa sổ hệ thống"}else{
+  go bootstrap()
+  go resumeOfflineServer()
+  go checkRelease()
+  go func(){ctx,cc:=context.WithTimeout(context.Background(),15*time.Second);defer cc();_ = refreshFree(ctx)}()
+ }
+ srv := &http.Server{Handler:mux,ReadHeaderTimeout:5*time.Second}
+ if os.Getenv("OVC_NO_BROWSER")=="1"&&!smoke{fmt.Println(url);_ = srv.Serve(l);return}
+ go srv.Serve(l)
+ if !smoke{go installDesktopShortcut()}
+ if e:=runNativeWindow(url);e!=nil{reportStartupError(e)}
+ _=srv.Close()
+ mu.Lock()
+ stopRemote();stopTelegram()
+ if cancel!=nil{cancel()}
+ if active!=nil{killTree(active)}
+ if localServer!=nil{killTree(localServer)}
+ save()
+ mu.Unlock()
 }
+
 func validProject(p string) (string, error) {
 	p, e := filepath.Abs(p)
 	if e != nil {
@@ -499,25 +515,14 @@ func validModel(m string) bool {
 	}
 	return (strings.HasPrefix(m, "ollama/") || strings.HasPrefix(m, "lmstudio/")) && len(m) < 250 && !strings.ContainsAny(m, "\r\n\x00")
 }
-func openBrowser(u string) {
-	switch runtime.GOOS {
-	case "windows":
-		for _, p := range []string{filepath.Join(os.Getenv("ProgramFiles(x86)"), "Microsoft", "Edge", "Application", "msedge.exe"), filepath.Join(os.Getenv("ProgramFiles"), "Microsoft", "Edge", "Application", "msedge.exe")} {
-			if _, e := os.Stat(p); e == nil {
-				_ = exec.Command(p, "--app="+u).Start()
-				return
-			}
-		}
-		_ = exec.Command("rundll32.exe", "url.dll,FileProtocolHandler", u).Start()
-	case "darwin":
-		if _, e := os.Stat("/Applications/Google Chrome.app"); e == nil {
-			_ = exec.Command("open", "-a", "Google Chrome", "--args", "--app="+u).Start()
-			return
-		}
-		_ = exec.Command("open", u).Start()
-	default:
-		_ = exec.Command("xdg-open", u).Start()
-	}
+func openExternalLink(u string)error{
+ var c *exec.Cmd
+ switch runtime.GOOS{
+ case "windows":c=exec.Command("rundll32.exe","url.dll,FileProtocolHandler",u)
+ case "darwin":c=exec.Command("open",u)
+ default:return errors.New("Không hỗ trợ mở liên kết trên hệ điều hành này.")
+ }
+ if e:=c.Start();e!=nil{return e};go c.Wait();return nil
 }
 func pickFolder() (string, error) {
 	var c *exec.Cmd

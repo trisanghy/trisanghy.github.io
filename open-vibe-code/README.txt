@@ -88,3 +88,6 @@ v0.22.0: Tự cập nhật danh sách OpenCode từ https://opencode.ai/inferenc
 Cài/cập nhật Windows bằng PowerShell (cùng một lệnh):
 irm https://raw.githubusercontent.com/trisanghy/trisanghy.github.io/experiment/open-vibe-code/open-vibe-code/install.ps1 | iex
 Trình cài chọn bản phát hành OVC mới nhất có SHA256, xác thực, cài theo phiên bản và tạo shortcut Desktop. Thoát phiên đang chạy trước khi cập nhật. Không yêu cầu Administrator mặc định.
+
+
+v0.23.0: Cửa sổ ứng dụng riêng dùng WebView2 trên Windows và WKWebView trên macOS; không tự mở Chrome/Edge. Giữ giao diện HTML, dữ liệu cũ và API loopback xác thực. Đóng cửa sổ sẽ dừng tác vụ và lưu trạng thái. Windows cần WebView2 Evergreen Runtime (thường có sẵn). Link điều khoản và Telegram mở riêng qua API được giới hạn. CI kiểm tra thực tế cửa sổ hệ thống bằng bản đã build, không dùng ảnh giả lập cho bước smoke test.
