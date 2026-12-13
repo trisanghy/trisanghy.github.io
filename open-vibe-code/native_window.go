@@ -28,7 +28,7 @@ func runNativeWindow(url string)error{
    if called{return nil};called=true
    if e:=os.WriteFile(marker,[]byte("WEBVIEW_UI_READY "+version),0600);e!=nil{return e}
    // Return the callback response before requesting event loop termination.
-   go func(){time.Sleep(350*time.Millisecond);w.Terminate()}()
+   go func(){time.Sleep(350*time.Millisecond);requestNativeClose(w)}()
    return nil
   });e!=nil{return e}
   w.Init("window.addEventListener('DOMContentLoaded',()=>{let n=0;const t=setInterval(()=>{const v=document.getElementById('ver');if(v&&v.textContent&&document.querySelector('.welcome')&&document.getElementById('currentModel')?.textContent){clearInterval(t);window.ovcNativeSmokeReady(v.textContent)}else if(++n>120)clearInterval(t)},250)})")

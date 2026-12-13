@@ -91,3 +91,6 @@ Trình cài chọn bản phát hành OVC mới nhất có SHA256, xác thực, c
 
 
 v0.23.0: Cửa sổ ứng dụng riêng dùng WebView2 trên Windows và WKWebView trên macOS; không tự mở Chrome/Edge. Giữ giao diện HTML, dữ liệu cũ và API loopback xác thực. Đóng cửa sổ sẽ dừng tác vụ và lưu trạng thái. Windows cần WebView2 Evergreen Runtime (thường có sẵn). Link điều khoản và Telegram mở riêng qua API được giới hạn. CI kiểm tra thực tế cửa sổ hệ thống bằng bản đã build, không dùng ảnh giả lập cho bước smoke test.
+
+
+v0.23.1: CI v0.23.0 đã render giao diện WebView2 thành công nhưng không thoát trong 15 giây. Chuyển smoke test Windows sang WM_CLOSE qua thread cửa sổ, sử dụng đường đóng cửa sổ thực tế và tiếp tục yêu cầu tiến trình thoát thành công trước khi phát hành.
