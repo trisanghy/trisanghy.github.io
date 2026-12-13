@@ -28,7 +28,7 @@ func quotaError(s string)bool{
  return strings.Contains(s,"429")||strings.Contains(s,"rate limit")||strings.Contains(s,"quota exceeded")||strings.Contains(s,"free usage limit")
 }
 func nextFree(m string)string{
- for i,x:=range free{if x==m&&i+1<len(free){return free[i+1]}}
+ choices:=freeChoices();for i,x:=range choices{if x==m&&i+1<len(choices){return choices[i+1]}}
  return ""
 }
 func pictureData(id string)(string,error){

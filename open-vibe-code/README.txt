@@ -80,3 +80,6 @@ v0.20.0: Lưu token do OpenCode báo qua step_finish và hiển thị dưới c�
 
 
 v0.21.0: Phát hiện giới hạn từ sự kiện lỗi AI/stderr sau khi tiến trình AI đã mở; không coi lỗi tải SDK là giới hạn AI. Giữ yêu cầu chưa xong trong lịch sử theo cuộc trò chuyện, có nút Tiếp tục, Dùng AI trên máy và Bỏ yêu cầu. Không tự chạy lại khi đã dùng công cụ hoặc trả lời dở. Đổi model lúc tiếp tục tạo session mới; kiểm tra trạng thái dự án trước khi làm tiếp. Tệp đính kèm cần gửi lại nếu khởi động lại. Lượt tự sửa build bị giới hạn vẫn cần chạy lại từ popup build. Không tự chuyển dữ liệu sang cloud.
+
+
+v0.22.0: Tự cập nhật danh sách OpenCode từ https://opencode.ai/inference/v1/models, lọc chat hỗ trợ công cụ, giá input/output rõ ràng bằng 0, không có cache giá dương hoặc multipliers. Cache 10 phút. Trước lượt cloud phải xác minh danh sách; nếu không xác minh được thì dừng thay vì chọn model có thể tính phí. Danh sách mặc định chỉ là lựa chọn ban đầu; không đảm bảo provider còn cấp truy cập miễn phí. Không tự chuyển model local sang cloud.

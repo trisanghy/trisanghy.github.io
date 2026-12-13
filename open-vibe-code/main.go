@@ -31,7 +31,7 @@ import (
 //go:embed index.html
 var page []byte
 
-const version = "0.21.0"
+const version = "0.22.0"
 const cloud = "opencode/deepseek-v4.1-flash-free"
 
 var mu sync.Mutex
@@ -430,6 +430,7 @@ func main() {
 	go bootstrap()
 	go resumeOfflineServer()
 	go checkRelease()
+ go func(){ctx,cc:=context.WithTimeout(context.Background(),15*time.Second);defer cc();_ = refreshFree(ctx)}()
 	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	_ = srv.Serve(l)
 }
@@ -456,7 +457,9 @@ func validProject(p string) (string, error) {
 var free = []string{cloud, "opencode/mimo-v2.6-flash-free", "opencode/nemotron-3.5-lightning-free", "opencode/big-pickle", "opencode/hy4-flash-free"}
 
 func models() []string {
-	out := append([]string{}, free...)
+	ctx,cc:=context.WithTimeout(context.Background(),12*time.Second);defer cc()
+ _=refreshFree(ctx)
+ out := freeChoices()
 	for _, x := range []struct{ URL, Prefix string }{{"http://127.0.0.1:11434/api/tags", "ollama/"}, {"http://127.0.0.1:1234/v1/models", "lmstudio/"}} {
 		r, e := client.Get(x.URL)
 		if e != nil {
@@ -489,7 +492,7 @@ func models() []string {
 	return out
 }
 func validModel(m string) bool {
-	for _, x := range free {
+	for _, x := range freeChoices() {
 		if m == x {
 			return true
 		}
@@ -854,7 +857,8 @@ func run(ctx context.Context, id, project, model, session, text string, files []
 		finish("stopped", nil)
 		return
 	}
-	if e:=ensureTools(ctx,project);e!=nil{finish("error",e);return}
+	if strings.HasPrefix(model,"opencode/"){if e:=refreshFree(ctx);e!=nil{finish("error",fmt.Errorf("Chưa xác minh được danh sách AI miễn phí: %w",e));return};if !validModel(model){finish("error",errors.New("AI đã chọn không còn trong danh sách miễn phí. Chọn trợ lý khác."));return}}
+ if e:=ensureTools(ctx,project);e!=nil{finish("error",e);return}
 	if e:=autoSnapshot(ctx,project);e!=nil{finish("error",fmt.Errorf("Không sao lưu được: %w",e));return}
 	if branch, e := protectBranch(ctx, project); e != nil {
 		finish("error", e)
