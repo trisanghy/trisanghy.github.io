@@ -71,3 +71,6 @@ v0.18.0: Hàng chờ FIFO theo từng cuộc trò chuyện/dự án, có nút b�
 
 
 v0.18.1: Sửa lỗi CI xuất APK trên macOS/Windows do hệ thống chuẩn hóa đường dẫn. Kiểm tra đường dẫn tuyệt đối của thư mục gốc rồi xác minh kết quả nằm bên trong dự án; không cho phép liên kết ra ngoài. Thêm kiểm thử hồi quy.
+
+
+v0.19.0: Hiện model được chọn dưới ô gửi; lưu model được yêu cầu theo từng câu trả lời và cập nhật khi fallback. Chỉ gọi là model phản hồi khi sự kiện có modelID/providerID, không suy đoán model lịch sử.
