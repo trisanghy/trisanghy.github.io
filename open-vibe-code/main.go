@@ -31,7 +31,7 @@ import (
 //go:embed index.html
 var page []byte
 
-const version = "0.27.0"
+const version = "0.28.0"
 const cloud = "opencode/deepseek-v4.1-flash-free"
 
 var mu sync.Mutex
@@ -91,6 +91,7 @@ type State struct {
  CloudProjects map[string]CloudProject `json:"cloudProjects,omitempty"`
  LinkedRepos map[string]string `json:"linkedRepos,omitempty"`
  ModelStats map[string]ModelStat `json:"modelStats,omitempty"`
+ AutoUpdate bool `json:"autoUpdate"`
 }
 type View struct {
 	State
@@ -230,6 +231,7 @@ func main() {
 		w.Header().Set("Cache-Control", "no-store")
 		action := strings.TrimPrefix(r.URL.Path, "/api/")
 		if action == "state" && r.Method == "GET" {
+ mu.Lock();updateUI=r.Header.Get("X-OVC-Update-Idle");updateHeartbeat=time.Now();mu.Unlock()
 			view(w)
 			return
 		}
@@ -290,6 +292,9 @@ func main() {
 		}
 		if action=="telegramOff"{stopTelegram();json.NewEncoder(w).Encode(true);return}
 		if action=="remoteOff"{stopRemote();json.NewEncoder(w).Encode(true);return}
+ if action=="autoUpdate"{store.AutoUpdate=q.Text=="on";if !store.AutoUpdate{updateManual=false};save();json.NewEncoder(w).Encode(true);return}
+ if action=="findUpdate"{go checkRelease();json.NewEncoder(w).Encode(true);return}
+ if action=="installUpdate"{if e:=beginUpdate();e!=nil{writeErr(w,e);return};json.NewEncoder(w).Encode(true);return}
 		if running && action != "githubDevice" && action != "theme" && action != "send" && action != "clearQueue" && action != "removeQueued" && action != "picture" {
 			writeErr(w, errors.New("Đang xử lý. Dừng tác vụ trước khi thay đổi phiên."))
 			return
@@ -342,10 +347,6 @@ func main() {
 			if q.Text!="accept"{writeErr(w,errors.New("Cần xác nhận điều khoản Android."));return};beginAndroidSetup()
 		case "prepareRust":
 			beginRustSetup()
-		case "findUpdate":
-			go checkRelease()
-		case "installUpdate":
-			if e:=beginUpdate();e!=nil{writeErr(w,e);return}
 		case "picture":
   data,e:=pictureData(q.ID);if e!=nil{writeErr(w,e);return};json.NewEncoder(w).Encode(map[string]string{"data":data});return
  case "preview", "exportApp", "capture", "importGitHub", "checkUpdate":
@@ -464,6 +465,7 @@ func main() {
   go bootstrap()
   go checkGithub()
   go checkRelease()
+  go updateLoop()
   go func(){ctx,cc:=context.WithTimeout(context.Background(),15*time.Second);defer cc();_ = refreshFree(ctx)}()
  }
  srv := &http.Server{Handler:mux,ReadHeaderTimeout:5*time.Second}

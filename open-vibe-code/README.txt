@@ -112,3 +112,6 @@ v0.26.1: Hiện trạng thái và tên tài khoản GitHub rõ ràng. Mở kho c
 
 
 v0.27.0: Chọn model trực tiếp dưới ô chat. Cố định model theo cuộc trò chuyện, không tự chuyển khi bị giới hạn; chế độ tự động vẫn được chọn riêng. Ghi nhận lượt thực thi, token do OpenCode báo và trạng thái quan sát gần nhất của mỗi model, kể cả lần fallback; không suy diễn phần trăm/lượt còn lại. Bộ đếm mới bắt đầu từ phiên bản này, không bao gồm ứng dụng khác hay toàn bộ tài khoản. Kiểm tra thực tế từng model qua nút kiểm tra AI hiện có; không tự gửi yêu cầu để đoán hạn mức. Model offline không có quota OpenCode.
+
+
+v0.28.0: Nút cập nhật tại thanh bên, kiểm tra GitHub mỗi 15 phút. Bật Tự tải và cài phiên bản mới nhất một lần để tự tải; chỉ tự mở lại sau 60 giây không tương tác, không bản nháp/tệp đính kèm, không hộp thoại, tác vụ, hàng chờ, thiết lập hoặc điều khiển từ xa. Cập nhật thủ công giữ hộp thoại mở. Xác minh SHA256 và dung lượng, giữ bản cũ, lưu lịch sử trước khi mở bản mới; không xin quyền admin. Chưa có chữ ký số độc lập Windows hoặc notarization macOS. Tự cập nhật là tùy chọn opt-in. Không tự khẳng định bản mới đã render trên máy người dùng chỉ vì lệnh Start thành công.
