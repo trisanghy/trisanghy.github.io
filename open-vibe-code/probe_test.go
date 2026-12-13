@@ -8,8 +8,7 @@ func TestProbeRejectsFakeResponse(t *testing.T){
 func TestLiveAI(t *testing.T){
  if os.Getenv("OVC_LIVE_AI")!="1"{t.Skip("Live network test is opt-in")}
  old:=dir;dir=t.TempDir();defer func(){dir=old}()
- a,e:=installAgent();if e!=nil{t.Fatalf("Real OpenCode setup failed: %v",e)}
- ctx,cc:=context.WithTimeout(context.Background(),3*time.Minute);defer cc()
- v,e:=runProbe(ctx,a,cloud);if e!=nil{t.Fatalf("Live model check failed: %s",v.Message)}
- t.Logf("LIVE PASS: %s, %s, %.2fs",v.Model,v.Machine,v.Seconds)
+ ctx,cc:=context.WithTimeout(context.Background(),10*time.Minute);defer cc()
+ _,model,e:=prepareInitial(ctx);if e!=nil{t.Fatalf("Real first setup failed: %v",e)}
+ t.Logf("LIVE FIRST SETUP PASS: %s, %s, %.2fs; tool warnings: %s",model,probeState.Machine,probeState.Seconds,initialState.Warning)
 }

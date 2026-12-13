@@ -31,7 +31,7 @@ func goProgram()string{
 }
 func toolPath()string{
  node:=filepath.Join(dir,"engine","node");if runtime.GOOS!="windows"{node=filepath.Join(node,"bin")}
- parts:=[]string{filepath.Dir(localGo()),node};if p:=cargoProgram();filepath.IsAbs(p){parts=append(parts,filepath.Dir(p))};if p:=javaBin();p!=""{parts=append(parts,p)};parts=append(parts,os.Getenv("PATH"));return strings.Join(parts,string(os.PathListSeparator))
+ parts:=[]string{filepath.Dir(localGo()),node};if runtime.GOOS=="windows"{parts=append(parts,filepath.Join(dir,"engine","git","cmd"))};if p:=cargoProgram();filepath.IsAbs(p){parts=append(parts,filepath.Dir(p))};if p:=javaBin();p!=""{parts=append(parts,p)};parts=append(parts,os.Getenv("PATH"));return strings.Join(parts,string(os.PathListSeparator))
 }
 func toolNotice(msg string){
  mu.Lock();store.Notice=msg;save();mu.Unlock()

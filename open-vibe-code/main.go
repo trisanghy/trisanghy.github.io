@@ -31,7 +31,7 @@ import (
 //go:embed index.html
 var page []byte
 
-const version = "0.24.0"
+const version = "0.25.0"
 const cloud = "opencode/deepseek-v4.1-flash-free"
 
 var mu sync.Mutex
@@ -64,6 +64,7 @@ type Message struct {
 	Text   string   `json:"text"`
 	Tools  []string `json:"tools,omitempty"`
 	Status string   `json:"status,omitempty"`
+ Failure string `json:"failure,omitempty"`
 }
 type Chat struct {
 	ID       string    `json:"id"`
@@ -98,6 +99,7 @@ type View struct {
  Update UpdateView `json:"update"`
  AIProbe ProbeView `json:"aiProbe"`
  Telegram TelegramView `json:"telegram"`
+ Initial InitialView `json:"initial"`
 }
 type Req struct {
 	Attachments []Attachment `json:"attachments,omitempty"`
@@ -157,7 +159,7 @@ func status(s string) {
 func view(w http.ResponseWriter) {
 	mu.Lock()
 	defer mu.Unlock()
-	json.NewEncoder(w).Encode(View{store, ready, running, setup, logs, version, currentBuild(), remoteView(), updateState, probeState, telegramView()})
+	json.NewEncoder(w).Encode(View{store, ready, running, setup, logs, version, currentBuild(), remoteView(), updateState, probeState, telegramView(), initialState})
 }
 func writeErr(w http.ResponseWriter, e error) {
 	w.WriteHeader(400)
@@ -283,6 +285,7 @@ func main() {
 			writeErr(w, errors.New("Đang xử lý. Dừng tác vụ trước khi thay đổi phiên."))
 			return
 		}
+		if initialState.Status=="running"&&action!="theme"&&action!="retry"{writeErr(w,errors.New("Đang thiết lập máy lần đầu."));return}
 		switch action {
 		case "newProject", "openProject", "restore", "openFiles", "resumeQueue", "clearQueue", "removeQueued", "exportSource":
 			if e:=workspaceAction(action,q);e!=nil{writeErr(w,e);return}
@@ -374,7 +377,7 @@ func main() {
 			if ready {
 				break
 			}
-			if setup == "Đang chuẩn bị…" || strings.HasPrefix(setup, "Đang tải") || strings.HasPrefix(setup, "Đang cài") {
+			if initialState.Status=="running" {
 				writeErr(w, errors.New("Đang cài đặt"))
 				return
 			}
@@ -431,7 +434,6 @@ func main() {
  setup = "Đang chuẩn bị…"
  if smoke{ready=true;setup="Kiểm thử cửa sổ hệ thống"}else{
   go bootstrap()
-  go resumeOfflineServer()
   go checkRelease()
   go func(){ctx,cc:=context.WithTimeout(context.Background(),15*time.Second);defer cc();_ = refreshFree(ctx)}()
  }
@@ -546,17 +548,19 @@ func (a command) cmd(args ...string) *exec.Cmd {
 	return c
 }
 func bootstrap() {
-	a, e := installAgent()
-	mu.Lock()
-	defer mu.Unlock()
-	if e != nil {
-		setup = "Lỗi cài đặt: " + e.Error()
-		ready = false
-		return
-	}
-	agent = a
-	ready = true
-	setup = "Trợ lý đã sẵn sàng"
+ mu.Lock()
+ if initialState.Status=="running"{mu.Unlock();return}
+ ready=false;initialState=InitialView{Status:"running",Stage:1,Message:"Đang kiểm tra máy và chuẩn bị công cụ."}
+ mu.Unlock()
+ ctx,cc:=context.WithTimeout(context.Background(),20*time.Minute);defer cc()
+ a,model,err:=prepareInitial(ctx)
+ mu.Lock();defer mu.Unlock()
+ if err!=nil{
+  ready=false;initialState.Status="error";initialState.Message=err.Error();setup="Lỗi thiết lập: "+err.Error();return
+ }
+ agent=a
+ if c:=selected();c!=nil&&model!=""&&c.Model!=model{c.Model=model;c.Session="";save()}
+ ready=true;initialState.Status="done";initialState.Stage=5;initialState.Message="Đã kiểm tra kết nối AI thật.";setup="Trợ lý đã sẵn sàng"
 }
 func check(a command) bool {
 	ctx, cc := context.WithTimeout(context.Background(), 20*time.Second)
@@ -835,6 +839,7 @@ func run(ctx context.Context, id, project, model, session, text string, files []
 		}
 		update(func(c *Chat, m *Message) {
 			m.Status = s
+ if s=="error"{if e!=nil{m.Failure=last(e.Error(),1600)}else if len(m.Tools)>0{m.Failure=last(m.Tools[len(m.Tools)-1],1600)}}
  if quota&&!repair{names:=[]string{};if len(c.Messages)>=2{names=append(names,c.Messages[len(c.Messages)-2].Files...)};c.Paused=&PausedRequest{Text:text,Partial:last(m.Text,8000),Names:names,Paths:append([]string(nil),files...),Model:model,HadTools:toolUsed}}
 			if e != nil {
 				m.Tools = append(m.Tools, e.Error())
@@ -1074,11 +1079,11 @@ func saveAttachments(a []Attachment) ([]string, []string, error) {
 	return paths, names, nil
 }
 func protectBranch(ctx context.Context, p string) (string, error) {
-	if _, e := exec.LookPath("git"); e != nil {
+	if _, e := gitProgram(); e != nil {
 		return "", nil
 	}
 	git := func(args ...string) (string, error) {
-		c := exec.CommandContext(ctx, "git", args...)
+		p0,_:=gitProgram();c := exec.CommandContext(ctx, p0, args...);c.Env=append(os.Environ(),"PATH="+toolPath())
 		c.Dir = p
 		prepare(c)
 		b, e := c.CombinedOutput()

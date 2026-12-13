@@ -13,7 +13,7 @@ with tempfile.TemporaryDirectory(prefix='ovc-native-') as folder:
   if not marker.exists():
    log=pathlib.Path(folder)/'config/startup-error.log'
    raise RuntimeError('Native WebView failed to render: '+(log.read_text(encoding='utf-8') if log.exists() else str(proc.poll())))
-  assert marker.read_text(encoding='utf-8')=='WEBVIEW_UI_READY 0.24.0'
+  assert marker.read_text(encoding='utf-8')=='WEBVIEW_UI_READY 0.25.0'
   print('PASS: actual system WebView rendered authenticated local application UI',flush=True)
   assert proc.wait(timeout=25)==0
   print('PASS: actual system WebView rendered authenticated local application UI and closed')

@@ -58,12 +58,12 @@ func extraAction(action string,q Req)error{
  }
  if action=="importGitHub"{
   u,e:=url.Parse(strings.TrimSpace(q.Text));if e!=nil||u.Scheme!="https"||u.Host!="github.com"||u.User!=nil||u.RawQuery!=""||u.Fragment!=""||!regexp.MustCompile(`^/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/?$`).MatchString(u.Path){return errors.New("Dán đường dẫn HTTPS tới kho GitHub, ví dụ https://github.com/ten/ung-dung.")}
-  if _,e=exec.LookPath("git");e!=nil{return errors.New("Máy chưa có thành phần tải dự án GitHub.")}
+  git,e:=gitProgram();if e!=nil{return errors.New("Máy chưa có Git. Kiểm tra thiết lập ban đầu.")}
   folder:=filepath.Join(dir,"projects");if e=os.MkdirAll(folder,0700);e!=nil{return e}
   p:=filepath.Join(folder,"github-"+uid()[:12])
   ctx,cc:=context.WithTimeout(context.Background(),15*time.Minute);cancel=cc;running=true;store.Notice="Đang tải ứng dụng từ GitHub…";save()
   go func(){
-   cmd:=exec.Command("git","-c","core.hooksPath="+os.DevNull,"clone","--depth","1","--",u.String(),p)
+   cmd:=exec.Command(git,"-c","core.hooksPath="+os.DevNull,"clone","--depth","1","--",u.String(),p)
    cmd.Env=append(os.Environ(),"GIT_TERMINAL_PROMPT=0");prepare(cmd);e:=runExtra(ctx,cmd)
    mu.Lock();defer mu.Unlock();cc();running=false;cancel=nil
    if e!=nil{os.RemoveAll(p);store.Notice="Không tải được dự án GitHub. Kiểm tra đường dẫn hoặc quyền truy cập."}else{newChat();n:=selected();n.Project=p;n.Title=filepath.Base(strings.TrimSuffix(u.Path,".git"));rememberProject(p);store.Notice="Đã tải ứng dụng."};save()

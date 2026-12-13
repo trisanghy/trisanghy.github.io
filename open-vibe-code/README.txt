@@ -97,3 +97,6 @@ v0.23.1: CI v0.23.0 đã render giao diện WebView2 thành công nhưng không 
 
 
 v0.24.0: Thay toàn bộ icon ký tự của giao diện desktop và điều khiển điện thoại bằng SVG inline, cùng viewBox 24, nét tròn, màu currentColor, geometricPrecision; không dùng font emoji hoặc ảnh bitmap cho icon UI. Giữ nguyên văn bản người dùng/AI. Có kiểm tra SVG cho welcome/chat/build và ảnh HiDPI 2x trong CI. Icon hệ điều hành ICO/ICNS vẫn là định dạng native bắt buộc.
+
+
+v0.25.0: Thiết lập ban đầu tự chạy trước khi nhận yêu cầu, kiểm tra Node/OpenCode, Go, Git, bảng giá và kết nối AI thật (tối đa 3 model). Trên Windows x64 thiếu Git tự tải MinGit chính thức đã xác minh SHA256; Go/Git có cảnh báo riêng nếu không cài được. Android/Rust/Xcode tiếp tục chuẩn bị theo dự án. Hộp lỗi hiển thị nguyên nhân và chi tiết kỹ thuật; không chỉ báo Có lỗi. CI live-ai kiểm thử chính luồng thiết lập với thư mục dữ liệu mới. Không cấp quyền quản trị ngầm.
