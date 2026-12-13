@@ -94,3 +94,6 @@ v0.23.0: Cửa sổ ứng dụng riêng dùng WebView2 trên Windows và WKWebVi
 
 
 v0.23.1: CI v0.23.0 đã render giao diện WebView2 thành công nhưng không thoát trong 15 giây. Chuyển smoke test Windows sang WM_CLOSE qua thread cửa sổ, sử dụng đường đóng cửa sổ thực tế và tiếp tục yêu cầu tiến trình thoát thành công trước khi phát hành.
+
+
+v0.24.0: Thay toàn bộ icon ký tự của giao diện desktop và điều khiển điện thoại bằng SVG inline, cùng viewBox 24, nét tròn, màu currentColor, geometricPrecision; không dùng font emoji hoặc ảnh bitmap cho icon UI. Giữ nguyên văn bản người dùng/AI. Có kiểm tra SVG cho welcome/chat/build và ảnh HiDPI 2x trong CI. Icon hệ điều hành ICO/ICNS vẫn là định dạng native bắt buộc.
