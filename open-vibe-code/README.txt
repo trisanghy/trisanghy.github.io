@@ -103,3 +103,6 @@ v0.25.0: Thiết lập ban đầu tự chạy trước khi nhận yêu cầu, ki
 
 
 v0.25.1: Bỏ qua từng model có schema giá chưa hỗ trợ, không làm hỏng cả danh sách. Không chọn model chưa xác minh miễn phí. Chặn phát hành nếu smoke test AI thật lỗi.
+
+
+v0.26.0: Thiết lập đề nghị kết nối GitHub bằng CLI chính thức đã xác minh, cấp repo/workflow qua trang đăng nhập chính thức. Tạo ứng dụng mới ưu tiên kho riêng (có thể bỏ chọn); tạo nhánh vibecode/app, AI làm việc tại máy, nút Lưu mã nguồn và chạy kiểm tra gửi snapshot mã nguồn sau xác nhận. Không dùng token trong lịch sử, không cho agent token qua biến môi trường của CLI; từ chối thông tin xác thực plaintext. Chỉ quản lý kho mới do ứng dụng tạo; không ghi đè thay đổi bên ngoài. Mẫu CI Go/npm có lockfile/HTML cơ bản; các loại khác chưa có mẫu. Bộ lọc bí mật chỉ là phòng ngừa, cần xem mã nguồn trước khi lưu. Không cấp quyền quản trị hệ điều hành.

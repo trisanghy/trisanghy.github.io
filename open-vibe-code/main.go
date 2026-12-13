@@ -31,7 +31,7 @@ import (
 //go:embed index.html
 var page []byte
 
-const version = "0.25.1"
+const version = "0.26.0"
 const cloud = "opencode/deepseek-v4.1-flash-free"
 
 var mu sync.Mutex
@@ -86,6 +86,8 @@ type State struct {
  Queue []Queued `json:"queue"`
  Pictures []Picture `json:"pictures"`
  Notice string `json:"notice"`
+ GithubSetupDone bool `json:"githubSetupDone"`
+ CloudProjects map[string]CloudProject `json:"cloudProjects,omitempty"`
 }
 type View struct {
 	State
@@ -100,6 +102,7 @@ type View struct {
  AIProbe ProbeView `json:"aiProbe"`
  Telegram TelegramView `json:"telegram"`
  Initial InitialView `json:"initial"`
+ Github GithubView `json:"github"`
 }
 type Req struct {
 	Attachments []Attachment `json:"attachments,omitempty"`
@@ -159,7 +162,7 @@ func status(s string) {
 func view(w http.ResponseWriter) {
 	mu.Lock()
 	defer mu.Unlock()
-	json.NewEncoder(w).Encode(View{store, ready, running, setup, logs, version, currentBuild(), remoteView(), updateState, probeState, telegramView(), initialState})
+	json.NewEncoder(w).Encode(View{store, ready, running, setup, logs, version, currentBuild(), remoteView(), updateState, probeState, telegramView(), initialState, githubState})
 }
 func writeErr(w http.ResponseWriter, e error) {
 	w.WriteHeader(400)
@@ -281,13 +284,27 @@ func main() {
 		}
 		if action=="telegramOff"{stopTelegram();json.NewEncoder(w).Encode(true);return}
 		if action=="remoteOff"{stopRemote();json.NewEncoder(w).Encode(true);return}
-		if running && action != "theme" && action != "send" && action != "clearQueue" && action != "removeQueued" && action != "picture" {
+		if running && action != "githubDevice" && action != "theme" && action != "send" && action != "clearQueue" && action != "removeQueued" && action != "picture" {
 			writeErr(w, errors.New("Đang xử lý. Dừng tác vụ trước khi thay đổi phiên."))
 			return
 		}
 		if initialState.Status=="running"&&action!="theme"&&action!="retry"{writeErr(w,errors.New("Đang thiết lập máy lần đầu."));return}
 		switch action {
-		case "newProject", "openProject", "restore", "openFiles", "resumeQueue", "clearQueue", "removeQueued", "exportSource":
+		case "githubLogin":
+ if e:=beginGithubLogin();e!=nil{writeErr(w,e);return}
+ case "githubSkip":
+ store.GithubSetupDone=true;save()
+ case "githubCreate":
+ if e:=beginCloudProject(q.ID,q.Text);e!=nil{writeErr(w,e);return}
+ case "githubSave":
+ if e:=beginCloudSave();e!=nil{writeErr(w,e);return}
+ case "githubCheck":
+ if e:=beginCloudCheck();e!=nil{writeErr(w,e);return}
+ case "githubOpen":
+ c:=selected();if c==nil{writeErr(w,errors.New("Chưa chọn ứng dụng."));return};p,ok:=store.CloudProjects[c.Project];if !ok||!cloudRepoPattern.MatchString(p.Repo){writeErr(w,errors.New("Chưa có kho mã nguồn."));return};if e:=openExternalLink("https://github.com/"+p.Repo+"/tree/"+cloudBranch);e!=nil{writeErr(w,e);return}
+ case "githubDevice":
+ if e:=openExternalLink("https://github.com/login/device");e!=nil{writeErr(w,e);return}
+ case "newProject", "openProject", "restore", "openFiles", "resumeQueue", "clearQueue", "removeQueued", "exportSource":
 			if e:=workspaceAction(action,q);e!=nil{writeErr(w,e);return}
 		case "telegramOn":
 			if e:=startTelegram(q.Text);e!=nil{writeErr(w,e);return}
@@ -434,6 +451,7 @@ func main() {
  setup = "Đang chuẩn bị…"
  if smoke{ready=true;setup="Kiểm thử cửa sổ hệ thống"}else{
   go bootstrap()
+  go checkGithub()
   go checkRelease()
   go func(){ctx,cc:=context.WithTimeout(context.Background(),15*time.Second);defer cc();_ = refreshFree(ctx)}()
  }
