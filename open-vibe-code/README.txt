@@ -106,3 +106,6 @@ v0.25.1: Bỏ qua từng model có schema giá chưa hỗ trợ, không làm h�
 
 
 v0.26.0: Thiết lập đề nghị kết nối GitHub bằng CLI chính thức đã xác minh, cấp repo/workflow qua trang đăng nhập chính thức. Tạo ứng dụng mới ưu tiên kho riêng (có thể bỏ chọn); tạo nhánh vibecode/app, AI làm việc tại máy, nút Lưu mã nguồn và chạy kiểm tra gửi snapshot mã nguồn sau xác nhận. Không dùng token trong lịch sử, không cho agent token qua biến môi trường của CLI; từ chối thông tin xác thực plaintext. Chỉ quản lý kho mới do ứng dụng tạo; không ghi đè thay đổi bên ngoài. Mẫu CI Go/npm có lockfile/HTML cơ bản; các loại khác chưa có mẫu. Bộ lọc bí mật chỉ là phòng ngừa, cần xem mã nguồn trước khi lưu. Không cấp quyền quản trị hệ điều hành.
+
+
+v0.26.1: Hiện trạng thái và tên tài khoản GitHub rõ ràng. Mở kho có sẵn bằng danh sách hoặc địa chỉ GitHub/GitHub Pages gốc (owner.github.io), tải về thư mục riêng và tạo nhánh làm việc local. Không ghi vào kho cũ. AI được hướng dẫn không quét thư mục người dùng và tự tạo mã nguồn trong dự án trống. Đây là hướng dẫn agent, không phải sandbox hệ điều hành. Danh sách tối đa 100 kho gần nhất, có thể nhập kho khác. Chưa có cơ chế lưu lên kho có sẵn từ bản làm việc này.

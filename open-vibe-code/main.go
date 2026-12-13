@@ -31,7 +31,7 @@ import (
 //go:embed index.html
 var page []byte
 
-const version = "0.26.0"
+const version = "0.26.1"
 const cloud = "opencode/deepseek-v4.1-flash-free"
 
 var mu sync.Mutex
@@ -88,6 +88,7 @@ type State struct {
  Notice string `json:"notice"`
  GithubSetupDone bool `json:"githubSetupDone"`
  CloudProjects map[string]CloudProject `json:"cloudProjects,omitempty"`
+ LinkedRepos map[string]string `json:"linkedRepos,omitempty"`
 }
 type View struct {
 	State
@@ -103,6 +104,8 @@ type View struct {
  Telegram TelegramView `json:"telegram"`
  Initial InitialView `json:"initial"`
  Github GithubView `json:"github"`
+ RepoChoices []GithubRepoChoice `json:"repoChoices"`
+ RepoListMessage string `json:"repoListMessage"`
 }
 type Req struct {
 	Attachments []Attachment `json:"attachments,omitempty"`
@@ -162,7 +165,7 @@ func status(s string) {
 func view(w http.ResponseWriter) {
 	mu.Lock()
 	defer mu.Unlock()
-	json.NewEncoder(w).Encode(View{store, ready, running, setup, logs, version, currentBuild(), remoteView(), updateState, probeState, telegramView(), initialState, githubState})
+	json.NewEncoder(w).Encode(View{store, ready, running, setup, logs, version, currentBuild(), remoteView(), updateState, probeState, telegramView(), initialState, githubState, repoChoices, repoListMessage})
 }
 func writeErr(w http.ResponseWriter, e error) {
 	w.WriteHeader(400)
@@ -290,7 +293,11 @@ func main() {
 		}
 		if initialState.Status=="running"&&action!="theme"&&action!="retry"{writeErr(w,errors.New("Đang thiết lập máy lần đầu."));return}
 		switch action {
-		case "githubLogin":
+		case "githubList":
+ if e:=beginRepoList();e!=nil{writeErr(w,e);return}
+ case "githubOpenExisting":
+ if e:=beginOpenGithub(q.Text);e!=nil{writeErr(w,e);return}
+ case "githubLogin":
  if e:=beginGithubLogin();e!=nil{writeErr(w,e);return}
  case "githubSkip":
  store.GithubSetupDone=true;save()
@@ -898,7 +905,7 @@ func run(ctx context.Context, id, project, model, session, text string, files []
 		finish("stopped", nil)
 		return
 	}
-	prompt := "Bạn là coding agent. Trả lời bằng tiếng Việt. Thực hiện trực tiếp yêu cầu trong dự án đã chọn, không chỉ tư vấn. Đọc AGENTS.md nếu có, kiểm tra git status và nhánh trước khi sửa. Không ghi đè thay đổi có sẵn của người dùng; không sửa main/master/lab (tạo nhánh thử nghiệm nếu đang ở nhánh đó); không force-push, không push, không đọc bí mật, không sửa ngoài dự án. Chỉ commit khi người dùng yêu cầu, không tạo commit rỗng. Tự chạy kiểm thử phù hợp, báo lỗi thực tế, không bịa kết quả. Không hỏi lại nếu có thể tự quyết định an toàn; nếu không thể thực hiện, báo rõ. Yêu cầu:\n" + text
+	prompt := "Bạn là coding agent. Trả lời bằng tiếng Việt. Thực hiện trực tiếp yêu cầu trong dự án đã chọn, không chỉ tư vấn. Đọc AGENTS.md nếu có, kiểm tra git status và nhánh trước khi sửa. Không ghi đè thay đổi có sẵn của người dùng; không sửa main/master/lab (tạo nhánh thử nghiệm nếu đang ở nhánh đó); không force-push, không push, không đọc bí mật, không sửa ngoài dự án. Chỉ commit khi người dùng yêu cầu, không tạo commit rỗng. Tự chạy kiểm thử phù hợp, báo lỗi thực tế, không bịa kết quả. Chỉ đọc và tìm kiếm bên trong thư mục dự án hiện tại, không quét thư mục người dùng hoặc các repo khác. Nếu dự án mới trống, tạo mã nguồn theo yêu cầu ngay, không cần hỏi chọn repo. Không hỏi lại nếu có thể tự quyết định an toàn; nếu không thể thực hiện, báo rõ. Yêu cầu:\n" + text
 	var mode string
 	update(func(c *Chat,m *Message){mode=c.Mode})
 	if mode=="fast"{prompt+="\nƯu tiên sửa ngắn gọn, đúng phạm vi; vẫn phải kiểm tra."}else if mode=="careful"{prompt+="\nRà soát kỹ nguyên nhân, trường hợp biên và kiểm thử hồi quy."}
