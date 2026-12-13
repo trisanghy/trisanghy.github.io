@@ -24,6 +24,10 @@ jobs:
           cache: false
       - run: go test ./...
       - run: go vet ./...
+      - name: Verify Windows installer against published release
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: .\install.ps1 -VerifyOnly
       - name: Build Windows portable
         if: runner.os == 'Windows'
         shell: pwsh

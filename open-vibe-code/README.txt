@@ -83,3 +83,8 @@ v0.21.0: Phát hiện giới hạn từ sự kiện lỗi AI/stderr sau khi ti�
 
 
 v0.22.0: Tự cập nhật danh sách OpenCode từ https://opencode.ai/inference/v1/models, lọc chat hỗ trợ công cụ, giá input/output rõ ràng bằng 0, không có cache giá dương hoặc multipliers. Cache 10 phút. Trước lượt cloud phải xác minh danh sách; nếu không xác minh được thì dừng thay vì chọn model có thể tính phí. Danh sách mặc định chỉ là lựa chọn ban đầu; không đảm bảo provider còn cấp truy cập miễn phí. Không tự chuyển model local sang cloud.
+
+
+Cài/cập nhật Windows bằng PowerShell (cùng một lệnh):
+irm https://raw.githubusercontent.com/trisanghy/trisanghy.github.io/experiment/open-vibe-code/open-vibe-code/install.ps1 | iex
+Trình cài chọn bản phát hành OVC mới nhất có SHA256, xác thực, cài theo phiên bản và tạo shortcut Desktop. Thoát phiên đang chạy trước khi cập nhật. Không yêu cầu Administrator mặc định.
