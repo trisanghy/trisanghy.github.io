@@ -222,13 +222,13 @@
       "description": "Open Media Player - music, video, photos and IPTV",
       "branch": "experiment/open-media-player-lab",
       "stable": {
-        "tag": "v0.10.2",
-        "date": "2026-12-06",
+        "tag": "v0.10.2.259",
+        "date": "2026-12-14",
         "assets": [
           "LICENSE.txt",
-          "OpenMediaPlayer-0.10.2-dependency-evidence.zip",
-          "OpenMediaPlayer-0.10.2-mac-arm64-abddbed0.dmg",
-          "OpenMediaPlayer-0.10.2-windows-x64.zip",
+          "OpenMediaPlayer-0.10.2.259-dependency-evidence.zip",
+          "OpenMediaPlayer-0.10.2.259-mac-arm64-79baa87c.dmg",
+          "OpenMediaPlayer-0.10.2.259-windows-x64.zip",
           "REDISTRIBUTION-STATUS.md",
           "SHA256SUMS.txt",
           "THIRD_PARTY.md"
@@ -241,19 +241,19 @@
       },
       "commits": [
         {
-          "sha": "b6537711f955a00b54b1286080bffb01a018039b",
-          "subject": "Lab: promote benchmarked OMP 0.10.2.190 source and isolated CI prerelease [verify release] [lab prerelease]",
-          "date": "2026-12-10"
+          "sha": "bdbbf179516edc9e75cec5201a70c4b7f7aa2308",
+          "subject": "docs: archive verified 0.10.2.259 screenshots [skip ci]",
+          "date": "2026-12-14"
         },
         {
-          "sha": "9535e7438be7da17eba3328b4a0daec2955eb5dc",
-          "subject": "OMP runner V13.251: distinguish capture analysis from inter-sample gaps",
-          "date": "2026-12-10"
+          "sha": "22c53be8109a11f026a86302b0ff111389eda406",
+          "subject": "archive: Open Media Player test evidence [skip ci]",
+          "date": "2026-12-14"
         },
         {
-          "sha": "67416476cd52e6b11f135ae375affd86b9115b95",
-          "subject": "OMP runner V13.250: preserve cached startup profiling context",
-          "date": "2026-12-10"
+          "sha": "79baa87c2fe99c8325165cd6bec6b117e4af8f6a",
+          "subject": "release: promote OMP 0.10.2.259 to Lab [publish stable]",
+          "date": "2026-12-14"
         }
       ]
     },
@@ -314,30 +314,34 @@
         ]
       },
       "preview": {
-        "tag": "lab-android-v0.4.35-lab.9",
-        "date": "2026-12-13",
+        "tag": "voice-vi-female-v2",
+        "date": "2026-12-14",
         "assets": [
-          "BOOM-Control-0.4.35-lab.9.apk",
-          "CERTIFICATE-SHA256.txt",
-          "SHA256SUMS.txt",
-          "SIGNING.txt"
+          "boom-voice-vi-female-v2.zip",
+          "boom-voice-vi-female-v2.zip.sha256",
+          "sample-000.wav",
+          "sample-015.wav",
+          "sample-021.wav",
+          "sample-085.wav",
+          "sample-100.wav",
+          "VOICE-SOURCE.txt"
         ]
       },
       "commits": [
         {
-          "sha": "d2da3ecb73505e01cff60266e3d00e7aec5922b5",
-          "subject": "docs: link published stable macOS and Android releases on main [skip ci]",
-          "date": "2026-12-13"
+          "sha": "a348b9d3670e09767791428f1c49cad99e46c685",
+          "subject": "Sync seven offline UI languages; preserve branch-specific speaker code",
+          "date": "2026-12-14"
         },
         {
-          "sha": "0c8c2065f08f11bb37cf592749b2744081331e14",
-          "subject": "stable: import verified Android 0.4.55 into main and promote macOS 0.4.49 and Android signed releases",
-          "date": "2026-12-13"
+          "sha": "2b9faac55bab60d700f99bc4d1985c1adcb9ce6a",
+          "subject": "build(ue-boom): publish verified branch DMG and UI gallery [skip ci]",
+          "date": "2026-12-14"
         },
         {
-          "sha": "5a002d3fde0329cf0877e80a77741cfc50063fa4",
-          "subject": "docs: confirm successful mobile captures and APK 0.4.55 release [skip ci]",
-          "date": "2026-12-13"
+          "sha": "a467df096350ce40b7179b2bf0cca805860b7900",
+          "subject": "Localization: seven offline UI languages, English and Vietnamese first",
+          "date": "2026-12-14"
         }
       ]
     }
