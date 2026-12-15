@@ -49,7 +49,7 @@ class Cast:
                 return 400,{"error":"Invalid role"}
             if role in self.tokens or self.clock() >= self.deadline or self.attempts[role] >= 5:
                 return 429,{"error":"Pairing unavailable"}
-            if not isinstance(code,str) or not hmac.compare_digest(code,self.code):
+            if not isinstance(code,str) or len(code)!=6 or not code.isascii() or not code.isdigit() or not hmac.compare_digest(code,self.code):
                 self.attempts[role]+=1
                 return 401,{"error":"Wrong code"}
             token=secrets.token_urlsafe(32)

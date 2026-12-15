@@ -2,7 +2,7 @@ name: UE relay tests
 on:
   push:
     branches: [main]
-    paths: ['ue/**', 'tools/ue-relay.py', 'tools/test_ue_relay.py', 'tools/ue-cast-lan.py', 'tools/test_ue_cast_lan.py', '.github/workflows/ue-relay.yml']
+    paths: ['ue/**', 'tools/ue-relay.py', 'tools/test_ue_relay.py', 'tools/ue-cast-lan.py', 'tools/test_ue_cast_lan.py', 'tools/test_ue_cast_browser.cjs', '.github/workflows/ue-relay.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -15,3 +15,10 @@ jobs:
       - run: python3 tools/test_ue_cast_lan.py
       - run: node --check ue/app.js
       - run: node --check ue/cast.js
+      - name: Verify audible-sample transport in two Chromium contexts
+        run: |
+          npm install --prefix "$RUNNER_TEMP/ue-browser" --no-save --no-package-lock playwright-core@1.51.1
+          export NODE_PATH="$RUNNER_TEMP/ue-browser/node_modules"
+          export CHROME_PATH="$(command -v google-chrome)"
+          test -x "$CHROME_PATH"
+          node tools/test_ue_cast_browser.cjs
