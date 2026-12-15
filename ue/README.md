@@ -1,0 +1,4 @@
+# UE remote control preview
+The public page is https://trisanghy.github.io/ue/. It is a static HTTPS client, not a Bluetooth host.
+It requires a separately running private HTTPS relay implementing the v1 API and an explicitly paired speaker agent. No GitHub or service-role credentials are embedded. The client remembers a revocable session token after one successful six-digit pairing. A new browser or revoked session requires pairing again. The controls are disabled unless the relay reports a fresh agent and advertises the command capability.
+See tools/ue-relay.py for the reference relay. Run it on a trusted machine, behind a private HTTPS reverse proxy. This preview is not a verified physical-speaker controller; the LAB app must implement the agent API before a real speaker can receive commands.
