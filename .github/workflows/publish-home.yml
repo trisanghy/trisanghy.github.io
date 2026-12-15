@@ -178,6 +178,17 @@ jobs:
         run: |
           python3 tools/site_seo.py --site _site
           python3 tools/check_seo.py --site _site
+      - name: Include standalone UE controller in Pages artifact
+        run: |
+          set -euo pipefail
+          mkdir -p _site/ue
+          for file in index.html style.css app.js; do
+            test -s "ue/$file"
+            install -m 0644 "ue/$file" "_site/ue/$file"
+            cmp "ue/$file" "_site/ue/$file"
+          done
+          grep -q 'UE · BOOM Control' _site/ue/index.html
+          node --check _site/ue/app.js
       - name: Persist gallery files on the user-site main branch
         shell: bash
         env:
