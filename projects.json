@@ -310,10 +310,21 @@
         "date": "2026-12-15",
         "assets": [
           "BOOM-Control-0.3.32-unsigned.ipa",
+          "ios-01-home.png",
+          "ios-02-settings.png",
+          "ios-03-appearance.png",
+          "ios-04-expanded.png",
+          "ios-05-size.png",
+          "ios-BUILD.txt",
           "SHA256SUMS.txt"
         ]
       },
       "commits": [
+        {
+          "sha": "20f721194e34e899df340a4e674f3aeccf011421",
+          "subject": "docs: synchronize public release downloads and screenshots [skip ci]",
+          "date": "2026-12-15"
+        },
         {
           "sha": "5acb3ceaa3d60d473430075357af5c445b88e2f5",
           "subject": "docs: synchronize public release downloads and screenshots [skip ci]",
@@ -321,11 +332,6 @@
         },
         {
           "sha": "1b69babc471949fef189b7ac982ececafdb495ab",
-          "subject": "docs: synchronize public release downloads and screenshots [skip ci]",
-          "date": "2026-12-14"
-        },
-        {
-          "sha": "bbbf3d5595c367a95c73dbd279896afdb17a2808",
           "subject": "docs: synchronize public release downloads and screenshots [skip ci]",
           "date": "2026-12-14"
         }
