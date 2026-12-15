@@ -305,7 +305,14 @@
           "SIGNING.txt"
         ]
       },
-      "preview": null,
+      "preview": {
+        "tag": "mobile-preview-ios-v0.3.32",
+        "date": "2026-12-15",
+        "assets": [
+          "BOOM-Control-0.3.32-unsigned.ipa",
+          "SHA256SUMS.txt"
+        ]
+      },
       "commits": [
         {
           "sha": "5acb3ceaa3d60d473430075357af5c445b88e2f5",
