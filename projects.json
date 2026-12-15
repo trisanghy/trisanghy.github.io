@@ -297,50 +297,29 @@
       "description": "Native macOS controller for Ultimate Ears BOOM 3: power, battery, direct volume, media and schedules.",
       "branch": "main",
       "stable": {
-        "tag": "android-v0.4.55",
-        "date": "2026-12-13",
+        "tag": "android-v0.4.105",
+        "date": "2026-12-14",
         "assets": [
-          "android-01-home.png",
-          "android-02-expanded.png",
-          "android-02b-restored-expanded.png",
-          "android-03-no-legacy.png",
-          "android-04-settings.png",
-          "android-05-appearance.png",
-          "android-06-size-popup.png",
-          "android-BUILD.txt",
-          "BOOM-Control-0.4.55.apk",
+          "BOOM-Control-0.4.105.apk",
           "SHA256SUMS.txt",
           "SIGNING.txt"
         ]
       },
-      "preview": {
-        "tag": "voice-vi-female-v2",
-        "date": "2026-12-14",
-        "assets": [
-          "boom-voice-vi-female-v2.zip",
-          "boom-voice-vi-female-v2.zip.sha256",
-          "sample-000.wav",
-          "sample-015.wav",
-          "sample-021.wav",
-          "sample-085.wav",
-          "sample-100.wav",
-          "VOICE-SOURCE.txt"
-        ]
-      },
+      "preview": null,
       "commits": [
         {
-          "sha": "a348b9d3670e09767791428f1c49cad99e46c685",
-          "subject": "Sync seven offline UI languages; preserve branch-specific speaker code",
+          "sha": "5acb3ceaa3d60d473430075357af5c445b88e2f5",
+          "subject": "docs: synchronize public release downloads and screenshots [skip ci]",
+          "date": "2026-12-15"
+        },
+        {
+          "sha": "1b69babc471949fef189b7ac982ececafdb495ab",
+          "subject": "docs: synchronize public release downloads and screenshots [skip ci]",
           "date": "2026-12-14"
         },
         {
-          "sha": "2b9faac55bab60d700f99bc4d1985c1adcb9ce6a",
-          "subject": "build(ue-boom): publish verified branch DMG and UI gallery [skip ci]",
-          "date": "2026-12-14"
-        },
-        {
-          "sha": "a467df096350ce40b7179b2bf0cca805860b7900",
-          "subject": "Localization: seven offline UI languages, English and Vietnamese first",
+          "sha": "bbbf3d5595c367a95c73dbd279896afdb17a2808",
+          "subject": "docs: synchronize public release downloads and screenshots [skip ci]",
           "date": "2026-12-14"
         }
       ]
