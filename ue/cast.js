@@ -34,13 +34,14 @@ async function ensureSender(){if(!ctx){ctx=context();bus=ctx.createGain();bus.ga
 async function ensureSink(){if(!sinkContext)sinkContext=context();await sinkContext.resume();}
 function useInput(node,cleanup){stopSource();input=node;sourceStop=cleanup||null;node.connect(bus);}
 function guard(){if(!connected||role()!=="sender"||!ctx||!bus)throw Error("Kết nối máy gửi trước.");}
-async function playFile(){guard();const f=$("file").files[0];if(!f)throw Error("Chọn file nhạc trước.");const data=await f.arrayBuffer();const audio=await ctx.decodeAudioData(data);guard();const n=ctx.createBufferSource();n.buffer=audio;useInput(n,()=>{try{n.stop();}catch{}});n.start();report("Đang gửi file: "+f.name);}
+async function playFile(){guard();const f=$("file").files[0];if(!f)throw Error("Chọn file nhạc trước.");const g=gen,c=ctx;const data=await f.arrayBuffer();const audio=await c.decodeAudioData(data);if(g!==gen)throw Error("Đã hủy nguồn.");guard();const n=ctx.createBufferSource();n.buffer=audio;useInput(n,()=>{try{n.stop();}catch{}});n.start();report("Đang gửi file: "+f.name);}
 async function tone(){guard();await ctx.resume();const o=ctx.createOscillator(),g=ctx.createGain();o.frequency.value=440;g.gain.value=0.035;o.connect(g);useInput(g,()=>{try{o.stop();}catch{}});o.start();o.stop(ctx.currentTime+3);report("Gửi âm thử 440 Hz, 3 giây.");}
-async function share(){guard();if(!navigator.mediaDevices?.getDisplayMedia)throw Error("Trình duyệt không hỗ trợ chia sẻ âm thanh ở địa chỉ này.");const stream=await navigator.mediaDevices.getDisplayMedia({video:true,audio:true});const tracks=stream.getAudioTracks();if(!tracks.length){stream.getTracks().forEach(t=>t.stop());throw Error("Nguồn chia sẻ không có audio. Chọn tab và bật chia sẻ âm thanh.");}try{guard();}catch(e){stream.getTracks().forEach(t=>t.stop());throw e;}const n=ctx.createMediaStreamSource(new MediaStream(tracks));useInput(n,()=>stream.getTracks().forEach(t=>t.stop()));tracks[0].onended=()=>{if(input===n){stopSource();report("Nguồn chia sẻ đã kết thúc.");}};report("Đang gửi âm thanh được cấp quyền.");}
+async function share(){guard();if(!navigator.mediaDevices?.getDisplayMedia)throw Error("Trình duyệt không hỗ trợ chia sẻ âm thanh ở địa chỉ này.");const g=gen;const stream=await navigator.mediaDevices.getDisplayMedia({video:true,audio:true});const tracks=stream.getAudioTracks();if(!tracks.length){stream.getTracks().forEach(t=>t.stop());throw Error("Nguồn chia sẻ không có audio. Chọn tab và bật chia sẻ âm thanh.");}try{if(g!==gen)throw Error("Đã hủy nguồn.");guard();}catch(e){stream.getTracks().forEach(t=>t.stop());throw e;}const n=ctx.createMediaStreamSource(new MediaStream(tracks));useInput(n,()=>stream.getTracks().forEach(t=>t.stop()));tracks[0].onended=()=>{if(input===n){stopSource();report("Nguồn chia sẻ đã kết thúc.");}};report("Đang gửi âm thanh được cấp quyền.");}
 function run(fn){return async()=>{try{await fn();}catch(e){report(e?.message||String(e));}};}
 $("playFile").onclick=run(playFile);$("testTone").onclick=run(tone);$("shareAudio").onclick=run(share);
 $("resumeAudio").onclick=run(async()=>{if(mode()==="lan"){await ensureSink();report("Đã mở khóa âm thanh LAN.");}else{await $("remoteAudio").play();report("Đã mở trình phát WebRTC.");}});
-$("copyLog").onclick=run(async()=>{await navigator.clipboard.writeText(log.join("\n"));report("Đã sao chép log.");});
+async function copyText(text){if(navigator.clipboard?.writeText){try{await navigator.clipboard.writeText(text);return;}catch{}}const t=document.createElement("textarea");t.value=text;document.body.append(t);t.select();const ok=document.execCommand("copy");t.remove();if(!ok){window.prompt("Sao chép thủ công:",text);}}
+$("copyLog").onclick=run(async()=>{await copyText(log.join("\n"));report("Đã chuẩn bị log để sao chép.");});
 $("copySdp").onclick=run(async()=>{if(!$("localSdp").value)throw Error("Chưa có SDP.");await navigator.clipboard.writeText($("localSdp").value);report("Đã sao chép SDP.");});
 function localAddress(value){
   const v=value.trim();const u=new URL(v.includes("://")?v:"http://"+v);
@@ -87,7 +88,7 @@ async function lanFetch(path,opts={},token=lanToken){
   const response=await fetch("/lan/"+path,{...opts,headers,cache:"no-store",signal:AbortSignal.timeout(4500)});
   if(!response.ok){const e=Error("LAN HTTP "+response.status);e.status=response.status;throw e;}return response.json();
 }
-function key(){return "ue.cast.lan."+role();}
+function key(r){return "ue.cast.lan."+r;}
 function pcm(e){const b=e.inputBuffer,a=b.getChannelData(0),r=b.numberOfChannels>1?b.getChannelData(1):a,out=new ArrayBuffer(a.length*4),v=new DataView(out);for(let i=0;i<a.length;i++){const l=Math.max(-1,Math.min(1,a[i])),rr=Math.max(-1,Math.min(1,r[i]));v.setInt16(i*4,Math.round(l*32767),true);v.setInt16(i*4+2,Math.round(rr*32767),true);}return out;}
 async function pumpPush(g){if(pushing)return;pushing=true;try{while(g===gen&&lanRun&&pushQueue.length){const b=pushQueue.shift();try{await lanFetch("push",{method:"POST",headers:{"Content-Type":"application/octet-stream","X-Rate":String(ctx.sampleRate)},body:b});if(g!==gen)return;lanStats.sent++;}catch(e){if(g===gen){lanStats.dropped++;report("LAN gửi lỗi: "+e.message);if(e.status===401){stopAll(false);break;}}}}}finally{if(g===gen)pushing=false;}}
 function senderLan(g){processor=ctx.createScriptProcessor(4096,2,2);mute=ctx.createGain();mute.gain.value=0;bus.connect(processor);processor.connect(mute);mute.connect(ctx.destination);processor.onaudioprocess=e=>{if(!lanRun||g!==gen)return;if(pushQueue.length>=4){pushQueue.shift();lanStats.dropped++;}pushQueue.push(pcm(e));pumpPush(g);};}
@@ -109,11 +110,12 @@ async function receiverLan(g){while(lanRun&&gen===g){try{
 $("lanStart").onclick=run(async()=>{
   if(!isLanHost)throw Error("Mở phiên LAN từ máy Mac trước.");
   stopAll(false);const r=role(),g=gen;lanRole=r;
-  let token="";try{token=localStorage.getItem(key())||"";}catch{}
+  if(r==="sender")await ensureSender();else await ensureSink();if(gen!==g)return;
+  let token="";try{token=localStorage.getItem(key(r))||"";}catch{}
   if(token){try{await lanFetch("status",{},token);}catch{token="";}}
-  if(!token){const code=$("lanCode").value.trim();if(!/^\d{6}$/.test(code))throw Error("Nhập mã 6 số từ Mac.");const j=await lanFetch("pair",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({code,role:r})},"");token=j.token;try{localStorage.setItem(key(),token);}catch{}}
+  if(!token){const code=$("lanCode").value.trim();if(!/^\d{6}$/.test(code))throw Error("Nhập mã 6 số từ Mac.");const j=await lanFetch("pair",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({code,role:r})},"");token=j.token;try{localStorage.setItem(key(r),token);}catch{}}
   if(gen!==g)return;lanToken=token;$("lanCode").value="";
-  if(r==="sender"){await ensureSender();if(gen!==g)return;lanRun=true;senderLan(g);}else{await ensureSink();if(gen!==g)return;lanRun=true;receiverLan(g);}
+  if(r==="sender"){lanRun=true;senderLan(g);}else{lanRun=true;receiverLan(g);}
   lanStats={sent:0,received:0,dropped:0,underrun:0};connected=true;paint();report("LAN đã ghép đôi · "+r);
   statsTimer=setInterval(async()=>{if(gen!==g)return;try{const s=await lanFetch("status");if(gen===g)report("LAN sender="+s.sender+" receiver="+s.receiver+" sent="+lanStats.sent+" received="+lanStats.received+" dropped="+lanStats.dropped+" underrun="+lanStats.underrun);}catch(e){if(gen===g)report("LAN trạng thái: "+e.message);}},4000);
 });

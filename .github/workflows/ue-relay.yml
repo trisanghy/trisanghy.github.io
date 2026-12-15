@@ -2,7 +2,7 @@ name: UE relay tests
 on:
   push:
     branches: [main]
-    paths: ['ue/**', 'tools/ue-relay.py', 'tools/test_ue_relay.py', '.github/workflows/ue-relay.yml']
+    paths: ['ue/**', 'tools/ue-relay.py', 'tools/test_ue_relay.py', 'tools/ue-cast-lan.py', 'tools/test_ue_cast_lan.py', '.github/workflows/ue-relay.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -12,4 +12,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: python3 tools/test_ue_relay.py
+      - run: python3 tools/test_ue_cast_lan.py
       - run: node --check ue/app.js
+      - run: node --check ue/cast.js
