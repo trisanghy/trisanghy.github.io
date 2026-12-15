@@ -1,0 +1,15 @@
+name: UE relay tests
+on:
+  push:
+    branches: [main]
+    paths: ['ue/**', 'tools/ue-relay.py', 'tools/test_ue_relay.py', '.github/workflows/ue-relay.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tools/test_ue_relay.py
+      - run: node --check ue/app.js
