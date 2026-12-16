@@ -10,7 +10,7 @@ This document is maintained on the production branch `tools/aso2`. The ASO2 proj
 | `tools/aso2-downloads` | Stable macOS DMG, version, source SHA and SHA256 manifest | 1.0.54 ARM64 |
 | `tools/aso2-launcher` | Launcher manifest and dynamic, supported capabilities | Launcher 1.3.0 |
 | `tools/aso2-windows` | Windows x64 application and update client | 1.0.49-win.1 preview release |
-| `experiment/aso2-swift-native` | Separate Swift Native preview | 2.0.2 ARM64 preview; not a stable replacement |
+| `experiment/aso2-swift-native` | Separate Swift Native preview | 2.0.3 ARM64 preview; distinct bundle ID and app path; not stable |
 | `tools/aso2-native-downloads` | Native preview package channel | Independent from stable |
 | `tools/aso2-launcher-downloads` | Retained legacy Launcher distribution checkpoint | Historical/compatibility |
 | `checkpoint/aso2-1.0.23` | Recovery checkpoint | Read-only recovery source |
@@ -55,6 +55,6 @@ The migration does not prove that Screen Recording, Accessibility, or other macO
 - Stable distribution commit: `6289d536736476ec1e65bf0d77fe5413e27fa74c`; package: [ASO2 1.0.54 ARM64 DMG](https://raw.githubusercontent.com/trisanghy/trisanghy.github.io/6289d536736476ec1e65bf0d77fe5413e27fa74c/downloads/ASO2-1.0.54-arm64.dmg).
 - Launcher 1.3.0 source commit: `8e227dde703497e3331d45ad1e9a313c193d0058`.
 - Windows 1.0.49-win.1 build and release: [run 49717709898](https://github.com/trisanghy/trisanghy.github.io/actions/runs/49717709898); [release assets](https://github.com/trisanghy/trisanghy.github.io/releases/tag/aso2-windows-v1.0.49-win.1).
-- Native preview is a separate experimental ARM64 channel; it must not replace stable ASO2.
+- Native preview is an experimental ARM64 channel at [2.0.3 DMG](https://raw.githubusercontent.com/trisanghy/trisanghy.github.io/9fc9177e14d6260f6a20bec4ffab4eca1d62e1f8/native-downloads/ASO2-2.0.3-arm64.dmg). It installs as `ASO2 Native Preview.app` with bundle ID `com.trisanghy.aso2.nativepreview` and uses its own update channel. The preview keeps the shared ASO2 support data, refuses installation/update while the stable app is running, and verifies its own launch; it is not a stable replacement. The stable app remains `com.trisanghy.aso2` at its existing location.
 
 This baseline records what CI and repository metadata verified. It does not claim that a real user's Mac or Windows machine has completed an in-place update.
