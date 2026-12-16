@@ -44,4 +44,6 @@ Experimental branch only. Integrates native ScreenCaptureKit still capture (macO
 
 Preview dev.2: valid numeric bundle version, safe exclusive image write, guard the legacy updater from switching preview users onto stable. No stable installation or release.
 
-Preview 2.0.1: URLSession-based persistent JSON Telegram bridge, isolated ARM64 preview installer and update worker, separate download branch. Python still orchestrates Telegram/media/files; FFmpeg RTMP retained. Verified dev.2 artifact fallback requires existing gh authentication. This is not yet the complete all-Swift build. The stable branch and checkpoint remain untouched.
+Preview 2.0.1: URLSession-based persistent JSON Telegram bridge, isolated ARM64 preview installer and update worker, separate download branch. Python still orchestrates Telegram/media/files; FFmpeg RTMP retained. This is not yet the complete all-Swift build. The stable branch and checkpoint remain untouched.
+
+Preview 2.0.2: refresh the isolated ARM64 package from the migrated repository endpoints; keep Native updates on experiment/aso2-swift-native and native-downloads, distinct from stable ASO2. The Native bundle identifier remains com.trisanghy.aso2. This remains an experimental channel, not a stable production replacement.
