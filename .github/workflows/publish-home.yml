@@ -68,14 +68,19 @@ jobs:
           images=out/'assets'/'gallery'
           images.mkdir(parents=True,exist_ok=True)
           import struct
+          cached=pathlib.Path('assets/gallery')
+          marker=cached/'source-revision.txt'
+          reuse=marker.is_file() and marker.read_text().strip()==main_ref
           for basename in gallery:
               address='https://raw.githubusercontent.com/trisanghy/open-iptv-pro/'+main_ref+'/docs/images/web-gallery/'+basename+'.png'
-              data=download(address,2000000)
+              local=cached/(basename+'.png')
+              data=local.read_bytes() if reuse and local.is_file() else download(address,2000000)
               if len(data)<12000 or data[:8]!=b'\x89PNG\r\n\x1a\n':
                   raise ValueError('Invalid or missing screenshot '+basename)
               width,height=struct.unpack('>II',data[16:24])
               if width<380 or height<800: raise ValueError('Screenshot too small '+basename)
               (images/(basename+'.png')).write_bytes(data)
+          (images/'source-revision.txt').write_text(main_ref+'\n')
           print('Bundled',len(gallery),'PNG screenshots at same origin; source main SHA',main_ref)
           (out/'.nojekyll').touch()
           html=(out/'index.html').read_text(encoding='utf-8')
@@ -199,7 +204,7 @@ jobs:
           git clone -q --depth=1 --branch main \
             "https://x-access-token:${GH_TOKEN}@github.com/trisanghy/trisanghy.github.io.git" "$RUNNER_TEMP/site-root-repo"
           mkdir -p "$RUNNER_TEMP/site-root-repo/assets/gallery" "$RUNNER_TEMP/site-root-repo/positron"
-          cp -f _site/assets/gallery/*.png "$RUNNER_TEMP/site-root-repo/assets/gallery/"
+          cp -f _site/assets/gallery/*.png _site/assets/gallery/source-revision.txt "$RUNNER_TEMP/site-root-repo/assets/gallery/"
           cp -f _site/index.html _site/robots.txt _site/sitemap.xml _site/projects.json "$RUNNER_TEMP/site-root-repo/"
           cp -f _site/404.html "$RUNNER_TEMP/site-root-repo/"
           cp -f _site/assets/trisang.svg _site/assets/project-pages.css "$RUNNER_TEMP/site-root-repo/assets/"
