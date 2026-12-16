@@ -21,7 +21,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: '1.23.x'
-          cache: true
+          cache: false
       - name: Prepare native WebView compiler
         if: runner.os == 'Windows'
         shell: pwsh
@@ -74,7 +74,13 @@ jobs:
           python-version: '3.12'
       - name: Native system WebView launch smoke test
         run: python ci/native_smoke.py
-      - run: python -m playwright install chromium
+  publish:
+    needs: [build, live-ai]
+    if: github.ref == 'refs/heads/experiment/open-vibe-code'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
@@ -107,7 +113,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: '1.23.x'
-          cache: true
+          cache: false
       - run: go mod download github.com/webview/webview_go
       - name: Real OpenCode model smoke test (not a fixture)
         env:
