@@ -24,6 +24,15 @@ jobs:
         with:
           python-version: '3.12'
           architecture: ${{ matrix.pythonarch }}
+      - name: Restore pip wheels and HTTP cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/pip
+            ~/Library/Caches/pip
+            ~\AppData\Local\pip\Cache
+          key: aso2-pip-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/aso2.yml', 'tools/aso2/requirements*.txt') }}
+          restore-keys: aso2-pip-v1-${{ runner.os }}-${{ runner.arch }}-
       - name: Bundle runtime and compile native app
         shell: bash
         env:
