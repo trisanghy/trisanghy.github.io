@@ -1,5 +1,5 @@
 #!/bin/bash
-# One-command ASO2 install/update; verified download branch, published releases or the pinned CI artifact, never OMP/ASO.
+# One-command ASO2 Native preview installer; verified channel only, separate from production ASO2.
 set -euo pipefail
 umask 077
 export PATH="/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin"
@@ -13,7 +13,7 @@ progress(){
 arch="$(uname -m)"
 if [[ "$(sysctl -n hw.optional.arm64 2>/dev/null || true)" == 1 ]]; then arch=arm64; fi
 [[ "$arch" == arm64 ]] || fail 'Bản Native chỉ hỗ trợ Apple Silicon ARM64.'
-repo=trisanghy/open-media-player
+repo=trisanghy/trisanghy.github.io
 id=com.trisanghy.aso2
 userapp="$HOME/Applications/ASO2.app"
 systemapp="/Applications/ASO2.app"
@@ -138,10 +138,7 @@ if [[ "$download_sha" =~ ^[0-9a-f]{40}$ ]]; then
     fi
 fi
 if [[ ! "$version" =~ ^2\.[0-9]+\.[0-9]+$ ]]; then
-    # Previously verified preview artifact; requires an existing authenticated gh session.
-    version=2.0.0
-    source=artifact
-    echo 'Kênh Native chưa phát hành bản công khai; dùng artifact dev.2 đã PASS nếu gh đã đăng nhập.'
+    fail 'Không có bản ASO2 Native hợp lệ trên kênh riêng; giữ nguyên ứng dụng hiện tại.'
 fi
 if [[ -d "$target" ]]; then
     installed="$(plist "$target" CFBundleShortVersionString || true)"
@@ -158,24 +155,9 @@ if [[ -d "$target" ]]; then
 fi
 name="ASO2-$version-$arch.dmg"
 progress 10 "Đã chọn ASO2 Native $version ($arch). Đang tải DMG:"
-if [[ "$source" == download ]]; then
-    curl_get "$download_base/SHA256SUMS" "$work/SHA256SUMS"
-    curl_download "$download_base/$name" "$work/$name"
-else
-    command -v gh >/dev/null && gh auth status --hostname github.com >/dev/null 2>&1 || fail 'Chưa có DMG Native công khai. Artifact dev.2 cần gh đã đăng nhập; giữ nguyên app cũ.'
-    gh api "repos/$repo/actions/artifacts/16864020454/zip" > "$work/artifact.zip" &
-    download_pid=$!
-    while kill -0 "$download_pid" 2>/dev/null; do
-        bytes="$(wc -c < "$work/artifact.zip" | tr -d ' ')"
-        printf '\rĐã tải %s MiB...' "$((bytes / 1048576))" >&2
-        sleep 1
-    done
-    printf '\n' >&2
-    wait "$download_pid"
-    [[ "$(shasum -a 256 "$work/artifact.zip" | awk '{print $1}')" == "fc7e3b5794ca94b0d973b108d540c5c79ab97854b0ea5598c7e4322bece6c39e" ]] || fail 'Checksum artifact không khớp.'
-    unzip -p "$work/artifact.zip" SHA256SUMS | awk '$2=="ASO2-2.0.0-dev.2-arm64.dmg" {print $1"  ASO2-2.0.0-arm64.dmg"}' > "$work/SHA256SUMS"
-    unzip -p "$work/artifact.zip" ASO2-2.0.0-dev.2-arm64.dmg > "$work/$name"
-fi
+[[ "$source" == download ]] || fail 'Kênh cập nhật Native không hợp lệ; giữ nguyên ứng dụng.'
+curl_get "$download_base/SHA256SUMS" "$work/SHA256SUMS"
+curl_download "$download_base/$name" "$work/$name"
 progress 65 'Tải hoàn tất. Đang kiểm tra SHA-256...'
 expected="$(awk -v n="$name" '$2==n {print $1}' "$work/SHA256SUMS")"
 [[ "$expected" =~ ^[a-fA-F0-9]{64}$ ]] || fail 'Thiếu checksum hợp lệ.'
