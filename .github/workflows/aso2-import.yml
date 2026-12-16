@@ -30,24 +30,19 @@ jobs:
             sha="$(git rev-parse "refs/heads/$branch")"
             existing="$(git ls-remote --heads destination "refs/heads/$branch" | cut -f1)"
             if [[ -n "$existing" ]]; then echo "Destination already exists: $branch"; exit 1; fi
-            export GIT_INDEX_FILE="$(mktemp)"
-            git read-tree "$sha"
-            # Workflow files are installed separately via the authorized repository connection.
-            while IFS= read -r -d '' path; do
-              git update-index --force-remove -- "$path"
-            done < <(git ls-tree -r -z --name-only "$sha" -- .github/workflows)
-            tree="$(git write-tree)"
-            snapshot="$(printf 'Import ASO2 snapshot from OMP %s\n\nSource branch: %s\n' "$sha" "$branch" | git commit-tree "$tree")"
-            rm -f "$GIT_INDEX_FILE"; unset GIT_INDEX_FILE
+            work="$(mktemp -d)"
+            git clone --quiet --shared --no-checkout . "$work"
+            git -C "$work" checkout --quiet --detach "$sha"
+            git -C "$work" rm -r -f --ignore-unmatch .github/workflows
+            tree="$(git -C "$work" write-tree)"
+            snapshot="$(printf 'Import ASO2 snapshot from OMP %s\n\nSource branch: %s\n' "$sha" "$branch" | git -C "$work" -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit-tree "$tree")"
             git push destination "$snapshot:refs/heads/$branch"
             test "$(git ls-remote --heads destination "refs/heads/$branch" | cut -f1)" = "$snapshot"
             git diff --exit-code "$sha" "$snapshot" -- . ':(exclude).github/workflows/**'
             echo "VERIFIED $branch source=$sha destination=$snapshot"
             if [[ "$branch" == tools/aso2-downloads || "$branch" == tools/aso2-native-downloads ]]; then
-              dir="$(mktemp -d)"
-              git archive "$snapshot" | tar -x -C "$dir"
-              (cd "$dir"; find . -name SHA256SUMS -print0 | while IFS= read -r -d '' sums; do (cd "$(dirname "$sums")"; sha256sum -c SHA256SUMS); done)
-              rm -rf "$dir"
+              (cd "$work"; find . -name SHA256SUMS -print0 | while IFS= read -r -d '' sums; do (cd "$(dirname "$sums")"; sha256sum -c SHA256SUMS); done)
             fi
+            rm -rf "$work"
           done
           echo ASO2_SNAPSHOTS_VERIFIED
