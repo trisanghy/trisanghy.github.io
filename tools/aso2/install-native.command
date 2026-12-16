@@ -14,12 +14,12 @@ arch="$(uname -m)"
 if [[ "$(sysctl -n hw.optional.arm64 2>/dev/null || true)" == 1 ]]; then arch=arm64; fi
 [[ "$arch" == arm64 ]] || fail 'Bản Native chỉ hỗ trợ Apple Silicon ARM64.'
 repo=trisanghy/trisanghy.github.io
-id=com.trisanghy.aso2
-userapp="$HOME/Applications/ASO2.app"
-systemapp="/Applications/ASO2.app"
+id=com.trisanghy.aso2.nativepreview
+userapp="$HOME/Applications/ASO2 Native Preview.app"
+systemapp="/Applications/ASO2 Native Preview.app"
 target="$userapp"
 if [[ -e "$systemapp" || -L "$systemapp" ]]; then
-    [[ ! -e "$userapp" && ! -L "$userapp" ]] || fail 'Có hai bản ASO2 tại Applications. Giữ một bản trước khi cập nhật.'
+    [[ ! -e "$userapp" && ! -L "$userapp" ]] || fail 'Có hai bản Native Preview trong Applications. Giữ một bản trước khi cập nhật.'
     target="$systemapp"
 fi
 parent="$(dirname "$target")"
@@ -169,25 +169,25 @@ hdiutil attach "$work/$name" -nobrowse -readonly -mountpoint "$mountpoint" -quie
 mounted=1
 stage="$(mktemp -d "$parent/.aso2-stage.XXXXXXXX")"
 progress 75 'Đã mở DMG. Đang sao chép ứng dụng...'
-ditto "$mountpoint/ASO2.app" "$stage/ASO2.app"
+ditto "$mountpoint/ASO2 Native Preview.app" "$stage/ASO2 Native Preview.app"
 progress 85 'Đã sao chép. Đang xác minh chữ ký ứng dụng...'
-checkapp "$stage/ASO2.app" || fail 'Chữ ký hoặc định danh không hợp lệ.'
-[[ "$(plist "$stage/ASO2.app" CFBundleShortVersionString)" == "$version" ]] || fail 'Phiên bản DMG không khớp.'
+checkapp "$stage/ASO2 Native Preview.app" || fail 'Chữ ký hoặc định danh không hợp lệ.'
+[[ "$(plist "$stage/ASO2 Native Preview.app" CFBundleShortVersionString)" == "$version" ]] || fail 'Phiên bản DMG không khớp.'
 if [[ "$source" == download ]]; then
-    [[ "$(plist "$stage/ASO2.app" ASO2NativePreview)" == true ]] || fail 'Không phải bản Native thử nghiệm.'
+    [[ "$(plist "$stage/ASO2 Native Preview.app" ASO2NativePreview)" == true ]] || fail 'Không phải bản Native thử nghiệm.'
 fi
-file "$stage/ASO2.app/Contents/MacOS/ASO2" | grep -q "$arch" || fail 'DMG không đúng kiến trúc.'
+file "$stage/ASO2 Native Preview.app/Contents/MacOS/ASO2" | grep -q "$arch" || fail 'DMG không đúng kiến trúc.'
 if [[ -n "$identity" ]]; then
     progress 87 'Đang ký ứng dụng bằng chứng chỉ ổn định của máy Mac...'
-    /usr/bin/codesign --force --deep --sign "$identity" "$stage/ASO2.app" || fail 'Không ký được bằng chứng chỉ đã chọn; giữ nguyên bản cũ.'
-    checkapp "$stage/ASO2.app" || fail 'Chữ ký sau khi ký lại không hợp lệ.'
-    [[ "$(certificate_fingerprint "$stage/ASO2.app" || true)" == "$identity" ]] || fail 'Chứng chỉ mới không đúng định danh đã chọn.'
+    /usr/bin/codesign --force --deep --sign "$identity" "$stage/ASO2 Native Preview.app" || fail 'Không ký được bằng chứng chỉ đã chọn; giữ nguyên bản cũ.'
+    checkapp "$stage/ASO2 Native Preview.app" || fail 'Chữ ký sau khi ký lại không hợp lệ.'
+    [[ "$(certificate_fingerprint "$stage/ASO2 Native Preview.app" || true)" == "$identity" ]] || fail 'Chứng chỉ mới không đúng định danh đã chọn.'
     if [[ -n "$previous_requirement" ]]; then
-        /usr/bin/codesign --verify --strict -R="$previous_requirement" "$stage/ASO2.app" || fail 'Bản mới không thỏa định danh chữ ký cũ; không thay thế.'
+        /usr/bin/codesign --verify --strict -R="$previous_requirement" "$stage/ASO2 Native Preview.app" || fail 'Bản mới không thỏa định danh chữ ký cũ; không thay thế.'
         echo 'Định danh chữ ký cũ đã được xác minh.'
     fi
 fi
-progress 90 'Ứng dụng hợp lệ. Đang cài đặt hoặc thay thế ASO2...'
+progress 90 'Ứng dụng Native Preview hợp lệ. Đang cài đặt hoặc thay thế trong vị trí riêng...'
 if [[ -d "$target" ]]; then
     # Match the installed executable path exactly, not an app registration or a name.
     running_pids(){
@@ -204,7 +204,7 @@ ObjC.import('AppKit')
 function run(argv) {
     argv.forEach(function(pid) {
         var app=$.NSRunningApplication.runningApplicationWithProcessIdentifier(Number(pid))
-        if (app && ObjC.unwrap(app.bundleIdentifier)==='com.trisanghy.aso2') app.terminate
+        if (app && ObjC.unwrap(app.bundleIdentifier)==='com.trisanghy.aso2.nativepreview') app.terminate
     })
 }
 JXA
@@ -223,12 +223,44 @@ JXA
 else
     echo '    Cài lần đầu; không cần thoát ứng dụng cũ.'
 fi
-mv "$stage/ASO2.app" "$target"
+mv "$stage/ASO2 Native Preview.app" "$target"
 progress 95 'Đã cài ứng dụng. Đang mở ASO2 mới...'
-if ! open "$target"; then
+if ! open -n "$target"; then
     if [[ -z "$backup" ]]; then mv "$target" "$stage/failed.app"; fi
-    fail 'Không mở được bản mới; khôi phục bản cũ nếu có.'
+    fail 'Không mở được Native Preview; khôi phục bản Native cũ nếu có.'
 fi
+native_running_pids(){
+    /bin/ps -axww -o pid= -o comm= | /usr/bin/awk -v exe="$target/Contents/MacOS/ASO2" '
+        { pid=$1; sub(/^[[:space:]]*[0-9]+[[:space:]]+/, ""); if ($0==exe) print pid }
+    '
+}
+native_running_verified(){
+    local pid
+    pid="$(native_running_pids | /usr/bin/head -1)"
+    [[ "$pid" =~ ^[0-9]+$ ]] || return 1
+    /usr/bin/osascript -l JavaScript - "$pid" "$target" <<'JXA' | /usr/bin/grep -qx yes
+ObjC.import('AppKit')
+function run(argv) {
+    try {
+        var app=$.NSRunningApplication.runningApplicationWithProcessIdentifier(Number(argv[0]))
+        var expected=ObjC.unwrap($.NSURL.fileURLWithPath(argv[1]).URLByResolvingSymlinksInPath.path)
+        if(!app || app.terminated || ObjC.unwrap(app.bundleIdentifier)!=='com.trisanghy.aso2.nativepreview') return 'no'
+        if(ObjC.unwrap(app.bundleURL.URLByResolvingSymlinksInPath.path)!==expected) return 'no'
+        return 'yes'
+    } catch(e) { return 'no' }
+}
+JXA
+}
+verified=0
+for ((i=0;i<30;i++)); do
+    if native_running_verified; then
+        sleep 10
+        if native_running_verified; then verified=1; break; fi
+    fi
+    sleep 1
+done
+[[ "$verified" == 1 ]] || fail 'Native Preview không duy trì được tiến trình sau khi mở; khôi phục bản Native cũ nếu có.'
+[[ "$(plist "$target" CFBundleShortVersionString)" == "$version" && "$(plist "$target" ASO2NativePreview)" == true ]] || fail 'Bundle Native sau khi mở không đúng phiên bản hoặc kênh.'
 committed=1
 if [[ -n "$backup" && -d "$backup" ]]; then rm -rf "$backup"; fi
 progress 100 "Đã cài ASO2 $version và gửi lệnh mở. Cấu hình được giữ nguyên."
