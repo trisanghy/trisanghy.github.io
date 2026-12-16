@@ -47,19 +47,19 @@
       },
       "commits": [
         {
-          "sha": "014be618f768839de3e9f3460e857609c8262da7",
-          "subject": "fix(mac): preserve Keychain signing identity across source, terminal and in-app updates",
-          "date": "2026-12-06"
+          "sha": "b642cc89ac64a401ceb02dd154ef73151bb2f6e7",
+          "subject": "v0.2.21: fix clipped settings layout, collapse themes, consolidate permissions",
+          "date": "2026-12-15"
         },
         {
-          "sha": "52dbd427df24dee851e518f8b5c68aef3972980a",
-          "subject": "Prepare v0.2.8 stable: verify streaming archive and thumbnails; publish only matching successful CI builds",
-          "date": "2026-12-06"
+          "sha": "c14202492bbc632a4922a8fcb018244bec6133e8",
+          "subject": "v0.2.20: bounded force quit of installed app before verified DMG replacement",
+          "date": "2026-12-15"
         },
         {
-          "sha": "deae3a1bf51c216026c8109e1fbeab1adef7a8fa",
-          "subject": "Reduce background memory: lazy history UI, release hidden view, stream atomic archive writes and debounce snapshots",
-          "date": "2026-12-06"
+          "sha": "12af3edf516ed7073def550c2e471052af2d05d1",
+          "subject": "v0.2.19: direct verified DMG updates and selectable CI builds with persistent signing",
+          "date": "2026-12-15"
         }
       ]
     },
@@ -201,19 +201,19 @@
       },
       "commits": [
         {
-          "sha": "eaa6ae1486c1934a291f0aea42706d8dbc91dd0a",
-          "subject": "license: retain Go runtime BSD copyright and terms [skip ci]",
-          "date": "2026-12-06"
+          "sha": "5a97960c783fbe2c4453bf70afd066351e19f9ac",
+          "subject": "fix(mac): rebuild update card around one action, show CI availability and prevent cancelling active builds (2.0.12)",
+          "date": "2026-12-16"
         },
         {
-          "sha": "748b22648f96934fac11bc7864127449aac7efe9",
-          "subject": "docs: add open-source notices and branch audit status [skip ci]",
-          "date": "2026-12-06"
+          "sha": "86257b669d665c892bebf725b9db9b2c72f45730",
+          "subject": "style: adopt selected icon 23 with monitor, green check and calendar (macOS 2.0.11)",
+          "date": "2026-12-15"
         },
         {
-          "sha": "3cffd3e5c1a6a6218bc4d9cfd4814e5378314262",
-          "subject": "docs: clarify technical guidance for readers",
-          "date": "2026-12-03"
+          "sha": "4880952490e8c9c21c9727037792f07407554767",
+          "subject": "style: simplify app icon to monochrome monitor with subtle activity dot (macOS 2.0.10)",
+          "date": "2026-12-15"
         }
       ]
     },
@@ -235,25 +235,32 @@
         ]
       },
       "preview": {
-        "tag": "v0.9.226-preview.1",
-        "date": "2026-12-04",
-        "assets": []
+        "tag": "nightly-self-optimize-ae2bf464a8a15bcb16c2f560beacb0e984cfbc48",
+        "date": "2026-12-15",
+        "assets": [
+          "LICENSE.txt",
+          "OpenMediaPlayer-0.10.2.302-mac-arm64-ae2bf464.dmg",
+          "OpenMediaPlayer-0.10.2.302-mac-dependency-evidence.zip",
+          "REDISTRIBUTION-STATUS.md",
+          "SHA256SUMS.txt",
+          "THIRD_PARTY.md"
+        ]
       },
       "commits": [
         {
-          "sha": "bdbbf179516edc9e75cec5201a70c4b7f7aa2308",
-          "subject": "docs: archive verified 0.10.2.259 screenshots [skip ci]",
-          "date": "2026-12-14"
-        },
-        {
-          "sha": "22c53be8109a11f026a86302b0ff111389eda406",
+          "sha": "3c265aea08d6035291d06bc775af9078efa24825",
           "subject": "archive: Open Media Player test evidence [skip ci]",
-          "date": "2026-12-14"
+          "date": "2026-12-15"
         },
         {
-          "sha": "79baa87c2fe99c8325165cd6bec6b117e4af8f6a",
-          "subject": "release: promote OMP 0.10.2.259 to Lab [publish stable]",
-          "date": "2026-12-14"
+          "sha": "477134002d75b9b57f34687f4cf68708613f5b47",
+          "subject": "Release Open Media Player 0.10.2.273 from full Lab source [publish stable]",
+          "date": "2026-12-15"
+        },
+        {
+          "sha": "bc133f9641eac7c17605be50d5ad85b3a6382c60",
+          "subject": "Fix stale music cover during horizontal swipe (0.10.2.272)",
+          "date": "2026-12-15"
         }
       ]
     },
@@ -306,10 +313,10 @@
         ]
       },
       "preview": {
-        "tag": "mobile-preview-ios-v0.3.32",
+        "tag": "mobile-preview-ios-v0.3.34",
         "date": "2026-12-15",
         "assets": [
-          "BOOM-Control-0.3.32-unsigned.ipa",
+          "BOOM-Control-0.3.34-unsigned.ipa",
           "ios-01-home.png",
           "ios-02-settings.png",
           "ios-03-appearance.png",
@@ -321,19 +328,19 @@
       },
       "commits": [
         {
-          "sha": "20f721194e34e899df340a4e674f3aeccf011421",
+          "sha": "8ddcd1ccb600d1ceb2380b27eb7edfe1515bccc2",
           "subject": "docs: synchronize public release downloads and screenshots [skip ci]",
           "date": "2026-12-15"
         },
         {
-          "sha": "5acb3ceaa3d60d473430075357af5c445b88e2f5",
+          "sha": "695e7933bf9755234d963f9cdae7be2b6110ca5b",
           "subject": "docs: synchronize public release downloads and screenshots [skip ci]",
           "date": "2026-12-15"
         },
         {
-          "sha": "1b69babc471949fef189b7ac982ececafdb495ab",
-          "subject": "docs: synchronize public release downloads and screenshots [skip ci]",
-          "date": "2026-12-14"
+          "sha": "c8d319247dfa5034c9ea783995bc06605d9a744a",
+          "subject": "[artwork-both] Use one verified 20-speaker catalog for Mac and mobile",
+          "date": "2026-12-15"
         }
       ]
     }
