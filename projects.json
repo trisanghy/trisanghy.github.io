@@ -47,18 +47,18 @@
       },
       "commits": [
         {
-          "sha": "780ad2ff515614765a47003d8d074f7a211a0a17",
+          "sha": "14d94e2c7ee1860b8308eecff1989253ae8aad19",
           "subject": "build: retain verified OCP resources [skip ci]",
           "date": "2026-12-16"
         },
         {
-          "sha": "5cea5043a3fafe0ae7db046f2ec14abb01253ad3",
-          "subject": "fix(phone): bound HTTPS setup, consented LAN fallback and compact sharing controls (0.2.53)",
+          "sha": "cb5a964504fe850c17c20c09dd27c593eaa0d32b",
+          "subject": "fix(phone): gate HTTPS probes on public DNS and recover stale hostnames (0.2.56)",
           "date": "2026-12-16"
         },
         {
-          "sha": "cb852aa63097c3f93eb76ce3eed47a56b8ba8799",
-          "subject": "fix: use full-width rounded translucent credits buttons",
+          "sha": "16f59ddb39ed396d1a6a6b0455d2f2dfbb913583",
+          "subject": "build: retain verified OCP resources [skip ci]",
           "date": "2026-12-16"
         }
       ]
@@ -201,18 +201,18 @@
       },
       "commits": [
         {
+          "sha": "d61d878aa13f131b727ff8d5d0cab9671800d0ce",
+          "subject": "fix: provide Terminal and PowerShell installation steps in Windows credits",
+          "date": "2026-12-16"
+        },
+        {
+          "sha": "05f1cf1791ff0e3d231c9ef13af79d83c74bf451",
+          "subject": "fix: remove credits dividers and explain stable installation steps",
+          "date": "2026-12-16"
+        },
+        {
           "sha": "c3c932b0e9fbcd0eabeff1dc409f9f393f226d56",
           "subject": "fix: complete Windows credits menu with GitHub and homepage links",
-          "date": "2026-12-16"
-        },
-        {
-          "sha": "324c5c1729eff4a8c8646bad47976d10243e2104",
-          "subject": "fix: use full-width rounded translucent credits buttons",
-          "date": "2026-12-16"
-        },
-        {
-          "sha": "4544c9e22db908c15a67a67593573c6787f2df89",
-          "subject": "fix: compact credits accordion and verified homepage links",
           "date": "2026-12-16"
         }
       ]
@@ -248,18 +248,18 @@
       },
       "commits": [
         {
-          "sha": "aa67b5e1cb7b7ce91e8ee354829739d5df3257a0",
-          "subject": "fix: full-width rounded Windows credits buttons and homepage links",
+          "sha": "a97672fc8c5e16c1eafa1a02908d7cf428f02931",
+          "subject": "archive: Open Media Player test evidence [skip ci]",
           "date": "2026-12-16"
         },
         {
-          "sha": "f96aefbc1849f93fd15465dc713c38221931475a",
-          "subject": "fix: use full-width rounded translucent credits buttons",
+          "sha": "88994059c2139713d86bf4a54a9157a682697835",
+          "subject": "fix(ci): verify update manifest at the written commit",
           "date": "2026-12-16"
         },
         {
-          "sha": "ee880241d0a2a244cba2dfe6a46ae9a8c5fd8879",
-          "subject": "fix: compact credits accordion and verified homepage links",
+          "sha": "d0a12c0b2bef77aebcc3704c97b001570e847673",
+          "subject": "archive: Open Media Player test evidence [skip ci]",
           "date": "2026-12-16"
         }
       ]
@@ -283,18 +283,18 @@
       "preview": null,
       "commits": [
         {
-          "sha": "5843c2d52ce7769003f58058f4cdcc5679d9c064",
-          "subject": "fix: synchronize rounded credits accordion across IPTV renderers",
+          "sha": "89c2850a0cfcdb731b3b28ec476202e7e5d66f1e",
+          "subject": "fix: show mobile platform guidance in responsive credits",
           "date": "2026-12-16"
         },
         {
-          "sha": "8dccfa6ae487de63500a101cd1b89c5d3b1b9e20",
-          "subject": "fix: synchronize rounded credits accordion across IPTV renderers",
+          "sha": "a7b439c15c3daf2d67fb5bbb086abb983d386237",
+          "subject": "fix: show mobile platform guidance in responsive credits",
           "date": "2026-12-16"
         },
         {
-          "sha": "9c5ef45fb8af2d86e6a11947504a672812c0102a",
-          "subject": "fix: full-row translucent credits accordion with homepage links",
+          "sha": "8d9b686a980e5ef84f00dc78e8d90a71af3d0c30",
+          "subject": "fix: show mobile platform guidance in responsive credits",
           "date": "2026-12-16"
         }
       ]
@@ -313,27 +313,36 @@
         ]
       },
       "preview": {
-        "tag": "macos-preview-v0.4.67-build1002501",
+        "tag": "mobile-preview-android-v0.4.114",
         "date": "2026-12-16",
         "assets": [
+          "android-01-home.png",
+          "android-02-expanded.png",
+          "android-02b-restored-expanded.png",
+          "android-03-no-legacy.png",
+          "android-04-settings.png",
+          "android-05-appearance.png",
+          "android-06-size-popup.png",
+          "android-BUILD.txt",
+          "BOOM-Control-0.4.114.apk",
           "SHA256SUMS.txt",
-          "UE-Boom-Control-arm64.dmg"
+          "SIGNING.txt"
         ]
       },
       "commits": [
         {
-          "sha": "aefe8a9725f56a079c193daa524b802a75c681c3",
-          "subject": "fix: rounded full-row credits accordion and homepage links",
+          "sha": "ca644f71d9f8d6287a71790d65ff57d33587123f",
+          "subject": "docs: synchronize public release downloads and screenshots [skip ci]",
           "date": "2026-12-16"
         },
         {
-          "sha": "12c005a5f31f3c72cc2bffb8e0f9ad0a89a7f465",
-          "subject": "build(ue-boom): publish verified branch DMG and UI gallery [skip ci]",
+          "sha": "f42324e5c5e6c606fc0cfed350b3f919483973a0",
+          "subject": "fix(ci): match actual localized speaker artwork and microphone labels",
           "date": "2026-12-16"
         },
         {
-          "sha": "a758bc8eac3f4862fc1ef0f4c6c41e618df5b824",
-          "subject": "Expand all ecosystem app details together and show GitHub repository links",
+          "sha": "be270b675cf9d15125d37145968be0558ed44016",
+          "subject": "docs: synchronize public release downloads and screenshots [skip ci]",
           "date": "2026-12-16"
         }
       ]

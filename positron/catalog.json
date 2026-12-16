@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-16T12:24:08.691696+00:00",
+  "generatedAt": "2026-12-16T13:51:12.917387+00:00",
   "repository": "trisanghy/open-iptv-pro",
   "branch": "Positron",
   "versions": [
@@ -20,9 +20,9 @@
       "imageBefore": "screenshots/positron-p51356-viewing-clock-before-1920x1080-real.png",
       "imageSource": "actions",
       "imageKind": "fast",
-      "imageRun": "https://github.com/trisanghy/open-iptv-pro/actions/runs/49795280870",
-      "imageCommit": "29afa0f5b28bae70bfadc511bea851e995e973b2",
-      "imageArtifact": "https://github.com/trisanghy/open-iptv-pro/actions/runs/49795280870/artifacts/16996508707",
+      "imageRun": "https://github.com/trisanghy/open-iptv-pro/actions/runs/49811677588",
+      "imageCommit": "1f05e4604882ec6dc19885dca717b9fef41ff0d7",
+      "imageArtifact": "https://github.com/trisanghy/open-iptv-pro/actions/runs/49811677588/artifacts/17005244087",
       "builds": [
         {
           "id": 14985367711,
