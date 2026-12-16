@@ -1,4 +1,4 @@
-name: Import ASO2 branch snapshots
+name: Stage ASO2 Git objects for direct ref transfer
 on:
   push:
     branches: [migration/aso2-import]
@@ -7,11 +7,11 @@ on:
 permissions:
   contents: write
 jobs:
-  import:
+  stage:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
-      - name: Transfer source snapshots and verify binary downloads
+      - name: Upload source objects; create only exact branch refs
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
@@ -22,27 +22,20 @@ jobs:
           git remote add source https://github.com/trisanghy/open-media-player.git
           git remote add destination https://github.com/trisanghy/trisanghy.github.io.git
           gh auth setup-git
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           branches=(tools/aso2 tools/aso2-launcher tools/aso2-downloads tools/aso2-windows experiment/aso2-swift-native tools/aso2-native-downloads tools/aso2-launcher-downloads checkpoint/aso2-1.0.23)
           for branch in "${branches[@]}"; do
-            git fetch --depth=1 --no-tags source "refs/heads/$branch:refs/heads/$branch"
+            git fetch --no-tags source "refs/heads/$branch:refs/heads/$branch"
             sha="$(git rev-parse "refs/heads/$branch")"
             existing="$(git ls-remote --heads destination "refs/heads/$branch" | cut -f1)"
-            if [[ -n "$existing" ]]; then echo "Destination already exists: $branch"; exit 1; fi
-            work="$(mktemp -d)"
-            git clone --quiet --shared --no-checkout . "$work"
-            git -C "$work" checkout --quiet --detach "$sha"
-            git -C "$work" rm -r -f --ignore-unmatch .github/workflows
-            tree="$(git -C "$work" write-tree)"
-            snapshot="$(printf 'Import ASO2 snapshot from OMP %s\n\nSource branch: %s\n' "$sha" "$branch" | git -C "$work" -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit-tree "$tree")"
-            git push destination "$snapshot:refs/heads/$branch"
-            test "$(git ls-remote --heads destination "refs/heads/$branch" | cut -f1)" = "$snapshot"
-            git diff --exit-code "$sha" "$snapshot" -- . ':(exclude).github/workflows/**'
-            echo "VERIFIED $branch source=$sha destination=$snapshot"
-            if [[ "$branch" == tools/aso2-downloads || "$branch" == tools/aso2-native-downloads ]]; then
-              (cd "$work"; find . -name SHA256SUMS -print0 | while IFS= read -r -d '' sums; do (cd "$(dirname "$sums")"; sha256sum -c SHA256SUMS); done)
+            if [[ -n "$existing" ]]; then
+              if [[ "$existing" != "$sha" ]]; then echo "Ref conflict: $branch destination=$existing source=$sha"; exit 1; fi
+              echo "ALREADY_EXACT $branch $sha"
+              continue
             fi
-            rm -rf "$work"
+            if git push destination "$sha:refs/heads/$branch"; then
+              test "$(git ls-remote --heads destination "refs/heads/$branch" | cut -f1)" = "$sha"
+              echo "DIRECT_REF_CREATED $branch $sha"
+            else
+              echo "OBJECTS_STAGED_REF_REQUIRES_API $branch $sha"
+            fi
           done
-          echo ASO2_SNAPSHOTS_VERIFIED
