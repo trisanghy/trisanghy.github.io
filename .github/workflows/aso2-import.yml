@@ -1,0 +1,46 @@
+name: Import ASO2 Git branches
+on:
+  push:
+    branches: [migration/aso2-import]
+    paths: [.github/workflows/aso2-import.yml]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Import exact public Git history
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init --bare transfer.git
+          cd transfer.git
+          git remote add source https://github.com/trisanghy/open-media-player.git
+          git remote add destination https://github.com/trisanghy/trisanghy.github.io.git
+          gh auth setup-git
+          branches=(tools/aso2 tools/aso2-launcher tools/aso2-downloads tools/aso2-windows experiment/aso2-swift-native tools/aso2-native-downloads tools/aso2-launcher-downloads checkpoint/aso2-1.0.23)
+          for branch in "${branches[@]}"; do
+            git fetch --no-tags source "refs/heads/$branch:refs/heads/$branch"
+            sha="$(git rev-parse "refs/heads/$branch")"
+            existing="$(git ls-remote --heads destination "refs/heads/$branch" | cut -f1)"
+            if [[ -n "$existing" && "$existing" != "$sha" ]]; then
+              echo "Ref conflict: $branch"; exit 1
+            fi
+            if [[ -z "$existing" ]]; then
+              git push destination "refs/heads/$branch:refs/heads/$branch"
+            fi
+            test "$(git ls-remote --heads destination "refs/heads/$branch" | cut -f1)" = "$sha"
+            echo "VERIFIED $branch $sha"
+          done
+          for branch in tools/aso2-downloads tools/aso2-native-downloads; do
+            git archive "$branch" | tar -x -C "$(mktemp -d)" >/dev/null
+            dir="$(mktemp -d)"
+            git archive "$branch" | tar -x -C "$dir"
+            (cd "$dir"; find . -name SHA256SUMS -print0 | while IFS= read -r -d '' sums; do (cd "$(dirname "$sums")"; sha256sum -c SHA256SUMS); done)
+            rm -rf "$dir"
+          done
+          echo ASO2_IMPORT_VERIFIED
