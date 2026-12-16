@@ -1,4 +1,4 @@
-name: Import ASO2 Git branches
+name: Import ASO2 branch snapshots
 on:
   push:
     branches: [migration/aso2-import]
@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - name: Import exact public Git history
+      - name: Transfer source snapshots and verify binary downloads
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
@@ -22,25 +22,30 @@ jobs:
           git remote add source https://github.com/trisanghy/open-media-player.git
           git remote add destination https://github.com/trisanghy/trisanghy.github.io.git
           gh auth setup-git
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           branches=(tools/aso2 tools/aso2-launcher tools/aso2-downloads tools/aso2-windows experiment/aso2-swift-native tools/aso2-native-downloads tools/aso2-launcher-downloads checkpoint/aso2-1.0.23)
           for branch in "${branches[@]}"; do
-            git fetch --no-tags source "refs/heads/$branch:refs/heads/$branch"
+            git fetch --depth=1 --no-tags source "refs/heads/$branch:refs/heads/$branch"
             sha="$(git rev-parse "refs/heads/$branch")"
             existing="$(git ls-remote --heads destination "refs/heads/$branch" | cut -f1)"
-            if [[ -n "$existing" && "$existing" != "$sha" ]]; then
-              echo "Ref conflict: $branch"; exit 1
+            if [[ -n "$existing" ]]; then echo "Destination already exists: $branch"; exit 1; fi
+            export GIT_INDEX_FILE="$(mktemp -u)"
+            git read-tree "$sha"
+            # Workflow files are installed separately via the authorized repository connection.
+            git ls-files -z -- .github/workflows | xargs -0 -r git update-index --force-remove --
+            tree="$(git write-tree)"
+            snapshot="$(printf 'Import ASO2 snapshot from OMP %s\n\nSource branch: %s\n' "$sha" "$branch" | git commit-tree "$tree")"
+            rm -f "$GIT_INDEX_FILE"; unset GIT_INDEX_FILE
+            git push destination "$snapshot:refs/heads/$branch"
+            test "$(git ls-remote --heads destination "refs/heads/$branch" | cut -f1)" = "$snapshot"
+            git diff --exit-code "$sha" "$snapshot" -- . ':(exclude).github/workflows/**'
+            echo "VERIFIED $branch source=$sha destination=$snapshot"
+            if [[ "$branch" == tools/aso2-downloads || "$branch" == tools/aso2-native-downloads ]]; then
+              dir="$(mktemp -d)"
+              git archive "$snapshot" | tar -x -C "$dir"
+              (cd "$dir"; find . -name SHA256SUMS -print0 | while IFS= read -r -d '' sums; do (cd "$(dirname "$sums")"; sha256sum -c SHA256SUMS); done)
+              rm -rf "$dir"
             fi
-            if [[ -z "$existing" ]]; then
-              git push destination "refs/heads/$branch:refs/heads/$branch"
-            fi
-            test "$(git ls-remote --heads destination "refs/heads/$branch" | cut -f1)" = "$sha"
-            echo "VERIFIED $branch $sha"
           done
-          for branch in tools/aso2-downloads tools/aso2-native-downloads; do
-            git archive "$branch" | tar -x -C "$(mktemp -d)" >/dev/null
-            dir="$(mktemp -d)"
-            git archive "$branch" | tar -x -C "$dir"
-            (cd "$dir"; find . -name SHA256SUMS -print0 | while IFS= read -r -d '' sums; do (cd "$(dirname "$sums")"; sha256sum -c SHA256SUMS); done)
-            rm -rf "$dir"
-          done
-          echo ASO2_IMPORT_VERIFIED
+          echo ASO2_SNAPSHOTS_VERIFIED
