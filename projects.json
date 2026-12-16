@@ -47,18 +47,18 @@
       },
       "commits": [
         {
-          "sha": "23aef86f7a9799e6085e07cf75ce578be673779c",
-          "subject": "ci: deliver signed DMG artifact before screenshot-free clipboard smoke",
+          "sha": "780ad2ff515614765a47003d8d074f7a211a0a17",
+          "subject": "build: retain verified OCP resources [skip ci]",
           "date": "2026-12-16"
         },
         {
-          "sha": "67e5eb6783582584186b962fdb1c860297417116",
-          "subject": "build: vendor pinned Cloudflared archives, bundle verified resources, keep consent to share",
+          "sha": "5cea5043a3fafe0ae7db046f2ec14abb01253ad3",
+          "subject": "fix(phone): bound HTTPS setup, consented LAN fallback and compact sharing controls (0.2.53)",
           "date": "2026-12-16"
         },
         {
-          "sha": "26f0657af8c966494b9136c966746752582bc417",
-          "subject": "build: reuse exact OCP native bridge directly from source on CI and local builds",
+          "sha": "cb852aa63097c3f93eb76ce3eed47a56b8ba8799",
+          "subject": "fix: use full-width rounded translucent credits buttons",
           "date": "2026-12-16"
         }
       ]
@@ -201,18 +201,18 @@
       },
       "commits": [
         {
-          "sha": "a783d479c600dde269e940e975b9423b29967157",
-          "subject": "ci: prioritize macOS installer and update catalog before Windows",
+          "sha": "c3c932b0e9fbcd0eabeff1dc409f9f393f226d56",
+          "subject": "fix: complete Windows credits menu with GitHub and homepage links",
           "date": "2026-12-16"
         },
         {
-          "sha": "0c364b494c4135cd4495ced4094095736c2dff7e",
-          "subject": "ci: upload native installers early, remove visual capture, parallelize platforms",
+          "sha": "324c5c1729eff4a8c8646bad47976d10243e2104",
+          "subject": "fix: use full-width rounded translucent credits buttons",
           "date": "2026-12-16"
         },
         {
-          "sha": "242756f1d8fed13e4799aedd5727cecf4839521d",
-          "subject": "build: retain generated KSO Windows resource objects directly in source",
+          "sha": "4544c9e22db908c15a67a67593573c6787f2df89",
+          "subject": "fix: compact credits accordion and verified homepage links",
           "date": "2026-12-16"
         }
       ]
@@ -235,12 +235,12 @@
         ]
       },
       "preview": {
-        "tag": "nightly-self-optimize-a273b19f6c0731b2de91c68157d391dae5cb7895",
+        "tag": "nightly-self-optimize-e067d877539fae5a38324927ad9254c7a2591747",
         "date": "2026-12-16",
         "assets": [
           "LICENSE.txt",
-          "OpenMediaPlayer-0.10.2.308-mac-arm64-a273b19f.dmg",
-          "OpenMediaPlayer-0.10.2.308-mac-dependency-evidence.zip",
+          "OpenMediaPlayer-0.10.2.314-mac-arm64-e067d877.dmg",
+          "OpenMediaPlayer-0.10.2.314-mac-dependency-evidence.zip",
           "REDISTRIBUTION-STATUS.md",
           "SHA256SUMS.txt",
           "THIRD_PARTY.md"
@@ -248,18 +248,18 @@
       },
       "commits": [
         {
-          "sha": "dfc5145011411eddbb63967027a6c8edad5c2eda",
-          "subject": "build: reuse original NuGet archives from a verified source-local feed",
+          "sha": "aa67b5e1cb7b7ce91e8ee354829739d5df3257a0",
+          "subject": "fix: full-width rounded Windows credits buttons and homepage links",
           "date": "2026-12-16"
         },
         {
-          "sha": "2544a0866b365af10a62c01fb1f11a93391715fc",
-          "subject": "build: retain verified upstream VLCKit archive [skip ci]",
+          "sha": "f96aefbc1849f93fd15465dc713c38221931475a",
+          "subject": "fix: use full-width rounded translucent credits buttons",
           "date": "2026-12-16"
         },
         {
-          "sha": "154be5b598ee4652aeb5c50d1cc4db6da71eeecc",
-          "subject": "build: embed synthetic media and include reusable native components in source installs (0.10.2.287)",
+          "sha": "ee880241d0a2a244cba2dfe6a46ae9a8c5fd8879",
+          "subject": "fix: compact credits accordion and verified homepage links",
           "date": "2026-12-16"
         }
       ]
@@ -283,18 +283,18 @@
       "preview": null,
       "commits": [
         {
-          "sha": "8854a5a9222e61bddf0d322521b9f6145f91b2db",
-          "subject": "ci: prioritize IPTV installers and defer extended tests without bypassing publication gates",
+          "sha": "5843c2d52ce7769003f58058f4cdcc5679d9c064",
+          "subject": "fix: synchronize rounded credits accordion across IPTV renderers",
           "date": "2026-12-16"
         },
         {
-          "sha": "752c1bc7a062aa4d2b9091aff73ef94eae58b415",
-          "subject": "build: retain SRI-verified public npm dependencies [skip ci]",
+          "sha": "8dccfa6ae487de63500a101cd1b89c5d3b1b9e20",
+          "subject": "fix: synchronize rounded credits accordion across IPTV renderers",
           "date": "2026-12-16"
         },
         {
-          "sha": "cbdbd19b2ace8b623f5e810a57bef604c888672f",
-          "subject": "build: retain public npm tarballs directly in source and restore by lockfile integrity",
+          "sha": "9c5ef45fb8af2d86e6a11947504a672812c0102a",
+          "subject": "fix: full-row translucent credits accordion with homepage links",
           "date": "2026-12-16"
         }
       ]
@@ -322,19 +322,19 @@
       },
       "commits": [
         {
-          "sha": "91ae5a1e1fea54fc6bd168ad55f60626cac28640",
-          "subject": "docs: synchronize public release downloads and screenshots [skip ci]",
+          "sha": "aefe8a9725f56a079c193daa524b802a75c681c3",
+          "subject": "fix: rounded full-row credits accordion and homepage links",
           "date": "2026-12-16"
         },
         {
-          "sha": "8ddcd1ccb600d1ceb2380b27eb7edfe1515bccc2",
-          "subject": "docs: synchronize public release downloads and screenshots [skip ci]",
-          "date": "2026-12-15"
+          "sha": "12c005a5f31f3c72cc2bffb8e0f9ad0a89a7f465",
+          "subject": "build(ue-boom): publish verified branch DMG and UI gallery [skip ci]",
+          "date": "2026-12-16"
         },
         {
-          "sha": "695e7933bf9755234d963f9cdae7be2b6110ca5b",
-          "subject": "docs: synchronize public release downloads and screenshots [skip ci]",
-          "date": "2026-12-15"
+          "sha": "a758bc8eac3f4862fc1ef0f4c6c41e618df5b824",
+          "subject": "Expand all ecosystem app details together and show GitHub repository links",
+          "date": "2026-12-16"
         }
       ]
     }
