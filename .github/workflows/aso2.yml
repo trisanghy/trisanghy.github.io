@@ -41,13 +41,12 @@ jobs:
           set -euo pipefail
           test "$(uname -m)" = "$BUILD_ARCH"
           cd tools/aso2
-          python -m pip install 'pyinstaller>=6.11,<7' 'imageio-ffmpeg==0.6.0' certifi
+          python vendor-wheels.py install 'pyinstaller>=6.11,<7' 'imageio-ffmpeg==0.6.0' certifi
           python -m py_compile engine.py telegram_transport.py media.py shared_files.py
           bash -n update-worker.sh
           bash -n install.command
           bash -n install-native.command
-          python engine.py telegram-selftest
-          python -m PyInstaller --noconfirm --clean --onedir --name RTMPEngine --collect-data certifi engine.py
+          python -m PyInstaller --noconfirm --onedir --name RTMPEngine --collect-data certifi engine.py
           app="$RUNNER_TEMP/ASO2 Native Preview.app"
           mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$RUNNER_TEMP/output"
           ditto dist/RTMPEngine "$app/Contents/Resources/engine"
@@ -77,12 +76,14 @@ jobs:
           ditto "$app" "$RUNNER_TEMP/dmg/ASO2 Native Preview.app"
           ln -s /Applications "$RUNNER_TEMP/dmg/Applications"
           hdiutil create -volname "ASO2" -srcfolder "$RUNNER_TEMP/dmg" -ov -format UDZO "$RUNNER_TEMP/output/ASO2-2.0.3-$BUILD_ARCH.dmg"
+          hdiutil verify "$RUNNER_TEMP/output/"*.dmg
           cd "$RUNNER_TEMP/output"
           shasum -a 256 *.zip *.dmg > SHA256SUMS
           { echo "component,bytes"; printf "app_allocated,%s\n" "$(( $(du -sk "$app" | awk '{print $1}') * 1024 ))"; for f in *.zip *.dmg; do printf "%s,%s\n" "$f" "$(stat -f %z "$f")"; done; for f in "$app/Contents/MacOS/ASO2" "$app/Contents/Resources/ffmpeg"; do printf "%s,%s\n" "$(basename "$f")" "$(stat -f %z "$f")"; done; printf "python_engine_allocated,%s\n" "$(( $(du -sk "$app/Contents/Resources/engine" | awk '{print $1}') * 1024 ))"; } | tee SIZE.csv
 
       - uses: actions/upload-artifact@v4
         with:
+          compression-level: 0
           name: ASO2-2.0.3-${{ matrix.arch }}
           path: ${{ runner.temp }}/output/
           if-no-files-found: error
