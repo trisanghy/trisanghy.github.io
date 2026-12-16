@@ -1,0 +1,35 @@
+name: Source vendor — ASO2 Python wheels
+on:
+  push:
+    branches: ['tools/aso2']
+    paths: ['.github/workflows/vendor-aso2-wheels.yml', 'tools/aso2/vendor-wheels.py']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: aso2-vendor-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  hydrate:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: arm64
+      - name: Download public wheels once
+        run: python tools/aso2/vendor-wheels.py hydrate 'pyinstaller>=6.11,<7' 'imageio-ffmpeg==0.6.0' certifi 'PyJWT[crypto]>=2.10,<3'
+      - name: Persist verified wheels on the original branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          git add -f tools/aso2/vendor/wheels
+          git diff --cached --quiet && exit 0
+          git fetch origin "$GITHUB_REF_NAME"
+          test "$(git rev-parse FETCH_HEAD)" = "$GITHUB_SHA" || exit 0
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'build: retain public Python wheelhouse [skip ci]'
+          git push origin "HEAD:refs/heads/$GITHUB_REF_NAME"
