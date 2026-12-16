@@ -2,7 +2,7 @@
 
 Tách Telegram transport và RTMPS ra khỏi ASO. Không chạy OMP, Chrome, Codex, AI hay bộ benchmark. Giao diện AppKit từ Open RTMP standalone (4edc9d4e26cf296acdadfedeef043e44dc841604), Telegram API/RTMP parser và RTMP worker/codec từ ASO Telegram module 1.0.36 (65c18e4ebb2ba6c000e9be529d7b32be7b331cd1). Không sao chép token hoặc cấu hình ASO.
 
-- Bundle ID: com.trisanghy.aso2; dữ liệu: ~/Library/Application Support/ASO2; token và key lưu cục bộ 0600.
+- Stable Bundle ID: com.trisanghy.aso2. Native Preview 2.0.3 uses a distinct app identity and app path to prevent replacing stable, while reusing ~/Library/Application Support/ASO2 and its existing local credentials.
 - Bot riêng, ghép đôi 6 số (5 phút), chat riêng chủ sở hữu; không dùng chung token với ASO/TA. Không tự phát khi mở app.
 - RTMPS Telegram: 480/720/1080p, 15/30/60 FPS, CPU/GPU, test màu 60 giây, thời lượng 1–1440 phút, dừng, trạng thái, lỗi gần nhất, link kênh riêng.
 - /rtmp, /rtmp 5, /rtmpfps60, /rtmptest, /rtmpoff, /rtmpstatus, /rtmpdiag, /rtmpview, /version.
@@ -46,4 +46,6 @@ Preview dev.2: valid numeric bundle version, safe exclusive image write, guard t
 
 Preview 2.0.1: URLSession-based persistent JSON Telegram bridge, isolated ARM64 preview installer and update worker, separate download branch. Python still orchestrates Telegram/media/files; FFmpeg RTMP retained. This is not yet the complete all-Swift build. The stable branch and checkpoint remain untouched.
 
-Preview 2.0.2: refresh the isolated ARM64 package from the migrated repository endpoints; keep Native updates on experiment/aso2-swift-native and native-downloads, distinct from stable ASO2. The Native bundle identifier remains com.trisanghy.aso2. This remains an experimental channel, not a stable production replacement.
+Preview 2.0.2: refresh the isolated ARM64 package from the migrated repository endpoints; keep Native updates on experiment/aso2-swift-native and native-downloads, distinct from stable ASO2. This remains an experimental channel, not a stable production replacement.
+
+Preview 2.0.3: install as ASO2 Native Preview.app with bundle identifier com.trisanghy.aso2.nativepreview; reuse the existing ASO2 support directory without touching the stable app bundle. Refuse Native installation/update while the stable ASO2 process is running. Validate the Native bundle identity, launch path, and running process before reporting success; roll back the Native bundle on failure.
