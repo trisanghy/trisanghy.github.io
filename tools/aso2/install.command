@@ -1,5 +1,5 @@
 #!/bin/bash
-# One-command ASO2 install/update; verified download branch, published releases or the pinned CI artifact, never OMP/ASO.
+# One-command ASO2 install/update; verify the dedicated download branch or public release, never OMP/ASO or stale artifacts.
 set -euo pipefail
 umask 077
 export PATH="/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin"
@@ -8,12 +8,28 @@ progress(){
     printf '[Tổng %3d%%] %s\n' "$1" "$2"
 }
 
+# Existing ad-hoc signatures cannot establish stable identity across builds.
+# Replacing or migrating them requires an explicit local decision.
+signing_policy(){
+    local adhoc="$1" signer="$2" local_approval="$3"
+    [[ "$adhoc" != 1 ]] || [[ "$local_approval" == 1 ]]
+}
+if [[ "$#" == 1 && "$1" == --selftest-signing-policy ]]; then
+    signing_policy 0 '' 0 || exit 1
+    signing_policy 0 ABC 0 || exit 1
+    if signing_policy 1 '' 0 || signing_policy 1 ABC 0; then exit 1; fi
+    signing_policy 1 ABC 1 || exit 1
+    signing_policy 1 '' 1 || exit 1
+    echo ASO2_SIGNING_POLICY_PASS
+    exit 0
+fi
+
 [[ "$(uname -s)" == Darwin ]] || fail 'Chỉ hỗ trợ macOS.'
 [[ "$(sw_vers -productVersion | cut -d. -f1)" -ge 13 ]] || fail 'Cần macOS 13 trở lên.'
 arch="$(uname -m)"
 if [[ "$(sysctl -n hw.optional.arm64 2>/dev/null || true)" == 1 ]]; then arch=arm64; fi
 [[ "$arch" == arm64 || "$arch" == x86_64 ]] || fail 'Kiến trúc không hỗ trợ.'
-repo=trisanghy/open-media-player
+repo=trisanghy/trisanghy.github.io
 id=com.trisanghy.aso2
 userapp="$HOME/Applications/ASO2.app"
 systemapp="/Applications/ASO2.app"
@@ -35,6 +51,8 @@ mountpoint=""
 mounted=0
 old_stopped=0
 committed=0
+screen_permission=unknown
+ASO2_LOCAL_REAUTH_APPROVAL="$(printenv ASO2_LOCAL_REAUTH_APPROVAL || true)"
 cleanup(){
     rc=$?
     trap - EXIT
@@ -62,6 +80,82 @@ plist(){ /usr/libexec/PlistBuddy -c "Print $2" "$1/Contents/Info.plist" 2>/dev/n
 checkapp(){
     [[ -d "$1" && ! -L "$1" && "$(plist "$1" CFBundleIdentifier)" == "$id" ]] &&
         /usr/bin/codesign --verify --deep --strict "$1"
+}
+# Identify ASO2 through the macOS application registry, not its argv.
+running_aso2(){
+    /usr/bin/osascript -l JavaScript - "$1" "$target" <<'JXA'
+ObjC.import('AppKit')
+ObjC.import('Foundation')
+function run(argv) {
+    var mode=argv[0], target=ObjC.unwrap($.NSURL.fileURLWithPath(argv[1]).URLByResolvingSymlinksInPath.path)
+    var apps=$.NSRunningApplication.runningApplicationsWithBundleIdentifier('com.trisanghy.aso2')
+    var pids=[]
+    for(var i=0;i<Number(apps.count);i++){
+        var app=apps.objectAtIndex(i)
+        if(app.terminated || !app.bundleURL || !app.executableURL) continue
+        var path=ObjC.unwrap(app.bundleURL.URLByResolvingSymlinksInPath.path)
+        var exe=ObjC.unwrap(app.executableURL.lastPathComponent)
+        if(exe!=='ASO2') continue
+        if(mode==='target' && path!==target) continue
+        if(mode==='quit') app.terminate
+        pids.push(String(app.processIdentifier))
+    }
+    return pids.join('\n')
+}
+JXA
+}
+stop_running_aso2(){
+    local pids
+    pids="$(running_aso2 all)" || fail 'Không đọc được danh sách tiến trình ASO2.'
+    if [[ -n "$pids" ]]; then
+        echo '    Đang yêu cầu ASO2 cũ thoát...'
+        running_aso2 quit >/dev/null || fail 'Không gửi được yêu cầu thoát ASO2.'
+        for ((j=0;j<180;j++)); do
+            pids="$(running_aso2 all)" || fail 'Không xác minh được tiến trình cũ.'
+            [[ -z "$pids" ]] && break
+            sleep 0.25
+        done
+        [[ -z "$pids" ]] || fail 'ASO2 cũ vẫn chạy; không ghi đè ứng dụng.'
+        old_stopped=1
+    fi
+}
+receipt_ok(){
+    /usr/bin/osascript -l JavaScript - "$HOME/Library/Application Support/ASO2/install-receipt.json" "$1" "$2" "$target" <<'JXA'
+ObjC.import('Foundation')
+ObjC.import('AppKit')
+function run(argv){
+    try {
+        var raw=$.NSString.stringWithContentsOfFileEncodingError(argv[0],$.NSUTF8StringEncoding,null)
+        var d=JSON.parse(ObjC.unwrap(raw))
+        var path=ObjC.unwrap($.NSURL.fileURLWithPath(argv[3]).URLByResolvingSymlinksInPath.path)
+        if(d.nonce!==argv[1] || d.version!==argv[2] || d.path!==path) return 'no'
+        var app=$.NSRunningApplication.runningApplicationWithProcessIdentifier(Number(d.pid))
+        if(!app || app.terminated || ObjC.unwrap(app.bundleIdentifier)!=='com.trisanghy.aso2') return 'no'
+        if(ObjC.unwrap(app.bundleURL.URLByResolvingSymlinksInPath.path)!==path) return 'no'
+        return d.screenPermission===true ? 'yes:granted' : d.screenPermission===false ? 'yes:not-granted' : 'yes:unknown'
+    } catch(e){return 'no'}
+}
+JXA
+}
+open_verified(){
+    local v="$1" nonce pids answer patch
+    nonce="$(uuidgen)"
+    patch="$(printf '%s' "$v" | cut -d. -f3)"
+    /usr/bin/open -n "$target" --args --aso2-install-receipt "$nonce" || return 1
+    for ((k=0;k<60;k++)); do
+        pids="$(running_aso2 target)" || return 1
+        if [[ "$v" =~ ^1\.0\.[0-9]+$ ]] && ((10#$patch>=32)); then
+            answer="$(receipt_ok "$nonce" "$v")" || return 1
+            if [[ "$answer" == yes:* && -n "$pids" ]]; then
+                screen_permission="$(printf '%s' "$answer" | cut -d: -f2)"
+                return 0
+            fi
+        else
+            [[ -n "$pids" ]] && { sleep 1; [[ -n "$(running_aso2 target)" ]] && return 0; }
+        fi
+        sleep 0.5
+    done
+    return 1
 }
 if [[ -e "$target" || -L "$target" ]]; then
     [[ ! -L "$target" && "$(plist "$target" CFBundleIdentifier)" == "$id" ]] || fail 'Đường dẫn đích không phải ASO2; không ghi đè.'
@@ -119,13 +213,21 @@ if [[ -z "$identity" ]]; then
         if identity_available "$candidate"; then identity="$candidate"; break; fi
     done
 fi
+report_permission(){
+    case "$screen_permission" in
+        granted) echo 'Quyền ghi màn hình: macOS xác nhận đã cấp khi khởi động.';;
+        not-granted) echo 'Quyền ghi màn hình: macOS chưa xác nhận. Mở Cài đặt hệ thống > Privacy & Security > Screen & System Audio Recording, bật ASO2 rồi Quit & Reopen nếu macOS yêu cầu.';;
+        *) echo 'Quyền ghi màn hình: chưa có kết quả xác minh từ phiên bản đang chạy.';;
+    esac
+    echo "ASO2_SCREEN_PERMISSION=$screen_permission"
+}
 if [[ -n "$identity" ]]; then
     echo 'Chữ ký: sử dụng chứng chỉ ổn định có sẵn trong Keychain.'
     if [[ "$existing_adhoc" == 1 ]]; then echo 'Chuyển từ ad-hoc: macOS có thể cần cấp quyền lại một lần.'; fi
 else
     echo 'CẢNH BÁO: Không có chứng chỉ ký ổn định khả dụng. Dùng chữ ký CI ad-hoc; macOS có thể hỏi lại quyền khi cập nhật.'
 fi
-echo 'ASO2 installer r10 — % tải thực tế + % tổng theo các bước hoàn thành'
+echo 'ASO2 installer r13 — bảo vệ định danh chữ ký và xác minh quyền'
 progress 0 'Đang kiểm tra bản mới nhất...'
 version=""
 source=release
@@ -179,9 +281,7 @@ JXA
 done
 fi
 if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-    version=1.0.1
-    source=artifact
-    echo 'Release chưa công bố; dùng đúng bản CI 1.0.1 đã vượt kiểm thử.'
+    fail 'Không xác minh được bản phát hành hiện tại; không dùng gói 1.0.1 cũ.'
 fi
 if [[ -d "$target" ]]; then
     installed="$(plist "$target" CFBundleShortVersionString || true)"
@@ -190,10 +290,25 @@ if [[ -d "$target" ]]; then
         IFS=. read -r x y z <<<"$version"
         if (( 10#$a > 10#$x || (10#$a == 10#$x && 10#$b > 10#$y) || (10#$a == 10#$x && 10#$b == 10#$y && 10#$c >= 10#$z) )); then
             if [[ "$installed" != "$version" || "$existing_adhoc" != 1 || -z "$identity" ]]; then
-                if checkapp "$target"; then open "$target"; progress 100 "ASO2 $installed đã là bản mới nhất và đã gửi lệnh mở."; echo ASO2_UPDATE_OUTCOME=current; exit 0; fi
+                if checkapp "$target"; then
+                    stop_running_aso2
+                    open_verified "$installed" || fail "Không xác minh được ASO2 $installed đã khởi động."
+                    committed=1
+                    progress 100 "ASO2 $installed đã được khởi động lại từ đúng đường dẫn."
+                    report_permission
+                    echo ASO2_UPDATE_OUTCOME=current; exit 0
+                fi
                 [[ "$installed" == "$version" ]] || fail 'Bản đang cài mới hơn bản phát hành nhưng chữ ký không hợp lệ; không hạ cấp.'
             fi
         fi
+    fi
+fi
+if ! signing_policy "$existing_adhoc" "$identity" "$ASO2_LOCAL_REAUTH_APPROVAL"; then
+    echo ASO2_UPDATE_BLOCKED=signing-migration
+    if [[ -n "$identity" ]]; then
+        fail 'Bản cũ ký ad-hoc. Cần chấp thuận chuyển sang chứng chỉ ổn định một lần trên Mac; chưa thay ứng dụng.'
+    else
+        fail 'Bản cũ ký ad-hoc và chưa tìm thấy chứng chỉ ổn định. Không tự thay ứng dụng vì macOS có thể yêu cầu cấp lại quyền.'
     fi
 fi
 name="ASO2-$version-$arch.dmg"
@@ -207,37 +322,7 @@ elif [[ "$source" == release ]]; then
     curl_get "$base/SHA256SUMS" "$work/SHA256SUMS"
     curl_download "$base/$name" "$work/$name"
 else
-    if [[ "$arch" == arm64 ]]; then
-        artifact=16840926551
-        zipsha=68da57783d17be06b0f57187ff224bf4c421c214fa5103fbd0f5585fb63b14d0
-    else
-        artifact=16841250947
-        zipsha=f8ef44e2706ffdee175805821376b47c32a5fe0c3a4f28480fde2fffde03e18f
-    fi
-    if command -v gh >/dev/null && gh auth status --hostname github.com >/dev/null 2>&1; then
-        echo 'Đang tải artifact CI (tiến trình theo dung lượng đã nhận)...'
-        gh api "repos/$repo/actions/artifacts/$artifact/zip" > "$work/artifact.zip" &
-        download_pid=$!
-        while kill -0 "$download_pid" 2>/dev/null; do
-            bytes="$(wc -c < "$work/artifact.zip" | tr -d ' ')"
-            printf '\rĐã tải %s MiB...' "$((bytes / 1048576))" >&2
-            sleep 1
-        done
-        printf '\n' >&2
-        wait "$download_pid"
-    else
-        # A release may have appeared during discovery. Try the public exact tag.
-        if curl_get "$base/SHA256SUMS" "$work/SHA256SUMS" && curl_download "$base/$name" "$work/$name"; then
-            source=release
-        else
-            fail 'Release công khai chưa có; GitHub yêu cầu đăng nhập để tải artifact CI. Không tải từ nguồn không xác minh.'
-        fi
-    fi
-    if [[ "$source" == artifact ]]; then
-        [[ "$(shasum -a 256 "$work/artifact.zip" | awk '{print $1}')" == "$zipsha" ]] || fail 'Checksum artifact CI không khớp.'
-        unzip -p "$work/artifact.zip" SHA256SUMS > "$work/SHA256SUMS"
-        unzip -p "$work/artifact.zip" "$name" > "$work/$name"
-    fi
+    fail 'Nguồn cập nhật không hợp lệ; giữ nguyên ứng dụng hiện tại.'
 fi
 progress 65 'Tải hoàn tất. Đang kiểm tra SHA-256...'
 expected="$(awk -v n="$name" '$2==n {print $1}' "$work/SHA256SUMS")"
@@ -262,40 +347,15 @@ if [[ -n "$identity" ]]; then
     [[ "$(certificate_fingerprint "$stage/ASO2.app" || true)" == "$identity" ]] || fail 'Chứng chỉ mới không đúng định danh đã chọn.'
     if [[ -n "$previous_requirement" ]]; then
         /usr/bin/codesign --verify --strict -R="$previous_requirement" "$stage/ASO2.app" || fail 'Bản mới không thỏa định danh chữ ký cũ; không thay thế.'
-        echo 'Định danh chữ ký cũ đã được xác minh.'
+        new_requirement="$(/usr/bin/codesign -d -r- "$stage/ASO2.app" 2>&1 | sed -n 's/^designated => //p')"
+        [[ -n "$new_requirement" ]] || fail 'Không đọc được định danh chữ ký mới.'
+        /usr/bin/codesign --verify --strict -R="$new_requirement" "$target" || fail 'Định danh chữ ký mới không tương thích với bản cũ; giữ nguyên bản cũ.'
+        echo 'Định danh chữ ký cũ và mới đã được xác minh hai chiều.'
     fi
 fi
 progress 90 'Ứng dụng hợp lệ. Đang cài đặt hoặc thay thế ASO2...'
+stop_running_aso2
 if [[ -d "$target" ]]; then
-    # Match the installed executable path exactly, not an app registration or a name.
-    running_pids(){
-        /bin/ps -axww -o pid= -o comm= | /usr/bin/awk -v exe="$target/Contents/MacOS/ASO2" '
-            { pid=$1; sub(/^[[:space:]]*[0-9]+[[:space:]]+/, ""); if ($0==exe) print pid }
-        '
-    }
-    pids="$(running_pids)"
-    if [[ -n "$pids" ]]; then
-        echo '    Đang yêu cầu ASO2 cũ thoát...'
-        # Request a normal AppKit quit for only the matching process IDs.
-        /usr/bin/osascript -l JavaScript - $pids <<'JXA'
-ObjC.import('AppKit')
-function run(argv) {
-    argv.forEach(function(pid) {
-        var app=$.NSRunningApplication.runningApplicationWithProcessIdentifier(Number(pid))
-        if (app && ObjC.unwrap(app.bundleIdentifier)==='com.trisanghy.aso2') app.terminate
-    })
-}
-JXA
-        for ((i=0;i<180;i++)); do
-            [[ -z "$(running_pids)" ]] && break
-            sleep 0.25
-        done
-        [[ -z "$(running_pids)" ]] || fail 'Tiến trình ASO2 cũ vẫn chạy; không ghi đè.'
-        old_stopped=1
-        echo '    ASO2 cũ đã thoát.'
-    else
-        echo '    ASO2 cũ không chạy; bỏ qua bước thoát.'
-    fi
     backup="$stage/old.app"
     mv "$target" "$backup"
 else
@@ -303,12 +363,14 @@ else
 fi
 mv "$stage/ASO2.app" "$target"
 progress 95 'Đã cài ứng dụng. Đang mở ASO2 mới...'
-if ! open "$target"; then
+if ! open_verified "$version"; then
+    stop_running_aso2
     if [[ -z "$backup" ]]; then mv "$target" "$stage/failed.app"; fi
-    fail 'Không mở được bản mới; khôi phục bản cũ nếu có.'
+    fail 'Không xác minh được bản mới đã chạy; khôi phục bản cũ nếu có.'
 fi
 committed=1
 if [[ -n "$backup" && -d "$backup" ]]; then rm -rf "$backup"; fi
-progress 100 "Đã cài ASO2 $version và gửi lệnh mở. Cấu hình được giữ nguyên."
+progress 100 "Đã cài và xác minh ASO2 $version đang chạy. Cấu hình được giữ nguyên."
 echo "Vị trí: $target"
+report_permission
 echo ASO2_UPDATE_OUTCOME=installed
