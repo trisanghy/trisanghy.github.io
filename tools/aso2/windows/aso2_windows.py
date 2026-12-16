@@ -1,7 +1,7 @@
 """ASO2 Windows preview, forked from macOS checkpoint 1.0.23.
 Local UI and explicitly consented Telegram controls. GPL-3.0-or-later.
 """
-import ctypes, hashlib, json, os, pathlib, queue, re, secrets, subprocess, sys, threading, time, contextlib
+import ctypes, hashlib, json, os, pathlib, queue, re, secrets, subprocess, sys, threading, time, contextlib, platform, shutil, struct
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 import urllib.request, urllib.parse, ssl, tempfile, uuid
@@ -13,16 +13,19 @@ import chatgpt_session as chatgpt
 import gemini_session as gemini
 import webbrowser
 
-VERSION = "1.0.48-win.1"
+VERSION = "1.0.49-win.1"
 MAC_CHECKPOINT = "f271d1736aaeaec2700e3ac51f6f26575d5e8fd6"
 BASE = pathlib.Path(os.environ.get("LOCALAPPDATA", pathlib.Path.home())) / "ASO2-Windows"
+APP_REPOSITORY = "trisanghy/trisanghy.github.io"
+WINDOWS_RELEASE_PREFIX = "aso2-windows-v"
+MAX_UPDATE_BYTES = 250 * 1024 * 1024
 MAX_FILE = 20 * 1024 * 1024
 BG, PANEL, FG, PURPLE = "#15131e", "#211d30", "#eeeaf7", "#7651cd"
 TOKEN = re.compile(r"[0-9]{5,20}:[A-Za-z0-9_-]{20,100}")
 COMMANDS = [
     ("menu","Bảng điều khiển"),("live","Live ảnh"),("s","Chụp ảnh"),
     ("files","Quản lý file"),("apps","Mở ứng dụng Windows"),("awake","Giữ màn hình sáng"),
-    ("settings","Cài đặt"),("status","Trạng thái"),("version","Phiên bản"),
+    ("settings","Cài đặt"),("status","Trạng thái"),("version","Phiên bản"),("update","Cập nhật Windows"),
     ("start","Bắt đầu"),("help","Toàn bộ lệnh hỗ trợ")
 ]
 HELP = """ASO2 Windows
@@ -36,13 +39,14 @@ HELP = """ASO2 Windows
 /awake hoặc /awake30 · giữ màn hình sáng
 /awakeoff /awakestatus · tắt hoặc xem trạng thái
 /settings /status /version · thông tin
+/update · kiểm tra và cập nhật Windows x64 có checksum
 /c = /chat · gửi file tới AI, tự thêm Phân tích tài liệu này; không lưu Downloads
 /newchat · xóa ngữ cảnh AI
 Tin nhắn thường · AI đang chọn
 Gửi file không có /c hoặc /chat · Downloads
 /help · toàn bộ lệnh
 /pair mã · ghép đôi
-RTMP, quay video, launcher độc lập và tự cập nhật chưa hỗ trợ trên Windows."""
+RTMP, quay video và Launcher động của macOS chưa chuyển sang Windows. Cập nhật Windows dùng kênh x64 riêng và xác minh SHA-256."""
 FOLDERS=("Downloads","Desktop","Documents","Pictures","Videos","Music")
 AUTO_DELAYS=(5,10,15,30,60,120,300,600,1200,1800,3600)
 def auto_expiry(delay):
@@ -168,6 +172,172 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 def opener():
     return urllib.request.build_opener(NoRedirect(),urllib.request.HTTPSHandler(context=ssl.create_default_context(cafile=certifi.where())))
 
+
+def windows_version_key(value):
+    match=re.fullmatch(r"([0-9]+)\.([0-9]+)\.([0-9]+)-win\.([0-9]+)",value) if isinstance(value,str) else None
+    return tuple(map(int,match.groups())) if match else None
+
+def windows_update_arch(machine=None,pointer_bits=None):
+    machine=(machine or platform.machine()).lower()
+    pointer_bits=pointer_bits or struct.calcsize("P")*8
+    return "x64" if machine in ("amd64","x86_64") and pointer_bits==64 else None
+
+def windows_release_asset_url(tag,name,url):
+    try:
+        parsed=urllib.parse.urlparse(url)
+        expected=f"/{APP_REPOSITORY}/releases/download/{tag}/{name}"
+        return parsed.scheme=="https" and parsed.hostname=="github.com" and parsed.path==expected
+    except (TypeError,ValueError):
+        return False
+
+def latest_windows_release(releases):
+    candidates=[]
+    if not isinstance(releases,list):return None
+    for release in releases:
+        if not isinstance(release,dict) or release.get("draft") is True:continue
+        tag=release.get("tag_name","")
+        if not isinstance(tag,str) or not tag.startswith(WINDOWS_RELEASE_PREFIX):continue
+        version=tag[len(WINDOWS_RELEASE_PREFIX):]
+        key=windows_version_key(version)
+        if key is None:continue
+        assets=release.get("assets")
+        if not isinstance(assets,list):continue
+        by_name={x.get("name"):x for x in assets if isinstance(x,dict) and isinstance(x.get("name"),str)}
+        exe=f"ASO2-Windows-{version}-x64.exe"
+        required=(exe,"SHA256SUMS","version.txt")
+        chosen={name:by_name.get(name,{}).get("browser_download_url","") for name in required}
+        if not all(windows_release_asset_url(tag,name,chosen[name]) for name in required):continue
+        candidates.append((key,{"tag":tag,"version":version,"exe":exe,"assets":chosen}))
+    return max(candidates,key=lambda item:item[0])[1] if candidates else None
+
+def _release_bytes(url,limit):
+    parsed=urllib.parse.urlparse(url)
+    if parsed.scheme!="https" or parsed.hostname not in ("api.github.com","github.com"):
+        raise ValueError("Nguồn cập nhật không được phép")
+    req=urllib.request.Request(url,headers={"User-Agent":"ASO2-Windows-Updater","Accept":"application/vnd.github+json","Cache-Control":"no-cache"})
+    net=urllib.request.build_opener(urllib.request.HTTPSHandler(context=ssl.create_default_context(cafile=certifi.where())))
+    with net.open(req,timeout=45) as response:
+        final=urllib.parse.urlparse(response.geturl())
+        if final.scheme!="https" or final.hostname not in ("api.github.com","github.com","release-assets.githubusercontent.com","objects.githubusercontent.com"):
+            raise ValueError("Máy chủ tải không được phép")
+        length=response.headers.get("Content-Length")
+        if length and int(length)>limit:raise ValueError("Gói cập nhật vượt giới hạn")
+        data=response.read(limit+1)
+        if len(data)>limit:raise ValueError("Gói cập nhật vượt giới hạn")
+        return data
+
+def _download_release_file(url,path,limit):
+    parsed=urllib.parse.urlparse(url)
+    if parsed.scheme!="https" or parsed.hostname!="github.com":raise ValueError("URL bộ cài không hợp lệ")
+    req=urllib.request.Request(url,headers={"User-Agent":"ASO2-Windows-Updater","Accept":"application/octet-stream","Cache-Control":"no-cache"})
+    net=urllib.request.build_opener(urllib.request.HTTPSHandler(context=ssl.create_default_context(cafile=certifi.where())))
+    size=0
+    with net.open(req,timeout=90) as response:
+        final=urllib.parse.urlparse(response.geturl())
+        if final.scheme!="https" or final.hostname not in ("github.com","release-assets.githubusercontent.com","objects.githubusercontent.com"):
+            raise ValueError("Máy chủ tải không được phép")
+        length=response.headers.get("Content-Length")
+        if length and int(length)>limit:raise ValueError("Gói cập nhật vượt giới hạn")
+        with open(path,"xb") as out:
+            while True:
+                chunk=response.read(1024*1024)
+                if not chunk:break
+                size+=len(chunk)
+                if size>limit:raise ValueError("Gói cập nhật vượt giới hạn")
+                out.write(chunk)
+    return size
+
+def pe_is_x64(path):
+    try:
+        with open(path,"rb") as f:
+            head=f.read(64)
+            if len(head)<64 or head[:2]!=b"MZ":return False
+            offset=struct.unpack_from("<I",head,0x3c)[0]
+            if offset<64 or offset>1024*1024:return False
+            f.seek(offset);pe=f.read(6)
+        return len(pe)==6 and pe[:4]==b"PE\0\0" and struct.unpack_from("<H",pe,4)[0]==0x8664
+    except (OSError,ValueError,struct.error):
+        return False
+
+def _powershell_quote(value):
+    return "'"+str(value).replace("'","''")+"'"
+
+def prepare_windows_update():
+    if not getattr(sys,"frozen",False):raise ValueError("Cập nhật chỉ hỗ trợ bản ASO2 Windows đã đóng gói")
+    if windows_update_arch()!="x64":raise ValueError("Bản cập nhật hiện chỉ hỗ trợ Windows x64")
+    current=windows_version_key(VERSION)
+    if current is None:raise ValueError("Phiên bản Windows hiện tại không hợp lệ")
+    payload=_release_bytes("https://api.github.com/repos/"+APP_REPOSITORY+"/releases?per_page=100",2_000_000)
+    releases=json.loads(payload.decode("utf-8"))
+    release=latest_windows_release(releases)
+    if release is None:raise ValueError("Chưa có bản cập nhật Windows hợp lệ")
+    latest=windows_version_key(release["version"])
+    if latest<=current:return None
+    version_file=_release_bytes(release["assets"]["version.txt"],256)
+    if version_file.decode("utf-8").strip()!=release["version"]:raise ValueError("Phiên bản tải về không khớp")
+    checksum_text=_release_bytes(release["assets"]["SHA256SUMS"],65536).decode("utf-8")
+    matches=[m.group(1).lower() for line in checksum_text.splitlines()
+             if (m:=re.fullmatch(r"([0-9a-fA-F]{64})\s+\*?"+re.escape(release["exe"]),line))]
+    if len(matches)!=1:raise ValueError("Manifest checksum không hợp lệ")
+    target=pathlib.Path(sys.executable).resolve()
+    if not target.is_file() or target.suffix.lower()!=".exe" or not pe_is_x64(target):
+        raise ValueError("Ứng dụng Windows đang chạy không phải bản x64 hợp lệ")
+    probe=target.with_name(target.name+".aso2-write-"+uuid.uuid4().hex)
+    try:
+        with open(probe,"xb") as f:f.write(b"")
+    finally:
+        with contextlib.suppress(OSError):probe.unlink()
+    stage=BASE/"update-stage"/uuid.uuid4().hex
+    stage.mkdir(parents=True,exist_ok=False)
+    package=stage/release["exe"]
+    try:
+        _download_release_file(release["assets"][release["exe"]],package,MAX_UPDATE_BYTES)
+        _hash=hashlib.sha256()
+        with package.open("rb") as _stream:
+            for _chunk in iter(lambda:_stream.read(1024*1024),b""):_hash.update(_chunk)
+        digest=_hash.hexdigest()
+        if not secrets.compare_digest(digest,matches[0]):raise ValueError("Checksum không khớp; giữ nguyên ứng dụng")
+        if not pe_is_x64(package):raise ValueError("Gói tải về sai kiến trúc; giữ nguyên ứng dụng")
+        backup=target.with_name(target.name+".aso2-backup-"+uuid.uuid4().hex)
+        status=BASE/"update-status.txt"
+        script=stage/"replace-and-rollback.ps1"
+        body=f"""$ErrorActionPreference = 'Stop'
+$pidToWait = {os.getpid()}
+$target = {_powershell_quote(target)}
+$source = {_powershell_quote(package)}
+$stage = {_powershell_quote(stage)}
+$backup = {_powershell_quote(backup)}
+$status = {_powershell_quote(status)}
+$tempTarget = $target + '.aso2-new'
+while (Get-Process -Id $pidToWait -ErrorAction SilentlyContinue) {{ Start-Sleep -Milliseconds 300 }}
+try {{
+  Copy-Item -LiteralPath $source -Destination $tempTarget -Force
+  if (Test-Path -LiteralPath $target) {{ Move-Item -LiteralPath $target -Destination $backup -Force }}
+  Move-Item -LiteralPath $tempTarget -Destination $target -Force
+  $p = Start-Process -FilePath $target -PassThru
+  Start-Sleep -Seconds 20
+  $p.Refresh()
+  if ($p.HasExited) {{ throw 'The updated application did not stay open.' }}
+  Set-Content -LiteralPath $status -Value 'updated' -Encoding ascii
+  if (Test-Path -LiteralPath $backup) {{ Remove-Item -LiteralPath $backup -Force }}
+}} catch {{
+  if (Test-Path -LiteralPath $tempTarget) {{ Remove-Item -LiteralPath $tempTarget -Force }}
+  if (Test-Path -LiteralPath $backup) {{
+    if (Test-Path -LiteralPath $target) {{ Remove-Item -LiteralPath $target -Force }}
+    Move-Item -LiteralPath $backup -Destination $target -Force
+    Start-Process -FilePath $target
+  }}
+  Set-Content -LiteralPath $status -Value 'rolled-back' -Encoding ascii
+}} finally {{
+  if (Test-Path -LiteralPath $stage) {{ Remove-Item -LiteralPath $stage -Recurse -Force }}
+}}
+"""
+        script.write_text(body,encoding="utf-8")
+        return {"version":release["version"],"stage":stage,"script":script}
+    except Exception:
+        with contextlib.suppress(Exception):shutil.rmtree(stage)
+        raise
+
 class Bot:
     def __init__(self,token,events):
         if not TOKEN.fullmatch(token): raise ValueError("Token không hợp lệ")
@@ -176,7 +346,7 @@ class Bot:
         self.capture=False; self.incoming=False; self.awake=False; self.directory=None
         self.connected=False;self.auto_config={};self.auto_generation=0
         self.live_stop=threading.Event(); self.live_thread=None; self.name=""
-        self.net=opener()
+        self.net=opener();self.update_request=None
         self.ai_config={"provider":"off"};self.albums=AlbumRouter()
         self.file_queue=queue.Queue(maxsize=100)
         self.file_allowed=False;self.apps_allowed=False;self.drive_allowed={}
@@ -481,6 +651,11 @@ class Bot:
             delay=getattr(self,"auto_config",{}).get("delay",30)
             self.auto_config={"enabled":False,"delay":delay}
             self.events.put(("autocaptureoff",(self,uid)));return
+        if cmd=="/update":
+            callback=getattr(self,"update_request",None)
+            if callback is None:self.reply(uid,"Cập nhật chỉ khả dụng trong ứng dụng Windows mới.")
+            else:callback(uid)
+            return
         if cmd in ("/status","/version","/settings"):
             self.reply(uid,f"ASO2 {VERSION}\nBot đã kết nối\nAI: {self.ai_config.get('provider','off')}\nLive ảnh: "+("đang chạy" if self.live_thread and self.live_thread.is_alive() else "tắt"));return
         if cmd=="/newchat":self.ai.reset(uid);return
@@ -553,7 +728,7 @@ class App:
         self.drive_status=tk.StringVar(value="Chưa chọn ổ chia sẻ")
         saved=self.cfg.get("ai_provider","off")
         self.ai_config={"provider":saved if saved in ("chatgpt","gemini_cli") else "off","openai_model":self.cfg.get("openai_model",""),"gemini_model":self.cfg.get("gemini_model","")}
-        self.ai_window=None;self.ai_task=None
+        self.ai_window=None;self.ai_task=None;self.update_running=False
         self.auto_config=self.cfg.get("auto_capture",{});self.auto_pending=None;self.auto_banner=None;self.auto_thread=None;self.auto_result=queue.Queue();self.sleep_sample=sleep_offset()
         self.window_handle=None;self.native_window_style=None
         self.title_strip=tk.Frame(root,bg=BG,height=34)
@@ -645,6 +820,7 @@ class App:
             self.entry=tk.Entry(self.body,show="*",width=50); self.entry.pack(anchor="w",pady=5)
             try: self.entry.insert(0,keyring.get_password("ASO2-Windows","telegram") or "")
             except Exception: pass
+            self.button("Kiểm tra và cập nhật Windows",self.start_update)
             self.button("Cài đặt ChatGPT / Gemini",self.configure_ai)
             self.button("Ảnh khi khởi động / thức dậy",self.configure_auto_capture)
             self.button("Kết nối bot",self.connect)
@@ -849,6 +1025,50 @@ class App:
                 self.auto_result.put(bool(bot.photo(uid,guard=guard)))
             except Exception:self.auto_result.put(False)
         self.auto_thread=threading.Thread(target=send,daemon=True);self.auto_thread.start()
+    def request_update_from_bot(self,uid):
+        self.root.after(0,lambda uid=uid:self.start_update(uid))
+    def start_update(self,uid=None):
+        bot=self.bot
+        if self.update_running:
+            if uid is not None and bot:
+                threading.Thread(target=bot.reply,args=(uid,"Đang kiểm tra hoặc cài bản cập nhật."),daemon=True).start()
+            return
+        if uid is not None and (bot is None or not bot.permitted(uid)):return
+        if bot and ((bot.live_thread and bot.live_thread.is_alive()) or bot.file_queue.unfinished_tasks>0):
+            message="Dừng Live hoặc chờ chuyển file xong rồi cập nhật."
+            if uid is not None:threading.Thread(target=bot.reply,args=(uid,message),daemon=True).start()
+            else:messagebox.showinfo("ASO2",message)
+            return
+        self.update_running=True
+        self.status.set("Đang kiểm tra bản cập nhật Windows x64…")
+        threading.Thread(target=self._update_worker,args=(uid,bot),daemon=True).start()
+    def _update_worker(self,uid,bot):
+        plan=None
+        try:
+            plan=prepare_windows_update()
+            if plan is None:
+                message="ASO2 Windows đã ở phiên bản mới nhất."
+                if uid is not None and bot and bot.permitted(uid):bot.reply(uid,message)
+                self.root.after(0,lambda:self.status.set(message))
+                self.update_running=False
+                return
+            if uid is not None and (bot is None or not bot.permitted(uid)):
+                shutil.rmtree(plan["stage"],ignore_errors=True);self.update_running=False;return
+            message=f"Đã xác minh SHA-256 và kiến trúc x64 cho ASO2 Windows {plan['version']}. Đang thay ứng dụng; nếu bản mới không khởi động, trình cập nhật sẽ khôi phục bản trước."
+            if uid is not None and bot:
+                bot.reply(uid,message)
+            command=["powershell.exe","-NoProfile","-NonInteractive","-ExecutionPolicy","Bypass","-File",str(plan["script"])]
+            flags=getattr(subprocess,"DETACHED_PROCESS",0x00000008)|getattr(subprocess,"CREATE_NEW_PROCESS_GROUP",0x00000200)
+            subprocess.Popen(command,cwd=str(plan["stage"]),creationflags=flags,close_fds=True)
+            self.root.after(150,self.close)
+        except Exception:
+            if plan:
+                with contextlib.suppress(Exception):shutil.rmtree(plan["stage"])
+            message="Không thể xác minh hoặc tải bản Windows. ASO2 hiện tại vẫn đang chạy."
+            if uid is not None and bot:
+                with contextlib.suppress(Exception):bot.reply(uid,message)
+            self.root.after(0,lambda:self.status.set(message))
+            self.update_running=False
     def connect(self):
         token=self.entry.get().strip()
         if not TOKEN.fullmatch(token): messagebox.showerror("ASO2","Token không hợp lệ"); return
@@ -962,6 +1182,11 @@ def selftest():
     bot.capture=False; bot.incoming=False; bot.live_thread=None;bot.ai_config={"provider":"off"}
     sent=[]; bot.api=lambda method,params:sent.append((method,params))
     assert bot.direct_menu(1,"/menu") and bot.direct_menu(1,"/start")
+    requests=[];bot.update_request=lambda uid:requests.append(uid)
+    bot.dispatch({"text":"/update","chat":{"type":"private","id":1},"from":{"id":1},"date":time.time()})
+    assert requests==[1]
+    bot.dispatch({"text":"/update","chat":{"type":"private","id":2},"from":{"id":2},"date":time.time()})
+    assert requests==[1]
     assert not bot.direct_menu(2,"/menu") and not bot.direct_menu(1,"/s")
     q={"id":"test","from":{"id":1},"message":{"message_id":9,"chat":{"id":1,"type":"private"}},"data":"wmenu:live"}
     assert bot.menu_callback(q)
@@ -972,6 +1197,21 @@ def selftest():
     assert not bot.direct_menu(1,"/menu") and not bot.menu_callback(q)
     assert len(sent)==4
     print("ASO2_WINDOWS_DIRECT_OWNER_MENU_PASS")
+    assert windows_update_arch("AMD64",64)=="x64" and windows_update_arch("x86",32) is None
+    assert windows_version_key("1.0.49-win.1")>windows_version_key("1.0.48-win.1")
+    assert windows_version_key("../latest") is None
+    tag="aso2-windows-v1.0.49-win.1"
+    exe="ASO2-Windows-1.0.49-win.1-x64.exe"
+    release={"tag_name":tag,"draft":False,"assets":[{"name":name,"browser_download_url":f"https://github.com/{APP_REPOSITORY}/releases/download/{tag}/{name}"} for name in (exe,"SHA256SUMS","version.txt")]}
+    assert latest_windows_release([release])["version"]=="1.0.49-win.1"
+    assert latest_windows_release([dict(release,assets=release["assets"][:-1])]) is None
+    assert latest_windows_release([dict(release,tag_name="aso2-windows-v1.0.49-x64")]) is None
+    import tempfile as _tempfile
+    with _tempfile.TemporaryDirectory() as _td:
+        _pe=pathlib.Path(_td)/"test.exe";_buf=bytearray(70);_buf[:2]=b"MZ";struct.pack_into("<I",_buf,0x3c,64);_buf[64:68]=b"PE\0\0";struct.pack_into("<H",_buf,68,0x8664);_pe.write_bytes(_buf)
+        assert pe_is_x64(_pe)
+        struct.pack_into("<H",_buf,68,0x014c);_pe.write_bytes(_buf);assert not pe_is_x64(_pe)
+    print("ASO2_WINDOWS_UPDATE_CHANNEL_PASS")
     assert timed_command("/live30",[],"/live")==30
     assert timed_command("/awake",[],"/awake")==0
     assert timed_command("/live1441",[],"/live") is None
@@ -1097,6 +1337,9 @@ def selftest():
 
 if __name__=="__main__":
     if "--selftest" in sys.argv:selftest()
+    elif "--verify-update-executable" in sys.argv:
+        if len(sys.argv)<3 or not pe_is_x64(sys.argv[2]):raise SystemExit("ASO2 Windows executable is not x64 PE")
+        print("ASO2_WINDOWS_UPDATE_ARCH_PASS")
     elif "--gui-smoke" in sys.argv:
         if os.name!="nt":raise SystemExit("Windows only")
         root=tk.Tk();ui=App(root)

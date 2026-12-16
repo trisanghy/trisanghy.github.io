@@ -10,7 +10,7 @@ on:
       - 'tools/aso2/gemini_session.py'
       - '.github/workflows/aso2-windows.yml'
 permissions:
-  contents: read
+  contents: write
 concurrency:
   group: aso2-windows
   cancel-in-progress: true
@@ -35,12 +35,20 @@ jobs:
           python tools/aso2/windows/aso2_windows.py --gui-smoke
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Package Windows executable
-        run: python -m PyInstaller --noconfirm --clean --onefile --windowed --name ASO2-1.0.48-win.1-x64 --paths tools/aso2 --collect-data certifi --hidden-import keyring.backends.Windows --hidden-import win32crypt --hidden-import win32gui --hidden-import win32con tools/aso2/windows/aso2_windows.py
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python -m PyInstaller --noconfirm --clean --onefile --windowed --name ASO2-Windows-1.0.49-win.1-x64 --paths tools/aso2 --collect-data certifi --hidden-import keyring.backends.Windows --hidden-import win32crypt --hidden-import win32gui --hidden-import win32con tools/aso2/windows/aso2_windows.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          '1.0.49-win.1' | Set-Content -Encoding ascii dist/version.txt
       - name: Verify executable launches
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $exe = (Resolve-Path 'dist/ASO2-1.0.48-win.1-x64.exe').Path
+          $exe = (Resolve-Path 'dist/ASO2-Windows-1.0.49-win.1-x64.exe').Path
+          $env:PYTHONPATH = "$PWD/tools/aso2"
+          python tools/aso2/windows/aso2_windows.py --verify-update-executable $exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $p = Start-Process -FilePath $exe -PassThru
           try {
             Start-Sleep -Seconds 15
@@ -50,12 +58,28 @@ jobs:
             if (!$p.HasExited) { Stop-Process -Id $p.Id -Force }
           }
           $hash = (Get-FileHash -Algorithm SHA256 $exe).Hash.ToLower()
-          "$hash  ASO2-1.0.48-win.1-x64.exe" | Set-Content -Encoding ascii dist/SHA256SUMS
+          "$hash  ASO2-Windows-1.0.49-win.1-x64.exe" | Set-Content -Encoding ascii dist/SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: ASO2-1.0.48-win.1-x64
+          name: ASO2-1.0.49-win.1-x64
           path: |
-            dist/ASO2-1.0.48-win.1-x64.exe
+            dist/ASO2-Windows-1.0.49-win.1-x64.exe
             dist/SHA256SUMS
+            dist/version.txt
           if-no-files-found: error
           retention-days: 30
+      - name: Publish Windows update release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $repo = $env:GITHUB_REPOSITORY
+          $tag = 'aso2-windows-v1.0.49-win.1'
+          gh release create $tag --repo $repo --title 'ASO2 Windows 1.0.49-win.1 x64' --notes 'ASO2 Windows x64 update. SHA256SUMS and version.txt accompany the executable.' --prerelease --target $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0) {
+            gh release view $tag --repo $repo
+            if ($LASTEXITCODE -ne 0) { throw 'Could not create or verify the ASO2 Windows release.' }
+          }
+          gh release upload $tag dist/ASO2-Windows-1.0.49-win.1-x64.exe dist/SHA256SUMS dist/version.txt --repo $repo --clobber
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
