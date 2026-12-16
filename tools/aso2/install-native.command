@@ -8,15 +8,26 @@ progress(){
     printf '[Tổng %3d%%] %s\n' "$1" "$2"
 }
 
+repo=trisanghy/trisanghy.github.io
+id=com.trisanghy.aso2.nativepreview
+userapp="$HOME/Applications/ASO2 Native Preview.app"
+systemapp="/Applications/ASO2 Native Preview.app"
+native_channel_selftest(){
+    [[ "$id" == com.trisanghy.aso2.nativepreview ]] || return 1
+    [[ "$userapp" == "$HOME/Applications/ASO2 Native Preview.app" ]] || return 1
+    [[ "$systemapp" == "/Applications/ASO2 Native Preview.app" ]] || return 1
+    [[ "$userapp" != "$HOME/Applications/ASO2.app" && "$systemapp" != "/Applications/ASO2.app" ]]
+}
+if [[ "${1:-}" == --selftest-channel-safety ]]; then
+    native_channel_selftest || fail 'Native preview destination overlaps the stable app.'
+    echo ASO2_NATIVE_CHANNEL_ISOLATION_PASS
+    exit 0
+fi
 [[ "$(uname -s)" == Darwin ]] || fail 'Chỉ hỗ trợ macOS.'
 [[ "$(sw_vers -productVersion | cut -d. -f1)" -ge 13 ]] || fail 'Cần macOS 13 trở lên.'
 arch="$(uname -m)"
 if [[ "$(sysctl -n hw.optional.arm64 2>/dev/null || true)" == 1 ]]; then arch=arm64; fi
 [[ "$arch" == arm64 ]] || fail 'Bản Native chỉ hỗ trợ Apple Silicon ARM64.'
-repo=trisanghy/trisanghy.github.io
-id=com.trisanghy.aso2.nativepreview
-userapp="$HOME/Applications/ASO2 Native Preview.app"
-systemapp="/Applications/ASO2 Native Preview.app"
 target="$userapp"
 if [[ -e "$systemapp" || -L "$systemapp" ]]; then
     [[ ! -e "$userapp" && ! -L "$userapp" ]] || fail 'Có hai bản Native Preview trong Applications. Giữ một bản trước khi cập nhật.'
@@ -62,6 +73,15 @@ plist(){ /usr/libexec/PlistBuddy -c "Print $2" "$1/Contents/Info.plist" 2>/dev/n
 checkapp(){
     [[ -d "$1" && ! -L "$1" && "$(plist "$1" CFBundleIdentifier)" == "$id" ]] &&
         /usr/bin/codesign --verify --deep --strict "$1"
+}
+stable_running_pids(){
+    local app exe
+    for app in "$HOME/Applications/ASO2.app" "/Applications/ASO2.app"; do
+        exe="$app/Contents/MacOS/ASO2"
+        /bin/ps -axww -o pid= -o comm= | /usr/bin/awk -v exe="$exe" '
+            { pid=$1; sub(/^[[:space:]]*[0-9]+[[:space:]]+/, ""); if ($0==exe) print pid }
+        '
+    done
 }
 if [[ -e "$target" || -L "$target" ]]; then
     [[ ! -L "$target" && "$(plist "$target" CFBundleIdentifier)" == "$id" ]] || fail 'Đường dẫn đích không phải ASO2; không ghi đè.'
@@ -187,6 +207,8 @@ if [[ -n "$identity" ]]; then
         echo 'Định danh chữ ký cũ đã được xác minh.'
     fi
 fi
+stable_pids="$(stable_running_pids)" || fail 'Không kiểm tra được trạng thái bản ổn định.'
+[[ -z "$stable_pids" ]] || fail 'Bản ASO2 ổn định đang chạy. Hãy đóng bản ổn định trước khi mở Native Preview; trình cài không tự đóng hoặc ghi đè bản chính.'
 progress 90 'Ứng dụng Native Preview hợp lệ. Đang cài đặt hoặc thay thế trong vị trí riêng...'
 if [[ -d "$target" ]]; then
     # Match the installed executable path exactly, not an app registration or a name.
