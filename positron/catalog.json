@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-03T06:41:36.962446+00:00",
+  "generatedAt": "2026-12-16T06:26:53.602301+00:00",
   "repository": "trisanghy/open-iptv-pro",
   "branch": "Positron",
   "versions": [
@@ -13,7 +13,7 @@
       "status": "candidate",
       "published": "",
       "tag": "",
-      "commit": "24b3178e0b171ef2179a040ff7704ae7d08a4c67",
+      "commit": "99a866ceb3a80f9d3aec7639b9621a196d0cc808",
       "url": "https://github.com/trisanghy/open-iptv-pro/tree/Positron",
       "assets": [],
       "image": "screenshots/positron-p51356-viewing-clock-after-1920x1080-real.png",
@@ -56,10 +56,10 @@
         }
       ],
       "ci": {
-        "url": "https://github.com/trisanghy/open-iptv-pro/actions/runs/45949205315",
+        "url": "https://github.com/trisanghy/open-iptv-pro/actions/runs/49734694461",
         "status": "completed",
         "conclusion": "failure",
-        "commit": "689d5900f3dfb93a9240f4203e6a1ecc37c9abe2"
+        "commit": "532f26a6b732b568ae38ad569ed0edb2c76070bf"
       }
     },
     {
@@ -9185,7 +9185,7 @@
       "commit": "ff29ada0c777398a4fc8dcba36db4cd9c99dd474",
       "url": "https://github.com/trisanghy/open-iptv-pro/blob/Positron/POSITRON_P5_CHANGELOG.md",
       "assets": [],
-      "image": "screenshots/positron-p51194-dvr-start-after-before-1920x1080-real.png",
+      "image": "screenshots/positron-p51194-dvr-start-after-after-1920x1080-real.png",
       "builds": [
         {
           "id": 14747500489,
@@ -13404,7 +13404,7 @@
       "status": "candidate",
       "published": "",
       "tag": "",
-      "commit": "50a2f2e24710e1727b7fe6a31273cc2808bc30d0",
+      "commit": "",
       "url": "https://github.com/trisanghy/open-iptv-pro/blob/Positron/POSITRON_P5_CHANGELOG.md",
       "assets": [],
       "image": "screenshots/positron-p51112-readable-channel-cards-450-real.png",

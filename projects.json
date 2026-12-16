@@ -47,19 +47,19 @@
       },
       "commits": [
         {
-          "sha": "b642cc89ac64a401ceb02dd154ef73151bb2f6e7",
-          "subject": "v0.2.21: fix clipped settings layout, collapse themes, consolidate permissions",
-          "date": "2026-12-15"
+          "sha": "23aef86f7a9799e6085e07cf75ce578be673779c",
+          "subject": "ci: deliver signed DMG artifact before screenshot-free clipboard smoke",
+          "date": "2026-12-16"
         },
         {
-          "sha": "c14202492bbc632a4922a8fcb018244bec6133e8",
-          "subject": "v0.2.20: bounded force quit of installed app before verified DMG replacement",
-          "date": "2026-12-15"
+          "sha": "67e5eb6783582584186b962fdb1c860297417116",
+          "subject": "build: vendor pinned Cloudflared archives, bundle verified resources, keep consent to share",
+          "date": "2026-12-16"
         },
         {
-          "sha": "12af3edf516ed7073def550c2e471052af2d05d1",
-          "subject": "v0.2.19: direct verified DMG updates and selectable CI builds with persistent signing",
-          "date": "2026-12-15"
+          "sha": "26f0657af8c966494b9136c966746752582bc417",
+          "subject": "build: reuse exact OCP native bridge directly from source on CI and local builds",
+          "date": "2026-12-16"
         }
       ]
     },
@@ -201,19 +201,19 @@
       },
       "commits": [
         {
-          "sha": "5a97960c783fbe2c4453bf70afd066351e19f9ac",
-          "subject": "fix(mac): rebuild update card around one action, show CI availability and prevent cancelling active builds (2.0.12)",
+          "sha": "a783d479c600dde269e940e975b9423b29967157",
+          "subject": "ci: prioritize macOS installer and update catalog before Windows",
           "date": "2026-12-16"
         },
         {
-          "sha": "86257b669d665c892bebf725b9db9b2c72f45730",
-          "subject": "style: adopt selected icon 23 with monitor, green check and calendar (macOS 2.0.11)",
-          "date": "2026-12-15"
+          "sha": "0c364b494c4135cd4495ced4094095736c2dff7e",
+          "subject": "ci: upload native installers early, remove visual capture, parallelize platforms",
+          "date": "2026-12-16"
         },
         {
-          "sha": "4880952490e8c9c21c9727037792f07407554767",
-          "subject": "style: simplify app icon to monochrome monitor with subtle activity dot (macOS 2.0.10)",
-          "date": "2026-12-15"
+          "sha": "242756f1d8fed13e4799aedd5727cecf4839521d",
+          "subject": "build: retain generated KSO Windows resource objects directly in source",
+          "date": "2026-12-16"
         }
       ]
     },
@@ -235,12 +235,12 @@
         ]
       },
       "preview": {
-        "tag": "nightly-self-optimize-ae2bf464a8a15bcb16c2f560beacb0e984cfbc48",
-        "date": "2026-12-15",
+        "tag": "nightly-self-optimize-a273b19f6c0731b2de91c68157d391dae5cb7895",
+        "date": "2026-12-16",
         "assets": [
           "LICENSE.txt",
-          "OpenMediaPlayer-0.10.2.302-mac-arm64-ae2bf464.dmg",
-          "OpenMediaPlayer-0.10.2.302-mac-dependency-evidence.zip",
+          "OpenMediaPlayer-0.10.2.308-mac-arm64-a273b19f.dmg",
+          "OpenMediaPlayer-0.10.2.308-mac-dependency-evidence.zip",
           "REDISTRIBUTION-STATUS.md",
           "SHA256SUMS.txt",
           "THIRD_PARTY.md"
@@ -248,19 +248,19 @@
       },
       "commits": [
         {
-          "sha": "3c265aea08d6035291d06bc775af9078efa24825",
-          "subject": "archive: Open Media Player test evidence [skip ci]",
-          "date": "2026-12-15"
+          "sha": "dfc5145011411eddbb63967027a6c8edad5c2eda",
+          "subject": "build: reuse original NuGet archives from a verified source-local feed",
+          "date": "2026-12-16"
         },
         {
-          "sha": "477134002d75b9b57f34687f4cf68708613f5b47",
-          "subject": "Release Open Media Player 0.10.2.273 from full Lab source [publish stable]",
-          "date": "2026-12-15"
+          "sha": "2544a0866b365af10a62c01fb1f11a93391715fc",
+          "subject": "build: retain verified upstream VLCKit archive [skip ci]",
+          "date": "2026-12-16"
         },
         {
-          "sha": "bc133f9641eac7c17605be50d5ad85b3a6382c60",
-          "subject": "Fix stale music cover during horizontal swipe (0.10.2.272)",
-          "date": "2026-12-15"
+          "sha": "154be5b598ee4652aeb5c50d1cc4db6da71eeecc",
+          "subject": "build: embed synthetic media and include reusable native components in source installs (0.10.2.287)",
+          "date": "2026-12-16"
         }
       ]
     },
@@ -283,19 +283,19 @@
       "preview": null,
       "commits": [
         {
-          "sha": "1ee5d470334c4a827a03c52fd311f5f949c3193c",
-          "subject": "Docs only: announce Web Online Borderless update 2026-12-06",
-          "date": "2026-12-06"
+          "sha": "8854a5a9222e61bddf0d322521b9f6145f91b2db",
+          "subject": "ci: prioritize IPTV installers and defer extended tests without bypassing publication gates",
+          "date": "2026-12-16"
         },
         {
-          "sha": "eb74fa981a0b69beaf469c3c0e7a6c00bf382c76",
-          "subject": "Docs only: announce Web Online Borderless update 2026-12-06",
-          "date": "2026-12-06"
+          "sha": "752c1bc7a062aa4d2b9091aff73ef94eae58b415",
+          "subject": "build: retain SRI-verified public npm dependencies [skip ci]",
+          "date": "2026-12-16"
         },
         {
-          "sha": "30913e82360061722622e277b92dd8eb8cffad40",
-          "subject": "audit: record target-specific distribution risks and exact upstream references [skip ci]",
-          "date": "2026-12-06"
+          "sha": "cbdbd19b2ace8b623f5e810a57bef604c888672f",
+          "subject": "build: retain public npm tarballs directly in source and restore by lockfile integrity",
+          "date": "2026-12-16"
         }
       ]
     },
@@ -313,20 +313,19 @@
         ]
       },
       "preview": {
-        "tag": "mobile-preview-ios-v0.3.34",
-        "date": "2026-12-15",
+        "tag": "macos-preview-v0.4.67-build1002501",
+        "date": "2026-12-16",
         "assets": [
-          "BOOM-Control-0.3.34-unsigned.ipa",
-          "ios-01-home.png",
-          "ios-02-settings.png",
-          "ios-03-appearance.png",
-          "ios-04-expanded.png",
-          "ios-05-size.png",
-          "ios-BUILD.txt",
-          "SHA256SUMS.txt"
+          "SHA256SUMS.txt",
+          "UE-Boom-Control-arm64.dmg"
         ]
       },
       "commits": [
+        {
+          "sha": "91ae5a1e1fea54fc6bd168ad55f60626cac28640",
+          "subject": "docs: synchronize public release downloads and screenshots [skip ci]",
+          "date": "2026-12-16"
+        },
         {
           "sha": "8ddcd1ccb600d1ceb2380b27eb7edfe1515bccc2",
           "subject": "docs: synchronize public release downloads and screenshots [skip ci]",
@@ -335,11 +334,6 @@
         {
           "sha": "695e7933bf9755234d963f9cdae7be2b6110ca5b",
           "subject": "docs: synchronize public release downloads and screenshots [skip ci]",
-          "date": "2026-12-15"
-        },
-        {
-          "sha": "c8d319247dfa5034c9ea783995bc06605d9a744a",
-          "subject": "[artwork-both] Use one verified 20-speaker catalog for Mac and mobile",
           "date": "2026-12-15"
         }
       ]
