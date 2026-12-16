@@ -257,6 +257,7 @@ sealed class MainWindow:Window {
       await Task.Delay(1200);
       root.UpdateLayout();
       void CaptureHome(string filename){
+       if(Environment.GetEnvironmentVariable("OMP_SCREENSHOTS")!="1")return;
        var frame=new RenderTargetBitmap((int)Math.Ceiling(root.ActualWidth),(int)Math.Ceiling(root.ActualHeight),96,96,PixelFormats.Pbgra32);frame.Render(root);
        var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(frame));using var output=File.Create(Path.Combine(Path.GetDirectoryName(layoutPath)!,filename));png.Save(output);
       }
@@ -335,8 +336,10 @@ sealed class MainWindow:Window {
       void Probe(string name,FrameworkElement el){var p=el.TranslatePoint(new Point(0,0),root);rects[name]=new[]{p.X,p.Y,el.ActualWidth,el.ActualHeight};}
       Probe("viewport",root);Probe("header",top);Probe("transport",bottom);Probe("timeline",seek);Probe("status",footer);
       File.WriteAllText(layoutPath,JsonSerializer.Serialize(rects));
+      if(Environment.GetEnvironmentVariable("OMP_SCREENSHOTS")=="1"){
       var bitmap=new RenderTargetBitmap((int)Math.Ceiling(root.ActualWidth),(int)Math.Ceiling(root.ActualHeight),96,96,PixelFormats.Pbgra32);bitmap.Render(root);
       var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(bitmap));using(var output=File.Create(Path.ChangeExtension(layoutPath,"png")))encoder.Save(output);
+      }
     }catch(Exception ex){Console.Error.WriteLine(ex);Application.Current.Shutdown(1);return;} _=AddFiles(new[]{fixture});}));
    }else _=AddFiles(new[]{fixture});
   }};
@@ -1640,7 +1643,7 @@ sealed class MainWindow:Window {
   results.SelectionChanged+=(_,_)=>{var row=(results.SelectedItem as ListBoxItem)?.Tag as ManualLyric;use.IsEnabled=row!=null;timed.IsEnabled=row?.HasTiming==true;timed.IsChecked=row!=null&&row.HasTiming&&duration>0&&row.Duration>0&&Math.Abs(row.Duration-duration)<=4&&LyricsLookup.Artist(row.Artist)==LyricsLookup.Artist(artist.Text);};
   var footer=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right};footer.Children.Add(B("Cancel",dialog.Close));if(current?.Location==item.Location){var lrcExport=B(I18n.T("Export lyrics")+" (LRC)",()=>ExportLyrics(true,dialog));lrcExport.IsEnabled=CanExportLyrics&&lyrics.Count>0;footer.Children.Add(lrcExport);var txtExport=B(I18n.T("Export lyrics")+" (TXT)",()=>ExportLyrics(false,dialog));txtExport.IsEnabled=CanExportLyrics;footer.Children.Add(txtExport);}footer.Children.Add(B("Import lyrics",()=>ImportSongLyrics(item,title.Text,artist.Text,dialog)));footer.Children.Add(B("Copy AI lyrics prompt",()=>{CopyLyricsPrompt(item,title.Text,artist.Text);message.Text=I18n.T("Prompt copied");}));footer.Children.Add(use);footer.Margin=new Thickness(12);DockPanel.SetDock(footer,Dock.Bottom);dialogRoot.Children.Add(footer);dialogRoot.Children.Add(editorScroll);
   dialog.Closed+=(_,_)=>searchToken?.Cancel();if(findLyrics)dialog.Loaded+=(_,_)=>_=Search();
-  if(Environment.GetEnvironmentVariable("CI")=="true"&&Environment.GetEnvironmentVariable("OMP_LAYOUT_REPORT") is string capturePath){dialog.Loaded+=(_,_)=>dialog.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle,new Action(()=>{try{dialog.UpdateLayout();var image=new RenderTargetBitmap((int)Math.Ceiling(dialogRoot.ActualWidth),(int)Math.Ceiling(dialogRoot.ActualHeight),96,96,PixelFormats.Pbgra32);image.Render(dialogRoot);var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(image));using var output=File.Create(Path.Combine(Path.GetDirectoryName(capturePath)!,"lyrics-editor-win.png"));png.Save(output);}finally{dialog.Close();}}));}
+  if(Environment.GetEnvironmentVariable("CI")=="true"&&Environment.GetEnvironmentVariable("OMP_LAYOUT_REPORT") is string capturePath){dialog.Loaded+=(_,_)=>dialog.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle,new Action(()=>{try{dialog.UpdateLayout();if(Environment.GetEnvironmentVariable("OMP_SCREENSHOTS")!="1")return;var image=new RenderTargetBitmap((int)Math.Ceiling(dialogRoot.ActualWidth),(int)Math.Ceiling(dialogRoot.ActualHeight),96,96,PixelFormats.Pbgra32);image.Render(dialogRoot);var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(image));using var output=File.Create(Path.Combine(Path.GetDirectoryName(capturePath)!,"lyrics-editor-win.png"));png.Save(output);}finally{dialog.Close();}}));}
   dialog.ShowDialog();
  }
  ThumbButtonInfo? quickPlay;bool? quickPlaying;

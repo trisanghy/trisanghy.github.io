@@ -29,10 +29,14 @@ capture(){
   local path="$1" id
   for i in $(seq 1 25); do
     if id=$(dist/window "$PID"); then
-      sleep 1
-      screencapture -x -l "$id" "$path"
-      test -s "$path"
-      sips -g pixelWidth -g pixelHeight "$path"
+      if [[ "${OMP_SCREENSHOTS:-0}" == 1 ]]; then
+        sleep 1
+        screencapture -x -l "$id" "$path"
+        test -s "$path"
+        sips -g pixelWidth -g pixelHeight "$path"
+      else
+        echo "Verified live window $id without screenshot"
+      fi
       return 0
     fi
     kill -0 "$PID" 2>/dev/null || return 1

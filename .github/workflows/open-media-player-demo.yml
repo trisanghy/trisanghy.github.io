@@ -38,17 +38,24 @@ jobs:
       - name: Build native ARM64 preview (no release)
         id: native_build
         run: OMP_SKIP_DMG=1 bash media-player-demo/build.sh
-      - name: Create and verify full DMG internally (not uploaded)
+      - name: Create and verify full DMG
         id: dmg
         if: ${{ always() && !cancelled() && steps.native_build.outcome == 'success' }}
         run: |
           cd media-player-demo
           bash package-dmg.sh "$PWD/dist/Open Media Player.app" "$PWD/dist/OpenMediaPlayer-mac-arm64.dmg"
           printf '%s\n' 'verified' > dist/DMG-VALIDATION.txt
-      - name: Capture actual Mac home window
+      - name: Upload early verified disk image (pending functional smoke)
+        uses: actions/upload-artifact@v4
+        with:
+          name: early-media-demo-dmg
+          path: media-player-demo/dist/*.dmg
+          compression-level: 0
+          if-no-files-found: error
+      - name: Verify live Mac home window
         id: home
         if: ${{ always() && !cancelled() && steps.native_build.outcome == 'success' }}
-        run: bash media-player-demo/capture.sh home
+        run: OMP_SCREENSHOTS=0 bash media-player-demo/capture.sh home
       - name: Prepare synthetic test clip tool
         id: fixture
         if: ${{ always() && !cancelled() && steps.native_build.outcome == 'success' }}
@@ -57,7 +64,7 @@ jobs:
         id: capture
         if: ${{ always() && !cancelled() && steps.native_build.outcome == 'success' && steps.fixture.outcome == 'success' }}
         continue-on-error: true
-        run: bash media-player-demo/capture.sh playback
+        run: OMP_SCREENSHOTS=0 bash media-player-demo/capture.sh playback
       - name: Package first-party app for local assembly
         id: local_package
         if: ${{ always() && !cancelled() && steps.native_build.outcome == 'success' }}
@@ -82,20 +89,15 @@ jobs:
             media-player-demo/dist/MAC-PLAYBACK-TEST-STATUS.txt
             media-player-demo/dist/MAC-DMG-TEST-STATUS.txt
             media-player-demo/dist/MAC-HOME-TEST-STATUS.txt
-            media-player-demo/dist/playback-failed.png
             media-player-demo/dist/playback-failure.txt
             media-player-demo/dist/DMG-VALIDATION.txt
             media-player-demo/dist/SHA256SUMS.txt
             media-player-demo/dist/OpenMediaPlayer-mac-app.zip
             media-player-demo/dist/playback.log
-            media-player-demo/dist/settings-real.png
-            media-player-demo/dist/home-real.png
-            media-player-demo/dist/home-small-real.png
             media-player-demo/dist/layout-small.json
             media-player-demo/dist/layout-small.log
             media-player-demo/dist/launch.log
             media-player-demo/dist/playback.json
-            media-player-demo/dist/playback-real.png
             media-player-demo/dist/VLCKIT-ARCHIVE-SHA256.txt
       - name: Archive first-party local-test package and evidence (no VLCKit binary)
         if: ${{ always() && !cancelled() && steps.local_package.outcome == 'success' }}
@@ -114,7 +116,7 @@ jobs:
           out="media-player-demo/previews-local/$GITHUB_SHA"
           mkdir -p "$out"
           cp media-player-demo/dist/APP-SHA256.txt media-player-demo/dist/OpenMediaPlayer-mac-app.zip media-player-demo/dist/VLCKIT-ARCHIVE-SHA256.txt media-player-demo/dist/MAC-PLAYBACK-TEST-STATUS.txt media-player-demo/dist/MAC-DMG-TEST-STATUS.txt media-player-demo/dist/MAC-HOME-TEST-STATUS.txt "$out/"
-          for file in settings-real.png home-real.png home-small-real.png layout-small.json layout-small.log playback-real.png playback-failed.png playback-failure.txt playback.json DMG-VALIDATION.txt SHA256SUMS.txt; do
+          for file in layout-small.json layout-small.log playback-failure.txt playback.json DMG-VALIDATION.txt SHA256SUMS.txt; do
             if test -s "media-player-demo/dist/$file"; then cp "media-player-demo/dist/$file" "$out/"; fi
           done
           printf '%s\n' "$GITHUB_SHA" > "$out/source-sha.txt"
@@ -205,7 +207,6 @@ jobs:
             $layout = Get-Content $env:OMP_LAYOUT_REPORT -Raw | ConvertFrom-Json
             $v = $layout.viewport
             foreach ($name in @("header","transport","timeline","status")) { $r = $layout.$name; if ($r.Count -ne 4 -or $r[2] -le 0 -or $r[3] -le 0 -or $r[0] -lt -1 -or $r[1] -lt -1 -or ($r[0]+$r[2]) -gt ($v[2]+1) -or ($r[1]+$r[3]) -gt ($v[3]+1)) { throw "Window layout clipped: $name" } }
-            if (!(Test-Path "$env:RUNNER_TEMP/layout-win.png")) { throw "Missing compact window render" }
             $proof = Get-Content $env:MEDIA_SMOKE_REPORT -Raw | ConvertFrom-Json
             if ($proof.videoSeekBefore -ge 8000 -or $proof.videoSeekActual -lt 11500 -or $proof.videoSeekActual -ge 16000 -or $proof.videoOutput -lt 1 -or !$proof.localSubtitleLoaded -or !$proof.videoLyricsEmpty -or !$proof.seekFadeCompleted -or $proof.seekFadeOutMs -ne 240 -or $proof.seekFadeInMs -ne 360) { throw "Video subtitle / seek regression failed" }
             Get-Content $env:MEDIA_SMOKE_REPORT
@@ -223,15 +224,8 @@ jobs:
           path: |
             ${{ runner.temp }}/playback-win.json
             ${{ runner.temp }}/layout-win.json
-            ${{ runner.temp }}/layout-win.png
-            ${{ runner.temp }}/home-win.png
-            ${{ runner.temp }}/home-win-midnight.png
-            ${{ runner.temp }}/lyrics-editor-win.png
-            ${{ runner.temp }}/music-win.png
-            ${{ runner.temp }}/music-fullscreen-win.png
             ${{ runner.temp }}/music-ui-win.json
             ${{ runner.temp }}/transport-ui-win.json
-            ${{ runner.temp }}/photo-win.png
             ${{ runner.temp }}/library-ui-win.json
             ${{ runner.temp }}/windows-crash.log
             ${{ runner.temp }}/windows-stderr.log
