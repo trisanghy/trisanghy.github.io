@@ -40,7 +40,7 @@ finish(){
 trap finish EXIT
 trap 'exit 130' INT TERM HUP
 work=$(mktemp -d)
-repo=trisanghy/open-media-player
+repo=trisanghy/trisanghy.github.io
 ref=refs/heads/experiment/aso2-swift-native
 sha=$(git ls-remote --exit-code "https://github.com/$repo.git" "$ref" | awk -v ref="$ref" '$2==ref{print $1}')
 [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
