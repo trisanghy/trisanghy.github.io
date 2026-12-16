@@ -22,7 +22,19 @@ ditto "$APP" "$WORK/stage/Open Media Player.app"
 ln -s /Applications "$WORK/stage/Applications"
 SIZE_KB="$(du -sk "$WORK/stage" | awk '{print $1}')"
 SIZE_MB=$((SIZE_KB / 1024 * 2 + 128))
-hdiutil create -ov -size "${SIZE_MB}m" -fs HFS+ -format UDZO -volname "Open Media Player Preview" -srcfolder "$WORK/stage" "$TEMP"
+# DiskImages can transiently report Resource busy on hosted macOS.
+# Retry only this transient error, never suppress validation.
+for attempt in 1 2 3; do
+  rm -f "$TEMP"
+  if hdiutil create -ov -size "${SIZE_MB}m" -fs HFS+ -format UDZO -volname "Open Media Player Preview" -srcfolder "$WORK/stage" "$TEMP" >"$WORK/create.log" 2>&1; then
+    cat "$WORK/create.log"
+    break
+  fi
+  cat "$WORK/create.log" >&2
+  if [[ "$attempt" == 3 ]] || ! grep -qi 'Resource busy' "$WORK/create.log"; then exit 1; fi
+  sleep "$((attempt*3))"
+done
+test -s "$TEMP"
 hdiutil verify "$TEMP"
 hdiutil attach "$TEMP" -readonly -nobrowse -mountpoint "$MOUNT"
 test -x "$MOUNT/Open Media Player.app/Contents/MacOS/OpenMediaPlayer"
