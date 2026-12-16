@@ -603,7 +603,7 @@ def load_launcher(root):
     return validate_launcher(DEFAULT_LAUNCHER)
 def remote_launcher():
     # Only HTTPS JSON from the exact remote Git commit. No executable content.
-    repo='trisanghy/open-media-player'
+    repo='trisanghy/trisanghy.github.io'
     def fetch(url):
         req=urllib.request.Request(url,headers={'User-Agent':'ASO2-Telegram-Launcher','Accept':'application/json','Cache-Control':'no-cache'})
         with OPENER.open(req,timeout=12) as response:
