@@ -30,10 +30,12 @@ jobs:
             sha="$(git rev-parse "refs/heads/$branch")"
             existing="$(git ls-remote --heads destination "refs/heads/$branch" | cut -f1)"
             if [[ -n "$existing" ]]; then echo "Destination already exists: $branch"; exit 1; fi
-            export GIT_INDEX_FILE="$(mktemp -u)"
+            export GIT_INDEX_FILE="$(mktemp)"
             git read-tree "$sha"
             # Workflow files are installed separately via the authorized repository connection.
-            git ls-files -z -- .github/workflows | xargs -0 -r git update-index --force-remove --
+            while IFS= read -r -d '' path; do
+              git update-index --force-remove -- "$path"
+            done < <(git ls-tree -r -z --name-only "$sha" -- .github/workflows)
             tree="$(git write-tree)"
             snapshot="$(printf 'Import ASO2 snapshot from OMP %s\n\nSource branch: %s\n' "$sha" "$branch" | git commit-tree "$tree")"
             rm -f "$GIT_INDEX_FILE"; unset GIT_INDEX_FILE
