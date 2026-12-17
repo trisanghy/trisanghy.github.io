@@ -35,9 +35,11 @@ KNOWN = {
         "Trình phát IPTV/M3U mã nguồn mở với hai bản Desktop chính ngang hàng: Rust/Tauri (gọn nhẹ, WebView hệ thống) và Electron (Chromium tích hợp).",
         "Open-source IPTV/M3U player with two equal primary desktop editions: Rust/Tauri (lightweight system WebView) and Electron (bundled Chromium).",
         "tv", "https://trisanghy.github.io/open-iptv-pro/"),
+    "ue-boom-control": ("BOOM Control", "macOS · Android · iOS", "Điều khiển loa BOOM; tải đúng nền tảng.", "Control BOOM speakers; choose your platform.", "tv", "https://github.com/trisanghy/ue-boom-control#readme"),
 }
 ORDER = list(KNOWN)
 MAC_INSTALL_COMMANDS = {
+    "ue-boom-control": "/bin/bash -c 'set -e; p=$(mktemp); trap \"rm -f \\\"$p\\\"\" EXIT; curl -fsSL https://raw.githubusercontent.com/trisanghy/ue-boom-control/main/ue-boom-control/scripts/install-mac-stable.sh -o \"$p\"; /bin/bash \"$p\"'",
     "open-media-player": "/bin/bash -c 'set -e; p=$(mktemp); trap \"rm -f \\\"$p\\\"\" EXIT; curl -fsSL \"https://raw.githubusercontent.com/trisanghy/open-media-player/experiment/open-media-player-lab/open-media-player/build-latest-mac.sh?ts=$(date +%s)\" -o \"$p\"; /bin/bash \"$p\" install'",
     "open-iptv-pro": "/bin/bash -c 'set -e; p=$(mktemp); trap \"rm -f \\\"$p\\\"\" EXIT; curl -fsSL https://raw.githubusercontent.com/trisanghy/open-iptv-pro/main/scripts/install-mac-stable.sh -o \"$p\"; chmod u+x \"$p\"; /bin/bash \"$p\"'",
     "open-clipboard-pro": "/bin/bash -c 'set -e; p=$(mktemp); trap \"rm -f \\\"$p\\\"\" EXIT; curl -fsSL https://raw.githubusercontent.com/trisanghy/open-clipboard-pro/main/install/macos.sh -o \"$p\"; chmod u+x \"$p\"; /bin/bash \"$p\"'",
@@ -65,7 +67,7 @@ TERMINAL_LABELS = {
     "Rust/Tauri — Windows": "Rust/Tauri — Windows",
     "Rust/Tauri — macOS": "Rust/Tauri — macOS",
     "Electron — macOS": "Electron — macOS",
-    "Rust chỉ cài được khi có bộ cài Stable tương ứng.": "Rust requires a published Stable installer.",
+    "Rust ưu tiên gói phù hợp trong các bản phát hành Stable.": "Rust prefers compatible published Stable packages.",
     "Cài / cập nhật Mac bằng Terminal": "Install / update Mac via Terminal",
     "Sao chép lệnh": "Copy command",
     "Thoát ứng dụng cũ, mở Terminal, dán lệnh rồi nhấn Enter.": "Quit the old app, open Terminal, paste the command and press Enter.",
@@ -195,21 +197,14 @@ def command_box(command, label=""):
 def terminal_panel(name, stable=None):
     mac = MAC_INSTALL_COMMANDS.get(name)
     win = WINDOWS_INSTALL_COMMANDS.get(name)
-    if not mac or not win:
+    if not mac:
         return ""
     title = KNOWN[name][0]
     if name == "open-media-player" and stable:
-        tag = stable.get("tag", "")
-        if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag):
-            return ""
-        # Later versions advertise their own commands, never install an old tag.
-        if tag != "v0.10.2":
-            return '<div class="project-install-actions"><a class="btn" href="https://github.com/trisanghy/open-media-player/releases/tag/'+esc(tag)+'">Tải Stable</a></div>'
-        pin = "75c59fc97a0bd39674590b40c9e12f3bcfbed996" if any("-mac-x86_64-" in a for a in stable.get("assets", [])) else "f1ff7261ffca0bccf47b0592c6059095c785445b"
-        mac = mac.replace("experiment/open-media-player-lab/open-media-player/build-latest-mac.sh?ts=$(date +%s)", pin+"/installers/install-v0.10.2-mac.sh").replace(" install'", "'")
-        win = win.replace("experiment/open-media-player-lab/open-media-player/install-latest-windows.ps1", "f1ff7261ffca0bccf47b0592c6059095c785445b/installers/install-v0.10.2-windows.ps1")
+        mac = "/bin/bash -c 'set -e; p=$(mktemp); trap \"rm -f \\\"$p\\\"\" EXIT; curl -fsSL https://raw.githubusercontent.com/trisanghy/open-media-player/experiment/open-media-player-lab/installers/install-latest-stable-mac.sh -o \"$p\"; /bin/bash \"$p\"'"
+        win = "powershell.exe -NoProfile -Command \"& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/trisanghy/open-media-player/experiment/open-media-player-lab/installers/install-latest-stable-windows.ps1').Content))\""
     mac_commands = command_box(mac, "Electron — macOS" if name == "open-iptv-pro" else "")
-    win_commands = command_box(win, "Electron — Windows" if name == "open-iptv-pro" else "")
+    win_commands = command_box(win, "Electron — Windows" if name == "open-iptv-pro" else "") if win else ""
     rust_note = ""
     if name == "open-iptv-pro":
         mac_commands += command_box(mac[:-1] + " rust'", "Rust/Tauri — macOS")
@@ -228,6 +223,9 @@ def terminal_panel(name, stable=None):
                 f'<button class="project-modal-close" type="button" data-project-modal-close aria-label="Đóng" autofocus>×</button></div>'
                 f'<p>{intro}</p>{commands}'
                 f'<p>{summary}</p><p>{note}</p>{rust_note}</dialog>')
+    if not win:
+        return (f'<div class="project-install-actions"><button class="btn" type="button" data-project-modal="install-{name}-mac" aria-haspopup="dialog">Cài / cập nhật Mac</button></div>'
+                + modal("mac", "Cài / cập nhật Mac bằng Terminal", "Mở Terminal, dán lệnh rồi nhấn Enter.", mac_commands, "Ưu tiên Stable macOS; chỉ dùng DMG nhánh đã xác minh khi chưa có Stable."))
     return (f'<div class="project-install-actions">'
             f'<button class="btn" type="button" data-project-modal="install-{name}-mac" aria-haspopup="dialog">Cài / cập nhật Mac</button>'
             f'<button class="btn" type="button" data-project-modal="install-{name}-win" aria-haspopup="dialog">Cài / cập nhật Windows</button></div>'
@@ -274,7 +272,7 @@ def render(source, rows):
 <div class="project-card-head"><span class="project-icon"><svg viewBox="0 0 24 24" aria-hidden="true">{ICONS[icon]}</svg></span><div><h3>{esc(title)}</h3><small>{esc(platform)}</small></div></div>
 <div class="project-version">{status}</div><p>{esc(vi)}</p>{recent}
 <div class="project-actions">{download}<a class="btn" href="{url}">Xem mã nguồn</a></div>
-{terminal_panel(name, stable) if stable or name == "open-media-player" else ""}
+{terminal_panel(name, stable) if stable or name in ("open-media-player", "ue-boom-control") else ""}
 <div class="project-links">{extra}<a href="{url}/commits/{urllib.parse.quote(row["branch"], safe="/")}">Xem lịch sử cập nhật</a></div></article>''')
     section = '''<section class="section" id="du-an" aria-labelledby="projects-title">
 <div class="eyebrow">Kho dự án luôn cập nhật</div><h2 id="projects-title">Các dự án mã nguồn mở</h2>
@@ -361,9 +359,10 @@ def test():
     assert "&lt;unsafe&gt;" in result and "new-project" in result
     assert "projectLocales" in result and "public-project-styles" in result
     media_stable = terminal_panel("open-media-player", {"tag":"v0.10.2","assets":[]})
-    assert "install-v0.10.2-mac.sh" in media_stable and "install-v0.10.2-windows.ps1" in media_stable
+    assert "install-latest-stable-mac.sh" in media_stable and "install-latest-stable-windows.ps1" in media_stable
     assert "build-latest-mac.sh" not in media_stable and "Bản Lab thử nghiệm" not in media_stable
-    assert "install-v0.10.2-mac.sh" not in terminal_panel("open-media-player", {"tag":"v0.10.3"})
+    assert "install-latest-stable-mac.sh" in terminal_panel("open-media-player", {"tag":"v0.10.2.259"})
+    assert "install-mac-stable.sh" in terminal_panel("ue-boom-control", {"tag":"android-v0.4.105"})
     print("PASS overlay, release policy, escaping, automatic unknown project, navigation")
 
 def main():

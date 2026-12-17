@@ -13,7 +13,33 @@ Nếu bạn đang tìm Open IPTV Pro, hãy xem [sự khác nhau giữa Rust/Taur
 
 ## Cài đặt/cập nhật ứng dụng — một lệnh
 
-Không cần công cụ ngoài hệ điều hành. Thoát ứng dụng trước khi cập nhật. Script tải Stable đã công bố, kiểm tra SHA-256, cài, tạo shortcut Desktop và mở ứng dụng. Quyền macOS và UAC cần xác nhận thủ công; nếu chưa có asset Stable tương ứng, lệnh dừng.
+Không cần công cụ ngoài hệ điều hành. Thoát ứng dụng trước khi cập nhật. Script tải Stable đã công bố, kiểm tra SHA-256, cài, tạo shortcut Desktop và mở ứng dụng. Quyền macOS và UAC cần xác nhận thủ công; ưu tiên Stable đúng nền tảng; chỉ dùng bản nhánh đã xác minh nếu chưa có Stable tương thích và có bộ cài nhánh an toàn. Không tự chuyển kênh khi lỗi mạng, checksum hoặc chữ ký.
+
+### Open Media Player
+
+**macOS Terminal**
+
+```bash
+/bin/bash -c 'set -e; p=$(mktemp); trap "rm -f \"$p\"" EXIT; curl -fsSL https://raw.githubusercontent.com/trisanghy/open-media-player/experiment/open-media-player-lab/installers/install-latest-stable-mac.sh -o "$p"; /bin/bash "$p"'
+```
+
+**Windows CMD / PowerShell**
+
+```bat
+powershell.exe -NoProfile -Command "& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/trisanghy/open-media-player/experiment/open-media-player-lab/installers/install-latest-stable-windows.ps1').Content))"
+```
+
+[Stable Releases](https://github.com/trisanghy/open-media-player/releases/latest)
+
+### BOOM Control
+
+**macOS Terminal**
+
+```bash
+/bin/bash -c 'set -e; p=$(mktemp); trap "rm -f \"$p\"" EXIT; curl -fsSL https://raw.githubusercontent.com/trisanghy/ue-boom-control/main/ue-boom-control/scripts/install-mac-stable.sh -o "$p"; /bin/bash "$p"'
+```
+
+[Android / iOS / macOS releases](https://github.com/trisanghy/ue-boom-control/releases)
 
 ### Open Clipboard Pro
 
