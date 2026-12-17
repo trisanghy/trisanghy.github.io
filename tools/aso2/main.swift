@@ -1267,6 +1267,12 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate {
             displayAssertion=id
         }
         displayDeadline=minutes.map{ProcessInfo.processInfo.systemUptime+Double($0)*60}
+        // An idle-display assertion prevents sleep but does not wake an already dark display.
+        // Explicit owner/local awake requests may wake the display, never unlock the session.
+        let wake=Process()
+        wake.executableURL=URL(fileURLWithPath:"/usr/bin/caffeinate")
+        wake.arguments=["-u","-t","5"]
+        do {try wake.run()} catch {return awakeSummary()+" Không gửi được yêu cầu đánh thức màn hình."}
         return awakeSummary()
     }
     private func tickAwake() {
@@ -1894,13 +1900,13 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if updateBusy && !["/status","/stoplive","/liveoff","/rtmpoff"].contains(text) {
             reply("Đang ưu tiên cập nhật ASO2. Lệnh này không được chạy."); return
         }
-        if text == "/awake" {reply("Chọn thời lượng: /awake 15, /awake 30, /awake 60, /awake 120; tùy chỉnh 1–1440 phút. /awake always để luôn bật; /awakeoff để tắt.");return}
-        if text == "/awake always" {reply(setAwake(nil));return}
+        if text == "/awake" {reply("Chọn thời lượng: /awake15, /awake30, /awake60, /awake120; tùy chỉnh 1–1440 phút. /awakealways để luôn bật; /awakeoff để tắt.");return}
+        if text == "/awakealways" || text == "/awake always" {reply(setAwake(nil));return}
         if text == "/awakeoff" {reply(releaseAwake() ? awakeSummary() : "Không giải phóng được chế độ giữ sáng.");return}
         if text == "/awakestatus" {reply(awakeSummary());return}
         if text.hasPrefix("/awake") {
             let value=String(text.dropFirst(6)).trimmingCharacters(in:.whitespacesAndNewlines)
-            guard let n=Int(value),(1...1440).contains(n) else {reply("Dùng /awake để mở menu, /awake 30, /awake always hoặc /awakeoff. Thời lượng 1–1440 phút.");return}
+            guard let n=Int(value),(1...1440).contains(n) else {reply("Dùng /awake để mở menu, /awake30, /awakealways hoặc /awakeoff. Thời lượng 1–1440 phút.");return}
             reply(setAwake(n));return
         }
         if text == "/running" {showRunning(uid,page:0,closing:false);return}
@@ -2028,8 +2034,8 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
             GIỮ SÁNG & CÀI ĐẶT
             /awake · chọn thời lượng giữ sáng
-            /awake always · giữ sáng liên tục
-            /awake30 hoặc /awake 30 · giữ sáng theo phút (1–1440)
+            /awakealways · giữ sáng liên tục
+            /awake30 · giữ sáng theo phút (1–1440)
             /awakeoff · tắt giữ sáng
             /awakestatus · thời gian còn lại
             /loginon /loginoff · mở cùng hệ thống

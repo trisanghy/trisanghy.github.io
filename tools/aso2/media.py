@@ -1,7 +1,7 @@
 """Owner-authorized screen capture and timed photo live, adapted from ASO 1.0.36.
 No capture without the local ASO2 screen-sharing opt-in and macOS permission.
 """
-import contextlib, hashlib, json, pathlib, re, subprocess, tempfile, threading, time, urllib.request, uuid
+import contextlib, hashlib, json, os, pathlib, re, subprocess, tempfile, threading, time, urllib.request, uuid
 
 MEDIA_COMMANDS = frozenset(['s','r5','r15','r30','r60','live','liveoff','livestatus','livei1','livei2','livei5','livep480','livep720','livep1080','liveq45','liveq65','liveq85','liveinfo'])
 def live_minutes(action):
@@ -21,6 +21,21 @@ def live_keyboard(interval,height,quality,details,minutes):
         [btn('Không giới hạn','live',minutes==0),btn('Info','liveinfo',details)],
         [btn('Dừng Live','liveoff')]
     ]}
+
+def near_black_sample(rgb):
+    # A 32x32 RGB sample: reject only uniformly very dark frames, not dark UI generally.
+    if len(rgb)!=32*32*3:raise RuntimeError('Không kiểm tra được nội dung ảnh màn hình.')
+    return max(rgb)<=8
+
+def check_screen_frame(path):
+    ffmpeg=os.environ.get('RTMP_FFMPEG')
+    if not ffmpeg:raise RuntimeError('Thiếu FFmpeg tích hợp để kiểm tra ảnh màn hình.')
+    try:
+        result=subprocess.run([ffmpeg,'-nostdin','-v','error','-i',str(path),'-vf','scale=32:32:flags=area','-frames:v','1','-f','rawvideo','-pix_fmt','rgb24','pipe:1'],stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=5,check=True)
+    except (OSError,subprocess.SubprocessError):
+        raise RuntimeError('Không kiểm tra được nội dung ảnh màn hình.') from None
+    if near_black_sample(result.stdout):
+        raise RuntimeError('Ảnh màn hình gần như đen hoàn toàn. Có thể màn hình đang ngủ/khóa hoặc capture không có hình. Thử /awake30, mở khóa Mac nếu cần, rồi /s.')
 
 class Media:
     def __init__(self,root,folder,token,api,opener,read,write,alive):
@@ -68,6 +83,8 @@ class Media:
                 p.terminate()
                 try:p.wait(timeout=2)
                 except subprocess.TimeoutExpired:p.kill();p.wait()
+    def check_frame(self,path):
+        check_screen_frame(path)
     def upload(self,uid,path,seconds=0,mid=None,caption=''):
         if not self.authorized(uid) or self.cancel.is_set():raise RuntimeError('Đã dừng chia sẻ màn hình.')
         size=path.stat().st_size
@@ -137,12 +154,15 @@ class Media:
                 path=pathlib.Path(td)/('screen.jpg' if live else 'screen.mov' if seconds else 'screen.png')
                 if not live:
                     args=['/usr/sbin/screencapture','-x']+(['-v','-V',str(seconds)] if seconds else ['-m','-t','png'])+[str(path)]
-                    self.capture(uid,args,path,seconds+20);self.upload(uid,path,seconds);return
+                    self.capture(uid,args,path,seconds+20)
+                    if not seconds:self.check_frame(path)
+                    self.upload(uid,path,seconds);return
                 while self.authorized(uid) and not self.cancel.is_set() and time.monotonic()<self.deadline:
                     started=time.monotonic()
                     try:
                         path.unlink(missing_ok=True)
                         self.capture(uid,['/usr/sbin/screencapture','-x','-m','-t','jpg',str(path)],path,10)
+                        self.check_frame(path)
                         self.capture(uid,['/usr/bin/sips','-Z',str({480:854,720:1280,1080:1920}[self.height]),'-s','formatOptions',str(self.quality),str(path)],path,10)
                         data=path.read_bytes()
                         if not 0<len(data)<9*1024*1024:raise RuntimeError('Ảnh quá lớn hoặc trống.')
@@ -170,6 +190,13 @@ class Media:
 def selftest():
     assert {'s','r60','liveoff','liveq85'}<=MEDIA_COMMANDS
     assert 'exec' not in MEDIA_COMMANDS
+    assert near_black_sample(bytes(3072))
+    assert near_black_sample(bytes([8])*3072)
+    assert not near_black_sample(bytes([9])*3072)
+    assert not near_black_sample(bytes(3069)+bytes([255,255,255]))
+    try:near_black_sample(b'')
+    except RuntimeError:pass
+    else:raise AssertionError('invalid frame accepted')
     with tempfile.TemporaryDirectory() as td:
         root=pathlib.Path(td)
         d={'settings.json':{'owner':8,'token':'test','remote':True},'media-consent.json':{'enabled':True}}
@@ -184,7 +211,12 @@ def selftest():
             captures.append(args);path.write_bytes(b'synthetic test')
         def fake_upload(uid,path,seconds=0,mid=None,caption=''):
             uploads.append((uid,seconds,mid));return 42
-        m.capture=fake_capture;m.upload=fake_upload
+        m.capture=fake_capture;m.upload=fake_upload;m.check_frame=lambda path:None
+        def black_frame(path):raise RuntimeError('black frame')
+        m.check_frame=black_frame
+        assert m.command(8,'s');m.thread.join(3)
+        assert not m.running() and not uploads and any(x[1].get('text')=='black frame' for x in replies)
+        m.check_frame=lambda path:None
         assert m.command(8,'s');m.thread.join(3);assert not m.running() and uploads[-1]==(8,0,None)
         for seconds in (5,15,30,60):
             assert m.command(8,'r'+str(seconds));m.thread.join(3)
