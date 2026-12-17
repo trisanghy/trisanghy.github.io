@@ -248,18 +248,18 @@
       },
       "commits": [
         {
-          "sha": "2055ee225844ab73d9471652ff9dca536da88966",
-          "subject": "docs: install latest published Stable on macOS and Windows [skip ci]",
+          "sha": "f92168d73e727eeb7ffa83967a6dbcc872de9538",
+          "subject": "Revert accidental Lab dialog and IPTV changes ea17471; restore preview pointers [skip ci]",
           "date": "2026-12-17"
         },
         {
-          "sha": "e568550b1fac3a2ce53b13f81a8928585e046c08",
+          "sha": "526b416a076d455f93dae203556ea6bd5f33d9e5",
           "subject": "archive: Open Media Player test evidence [skip ci]",
           "date": "2026-12-17"
         },
         {
-          "sha": "4be622c93afa3365ae051a52ebb86f5f4569adab",
-          "subject": "revert(lab): restore macOS UI sources from 0.10.2.292, preserve updater (0.10.2.303) [restart mac]",
+          "sha": "ea17471d1d3054d09967f0a354efc8f20d938f3c",
+          "subject": "fix(mac): share native dialog host and bound IPTV stall recovery",
           "date": "2026-12-17"
         }
       ]
