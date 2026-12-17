@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-16T13:51:12.917387+00:00",
+  "generatedAt": "2026-12-17T01:45:12.594186+00:00",
   "repository": "trisanghy/open-iptv-pro",
   "branch": "Positron",
   "versions": [
@@ -25,41 +25,41 @@
       "imageArtifact": "https://github.com/trisanghy/open-iptv-pro/actions/runs/49811677588/artifacts/17005244087",
       "builds": [
         {
-          "id": 14985367711,
+          "id": 17069593485,
           "name": "positron-p51356-mac-arm64",
           "platform": "mac-arm64",
-          "url": "https://github.com/trisanghy/open-iptv-pro/actions/runs/45532608584/artifacts/14985367711",
-          "runUrl": "https://github.com/trisanghy/open-iptv-pro/actions/runs/45532608584",
-          "expiresAt": "2027-02-23T02:23:37Z",
-          "createdAt": "2026-11-25T02:25:56Z",
-          "commit": "86375434dd09e98b66443da243ace333ea56c243"
+          "url": "https://github.com/trisanghy/open-iptv-pro/actions/runs/49952106044/artifacts/17069593485",
+          "runUrl": "https://github.com/trisanghy/open-iptv-pro/actions/runs/49952106044",
+          "expiresAt": "2027-03-17T01:36:44Z",
+          "createdAt": "2026-12-17T01:39:49Z",
+          "commit": "46b3eb67d30dda696a059bf6dee668b09e6a84d0"
         },
         {
-          "id": 14985039194,
+          "id": 17070367223,
           "name": "positron-p51356-mac-x64",
           "platform": "mac-x64",
-          "url": "https://github.com/trisanghy/open-iptv-pro/actions/runs/45532608584/artifacts/14985039194",
-          "runUrl": "https://github.com/trisanghy/open-iptv-pro/actions/runs/45532608584",
-          "expiresAt": "2027-02-23T02:23:37Z",
-          "createdAt": "2026-11-25T02:26:29Z",
-          "commit": "86375434dd09e98b66443da243ace333ea56c243"
+          "url": "https://github.com/trisanghy/open-iptv-pro/actions/runs/49952106044/artifacts/17070367223",
+          "runUrl": "https://github.com/trisanghy/open-iptv-pro/actions/runs/49952106044",
+          "expiresAt": "2027-03-17T01:36:44Z",
+          "createdAt": "2026-12-17T01:40:02Z",
+          "commit": "46b3eb67d30dda696a059bf6dee668b09e6a84d0"
         },
         {
-          "id": 14985203908,
+          "id": 17069967009,
           "name": "positron-p51356-win-x64",
           "platform": "win-x64",
-          "url": "https://github.com/trisanghy/open-iptv-pro/actions/runs/45532608584/artifacts/14985203908",
-          "runUrl": "https://github.com/trisanghy/open-iptv-pro/actions/runs/45532608584",
-          "expiresAt": "2027-02-23T02:23:37Z",
-          "createdAt": "2026-11-25T02:26:52Z",
-          "commit": "86375434dd09e98b66443da243ace333ea56c243"
+          "url": "https://github.com/trisanghy/open-iptv-pro/actions/runs/49952106044/artifacts/17069967009",
+          "runUrl": "https://github.com/trisanghy/open-iptv-pro/actions/runs/49952106044",
+          "expiresAt": "2027-03-17T01:36:44Z",
+          "createdAt": "2026-12-17T01:39:14Z",
+          "commit": "46b3eb67d30dda696a059bf6dee668b09e6a84d0"
         }
       ],
       "ci": {
-        "url": "https://github.com/trisanghy/open-iptv-pro/actions/runs/49734694461",
+        "url": "https://github.com/trisanghy/open-iptv-pro/actions/runs/49952106044",
         "status": "completed",
-        "conclusion": "failure",
-        "commit": "532f26a6b732b568ae38ad569ed0edb2c76070bf"
+        "conclusion": "success",
+        "commit": "46b3eb67d30dda696a059bf6dee668b09e6a84d0"
       }
     },
     {

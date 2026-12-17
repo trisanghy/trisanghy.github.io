@@ -235,12 +235,12 @@
         ]
       },
       "preview": {
-        "tag": "nightly-self-optimize-e067d877539fae5a38324927ad9254c7a2591747",
-        "date": "2026-12-16",
+        "tag": "nightly-self-optimize-c73897d146f48f079d05ae0a579db1fba525aad0",
+        "date": "2026-12-17",
         "assets": [
           "LICENSE.txt",
-          "OpenMediaPlayer-0.10.2.314-mac-arm64-e067d877.dmg",
-          "OpenMediaPlayer-0.10.2.314-mac-dependency-evidence.zip",
+          "OpenMediaPlayer-0.10.2.316-mac-arm64-c73897d1.dmg",
+          "OpenMediaPlayer-0.10.2.316-mac-dependency-evidence.zip",
           "REDISTRIBUTION-STATUS.md",
           "SHA256SUMS.txt",
           "THIRD_PARTY.md"
@@ -331,18 +331,18 @@
       },
       "commits": [
         {
-          "sha": "ca644f71d9f8d6287a71790d65ff57d33587123f",
+          "sha": "43fc46a9156cddf6b201b0f4878cd94854c8ff15",
           "subject": "docs: synchronize public release downloads and screenshots [skip ci]",
           "date": "2026-12-16"
         },
         {
-          "sha": "f42324e5c5e6c606fc0cfed350b3f919483973a0",
-          "subject": "fix(ci): match actual localized speaker artwork and microphone labels",
+          "sha": "8a46ac7e390436652d873ea26e8bc6943531ef0b",
+          "subject": "build(ue-boom): publish verified branch DMG and UI gallery [skip ci]",
           "date": "2026-12-16"
         },
         {
-          "sha": "be270b675cf9d15125d37145968be0558ed44016",
-          "subject": "docs: synchronize public release downloads and screenshots [skip ci]",
+          "sha": "567e4d562215dd3f70e9f631e57c7a25664caee5",
+          "subject": "fix(ci): scope Credits border policy and allocate immutable macOS 0.4.55 release",
           "date": "2026-12-16"
         }
       ]
