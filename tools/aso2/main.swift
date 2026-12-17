@@ -1275,6 +1275,25 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate {
         do {try wake.run()} catch {return awakeSummary()+" Không gửi được yêu cầu đánh thức màn hình."}
         return awakeSummary()
     }
+    private func unlockAssistance() -> String {
+        guard !updateBusy else {return "Đang cập nhật ASO2; thử lại sau."}
+        let wake=Process()
+        wake.executableURL=URL(fileURLWithPath:"/usr/bin/caffeinate")
+        wake.arguments=["-u","-t","5"]
+        do {try wake.run()} catch {return "Không gửi được yêu cầu đánh thức màn hình."}
+        var status="Chưa xác định được trạng thái phiên đăng nhập."
+        if let session=CGSessionCopyCurrentDictionary() as? [String:Any] {
+            if session["CGSSessionScreenIsLocked"] as? Bool == true ||
+                NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.loginwindow" {
+                status="Mac đang khóa hoặc ở màn hình đăng nhập."
+            } else if session[kCGSessionOnConsoleKey as String] as? Bool == true &&
+                session[kCGSessionLoginDoneKey as String] as? Bool == true &&
+                session["CGSSessionScreenIsLocked"] as? Bool == false {
+                status="Phiên desktop báo đã đăng nhập và không khóa."
+            }
+        }
+        return "Đã gửi yêu cầu đánh thức màn hình. "+status+"\nNếu cần mở khóa, xác thực trực tiếp trong phiên Screen Sharing hoặc ứng dụng điều khiển từ xa đã được cấp quyền. Không gửi mật khẩu qua Telegram. Sau khi đăng nhập, dùng /s để kiểm tra."
+    }
     private func tickAwake() {
         if let deadline=displayDeadline,ProcessInfo.processInfo.systemUptime>=deadline {
             if releaseAwake() {
@@ -1900,6 +1919,8 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if updateBusy && !["/status","/stoplive","/liveoff","/rtmpoff"].contains(text) {
             reply("Đang ưu tiên cập nhật ASO2. Lệnh này không được chạy."); return
         }
+        if text == "/unlock" {reply(unlockAssistance());return}
+        if text.hasPrefix("/unlock ") {reply("Không gửi mật khẩu qua Telegram. Chỉ dùng /unlock.");return}
         if text == "/awake" {reply("Chọn thời lượng: /awake15, /awake30, /awake60, /awake120; tùy chỉnh 1–1440 phút. /awakealways để luôn bật; /awakeoff để tắt.");return}
         if text == "/awakealways" || text == "/awake always" {reply(setAwake(nil));return}
         if text == "/awakeoff" {reply(releaseAwake() ? awakeSummary() : "Không giải phóng được chế độ giữ sáng.");return}
@@ -2033,6 +2054,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate {
             /system · thông tin hệ thống Mac
 
             GIỮ SÁNG & CÀI ĐẶT
+            /unlock · đánh thức và kiểm tra phiên đăng nhập; xác thực qua điều khiển từ xa
             /awake · chọn thời lượng giữ sáng
             /awakealways · giữ sáng liên tục
             /awake30 · giữ sáng theo phút (1–1440)

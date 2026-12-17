@@ -443,7 +443,7 @@ DEFAULT_LAUNCHER = {
 # The manifest is data only. New UI commands can alias installed capabilities;
 # never execute code, shell commands, arbitrary paths or internal callback tokens.
 TITLES = {'main':'ASO2 · Bảng điều khiển','capture':'Chụp và quay màn hình','photo':'Live ảnh Telegram','rtmpmenu':'RTMP Telegram','settingsmenu':'Cài đặt ASO2','awakemenu':'Giữ màn hình sáng'}
-SWIFT_ACTIONS=frozenset(('status','h','help','version','settings','loginon','loginoff','hiddenon','hiddenoff','update','updateaso','updateaso2','install','stoplive','log','quiet','unquiet','apps','running','close','system','autocapturestatus','autocaptureoff','hide','menu','start'))
+SWIFT_ACTIONS=frozenset(('status','h','help','version','settings','loginon','loginoff','hiddenon','hiddenoff','update','updateaso','updateaso2','install','stoplive','log','quiet','unquiet','apps','running','close','system','unlock','autocapturestatus','autocaptureoff','hide','menu','start'))
 DIRECT_ACTIONS=frozenset(('launcher','reload','files','put','c','chat','newchat'))
 RESERVED_ACTIONS=frozenset(('pair','get','mkdir','delete','rm','mv','cp','rename','appopen','appcloseask','appcloseconfirm','asoconfig','autocapturedelay','rtmpcontrol'))
 def capability(action):
@@ -957,6 +957,11 @@ def run(root,folder):
                     if event is not None:
                         m=event['message']; uid=m['from']['id']
                         owner=read(root/'settings.json').get('owner')
+                        # Never persist or forward arguments supplied to unlock assistance.
+                        if re.match(r'^/unlock\s',m['text']):
+                            if type(owner) is int and uid==owner:
+                                api('sendMessage',{'chat_id':uid,'text':'Không gửi mật khẩu qua Telegram. Chỉ dùng /unlock.'})
+                            continue
                         if type(owner) is int and uid==owner:
                             command=m['text']
                             busy=update_seen or (folder/'update-pending').exists() or update_worker_running(root)
@@ -1167,6 +1172,7 @@ def selftest():
     print('ASO2_CLEAN_COMMAND_ORDER_PASS',flush=True)
     assert menu_route('main','files',d)==('files','/files')
     assert menu_route('main','apps',d)==('swift','/apps')
+    assert menu_route('main','unlock',d)==('swift','/unlock')
     assert menu_route('main','awakemenu',d)==('group','awakemenu')
     for action in ('awake','awake15','awake30','awake60','awake120','awakeoff','awakestatus'):
         assert menu_route('awakemenu',action,d)==('swift','/awakealways' if action=='awake' else '/'+action)
