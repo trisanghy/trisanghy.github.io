@@ -47,19 +47,19 @@
       },
       "commits": [
         {
-          "sha": "14d94e2c7ee1860b8308eecff1989253ae8aad19",
-          "subject": "build: retain verified OCP resources [skip ci]",
-          "date": "2026-12-16"
+          "sha": "4d1cea872263afb48d4ca0376783e5fcd7413b8c",
+          "subject": "fix(installer): prefer Stable and fall back only when missing [skip ci]",
+          "date": "2026-12-17"
         },
         {
-          "sha": "cb5a964504fe850c17c20c09dd27c593eaa0d32b",
-          "subject": "fix(phone): gate HTTPS probes on public DNS and recover stale hostnames (0.2.56)",
-          "date": "2026-12-16"
+          "sha": "538a780f88578e4009942cc77246a3eb342d9ca9",
+          "subject": "build: retain verified OCP resources [skip ci]",
+          "date": "2026-12-17"
         },
         {
-          "sha": "16f59ddb39ed396d1a6a6b0455d2f2dfbb913583",
-          "subject": "build: retain verified OCP resources [skip ci]",
-          "date": "2026-12-16"
+          "sha": "2a7a242c148328110189062fd06e0549d48b88a1",
+          "subject": "fix(mac): restore small borderless overlay scroll thumbs (0.2.62)",
+          "date": "2026-12-17"
         }
       ]
     },
@@ -235,12 +235,12 @@
         ]
       },
       "preview": {
-        "tag": "nightly-self-optimize-c73897d146f48f079d05ae0a579db1fba525aad0",
+        "tag": "nightly-self-optimize-f62af83a4ec6c09bb51423408bab3e3819a13baf",
         "date": "2026-12-17",
         "assets": [
           "LICENSE.txt",
-          "OpenMediaPlayer-0.10.2.316-mac-arm64-c73897d1.dmg",
-          "OpenMediaPlayer-0.10.2.316-mac-dependency-evidence.zip",
+          "OpenMediaPlayer-0.10.2.322-mac-arm64-f62af83a.dmg",
+          "OpenMediaPlayer-0.10.2.322-mac-dependency-evidence.zip",
           "REDISTRIBUTION-STATUS.md",
           "SHA256SUMS.txt",
           "THIRD_PARTY.md"
@@ -248,19 +248,19 @@
       },
       "commits": [
         {
-          "sha": "a97672fc8c5e16c1eafa1a02908d7cf428f02931",
-          "subject": "archive: Open Media Player test evidence [skip ci]",
-          "date": "2026-12-16"
+          "sha": "2055ee225844ab73d9471652ff9dca536da88966",
+          "subject": "docs: install latest published Stable on macOS and Windows [skip ci]",
+          "date": "2026-12-17"
         },
         {
-          "sha": "88994059c2139713d86bf4a54a9157a682697835",
-          "subject": "fix(ci): verify update manifest at the written commit",
-          "date": "2026-12-16"
+          "sha": "e568550b1fac3a2ce53b13f81a8928585e046c08",
+          "subject": "archive: Open Media Player test evidence [skip ci]",
+          "date": "2026-12-17"
         },
         {
-          "sha": "d0a12c0b2bef77aebcc3704c97b001570e847673",
-          "subject": "archive: Open Media Player test evidence [skip ci]",
-          "date": "2026-12-16"
+          "sha": "4be622c93afa3365ae051a52ebb86f5f4569adab",
+          "subject": "revert(lab): restore macOS UI sources from 0.10.2.292, preserve updater (0.10.2.303) [restart mac]",
+          "date": "2026-12-17"
         }
       ]
     },
@@ -283,17 +283,17 @@
       "preview": null,
       "commits": [
         {
+          "sha": "e3baf2197f94ee853ca203e9f936a21e777603cc",
+          "subject": "fix(installer): select published package per desktop edition [skip ci]",
+          "date": "2026-12-17"
+        },
+        {
           "sha": "89c2850a0cfcdb731b3b28ec476202e7e5d66f1e",
           "subject": "fix: show mobile platform guidance in responsive credits",
           "date": "2026-12-16"
         },
         {
           "sha": "a7b439c15c3daf2d67fb5bbb086abb983d386237",
-          "subject": "fix: show mobile platform guidance in responsive credits",
-          "date": "2026-12-16"
-        },
-        {
-          "sha": "8d9b686a980e5ef84f00dc78e8d90a71af3d0c30",
           "subject": "fix: show mobile platform guidance in responsive credits",
           "date": "2026-12-16"
         }
@@ -313,23 +313,19 @@
         ]
       },
       "preview": {
-        "tag": "mobile-preview-android-v0.4.114",
-        "date": "2026-12-16",
+        "tag": "macos-preview-v0.4.71-build1003001",
+        "date": "2026-12-17",
         "assets": [
-          "android-01-home.png",
-          "android-02-expanded.png",
-          "android-02b-restored-expanded.png",
-          "android-03-no-legacy.png",
-          "android-04-settings.png",
-          "android-05-appearance.png",
-          "android-06-size-popup.png",
-          "android-BUILD.txt",
-          "BOOM-Control-0.4.114.apk",
           "SHA256SUMS.txt",
-          "SIGNING.txt"
+          "UE-Boom-Control-arm64.dmg"
         ]
       },
       "commits": [
+        {
+          "sha": "d6297eab65bee73b2c71e1e6ccb50b57a1d94faa",
+          "subject": "docs(installer): macOS Stable first, verified branch fallback [skip ci]",
+          "date": "2026-12-17"
+        },
         {
           "sha": "43fc46a9156cddf6b201b0f4878cd94854c8ff15",
           "subject": "docs: synchronize public release downloads and screenshots [skip ci]",
@@ -338,11 +334,6 @@
         {
           "sha": "8a46ac7e390436652d873ea26e8bc6943531ef0b",
           "subject": "build(ue-boom): publish verified branch DMG and UI gallery [skip ci]",
-          "date": "2026-12-16"
-        },
-        {
-          "sha": "567e4d562215dd3f70e9f631e57c7a25664caee5",
-          "subject": "fix(ci): scope Credits border policy and allocate immutable macOS 0.4.55 release",
           "date": "2026-12-16"
         }
       ]
