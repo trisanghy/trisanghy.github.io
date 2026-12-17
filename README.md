@@ -1,40 +1,11 @@
-# ASO2 1.0.1 — macOS độc lập
+# Historical branch archive — 2026-12-17
 
-Tách Telegram transport và RTMPS ra khỏi ASO. Không chạy OMP, Chrome, Codex, AI hay bộ benchmark. Giao diện AppKit từ Open RTMP standalone (4edc9d4e26cf296acdadfedeef043e44dc841604), Telegram API/RTMP parser và RTMP worker/codec từ ASO Telegram module 1.0.36 (65c18e4ebb2ba6c000e9be529d7b32be7b331cd1). Không sao chép token hoặc cấu hình ASO.
+Repository: trisanghy/trisanghy.github.io
 
-- Bundle ID: com.trisanghy.aso2; dữ liệu: ~/Library/Application Support/ASO2; token và key lưu cục bộ 0600.
-- Bot riêng, ghép đôi 6 số (5 phút), chat riêng chủ sở hữu; không dùng chung token với ASO/TA. Không tự phát khi mở app.
-- RTMPS Telegram: 480/720/1080p, 15/30/60 FPS, CPU/GPU, test màu 60 giây, thời lượng 1–1440 phút, dừng, trạng thái, lỗi gần nhất, link kênh riêng.
-- /rtmp, /rtmp 5, /rtmpfps60, /rtmptest, /rtmpoff, /rtmpstatus, /rtmpdiag, /rtmpview, /version.
-- Bản đầu chỉ mang Telegram transport và lệnh RTMP; chưa chuyển các lệnh ChatGPT, WebRTC, live ảnh, Mini App hoặc tự cập nhật qua Telegram. Không phải full clone module.
-- CI tạo ZIP/DMG riêng arm64 và x86_64, đóng gói FFmpeg, kiểm tra Telegram offline, FLV encode/decode 15/60 FPS, RTMP loopback, TLS. Cần xác minh CI và thử Screen Recording trên Mac thật trước khi coi là ổn định.
+The approved ASO2 1.0.23 native dashboard checkpoint is a historical recovery point explicitly retained, not an active distribution branch. This archive commit retains its exact history as its parent; the archive tree contains only this document. The original branch remains unchanged.
 
-License: GPL-3.0-or-later, see LICENSE. Cấu hình mới bằng UI, không chia sẻ bí mật lên GitHub.
+| Original branch | Exact preserved commit |
+| --- | --- |
+| `checkpoint/aso2-1.0.23` | [`b19e3947d59c89b70cf6f059e77966fcc3666292`](https://github.com/trisanghy/trisanghy.github.io/commit/b19e3947d59c89b70cf6f059e77966fcc3666292) |
 
-1.0.9: local and Telegram app update, separate launcher 1.1.2, global Live stop, no WebRTC or Control Center menu. ARM64 only.
-
-1.0.10: supported-only ASO-style launcher, exhaustive callback routing tests, mocked capture/record/live/stop and interruptible RTMP probes.
-
-1.0.11: installer reuses the exact valid installed Keychain signing identity (or a verified local ASO/OMP identity for ad-hoc migration), checks prior designated requirement before replacement, and exposes native screen recording permission status/request. No TCC modification; ad-hoc fallback explicitly warns; one-time reauthorization may be necessary.
-
-1.0.12: /live and /rtmp run until stopped; numeric suffix means minutes (1–1440); livei1/2/5 and livep/rtmpp resolution commands avoid ambiguity. Photo messages carry inline controls and current selections. Existing consent and owner checks remain required.
-
-1.0.13: simplified launcher 1.2.1; prioritize authorized app update, stop active media and RTMP, pause other bot commands, report update phase and distinguish current version from installation. ARM64 only.
-
-1.0.14: fix obsolete slash-menu assertion; owner-only file browser, download/upload and folder creation in locally selected shared folder; no overwrite, hidden files or symlinks, 20 MB limit. Update waits for active file work.
-
-1.0.15: automatic paired-owner document receipt into Downloads after local opt-in; batch transfers and multi-selection inline buttons; no caption required; retain separate shared-folder browse permission. Duplicate files get numbered suffixes.
-
-1.0.17: browse installed macOS applications and remotely open locally approved apps through paired-owner Telegram buttons. No shell commands, arbitrary paths or wake/power-on. ARM64 only.
-
-1.0.18: native IOKit display idle-sleep assertion, timed 1–1440 minutes or indefinite while ASO2 runs, local and paired-owner Telegram controls; release on expiry or exit. Does not modify lock-screen or system sleep settings.
-
-1.0.19: Finder-style file favorites limited to six locally approved personal folders; Applications opens existing app browser; no Users or system browsing. Preserve Downloads inbox and batch selection within a folder.
-
-1.0.20: compact native dark dashboard based on approved mockup, grouped Live/Telegram/permissions/tools cards, separate advanced settings panel, scroll-safe layout, independent RTMP and bot saves. Retain permissions and existing functionality.
-
-1.0.21: receive Telegram photo arrays (largest resolution), video, animation, audio, voice and documents into Downloads; generate missing filenames, handle optional file size with bounded streaming, report batch outcomes and test actual file writing using mocked network. Existing paired-owner and local consent checks retained.
-
-1.0.22: paired-owner startup and macOS system-wake notifications with local event time, app and active launcher versions, RTMP/media/awake/permission status. Separate retry queue until Telegram reconnects; no notification on window focus. No credentials transmitted.
-
-1.0.23: approved purple sidebar dashboard with five real pages (Home/Live/File/Apps/Settings); one contextual Live start/stop button, native permission/receive controls, awake selector, actual active launcher version and connection status, RTMP/Python/FFmpeg architecture unchanged. No duplicate advanced panel.
+Recovery: recreate the original branch at the listed SHA if needed. Do not delete the original until external references and local clones are verified. Never merge this archive into main, ASO2 source, launcher, Windows or download branches. No application changes or release requested.
