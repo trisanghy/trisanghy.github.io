@@ -508,6 +508,8 @@ def launcher_menu(d,uid,prefix='',group='main',settings=None):
     title=d.get('titles',{}).get(group,TITLES.get(group,group))+'\nLauncher '+d['version']
     if group in ('capture','photo'):
         title+='\nCần bật quyền Chụp/quay và Live ảnh trên Mac.'
+    if group=='awakemenu':
+        title+='\nChọn thời lượng bên dưới hoặc gửi /awake 45 (1–1440 phút).'
     if prefix:title=prefix+'\n'+title
     return {'chat_id':uid,'text':title,'reply_markup':{'inline_keyboard':rows},'link_preview_options':{'is_disabled':True}}
 def callback_action(u,owner,launcher):
@@ -530,6 +532,7 @@ def menu_route(group,action,launcher):
     action=launcher.get('aliases',{}).get(action,action)
     if action in ('launcher','reload'):return 'launcher','/launcher'
     if action in ('files','put'):return 'files','/'+action
+    if action=='awake':return 'swift','/awake always'
     if action in MEDIA_COMMANDS or live_minutes(action) is not None:return 'media','/'+action
     if capability(action):return 'swift','/'+action
     return 'unsupported',action
@@ -755,9 +758,13 @@ def direct_menu(event,settings,token,launcher,api,busy=False):
     m=event.get('message',{})
     uid=m.get('from',{}).get('id')
     if type(uid) is not int or settings.get('owner')!=uid or settings.get('remote') is not True or settings.get('token')!=token:return False
-    if m.get('text') not in ('/menu','/start'):return False
+    command=m.get('text')
+    if command not in ('/menu','/start','/awake'):return False
     prefix='Đang cập nhật ASO2; lệnh điều khiển tạm khóa.' if busy else ''
-    api('sendMessage',launcher_menu(launcher,uid,prefix,settings=settings))
+    if command=='/awake' and 'awakemenu' not in launcher['groups']:
+        api('sendMessage',{'chat_id':uid,'text':(prefix+'\n' if prefix else '')+'Chọn /awake 15, /awake 30, /awake 60, /awake 120, /awake always hoặc /awakeoff. Tùy chỉnh 1–1440 phút.'})
+        return True
+    api('sendMessage',launcher_menu(launcher,uid,prefix,group='awakemenu' if command=='/awake' else 'main',settings=settings))
     return True
 
 def run(root,folder):
@@ -1109,6 +1116,18 @@ def selftest():
     assert not direct_menu(menu_event,cfg,'wrong',d,menu_api)
     assert not direct_menu(u,cfg,'test',d,menu_api)
     assert len(sent)==2
+    awake_event=normalize(dict(u,message=dict(u['message'],text='/awake')),'aso2bot')
+    assert direct_menu(awake_event,cfg,'test',d,menu_api)
+    assert '/awake 45' in sent[-1][1]['text']
+    assert {b['callback_data'] for row in sent[-1][1]['reply_markup']['inline_keyboard'] for b in row}>={'a2:awakemenu:awake15','a2:awakemenu:awake30','a2:awakemenu:awake60','a2:awakemenu:awake120','a2:awakemenu:awake','a2:awakemenu:awakeoff','a2:awakemenu:awakestatus'}
+    assert menu_route('awakemenu','awake',d)==('swift','/awake always')
+    assert menu_route('awakemenu','awake30',d)==('swift','/awake30')
+    assert not direct_menu(dict(awake_event,message=dict(awake_event['message'],text='/awake 45')),cfg,'test',d,menu_api)
+    assert not direct_menu(dict(awake_event,message=dict(awake_event['message'],text='/awake always')),cfg,'test',d,menu_api)
+    assert not direct_menu(awake_event,dict(cfg,owner=9),'test',d,menu_api)
+    assert direct_menu(awake_event,cfg,'test',dict(d,groups={'main':d['groups']['main']}),menu_api)
+    assert '/awake always' in sent[-1][1]['text']
+    print('ASO2_AWAKE_DIRECT_MENU_PASS',flush=True)
     print('ASO2_DIRECT_OWNER_MENU_PASS',flush=True)
     assert menu_route('rtmpmenu','rtmpoff',d)==('swift','/rtmpoff')
     assert menu_route('main','run',d)[0]=='unsupported'
@@ -1150,7 +1169,7 @@ def selftest():
     assert menu_route('main','apps',d)==('swift','/apps')
     assert menu_route('main','awakemenu',d)==('group','awakemenu')
     for action in ('awake','awake15','awake30','awake60','awake120','awakeoff','awakestatus'):
-        assert menu_route('awakemenu',action,d)==('swift','/'+action)
+        assert menu_route('awakemenu',action,d)==('swift','/awake always' if action=='awake' else '/'+action)
     print('ASO2_AWAKE_MENU_ROUTE_PASS',flush=True)
     cb['callback_query']['data']='a2app:p:2'
     assert app_callback(cb,8)=='/apps 2' and app_callback(cb,9) is None

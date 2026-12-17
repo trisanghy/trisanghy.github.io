@@ -1,4 +1,4 @@
-# ASO2 1.0.54 — macOS độc lập
+# ASO2 1.0.55 — macOS độc lập
 
 Tách Telegram transport và RTMPS ra khỏi ASO. Không chạy OMP, Chrome, Codex, AI hay bộ benchmark. Giao diện AppKit từ Open RTMP standalone (4edc9d4e26cf296acdadfedeef043e44dc841604), Telegram API/RTMP parser và RTMP worker/codec từ ASO Telegram module 1.0.36 (65c18e4ebb2ba6c000e9be529d7b32be7b331cd1). Không sao chép token hoặc cấu hình ASO.
 
@@ -93,3 +93,5 @@ License: GPL-3.0-or-later, see LICENSE. Cấu hình mới bằng UI, không chia
 
 1.0.53: flexible data-only Launcher 1.3.0; up to 100 visible slash commands, 256 aliases, 32 menu groups and 98 buttons per group. Manifest can reorder or remove visible commands and route aliases to existing capabilities; no arbitrary execution. New native capabilities still require an ASO2 update. Owner checks and update gates remain in place.
 1.0.54: chuyển endpoint cập nhật, tải manifest Launcher và kiểm tra phiên bản sang trisanghy/trisanghy.github.io; giữ Bundle ID, thư mục dữ liệu, Keychain và xác minh SHA/chữ ký của installer.
+
+1.0.55: /awake mở bảng chọn thời lượng (15/30/60/120 phút, luôn bật, tắt, trạng thái); /awake N hỗ trợ 1–1440 phút, /awake always bật vô thời hạn rõ ràng. Giữ kiểm tra chủ bot và cổng cập nhật.

@@ -1894,12 +1894,13 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if updateBusy && !["/status","/stoplive","/liveoff","/rtmpoff"].contains(text) {
             reply("Đang ưu tiên cập nhật ASO2. Lệnh này không được chạy."); return
         }
-        if text == "/awake" {reply(setAwake(nil));return}
+        if text == "/awake" {reply("Chọn thời lượng: /awake 15, /awake 30, /awake 60, /awake 120; tùy chỉnh 1–1440 phút. /awake always để luôn bật; /awakeoff để tắt.");return}
+        if text == "/awake always" {reply(setAwake(nil));return}
         if text == "/awakeoff" {reply(releaseAwake() ? awakeSummary() : "Không giải phóng được chế độ giữ sáng.");return}
         if text == "/awakestatus" {reply(awakeSummary());return}
         if text.hasPrefix("/awake") {
             let value=String(text.dropFirst(6)).trimmingCharacters(in:.whitespacesAndNewlines)
-            guard let n=Int(value),(1...1440).contains(n) else {reply("Dùng /awake 30, /awake hoặc /awakeoff. Thời lượng 1–1440 phút.");return}
+            guard let n=Int(value),(1...1440).contains(n) else {reply("Dùng /awake để mở menu, /awake 30, /awake always hoặc /awakeoff. Thời lượng 1–1440 phút.");return}
             reply(setAwake(n));return
         }
         if text == "/running" {showRunning(uid,page:0,closing:false);return}
@@ -2026,7 +2027,8 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate {
             /system · thông tin hệ thống Mac
 
             GIỮ SÁNG & CÀI ĐẶT
-            /awake · giữ sáng liên tục
+            /awake · chọn thời lượng giữ sáng
+            /awake always · giữ sáng liên tục
             /awake30 hoặc /awake 30 · giữ sáng theo phút (1–1440)
             /awakeoff · tắt giữ sáng
             /awakestatus · thời gian còn lại
