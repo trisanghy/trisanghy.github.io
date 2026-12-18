@@ -47,19 +47,19 @@
       },
       "commits": [
         {
-          "sha": "2ca925426e2cde96653b3cc59cd2dc7e2bd0ce08",
-          "subject": "build: retain verified OCP resources [skip ci]",
-          "date": "2026-12-17"
+          "sha": "89a7787e05b98b109c406dc13177a2a9206e172a",
+          "subject": "Windows 0.2.73: enable GDI HiDPI scaling and retain clipboard window on failed paste dispatch",
+          "date": "2026-12-18"
         },
         {
-          "sha": "68da63d6674129e0550c8768fcbdc544425f560d",
-          "subject": "docs(mac): record unified borderless controls and trigger preview validation",
-          "date": "2026-12-17"
+          "sha": "a17e0297efee2556a01c374132354d0a899103af",
+          "subject": "Windows 0.2.72: refine actual UI captures, localize key labels, add native preview and notes manager",
+          "date": "2026-12-18"
         },
         {
-          "sha": "365aa3e55033506eab52c0ee2de4724d97651dd8",
-          "subject": "style(mac): unify borderless sidebar controls across settings and utility windows",
-          "date": "2026-12-17"
+          "sha": "989eed3b572e9e4b05b07b9fa8c7ea42ad7bb5bb",
+          "subject": "Windows 0.2.71: rebuild native clipboard and eight-page settings from macOS design; extend real Windows smoke checks",
+          "date": "2026-12-18"
         }
       ]
     },
