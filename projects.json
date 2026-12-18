@@ -313,28 +313,28 @@
         ]
       },
       "preview": {
-        "tag": "macos-preview-v0.4.72-build1003601",
-        "date": "2026-12-17",
+        "tag": "mobile-preview-ios-v0.3.48",
+        "date": "2026-12-18",
         "assets": [
-          "SHA256SUMS.txt",
-          "UE-Boom-Control-arm64.dmg"
+          "BOOM-Control-0.3.48-unsigned.ipa",
+          "SHA256SUMS.txt"
         ]
       },
       "commits": [
         {
-          "sha": "44709136c68c81663003d7f0335f03c88968bdc1",
-          "subject": "fix(ci): skip branch-scoped signing check on non-publishing main Android CI",
+          "sha": "de030e576cfac31c5ecd701b1f845e1b5f4c76e4",
+          "subject": "docs: synchronize public release downloads and screenshots [skip ci]",
           "date": "2026-12-18"
         },
         {
-          "sha": "9209ae26dc3490d9db4daaa7a46b4392053d8ff2",
+          "sha": "9caa0c3fb098ca814b9d0f3baa7639686a43a66e",
           "subject": "docs: synchronize public release downloads and screenshots [skip ci]",
-          "date": "2026-12-17"
+          "date": "2026-12-18"
         },
         {
-          "sha": "d6297eab65bee73b2c71e1e6ccb50b57a1d94faa",
-          "subject": "docs(installer): macOS Stable first, verified branch fallback [skip ci]",
-          "date": "2026-12-17"
+          "sha": "76fe9f34a1786d46e49304d2048023abf7e44057",
+          "subject": "docs: synchronize public release downloads and screenshots [skip ci]",
+          "date": "2026-12-18"
         }
       ]
     }
