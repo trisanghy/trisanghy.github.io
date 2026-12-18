@@ -235,12 +235,12 @@
         ]
       },
       "preview": {
-        "tag": "nightly-self-optimize-f97a0b24afc47976d39258c025a9a7fd2947cac9",
-        "date": "2026-12-17",
+        "tag": "nightly-self-optimize-e10e892424fce01fbab3af075ae636d6138d0de2",
+        "date": "2026-12-18",
         "assets": [
           "LICENSE.txt",
-          "OpenMediaPlayer-0.11.0.61-mac-arm64-f97a0b24.dmg",
-          "OpenMediaPlayer-0.11.0.61-mac-dependency-evidence.zip",
+          "OpenMediaPlayer-0.11.0.75-mac-arm64-e10e8924.dmg",
+          "OpenMediaPlayer-0.11.0.75-mac-dependency-evidence.zip",
           "REDISTRIBUTION-STATUS.md",
           "SHA256SUMS.txt",
           "THIRD_PARTY.md"
@@ -322,6 +322,11 @@
       },
       "commits": [
         {
+          "sha": "44709136c68c81663003d7f0335f03c88968bdc1",
+          "subject": "fix(ci): skip branch-scoped signing check on non-publishing main Android CI",
+          "date": "2026-12-18"
+        },
+        {
           "sha": "9209ae26dc3490d9db4daaa7a46b4392053d8ff2",
           "subject": "docs: synchronize public release downloads and screenshots [skip ci]",
           "date": "2026-12-17"
@@ -330,11 +335,6 @@
           "sha": "d6297eab65bee73b2c71e1e6ccb50b57a1d94faa",
           "subject": "docs(installer): macOS Stable first, verified branch fallback [skip ci]",
           "date": "2026-12-17"
-        },
-        {
-          "sha": "43fc46a9156cddf6b201b0f4878cd94854c8ff15",
-          "subject": "docs: synchronize public release downloads and screenshots [skip ci]",
-          "date": "2026-12-16"
         }
       ]
     }
