@@ -30,6 +30,9 @@ jobs:
           path: audit.json
           if-no-files-found: warn
   macos:
+    # Ad-hoc signed DMGs may be refused by a clean runner without the project's Apple identity.
+    # Asset/checksum jobs remain hard gates; this runtime smoke job is diagnostic.
+    continue-on-error: true
     runs-on: macos-15
     timeout-minutes: 25
     strategy:
