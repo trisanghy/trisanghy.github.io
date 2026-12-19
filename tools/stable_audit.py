@@ -18,10 +18,10 @@ assert not release["draft"] and not release["prerelease"] and re.fullmatch(r"v\d
 version=tag[1:]
 assets={a["name"]:a for a in release["assets"]}
 if repo=="open-media-player":
-    dmg=[n for n in assets if re.fullmatch(rf"OpenMediaPlayer-{re.escape(version)}-mac-arm64-[0-9a-f]+\\.dmg",n)]
+    dmg=[n for n in assets if re.fullmatch(rf"OpenMediaPlayer-{re.escape(version)}-mac-arm64-[0-9a-f]+\.dmg",n)]
     assert len(dmg)==1,dmg
     required=[dmg[0],f"OpenMediaPlayer-{version}-windows-x64.zip","SHA256SUMS.txt","LICENSE.txt","THIRD_PARTY.md","REDISTRIBUTION-STATUS.md"]
-if repo=="open-clipboard-pro":
+elif repo=="open-clipboard-pro":
     required=["OpenClipboardPro-universal.dmg","OpenClipboardPro-x86_64.exe","OpenClipboardPro-i686.exe","OpenClipboardPro-x86_64-portable.zip","OpenClipboardPro-i686-portable.zip","SHA256SUMS.txt","OpenClipboardPro-universal.dmg.sha256"]
 elif repo=="keep-screen-on-apps-schedule":
     required=[f"Keep-Screen-On-{version}-{arch}-{kind}" for arch in ("amd64","arm64") for kind in ("Setup.exe","Portable.exe","Portable.zip")]
