@@ -47,18 +47,18 @@
       },
       "commits": [
         {
-          "sha": "b3efac742a50503d65517ea11e795bfe3b9ba5eb",
+          "sha": "7cf45ddac728efd684d136608e8e3a2aaa17bd33",
           "subject": "build: retain verified OCP resources [skip ci]",
           "date": "2026-12-19"
         },
         {
-          "sha": "240fdd3cb3b0bf268e60605ec1d99d1b68b29461",
-          "subject": "Update Mac LAN upload self-test for 8 MiB chunks",
+          "sha": "b475ca5f97380e2ecc0d05fce40b31bdf6772999",
+          "subject": "OCP 0.2.80: restore reliable iOS file uploads and fix LAN queue regressions",
           "date": "2026-12-19"
         },
         {
-          "sha": "db908dc85fbd8c2061c230a54844cc4d31e93604",
-          "subject": "Update LAN upload regression test for larger chunks",
+          "sha": "e86fef1d99b8484f07eb46a9462fbaa8af88b53c",
+          "subject": "release: bump Windows OCP to v0.2.79",
           "date": "2026-12-19"
         }
       ]
@@ -201,19 +201,19 @@
       },
       "commits": [
         {
-          "sha": "ac75f7f9e2f3322edab6788231a078b52e84525f",
-          "subject": "docs: refresh Stable Windows installer command",
+          "sha": "f7c2d48adc7fe26c96039bb9a69f971249758db4",
+          "subject": "Fix Stable release guide YAML indentation",
           "date": "2026-12-19"
         },
         {
-          "sha": "d61d878aa13f131b727ff8d5d0cab9671800d0ce",
-          "subject": "fix: provide Terminal and PowerShell installation steps in Windows credits",
-          "date": "2026-12-16"
+          "sha": "589639c35a2152a754e07462eee7c6640489d425",
+          "subject": "Document automatic Stable update and relaunch behavior",
+          "date": "2026-12-19"
         },
         {
-          "sha": "05f1cf1791ff0e3d231c9ef13af79d83c74bf451",
-          "subject": "fix: remove credits dividers and explain stable installation steps",
-          "date": "2026-12-16"
+          "sha": "39d11c29d7a6626d6c2a2628a59dd5de1e467a39",
+          "subject": "Fix Stable release guide generation",
+          "date": "2026-12-19"
         }
       ]
     },
@@ -248,18 +248,18 @@
       },
       "commits": [
         {
-          "sha": "1a7530b2a3bcba2caf7862c70c6ae2cd794f1991",
+          "sha": "1b5e7a27046c082f26809c9fe7ef5396d4d42d6f",
           "subject": "archive: Open Media Player test evidence [skip ci]",
           "date": "2026-12-19"
         },
         {
-          "sha": "3d7d3f392dc1636111f3565fb57d3c3066ab46a6",
-          "subject": "Publish verified Lab Windows packages [lab prerelease]",
+          "sha": "d797e796e18f479c603957e6a19176b672656d13",
+          "subject": "fix(windows): complete Mac Lab settings refinement, crop gestures, and exact-channel Setup [lab prerelease]",
           "date": "2026-12-19"
         },
         {
-          "sha": "b8a2e2cbf1db5e376862769f6235285ffab29bcc",
-          "subject": "Fix Lab Windows installer release selector",
+          "sha": "4d25d48c580d8694e6326b6b91793be37783a154",
+          "subject": "archive: Open Media Player test evidence [skip ci]",
           "date": "2026-12-19"
         }
       ]
@@ -283,19 +283,19 @@
       "preview": null,
       "commits": [
         {
-          "sha": "0cda180045894a78e23b079897453b6a0ff9a30e",
-          "subject": "docs: refresh Stable Windows installer command",
+          "sha": "de1e4518a9ea600f37acf092f9a7b12813c3c2a9",
+          "subject": "Fix Stable release guide YAML indentation",
           "date": "2026-12-19"
         },
         {
-          "sha": "bbe5e8063a3a911622d1a361576f2bf60e0a2861",
-          "subject": "fix: repair Stable Windows installer script",
+          "sha": "929e50e44fb251593679cde86ab04ced2f770cef",
+          "subject": "Document automatic Stable update and relaunch behavior",
           "date": "2026-12-19"
         },
         {
-          "sha": "e3baf2197f94ee853ca203e9f936a21e777603cc",
-          "subject": "fix(installer): select published package per desktop edition [skip ci]",
-          "date": "2026-12-17"
+          "sha": "7fab05aedb9c6d754b1d33c9fb598b6b6a0ee09a",
+          "subject": "Fix Stable release guide generation",
+          "date": "2026-12-19"
         }
       ]
     },
