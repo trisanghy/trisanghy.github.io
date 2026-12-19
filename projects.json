@@ -47,6 +47,11 @@
       },
       "commits": [
         {
+          "sha": "bfd5110d319332412552b857984dfc7bf916b104",
+          "subject": "docs: refresh Stable Windows command and release links",
+          "date": "2026-12-19"
+        },
+        {
           "sha": "89a7787e05b98b109c406dc13177a2a9206e172a",
           "subject": "Windows 0.2.73: enable GDI HiDPI scaling and retain clipboard window on failed paste dispatch",
           "date": "2026-12-18"
@@ -54,11 +59,6 @@
         {
           "sha": "a17e0297efee2556a01c374132354d0a899103af",
           "subject": "Windows 0.2.72: refine actual UI captures, localize key labels, add native preview and notes manager",
-          "date": "2026-12-18"
-        },
-        {
-          "sha": "989eed3b572e9e4b05b07b9fa8c7ea42ad7bb5bb",
-          "subject": "Windows 0.2.71: rebuild native clipboard and eight-page settings from macOS design; extend real Windows smoke checks",
           "date": "2026-12-18"
         }
       ]
@@ -201,6 +201,11 @@
       },
       "commits": [
         {
+          "sha": "ac75f7f9e2f3322edab6788231a078b52e84525f",
+          "subject": "docs: refresh Stable Windows installer command",
+          "date": "2026-12-19"
+        },
+        {
           "sha": "d61d878aa13f131b727ff8d5d0cab9671800d0ce",
           "subject": "fix: provide Terminal and PowerShell installation steps in Windows credits",
           "date": "2026-12-16"
@@ -208,11 +213,6 @@
         {
           "sha": "05f1cf1791ff0e3d231c9ef13af79d83c74bf451",
           "subject": "fix: remove credits dividers and explain stable installation steps",
-          "date": "2026-12-16"
-        },
-        {
-          "sha": "c3c932b0e9fbcd0eabeff1dc409f9f393f226d56",
-          "subject": "fix: complete Windows credits menu with GitHub and homepage links",
           "date": "2026-12-16"
         }
       ]
@@ -248,19 +248,19 @@
       },
       "commits": [
         {
-          "sha": "d45da338ea0b893d5e5620b23c9fcdb3f7fae25b",
-          "subject": "archive: Open Media Player test evidence [skip ci]",
-          "date": "2026-12-17"
+          "sha": "eb79a957e21b205e44d56f65d9a4931db80307dc",
+          "subject": "docs: point all README installers to Stable scripts",
+          "date": "2026-12-19"
         },
         {
-          "sha": "73a42c696ff5f0f6fdaa6d9090f5edef1e001c4f",
-          "subject": "fix(updater): sync automatic scan and verified equal-version upgrades (lab 0.10.2.305)",
-          "date": "2026-12-17"
+          "sha": "7833f9d64dde52696f108b8380b7949e65c249b6",
+          "subject": "docs: point all README installers to Stable scripts",
+          "date": "2026-12-19"
         },
         {
-          "sha": "d9c3eca9a101fb71735e5ae6bf2160bfa835314d",
-          "subject": "archive: Open Media Player test evidence [skip ci]",
-          "date": "2026-12-17"
+          "sha": "290534c3373bbafd34e447d713a594216d5d52e4",
+          "subject": "docs: point all README installers to Stable scripts",
+          "date": "2026-12-19"
         }
       ]
     },
@@ -283,19 +283,19 @@
       "preview": null,
       "commits": [
         {
+          "sha": "0cda180045894a78e23b079897453b6a0ff9a30e",
+          "subject": "docs: refresh Stable Windows installer command",
+          "date": "2026-12-19"
+        },
+        {
+          "sha": "bbe5e8063a3a911622d1a361576f2bf60e0a2861",
+          "subject": "fix: repair Stable Windows installer script",
+          "date": "2026-12-19"
+        },
+        {
           "sha": "e3baf2197f94ee853ca203e9f936a21e777603cc",
           "subject": "fix(installer): select published package per desktop edition [skip ci]",
           "date": "2026-12-17"
-        },
-        {
-          "sha": "89c2850a0cfcdb731b3b28ec476202e7e5d66f1e",
-          "subject": "fix: show mobile platform guidance in responsive credits",
-          "date": "2026-12-16"
-        },
-        {
-          "sha": "a7b439c15c3daf2d67fb5bbb086abb983d386237",
-          "subject": "fix: show mobile platform guidance in responsive credits",
-          "date": "2026-12-16"
         }
       ]
     },
@@ -322,17 +322,17 @@
       },
       "commits": [
         {
+          "sha": "96cb0d1ba1f80485b3e5efbc404e9710ada7a669",
+          "subject": "docs: refresh latest macOS Stable reference",
+          "date": "2026-12-19"
+        },
+        {
           "sha": "de030e576cfac31c5ecd701b1f845e1b5f4c76e4",
           "subject": "docs: synchronize public release downloads and screenshots [skip ci]",
           "date": "2026-12-18"
         },
         {
           "sha": "9caa0c3fb098ca814b9d0f3baa7639686a43a66e",
-          "subject": "docs: synchronize public release downloads and screenshots [skip ci]",
-          "date": "2026-12-18"
-        },
-        {
-          "sha": "76fe9f34a1786d46e49304d2048023abf7e44057",
           "subject": "docs: synchronize public release downloads and screenshots [skip ci]",
           "date": "2026-12-18"
         }
