@@ -47,19 +47,19 @@
       },
       "commits": [
         {
-          "sha": "bfd5110d319332412552b857984dfc7bf916b104",
-          "subject": "docs: refresh Stable Windows command and release links",
+          "sha": "78624bc27cffedd24d5c3a622bb54d399814ba80",
+          "subject": "build(windows): keep installer portable without missing icon asset",
           "date": "2026-12-19"
         },
         {
-          "sha": "89a7787e05b98b109c406dc13177a2a9206e172a",
-          "subject": "Windows 0.2.73: enable GDI HiDPI scaling and retain clipboard window on failed paste dispatch",
-          "date": "2026-12-18"
+          "sha": "2976b78274a8ee01a33dd07c3d07e7e3c61f0e9d",
+          "subject": "build(windows): add per-user x64 installer definition",
+          "date": "2026-12-19"
         },
         {
-          "sha": "a17e0297efee2556a01c374132354d0a899103af",
-          "subject": "Windows 0.2.72: refine actual UI captures, localize key labels, add native preview and notes manager",
-          "date": "2026-12-18"
+          "sha": "bfd5110d319332412552b857984dfc7bf916b104",
+          "subject": "docs: refresh Stable Windows command and release links",
+          "date": "2026-12-19"
         }
       ]
     },
