@@ -2,7 +2,7 @@
 """Verify real Stable package bytes against GitHub metadata and published manifests."""
 import hashlib,json,os,pathlib,re,subprocess,sys,tempfile,urllib.error,urllib.request
 repo=sys.argv[1]
-assert repo in {"open-iptv-pro","open-clipboard-pro","keep-screen-on-apps-schedule"}
+assert repo in {"open-media-player","open-iptv-pro","open-clipboard-pro","keep-screen-on-apps-schedule"}
 url=f"https://api.github.com/repos/trisanghy/{repo}/releases/latest"
 headers={"Accept":"application/vnd.github+json","User-Agent":"stable-audit"}
 token=os.environ.get("GH_TOKEN")
@@ -14,9 +14,13 @@ except urllib.error.HTTPError as e:
     with urllib.request.urlopen(urllib.request.Request(url,headers=headers),timeout=30) as r:
         release=json.load(r)
 tag=release["tag_name"]
-assert not release["draft"] and not release["prerelease"] and re.fullmatch(r"v\d+\.\d+\.\d+",tag)
+assert not release["draft"] and not release["prerelease"] and re.fullmatch(r"v\d+\.\d+\.\d+(?:\.\d+)?",tag)
 version=tag[1:]
 assets={a["name"]:a for a in release["assets"]}
+if repo=="open-media-player":
+    dmg=[n for n in assets if re.fullmatch(rf"OpenMediaPlayer-{re.escape(version)}-mac-arm64-[0-9a-f]+\\.dmg",n)]
+    assert len(dmg)==1,dmg
+    required=[dmg[0],f"OpenMediaPlayer-{version}-windows-x64.zip","SHA256SUMS.txt","LICENSE.txt","THIRD_PARTY.md","REDISTRIBUTION-STATUS.md"]
 if repo=="open-clipboard-pro":
     required=["OpenClipboardPro-universal.dmg","OpenClipboardPro-x86_64.exe","OpenClipboardPro-i686.exe","OpenClipboardPro-x86_64-portable.zip","OpenClipboardPro-i686-portable.zip","SHA256SUMS.txt","OpenClipboardPro-universal.dmg.sha256"]
 elif repo=="keep-screen-on-apps-schedule":
