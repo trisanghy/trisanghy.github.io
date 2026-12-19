@@ -248,6 +248,11 @@
       },
       "commits": [
         {
+          "sha": "d337c4d2e71d0565ae2a105fa51e467257bd783e",
+          "subject": "docs: document Stable package matrix",
+          "date": "2026-12-19"
+        },
+        {
           "sha": "60aedd731e2ad66b370afc054f80230b339f2c7a",
           "subject": "docs: document Stable package matrix",
           "date": "2026-12-19"
@@ -255,11 +260,6 @@
         {
           "sha": "0193f85a584ac4260a6751a25b96be863b32f57c",
           "subject": "archive: Open Media Player test evidence [skip ci]",
-          "date": "2026-12-19"
-        },
-        {
-          "sha": "eb79a957e21b205e44d56f65d9a4931db80307dc",
-          "subject": "docs: point all README installers to Stable scripts",
           "date": "2026-12-19"
         }
       ]
