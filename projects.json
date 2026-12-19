@@ -47,18 +47,18 @@
       },
       "commits": [
         {
-          "sha": "2feba8e9348d34bb8e55b95bbe60cf979da22646",
-          "subject": "Windows UI CI: add portable x64 EXE and installer artifact",
+          "sha": "b3efac742a50503d65517ea11e795bfe3b9ba5eb",
+          "subject": "build: retain verified OCP resources [skip ci]",
           "date": "2026-12-19"
         },
         {
-          "sha": "86fe80aa086adf42ede048b3717baae2eeca955f",
-          "subject": "Windows CI: publish x64 portable EXE and NSIS installer",
+          "sha": "240fdd3cb3b0bf268e60605ec1d99d1b68b29461",
+          "subject": "Update Mac LAN upload self-test for 8 MiB chunks",
           "date": "2026-12-19"
         },
         {
-          "sha": "78624bc27cffedd24d5c3a622bb54d399814ba80",
-          "subject": "build(windows): keep installer portable without missing icon asset",
+          "sha": "db908dc85fbd8c2061c230a54844cc4d31e93604",
+          "subject": "Update LAN upload regression test for larger chunks",
           "date": "2026-12-19"
         }
       ]
@@ -235,12 +235,12 @@
         ]
       },
       "preview": {
-        "tag": "nightly-lab-2d162ce44e3ab109a693cbad35816b5a6b0d7c95",
+        "tag": "nightly-lab-e86e2433fa0040e9d548a7a1fb30ec12e47e75fd",
         "date": "2026-12-19",
         "assets": [
           "LICENSE.txt",
-          "OpenMediaPlayer-0.10.2.305-mac-arm64-2d162ce4.dmg",
-          "OpenMediaPlayer-0.10.2.305-mac-dependency-evidence.zip",
+          "OpenMediaPlayer-0.10.2.306-mac-arm64-e86e2433.dmg",
+          "OpenMediaPlayer-0.10.2.306-mac-dependency-evidence.zip",
           "REDISTRIBUTION-STATUS.md",
           "SHA256SUMS.txt",
           "THIRD_PARTY.md"
@@ -248,18 +248,18 @@
       },
       "commits": [
         {
-          "sha": "d337c4d2e71d0565ae2a105fa51e467257bd783e",
-          "subject": "docs: document Stable package matrix",
-          "date": "2026-12-19"
-        },
-        {
-          "sha": "60aedd731e2ad66b370afc054f80230b339f2c7a",
-          "subject": "docs: document Stable package matrix",
-          "date": "2026-12-19"
-        },
-        {
-          "sha": "0193f85a584ac4260a6751a25b96be863b32f57c",
+          "sha": "1a7530b2a3bcba2caf7862c70c6ae2cd794f1991",
           "subject": "archive: Open Media Player test evidence [skip ci]",
+          "date": "2026-12-19"
+        },
+        {
+          "sha": "3d7d3f392dc1636111f3565fb57d3c3066ab46a6",
+          "subject": "Publish verified Lab Windows packages [lab prerelease]",
+          "date": "2026-12-19"
+        },
+        {
+          "sha": "b8a2e2cbf1db5e376862769f6235285ffab29bcc",
+          "subject": "Fix Lab Windows installer release selector",
           "date": "2026-12-19"
         }
       ]
