@@ -47,18 +47,18 @@
       },
       "commits": [
         {
+          "sha": "2feba8e9348d34bb8e55b95bbe60cf979da22646",
+          "subject": "Windows UI CI: add portable x64 EXE and installer artifact",
+          "date": "2026-12-19"
+        },
+        {
+          "sha": "86fe80aa086adf42ede048b3717baae2eeca955f",
+          "subject": "Windows CI: publish x64 portable EXE and NSIS installer",
+          "date": "2026-12-19"
+        },
+        {
           "sha": "78624bc27cffedd24d5c3a622bb54d399814ba80",
           "subject": "build(windows): keep installer portable without missing icon asset",
-          "date": "2026-12-19"
-        },
-        {
-          "sha": "2976b78274a8ee01a33dd07c3d07e7e3c61f0e9d",
-          "subject": "build(windows): add per-user x64 installer definition",
-          "date": "2026-12-19"
-        },
-        {
-          "sha": "bfd5110d319332412552b857984dfc7bf916b104",
-          "subject": "docs: refresh Stable Windows command and release links",
           "date": "2026-12-19"
         }
       ]
