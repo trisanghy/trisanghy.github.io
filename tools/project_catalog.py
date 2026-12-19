@@ -40,13 +40,13 @@ KNOWN = {
 ORDER = list(KNOWN)
 MAC_INSTALL_COMMANDS = {
     "ue-boom-control": "/bin/bash -c 'set -e; p=$(mktemp); trap \"rm -f \\\"$p\\\"\" EXIT; curl -fsSL https://raw.githubusercontent.com/trisanghy/ue-boom-control/main/ue-boom-control/scripts/install-mac-stable.sh -o \"$p\"; /bin/bash \"$p\"'",
-    "open-media-player": "/bin/bash -c 'set -e; p=$(mktemp); trap \"rm -f \\\"$p\\\"\" EXIT; curl -fsSL \"https://raw.githubusercontent.com/trisanghy/open-media-player/experiment/open-media-player-lab/open-media-player/build-latest-mac.sh?ts=$(date +%s)\" -o \"$p\"; /bin/bash \"$p\" install'",
+    "open-media-player": "/bin/bash -c 'set -e; p=$(mktemp); trap \"rm -f \\\"$p\\\"\" EXIT; curl -fsSL https://raw.githubusercontent.com/trisanghy/open-media-player/experiment/open-media-player-lab/installers/install-latest-stable-mac.sh -o \"$p\"; /bin/bash \"$p\"'",
     "open-iptv-pro": "/bin/bash -c 'set -e; p=$(mktemp); trap \"rm -f \\\"$p\\\"\" EXIT; curl -fsSL https://raw.githubusercontent.com/trisanghy/open-iptv-pro/main/scripts/install-mac-stable.sh -o \"$p\"; chmod u+x \"$p\"; /bin/bash \"$p\"'",
     "open-clipboard-pro": "/bin/bash -c 'set -e; p=$(mktemp); trap \"rm -f \\\"$p\\\"\" EXIT; curl -fsSL https://raw.githubusercontent.com/trisanghy/open-clipboard-pro/main/install/macos.sh -o \"$p\"; chmod u+x \"$p\"; /bin/bash \"$p\"'",
     "keep-screen-on-apps-schedule": "/bin/bash -c 'set -e; p=$(mktemp); trap \"rm -f \\\"$p\\\"\" EXIT; curl -fsSL https://raw.githubusercontent.com/trisanghy/keep-screen-on-apps-schedule/main/scripts/INSTALL_MAC_STABLE.sh -o \"$p\"; chmod u+x \"$p\"; /bin/bash \"$p\"'"
 }
 WINDOWS_INSTALL_COMMANDS = {
-    "open-media-player": "powershell.exe -NoProfile -Command \"& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/trisanghy/open-media-player/experiment/open-media-player-lab/open-media-player/install-latest-windows.ps1').Content))\"",
+    "open-media-player": "powershell.exe -NoProfile -ExecutionPolicy Bypass -Command \"& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/trisanghy/open-media-player/experiment/open-media-player-lab/installers/install-latest-stable-windows.ps1').Content))\"",
     "open-iptv-pro": "powershell.exe -NoProfile -Command \"& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/trisanghy/open-iptv-pro/main/scripts/install-windows-stable.ps1').Content)) -Edition electron\"",
     "open-clipboard-pro": "powershell.exe -NoProfile -Command \"& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/trisanghy/open-clipboard-pro/main/install/windows.ps1').Content))\"",
     "keep-screen-on-apps-schedule": "powershell.exe -NoProfile -Command \"& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/trisanghy/keep-screen-on-apps-schedule/main/scripts/INSTALL_WINDOWS_STABLE.ps1').Content))\""
@@ -202,7 +202,7 @@ def terminal_panel(name, stable=None):
     title = KNOWN[name][0]
     if name == "open-media-player" and stable:
         mac = "/bin/bash -c 'set -e; p=$(mktemp); trap \"rm -f \\\"$p\\\"\" EXIT; curl -fsSL https://raw.githubusercontent.com/trisanghy/open-media-player/experiment/open-media-player-lab/installers/install-latest-stable-mac.sh -o \"$p\"; /bin/bash \"$p\"'"
-        win = "powershell.exe -NoProfile -Command \"& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/trisanghy/open-media-player/experiment/open-media-player-lab/installers/install-latest-stable-windows.ps1').Content))\""
+        win = "powershell.exe -NoProfile -ExecutionPolicy Bypass -Command \"& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/trisanghy/open-media-player/experiment/open-media-player-lab/installers/install-latest-stable-windows.ps1').Content))\""
     mac_commands = command_box(mac, "Electron — macOS" if name == "open-iptv-pro" else "")
     win_commands = command_box(win, "Electron — Windows" if name == "open-iptv-pro" else "") if win else ""
     rust_note = ""
@@ -348,8 +348,8 @@ def test():
     assert "INSTALL_WINDOWS_STABLE.ps1" in awake and "INSTALL_MAC_STABLE.sh" in awake
     assert terminal_panel("new-project") == ""
     media = terminal_panel("open-media-player")
-    assert "build-latest-mac.sh" in media and "install-latest-windows.ps1" in media
-    assert "Tự tải Stable mới nhất" not in media
+    assert "install-latest-stable-mac.sh" in media and "install-latest-stable-windows.ps1" in media
+    assert "build-latest-mac.sh" not in media and "open-media-player/install-latest-windows.ps1" not in media
     assert "Bản Lab thử nghiệm" in media
     assert "install-open-media-player-mac" in render(fixture, rows + [{"name":"open-media-player","description":"","branch":"experiment/open-media-player-lab","stable":None,"preview":None,"commits":[]}])
     assert "scripts/install-mac-stable.sh" in result
