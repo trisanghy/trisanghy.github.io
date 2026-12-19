@@ -235,12 +235,12 @@
         ]
       },
       "preview": {
-        "tag": "nightly-self-optimize-e10e892424fce01fbab3af075ae636d6138d0de2",
-        "date": "2026-12-18",
+        "tag": "nightly-lab-2d162ce44e3ab109a693cbad35816b5a6b0d7c95",
+        "date": "2026-12-19",
         "assets": [
           "LICENSE.txt",
-          "OpenMediaPlayer-0.11.0.75-mac-arm64-e10e8924.dmg",
-          "OpenMediaPlayer-0.11.0.75-mac-dependency-evidence.zip",
+          "OpenMediaPlayer-0.10.2.305-mac-arm64-2d162ce4.dmg",
+          "OpenMediaPlayer-0.10.2.305-mac-dependency-evidence.zip",
           "REDISTRIBUTION-STATUS.md",
           "SHA256SUMS.txt",
           "THIRD_PARTY.md"
