@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        repo: [open-iptv-pro, open-clipboard-pro, keep-screen-on-apps-schedule]
+        repo: [open-media-player, open-iptv-pro, open-clipboard-pro, keep-screen-on-apps-schedule]
     steps:
       - uses: actions/checkout@v4
       - name: Download actual published Stable assets and verify checksums
