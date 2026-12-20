@@ -6,23 +6,17 @@
       "description": "Free, open-source native clipboard manager for macOS and Windows. Advanced clipboard history, customizable shortcuts, pinned items and floating notes.",
       "branch": "main",
       "stable": {
-        "tag": "v0.2.8",
-        "date": "2026-12-06",
+        "tag": "v0.3.0",
+        "date": "2026-12-20",
         "assets": [
-          "macos-screenshot.png",
           "OpenClipboardPro-i686-portable.zip",
           "OpenClipboardPro-i686.exe",
           "OpenClipboardPro-universal.dmg",
           "OpenClipboardPro-universal.dmg.sha256",
           "OpenClipboardPro-x86_64-portable.zip",
+          "OpenClipboardPro-x86_64-setup.exe",
           "OpenClipboardPro-x86_64.exe",
-          "SHA256SUMS.txt",
-          "windows-i686.png",
-          "windows-note-i686.png",
-          "windows-note-x86_64.png",
-          "windows-queue-i686.png",
-          "windows-queue-x86_64.png",
-          "windows-x86_64.png"
+          "SHA256SUMS.txt"
         ]
       },
       "preview": {
@@ -47,18 +41,18 @@
       },
       "commits": [
         {
-          "sha": "34aded23c2bd5f715815d62dd93dab7624bcaaec",
-          "subject": "build: retain verified OCP resources [skip ci]",
+          "sha": "166a5c0cf0551c487bd6864f6b97e6bd0bc4ab92",
+          "subject": "Run installer and phone UI validation on macOS and Windows",
           "date": "2026-12-20"
         },
         {
-          "sha": "d9f7569db52371f696001237756ad0f2b20362f4",
-          "subject": "macOS: move direct streaming disk writes off main queue with bounded backpressure",
+          "sha": "e94039251a547f5d3c530246fe2ace8d61649169",
+          "subject": "Add short Stable install commands and scoped firewall setup",
           "date": "2026-12-20"
         },
         {
-          "sha": "041411056082db2a8a6ac39f729a63ec3196fb3c",
-          "subject": "build: retain verified OCP resources [skip ci]",
+          "sha": "6d21df59034a579bee2e940a928119c05d3014c0",
+          "subject": "Publish Open Clipboard Pro v0.3.0 Stable from verified CI builds",
           "date": "2026-12-20"
         }
       ]
