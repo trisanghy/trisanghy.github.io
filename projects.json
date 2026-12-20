@@ -47,19 +47,19 @@
       },
       "commits": [
         {
-          "sha": "7cf45ddac728efd684d136608e8e3a2aaa17bd33",
+          "sha": "34aded23c2bd5f715815d62dd93dab7624bcaaec",
           "subject": "build: retain verified OCP resources [skip ci]",
-          "date": "2026-12-19"
+          "date": "2026-12-20"
         },
         {
-          "sha": "b475ca5f97380e2ecc0d05fce40b31bdf6772999",
-          "subject": "OCP 0.2.80: restore reliable iOS file uploads and fix LAN queue regressions",
-          "date": "2026-12-19"
+          "sha": "d9f7569db52371f696001237756ad0f2b20362f4",
+          "subject": "macOS: move direct streaming disk writes off main queue with bounded backpressure",
+          "date": "2026-12-20"
         },
         {
-          "sha": "e86fef1d99b8484f07eb46a9462fbaa8af88b53c",
-          "subject": "release: bump Windows OCP to v0.2.79",
-          "date": "2026-12-19"
+          "sha": "041411056082db2a8a6ac39f729a63ec3196fb3c",
+          "subject": "build: retain verified OCP resources [skip ci]",
+          "date": "2026-12-20"
         }
       ]
     },
@@ -235,12 +235,12 @@
         ]
       },
       "preview": {
-        "tag": "nightly-lab-e86e2433fa0040e9d548a7a1fb30ec12e47e75fd",
-        "date": "2026-12-19",
+        "tag": "nightly-lab-cead7f6719e7bef405b80d7175ebf7168af4fa1d",
+        "date": "2026-12-20",
         "assets": [
           "LICENSE.txt",
-          "OpenMediaPlayer-0.10.2.306-mac-arm64-e86e2433.dmg",
-          "OpenMediaPlayer-0.10.2.306-mac-dependency-evidence.zip",
+          "OpenMediaPlayer-0.10.2.319-mac-arm64-cead7f67.dmg",
+          "OpenMediaPlayer-0.10.2.319-mac-dependency-evidence.zip",
           "REDISTRIBUTION-STATUS.md",
           "SHA256SUMS.txt",
           "THIRD_PARTY.md"
@@ -248,17 +248,17 @@
       },
       "commits": [
         {
-          "sha": "1b5e7a27046c082f26809c9fe7ef5396d4d42d6f",
+          "sha": "8f11994ea0d77f5efcbb9b1a1a009b57357f5e9f",
           "subject": "archive: Open Media Player test evidence [skip ci]",
-          "date": "2026-12-19"
+          "date": "2026-12-20"
         },
         {
-          "sha": "d797e796e18f479c603957e6a19176b672656d13",
-          "subject": "fix(windows): complete Mac Lab settings refinement, crop gestures, and exact-channel Setup [lab prerelease]",
-          "date": "2026-12-19"
+          "sha": "cead7f6719e7bef405b80d7175ebf7168af4fa1d",
+          "subject": "perf(windows): coalesce video pan updates on render dispatcher [lab prerelease]",
+          "date": "2026-12-20"
         },
         {
-          "sha": "4d25d48c580d8694e6326b6b91793be37783a154",
+          "sha": "5e4e4b1b726116cae50ef2ebd7e659c01af3859e",
           "subject": "archive: Open Media Player test evidence [skip ci]",
           "date": "2026-12-19"
         }
