@@ -41,19 +41,19 @@
       },
       "commits": [
         {
-          "sha": "166a5c0cf0551c487bd6864f6b97e6bd0bc4ab92",
-          "subject": "Run installer and phone UI validation on macOS and Windows",
-          "date": "2026-12-20"
+          "sha": "1f97ec5a56625e435111480f8a6c938738f779df",
+          "subject": "build: retain verified OCP resources [skip ci]",
+          "date": "2026-12-21"
         },
         {
-          "sha": "e94039251a547f5d3c530246fe2ace8d61649169",
-          "subject": "Add short Stable install commands and scoped firewall setup",
-          "date": "2026-12-20"
+          "sha": "7a70ad0c8fb59fba9682d718c28f549b52995ba2",
+          "subject": "Bump v0.3.1 on main and update README",
+          "date": "2026-12-21"
         },
         {
-          "sha": "6d21df59034a579bee2e940a928119c05d3014c0",
-          "subject": "Publish Open Clipboard Pro v0.3.0 Stable from verified CI builds",
-          "date": "2026-12-20"
+          "sha": "beee1b30649f2c6f0176c61a1eb896a70f63dad5",
+          "subject": "Make top buttons translucent with custom wallpaper and equal-sized header icon buttons",
+          "date": "2026-12-21"
         }
       ]
     },
@@ -216,13 +216,15 @@
       "description": "Open Media Player - music, video, photos and IPTV",
       "branch": "experiment/open-media-player-lab",
       "stable": {
-        "tag": "v0.10.2.259",
-        "date": "2026-12-14",
+        "tag": "v0.11.0.82",
+        "date": "2026-12-21",
         "assets": [
           "LICENSE.txt",
-          "OpenMediaPlayer-0.10.2.259-dependency-evidence.zip",
-          "OpenMediaPlayer-0.10.2.259-mac-arm64-79baa87c.dmg",
-          "OpenMediaPlayer-0.10.2.259-windows-x64.zip",
+          "OpenMediaPlayer-0.11.0.82-dependency-evidence.zip",
+          "OpenMediaPlayer-0.11.0.82-mac-arm64-d25edaec.dmg",
+          "OpenMediaPlayer-0.11.0.82-windows-x64-portable.exe",
+          "OpenMediaPlayer-0.11.0.82-windows-x64-setup.exe",
+          "OpenMediaPlayer-0.11.0.82-windows-x64.zip",
           "REDISTRIBUTION-STATUS.md",
           "SHA256SUMS.txt",
           "THIRD_PARTY.md"
@@ -242,18 +244,18 @@
       },
       "commits": [
         {
-          "sha": "26dccb23c6bab6c014bbb65f171b9c99d0e41876",
+          "sha": "cec6c8fdabbe778b2180ca221f245fc8ef51d056",
+          "subject": "build: persist verified reusable OMP resources [skip ci]",
+          "date": "2026-12-21"
+        },
+        {
+          "sha": "d65074d10da86ebb91e838625d6761456066aa5a",
           "subject": "archive: Open Media Player test evidence [skip ci]",
           "date": "2026-12-21"
         },
         {
-          "sha": "cc6b6fee97d97eb369e43776823ec8a68d619501",
-          "subject": "feat(windows): add USB drives, LAN/SMB UNC shares, and WPD MTP device folders [lab prerelease]",
-          "date": "2026-12-21"
-        },
-        {
-          "sha": "95e5ce7c45f77f2a9238525530eecc59605e1781",
-          "subject": "archive: Open Media Player test evidence [skip ci]",
+          "sha": "53925de1d04e938817b0982f5e3835f6b8cdde31",
+          "subject": "macOS Lab: fix slideshow next-slide image decode error and smooth GPU transitions",
           "date": "2026-12-21"
         }
       ]
