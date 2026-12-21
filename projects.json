@@ -229,12 +229,12 @@
         ]
       },
       "preview": {
-        "tag": "nightly-self-optimize-9937987b153bb16339493ed180b6c3857cb8f786",
-        "date": "2026-12-20",
+        "tag": "nightly-self-optimize-f231496967e4042c64d8d24bcab1e9baa0c1b9a1",
+        "date": "2026-12-21",
         "assets": [
           "LICENSE.txt",
-          "OpenMediaPlayer-0.11.0.75-mac-arm64-9937987b.dmg",
-          "OpenMediaPlayer-0.11.0.75-mac-dependency-evidence.zip",
+          "OpenMediaPlayer-0.11.0.76-mac-arm64-f2314969.dmg",
+          "OpenMediaPlayer-0.11.0.76-mac-dependency-evidence.zip",
           "REDISTRIBUTION-STATUS.md",
           "SHA256SUMS.txt",
           "THIRD_PARTY.md"
@@ -242,19 +242,19 @@
       },
       "commits": [
         {
-          "sha": "8f11994ea0d77f5efcbb9b1a1a009b57357f5e9f",
+          "sha": "26dccb23c6bab6c014bbb65f171b9c99d0e41876",
           "subject": "archive: Open Media Player test evidence [skip ci]",
-          "date": "2026-12-20"
+          "date": "2026-12-21"
         },
         {
-          "sha": "cead7f6719e7bef405b80d7175ebf7168af4fa1d",
-          "subject": "perf(windows): coalesce video pan updates on render dispatcher [lab prerelease]",
-          "date": "2026-12-20"
+          "sha": "cc6b6fee97d97eb369e43776823ec8a68d619501",
+          "subject": "feat(windows): add USB drives, LAN/SMB UNC shares, and WPD MTP device folders [lab prerelease]",
+          "date": "2026-12-21"
         },
         {
-          "sha": "5e4e4b1b726116cae50ef2ebd7e659c01af3859e",
+          "sha": "95e5ce7c45f77f2a9238525530eecc59605e1781",
           "subject": "archive: Open Media Player test evidence [skip ci]",
-          "date": "2026-12-19"
+          "date": "2026-12-21"
         }
       ]
     },
