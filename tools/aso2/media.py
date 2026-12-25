@@ -1,7 +1,7 @@
 """Owner-authorized screen capture and timed photo live, adapted from ASO 1.0.36.
 No capture without the local ASO2 screen-sharing opt-in and macOS permission.
 """
-import contextlib, hashlib, json, os, pathlib, re, subprocess, tempfile, threading, time, urllib.request, uuid
+import contextlib, hashlib, json, os, pathlib, re, shutil, subprocess, tempfile, threading, time, urllib.request, uuid
 
 MEDIA_COMMANDS = frozenset(['s','r5','r15','r30','r60','live','liveoff','livestatus','livei1','livei2','livei5','livep480','livep720','livep1080','liveq45','liveq65','liveq85','liveinfo'])
 def live_minutes(action):
@@ -27,9 +27,33 @@ def near_black_sample(rgb):
     if len(rgb)!=32*32*3:raise RuntimeError('Không kiểm tra được nội dung ảnh màn hình.')
     return max(rgb)<=8
 
+def resolve_ffmpeg():
+    # Telegram runs in a separate process and does not inherit the RTMP
+    # override configured by the desktop Live-stream launcher.
+    candidates=[]
+    configured=os.environ.get('RTMP_FFMPEG','').strip()
+    if configured:candidates.append(pathlib.Path(configured))
+    try:
+        import imageio_ffmpeg
+        candidates.append(pathlib.Path(imageio_ffmpeg.get_ffmpeg_exe()))
+    except Exception:
+        pass
+    discovered=shutil.which('ffmpeg')
+    if discovered:candidates.append(pathlib.Path(discovered))
+    seen=set()
+    for candidate in candidates:
+        try:
+            resolved=candidate.resolve(strict=True)
+            if resolved in seen or not resolved.is_file() or not os.access(resolved,os.X_OK):continue
+            seen.add(resolved)
+            probe=subprocess.run([str(resolved),'-hide_banner','-version'],stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=8,check=False)
+            if probe.returncode==0 and b'ffmpeg version' in probe.stdout.lower():return str(resolved)
+        except (OSError,RuntimeError,subprocess.SubprocessError):
+            continue
+    raise RuntimeError('Không tìm thấy FFmpeg hoạt động để kiểm tra ảnh màn hình. Đã kiểm tra bản tích hợp, runtime dự phòng và PATH; hãy cài đặt lại ASO2 để khôi phục gói công cụ.')
+
 def check_screen_frame(path):
-    ffmpeg=os.environ.get('RTMP_FFMPEG')
-    if not ffmpeg:raise RuntimeError('Thiếu FFmpeg tích hợp để kiểm tra ảnh màn hình.')
+    ffmpeg=resolve_ffmpeg()
     try:
         result=subprocess.run([ffmpeg,'-nostdin','-v','error','-i',str(path),'-vf','scale=32:32:flags=area','-frames:v','1','-f','rawvideo','-pix_fmt','rgb24','pipe:1'],stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=5,check=True)
     except (OSError,subprocess.SubprocessError):
@@ -188,6 +212,15 @@ class Media:
                     with contextlib.suppress(Exception):self.api('editMessageCaption',{'chat_id':uid,'message_id':mid,'caption':'ASO2 · Live ảnh đã kết thúc.','reply_markup':{'inline_keyboard':[]}})
                 self.reply(uid,'Live ảnh đã dừng.')
 def selftest():
+    original=os.environ.get('RTMP_FFMPEG')
+    try:
+        os.environ['RTMP_FFMPEG']='/__aso2_missing_ffmpeg__'
+        resolved=resolve_ffmpeg()
+        assert pathlib.Path(resolved).is_file() and os.access(resolved,os.X_OK)
+        print('ASO2_MEDIA_FFMPEG_BUNDLED_RECOVERY_PASS '+resolved,flush=True)
+    finally:
+        if original is None:os.environ.pop('RTMP_FFMPEG',None)
+        else:os.environ['RTMP_FFMPEG']=original
     assert {'s','r60','liveoff','liveq85'}<=MEDIA_COMMANDS
     assert 'exec' not in MEDIA_COMMANDS
     assert near_black_sample(bytes(3072))
