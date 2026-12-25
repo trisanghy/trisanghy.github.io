@@ -405,6 +405,8 @@ def rtmp_worker497(folder,height,fps):
         if os.getppid()!=parent:shutil.rmtree(folder,ignore_errors=True)
 
 if __name__=='__main__':
+    if sys.argv[1:]==['ffmpeg-recovery-selftest']:
+        ffmpeg_recovery_selftest();sys.exit(0)
     if sys.argv[1:]==['gemini-models']:
         from gemini_session import cli
         cli('models');sys.exit(0)
