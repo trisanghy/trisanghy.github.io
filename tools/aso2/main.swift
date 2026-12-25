@@ -1563,6 +1563,15 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate {
             let p = Process()
             p.executableURL = resources.appendingPathComponent("engine/RTMPEngine")
             p.arguments = ["telegram",root.path,folder.path]
+            // The Telegram worker is a separate process: explicitly pass the
+            // app-bundled FFmpeg path instead of relying on the RTMP process env.
+            let ffmpeg = resources.appendingPathComponent("ffmpeg")
+            guard fm.isExecutableFile(atPath:ffmpeg.path) else {
+                throw NSError(domain:"ASO2",code:1,userInfo:[NSLocalizedDescriptionKey:"Thiếu FFmpeg trong ASO2.app/Contents/Resources. Hãy cài đặt lại ứng dụng."])
+            }
+            var env = ProcessInfo.processInfo.environment
+            env["RTMP_FFMPEG"] = ffmpeg.path
+            p.environment = env
             p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
             try p.run(); botFolder = folder; botProcess = p; botActive = true
             botConnection.stringValue = "Đang kiểm tra Token và kết nối Telegram..."
