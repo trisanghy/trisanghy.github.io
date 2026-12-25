@@ -46,7 +46,7 @@ jobs:
           bash -n update-worker.sh
           bash -n install.command
           bash install.command --selftest-signing-policy
-          python -m PyInstaller --noconfirm --onedir --name RTMPEngine --collect-data certifi engine.py
+          python -m PyInstaller --noconfirm --onedir --name RTMPEngine --collect-data certifi --collect-all imageio_ffmpeg engine.py
           app="$RUNNER_TEMP/ASO2.app"
           mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$RUNNER_TEMP/output"
           ditto dist/RTMPEngine "$app/Contents/Resources/engine"
@@ -65,6 +65,7 @@ jobs:
           "$app/Contents/MacOS/ASO2" --app-page-selftest
           file "$app/Contents/MacOS/ASO2" "$app/Contents/Resources/ffmpeg" "$app/Contents/Resources/engine/RTMPEngine"
           RTMP_FFMPEG="$app/Contents/Resources/ffmpeg" "$app/Contents/Resources/engine/RTMPEngine" selftest
+          "$app/Contents/Resources/engine/RTMPEngine" ffmpeg-recovery-selftest
           "$app/Contents/Resources/engine/RTMPEngine" telegram-selftest
           ditto -c -k --sequesterRsrc --keepParent "$app" "$RUNNER_TEMP/output/ASO2-1.0.57-$BUILD_ARCH.zip"
           mkdir "$RUNNER_TEMP/dmg"
