@@ -18,31 +18,12 @@ def write(p,d):
     finally:
         with contextlib.suppress(FileNotFoundError):os.unlink(tmp)
 def binary486(name):
-    # Prefer the app-level copy, but recover from the independently bundled
-    # imageio-ffmpeg runtime when Resources/ffmpeg was deleted or is damaged.
-    candidates=[]
-    configured=os.environ.get('RTMP_FFMPEG','').strip()
-    if configured:candidates.append(pathlib.Path(configured))
-    try:
-        import imageio_ffmpeg
-        bundled=pathlib.Path(imageio_ffmpeg.get_ffmpeg_exe())
-        candidates.append(bundled)
-    except Exception:
-        pass
+    if name=='ffmpeg':
+        import media
+        return media.resolve_ffmpeg(auto_install=True)
     discovered=shutil.which(name)
-    if discovered:candidates.append(pathlib.Path(discovered))
-    seen=set()
-    for candidate in candidates:
-        try:
-            resolved=candidate.resolve(strict=True)
-            if resolved in seen or not resolved.is_file() or not os.access(resolved,os.X_OK):continue
-            seen.add(resolved)
-            probe=subprocess.run([str(resolved),'-hide_banner','-version'],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=8,check=False)
-            if probe.returncode==0 and b'ffmpeg version' in probe.stdout.lower():
-                return str(resolved)
-        except (OSError,RuntimeError,subprocess.SubprocessError):
-            continue
-    raise RuntimeError('Không tìm thấy FFmpeg hoạt động. Đã kiểm tra bản tích hợp, runtime dự phòng và PATH; hãy cài đặt lại ASO2 để khôi phục gói công cụ.')
+    if discovered and os.access(discovered,os.X_OK):return discovered
+    raise RuntimeError(f'Không tìm thấy công cụ {name}.')
 def ffmpeg_recovery_selftest():
     original=os.environ.get('RTMP_FFMPEG')
     try:

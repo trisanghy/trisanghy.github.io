@@ -1425,6 +1425,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate {
             p.arguments = ["run",folder.path,String(selectedInt(resolution,fallback:720)),String(selectedInt(rate,fallback:15))]
             var env = ProcessInfo.processInfo.environment
             env["RTMP_FFMPEG"] = resources.appendingPathComponent("ffmpeg").path
+            env["ASO2_RUNTIME_DIR"] = root.appendingPathComponent("runtime",isDirectory:true).path
             env["ALLSELF_RTMP_MINUTES530"] = String(selectedInt(duration,fallback:0)/60)
             env["ALLSELF_RTMP_TEST500"] = test ? "1" : "0"
             env["ALLSELF_RTMP_ENCODER501"] = (encoder.selectedItem?.representedObject as? String) == "hw" ? "h264_videotoolbox" : "libx264"
@@ -1563,14 +1564,14 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate {
             let p = Process()
             p.executableURL = resources.appendingPathComponent("engine/RTMPEngine")
             p.arguments = ["telegram",root.path,folder.path]
-            // The Telegram worker is a separate process: explicitly pass the
-            // app-bundled FFmpeg path instead of relying on the RTMP process env.
+            // The Telegram worker is a separate process: pass the app-bundled
+            // FFmpeg path and runtime cache dir so it can auto-recover if needed.
             let ffmpeg = resources.appendingPathComponent("ffmpeg")
-            guard fm.isExecutableFile(atPath:ffmpeg.path) else {
-                throw NSError(domain:"ASO2",code:1,userInfo:[NSLocalizedDescriptionKey:"Thiếu FFmpeg trong ASO2.app/Contents/Resources. Hãy cài đặt lại ứng dụng."])
-            }
             var env = ProcessInfo.processInfo.environment
-            env["RTMP_FFMPEG"] = ffmpeg.path
+            if fm.isExecutableFile(atPath:ffmpeg.path) {
+                env["RTMP_FFMPEG"] = ffmpeg.path
+            }
+            env["ASO2_RUNTIME_DIR"] = root.appendingPathComponent("runtime",isDirectory:true).path
             p.environment = env
             p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
             try p.run(); botFolder = folder; botProcess = p; botActive = true

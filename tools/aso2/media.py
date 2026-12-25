@@ -1,9 +1,11 @@
 """Owner-authorized screen capture and timed photo live, adapted from ASO 1.0.36.
 No capture without the local ASO2 screen-sharing opt-in and macOS permission.
 """
-import contextlib, hashlib, json, os, pathlib, re, shutil, subprocess, tempfile, threading, time, urllib.request, uuid
+import contextlib, hashlib, json, os, pathlib, platform, re, shutil, ssl, subprocess, tempfile, threading, time, urllib.request, uuid, zipfile
 
 MEDIA_COMMANDS = frozenset(['s','r5','r15','r30','r60','live','liveoff','livestatus','livei1','livei2','livei5','livep480','livep720','livep1080','liveq45','liveq65','liveq85','liveinfo'])
+_FFMPEG_RECOVERY_LOCK = threading.Lock()
+
 def live_minutes(action):
     if action=='live':return 0
     m=re.fullmatch(r'live(?:m|\s*)([0-9]{1,9})',action)
@@ -27,37 +29,136 @@ def near_black_sample(rgb):
     if len(rgb)!=32*32*3:raise RuntimeError('Không kiểm tra được nội dung ảnh màn hình.')
     return max(rgb)<=8
 
-def resolve_ffmpeg():
+def _runtime_dir():
+    configured=os.environ.get('ASO2_RUNTIME_DIR','').strip()
+    if configured:return pathlib.Path(configured)
+    return pathlib.Path.home()/'Library'/'Application Support'/'ASO2'/'runtime'
+
+def _probe_ffmpeg(candidate):
+    try:
+        resolved=pathlib.Path(candidate).resolve(strict=True)
+        if not resolved.is_file() or not os.access(resolved,os.X_OK):return None
+        probe=subprocess.run([str(resolved),'-hide_banner','-version'],stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=8,check=False)
+        if probe.returncode==0 and b'ffmpeg version' in probe.stdout.lower():return str(resolved)
+    except (OSError,RuntimeError,subprocess.SubprocessError):
+        return None
+    return None
+
+def _ssl_context():
+    try:
+        import certifi
+        return ssl.create_default_context(cafile=certifi.where())
+    except Exception:
+        return ssl.create_default_context()
+
+def _download_ffmpeg_from_pypi(target_path):
+    arch=platform.machine().lower()
+    want_tokens=('arm64','aarch64') if arch in ('arm64','aarch64') else ('x86_64','intel')
+    ctx=_ssl_context()
+    req=urllib.request.Request('https://pypi.org/pypi/imageio-ffmpeg/json',headers={'User-Agent':'ASO2-AutoRecovery/1.0'})
+    with urllib.request.urlopen(req,timeout=20,context=ctx) as resp:
+        meta=json.loads(resp.read().decode('utf-8','replace'))
+    wheel_url=None
+    for item in meta.get('urls',[]):
+        fn=item.get('filename','')
+        if fn.endswith('.whl') and 'macosx' in fn and any(t in fn for t in want_tokens):
+            wheel_url=item.get('url')
+            break
+    if not wheel_url:return None
+    target_path.parent.mkdir(parents=True,exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=target_path.parent,prefix='.aso2-ff-',suffix='.whl',delete=False) as tf:
+        whl_tmp=pathlib.Path(tf.name)
+    bin_tmp=target_path.parent/('.aso2-ff-bin-'+uuid.uuid4().hex)
+    try:
+        wreq=urllib.request.Request(wheel_url,headers={'User-Agent':'ASO2-AutoRecovery/1.0'})
+        with urllib.request.urlopen(wreq,timeout=60,context=ctx) as resp, open(whl_tmp,'wb') as out:
+            shutil.copyfileobj(resp,out)
+        with zipfile.ZipFile(whl_tmp,'r') as zf:
+            member=next((n for n in zf.namelist() if n.startswith('imageio_ffmpeg/binaries/ffmpeg-')),None)
+            if not member:return None
+            with zf.open(member,'r') as src, open(bin_tmp,'wb') as dst:
+                shutil.copyfileobj(src,dst)
+        os.chmod(bin_tmp,0o755)
+        os.replace(bin_tmp,target_path)
+        return _probe_ffmpeg(target_path)
+    finally:
+        with contextlib.suppress(OSError):whl_tmp.unlink()
+        with contextlib.suppress(OSError):bin_tmp.unlink()
+
+def _install_ffmpeg_via_brew():
+    brew=next((p for p in ('/opt/homebrew/bin/brew','/usr/local/bin/brew',shutil.which('brew') or '') if p and os.access(p,os.X_OK)),None)
+    if not brew:return None
+    env=os.environ.copy()
+    env['HOMEBREW_NO_AUTO_UPDATE']='1'
+    env['NONINTERACTIVE']='1'
+    try:
+        subprocess.run([brew,'install','ffmpeg'],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,env=env,timeout=300,check=False)
+    except (OSError,subprocess.SubprocessError):
+        return None
+    for p in ('/opt/homebrew/bin/ffmpeg','/usr/local/bin/ffmpeg',shutil.which('ffmpeg') or ''):
+        if p:
+            ok=_probe_ffmpeg(p)
+            if ok:return ok
+    return None
+
+def _auto_recover_ffmpeg():
+    with _FFMPEG_RECOVERY_LOCK:
+        target=_runtime_dir()/'ffmpeg'
+        existing=_probe_ffmpeg(target)
+        if existing:return existing
+        recovered=None
+        try:
+            recovered=_download_ffmpeg_from_pypi(target)
+        except Exception:
+            recovered=None
+        if not recovered:
+            recovered=_install_ffmpeg_via_brew()
+        return recovered
+
+def resolve_ffmpeg(auto_install=True):
     # Telegram runs in a separate process and does not inherit the RTMP
     # override configured by the desktop Live-stream launcher.
     candidates=[]
     configured=os.environ.get('RTMP_FFMPEG','').strip()
     if configured:candidates.append(pathlib.Path(configured))
+    candidates.append(_runtime_dir()/'ffmpeg')
     try:
         import imageio_ffmpeg
         candidates.append(pathlib.Path(imageio_ffmpeg.get_ffmpeg_exe()))
     except Exception:
         pass
+    for p in ('/opt/homebrew/bin/ffmpeg','/usr/local/bin/ffmpeg'):
+        candidates.append(pathlib.Path(p))
     discovered=shutil.which('ffmpeg')
     if discovered:candidates.append(pathlib.Path(discovered))
     seen=set()
     for candidate in candidates:
-        try:
-            resolved=candidate.resolve(strict=True)
-            if resolved in seen or not resolved.is_file() or not os.access(resolved,os.X_OK):continue
-            seen.add(resolved)
-            probe=subprocess.run([str(resolved),'-hide_banner','-version'],stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=8,check=False)
-            if probe.returncode==0 and b'ffmpeg version' in probe.stdout.lower():return str(resolved)
-        except (OSError,RuntimeError,subprocess.SubprocessError):
-            continue
-    raise RuntimeError('Không tìm thấy FFmpeg hoạt động để kiểm tra ảnh màn hình. Đã kiểm tra bản tích hợp, runtime dự phòng và PATH; hãy cài đặt lại ASO2 để khôi phục gói công cụ.')
+        key=str(candidate)
+        if key in seen:continue
+        seen.add(key)
+        ok=_probe_ffmpeg(candidate)
+        if ok:
+            os.environ['RTMP_FFMPEG']=ok
+            return ok
+    if auto_install:
+        recovered=_auto_recover_ffmpeg()
+        if recovered:
+            os.environ['RTMP_FFMPEG']=recovered
+            return recovered
+    raise RuntimeError('Không tìm thấy FFmpeg hoạt động và không thể tự tải lại. Kiểm tra kết nối mạng rồi thử lại.')
 
 def check_screen_frame(path):
     ffmpeg=resolve_ffmpeg()
-    try:
-        result=subprocess.run([ffmpeg,'-nostdin','-v','error','-i',str(path),'-vf','scale=32:32:flags=area','-frames:v','1','-f','rawvideo','-pix_fmt','rgb24','pipe:1'],stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=5,check=True)
-    except (OSError,subprocess.SubprocessError):
-        raise RuntimeError('Không kiểm tra được nội dung ảnh màn hình.') from None
+    for attempt in range(2):
+        try:
+            result=subprocess.run([ffmpeg,'-nostdin','-v','error','-i',str(path),'-vf','scale=32:32:flags=area','-frames:v','1','-f','rawvideo','-pix_fmt','rgb24','pipe:1'],stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=5,check=True)
+            break
+        except (OSError,subprocess.SubprocessError):
+            if attempt==0:
+                os.environ.pop('RTMP_FFMPEG',None)
+                ffmpeg=resolve_ffmpeg(auto_install=True)
+                continue
+            raise RuntimeError('Không kiểm tra được nội dung ảnh màn hình.') from None
     if near_black_sample(result.stdout):
         raise RuntimeError('Ảnh màn hình gần như đen hoàn toàn. Có thể màn hình đang ngủ/khóa hoặc capture không có hình. Thử /awake30, mở khóa Mac nếu cần, rồi /s.')
 
