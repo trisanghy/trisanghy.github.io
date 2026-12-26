@@ -1,0 +1,239 @@
+name: Build & Release Win11Netspeed Full (Windows 11)
+
+on:
+  push:
+    branches:
+      - tools/net-speed-full
+    paths:
+      - 'tools/net-speed-full/**'
+      - '.github/workflows/net-speed-win-full.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: win11netspeed-full-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  APP_VERSION: 2.0.0
+  RELEASE_TAG: win11netspeed-full-v2.0.0
+
+jobs:
+  build-windows-full:
+    name: Build, Self-Test, Screenshots & Release (Win11 x64 + ARM64)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Generate Win11Netspeed Full AppIcon.ico
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          $outIco = "tools/net-speed-full/AppIcon.ico"
+          $sizes = @(16, 32, 48, 64, 128, 256)
+          $msList = New-Object System.Collections.Generic.List[byte[]]
+          foreach ($sz in $sizes) {
+            $bmp = New-Object System.Drawing.Bitmap($sz, $sz, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
+            $g.Clear([System.Drawing.Color]::Transparent)
+
+            $pad = [Math]::Max(1, [int]($sz * 0.06))
+            $w = $sz - $pad * 2
+            $rect = New-Object System.Drawing.Rectangle($pad, $pad, $w, $w)
+            $rad = [Math]::Max(2, [int]($sz * 0.24))
+            $path = New-Object System.Drawing.Drawing2D.GraphicsPath
+            $path.AddArc($rect.X, $rect.Y, $rad, $rad, 180, 90)
+            $path.AddArc($rect.Right - $rad, $rect.Y, $rad, $rad, 270, 90)
+            $path.AddArc($rect.Right - $rad, $rect.Bottom - $rad, $rad, $rad, 0, 90)
+            $path.AddArc($rect.X, $rect.Bottom - $rad, $rad, $rad, 90, 90)
+            $path.CloseFigure()
+
+            $bgBrush = New-Object System.Drawing.Drawing2D.LinearGradientBrush($rect, [System.Drawing.Color]::FromArgb(255, 14, 165, 233), [System.Drawing.Color]::FromArgb(255, 79, 70, 229), 45)
+            $g.FillPath($bgBrush, $path)
+
+            # Draw sleek Pro dual-gauge spline + speed arrows
+            $penW = [Math]::Max(1.5, $sz * 0.095)
+            $whitePen = New-Object System.Drawing.Pen([System.Drawing.Color]::White, $penW)
+            $whitePen.StartCap = [System.Drawing.Drawing2D.LineCap]::Round
+            $whitePen.EndCap = [System.Drawing.Drawing2D.LineCap]::Round
+            $whitePen.LineJoin = [System.Drawing.Drawing2D.LineJoin]::Round
+
+            $cyanPen = New-Object System.Drawing.Pen([System.Drawing.Color]::FromArgb(255, 110, 231, 183), $penW)
+            $cyanPen.StartCap = [System.Drawing.Drawing2D.LineCap]::Round
+            $cyanPen.EndCap = [System.Drawing.Drawing2D.LineCap]::Round
+            $cyanPen.LineJoin = [System.Drawing.Drawing2D.LineJoin]::Round
+
+            # Speedometer arc
+            $arcRect = New-Object System.Drawing.RectangleF(($sz * 0.20), ($sz * 0.22), ($sz * 0.60), ($sz * 0.60))
+            $g.DrawArc($whitePen, $arcRect, 150, 240)
+            # Needle pointing fast right-up
+            $g.DrawLine($cyanPen, [float]($sz * 0.50), [float]($sz * 0.56), [float]($sz * 0.72), [float]($sz * 0.36))
+            # Center dot
+            $dotSz = [Math]::Max(2, [int]($sz * 0.12))
+            $g.FillEllipse([System.Drawing.Brushes]::White, [float]($sz * 0.50 - $dotSz / 2), [float]($sz * 0.56 - $dotSz / 2), [float]$dotSz, [float]$dotSz)
+
+            $g.Dispose()
+            $pngMs = New-Object System.IO.MemoryStream
+            $bmp.Save($pngMs, [System.Drawing.Imaging.ImageFormat]::Png)
+            $msList.Add($pngMs.ToArray())
+            $pngMs.Dispose()
+            $bmp.Dispose()
+          }
+
+          $fs = [System.IO.File]::Create($outIco)
+          $bw = New-Object System.IO.BinaryWriter($fs)
+          $bw.Write([UInt16]0)
+          $bw.Write([UInt16]1)
+          $bw.Write([UInt16]$sizes.Count)
+          $offset = 6 + 16 * $sizes.Count
+          for ($i = 0; $i -lt $sizes.Count; $i++) {
+            $s = $sizes[$i]
+            $bytes = $msList[$i]
+            $bw.Write([byte](if ($s -ge 256) { 0 } else { $s }))
+            $bw.Write([byte](if ($s -ge 256) { 0 } else { $s }))
+            $bw.Write([byte]0)
+            $bw.Write([byte]0)
+            $bw.Write([UInt16]1)
+            $bw.Write([UInt16]32)
+            $bw.Write([UInt32]$bytes.Length)
+            $bw.Write([UInt32]$offset)
+            $offset += $bytes.Length
+          }
+          foreach ($bytes in $msList) { $bw.Write($bytes) }
+          $bw.Flush(); $bw.Dispose(); $fs.Dispose()
+          Get-Item $outIco | Format-Table Name, Length
+
+      - name: Publish Win11Netspeed Full (win-x64 & win-arm64)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+
+          dotnet publish tools/net-speed-full/Win11NetspeedFull.csproj `
+            -c Release -r win-x64 --self-contained true `
+            -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true `
+            -p:ApplicationIcon=AppIcon.ico `
+            -warnaserror -o out-x64
+
+          dotnet publish tools/net-speed-full/Win11NetspeedFull.csproj `
+            -c Release -r win-arm64 --self-contained true `
+            -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true `
+            -p:ApplicationIcon=AppIcon.ico `
+            -warnaserror -o out-arm64
+
+          Copy-Item "out-x64/Win11NetspeedFull.exe" "dist/Win11Netspeed-Full-${{ env.APP_VERSION }}-win-x64.exe"
+          Copy-Item "out-arm64/Win11NetspeedFull.exe" "dist/Win11Netspeed-Full-${{ env.APP_VERSION }}-win-arm64.exe"
+
+          Compress-Archive -Path "dist/Win11Netspeed-Full-${{ env.APP_VERSION }}-win-x64.exe" -DestinationPath "dist/Win11Netspeed-Full-${{ env.APP_VERSION }}-win-x64.zip" -Force
+          Compress-Archive -Path "dist/Win11Netspeed-Full-${{ env.APP_VERSION }}-win-arm64.exe" -DestinationPath "dist/Win11Netspeed-Full-${{ env.APP_VERSION }}-win-arm64.zip" -Force
+
+          Get-ChildItem dist | Format-Table Name, Length
+
+      - name: Run Automated Self-Test (Real Win32 Telemetry + Hardware + CSV)
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path "dist/Win11Netspeed-Full-${{ env.APP_VERSION }}-win-x64.exe").Path
+          $logFile = Join-Path (Get-Location) "selftest.log"
+          $p = Start-Process -FilePath $exe -ArgumentList "--selftest", "--selftest-out", $logFile -Wait -PassThru -NoNewWindow
+          if (Test-Path $logFile) { Get-Content $logFile }
+          if ($p.ExitCode -ne 0) { throw "Self-test exited with code $($p.ExitCode)" }
+          $content = Get-Content $logFile -Raw
+          if ($content -notmatch "SELFTEST_OK") { throw "SELFTEST_OK marker not found!" }
+
+      - name: Capture HiDPI WPF UI Screenshots (6 detailed showcases)
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path "dist/Win11Netspeed-Full-${{ env.APP_VERSION }}-win-x64.exe").Path
+          $shotDir = Join-Path (Get-Location) "screenshots"
+          New-Item -ItemType Directory -Force -Path $shotDir | Out-Null
+          $p = Start-Process -FilePath $exe -ArgumentList "--capture-screenshots", $shotDir -Wait -PassThru -NoNewWindow
+          if ($p.ExitCode -ne 0) { throw "Screenshot capture failed with exit code $($p.ExitCode)" }
+          $expected = @(
+            "full_01_taskbar_pro_and_network.png",
+            "full_02_cpu_gpu_fps_disk.png",
+            "full_03_thermal_fan_battery_sockets.png",
+            "full_04_pinned_tabs_gaming_overlay.png",
+            "full_05_settings_full_pinned_alerts.png",
+            "full_06_themes_full_showcase.png"
+          )
+          foreach ($f in $expected) {
+            $fp = Join-Path $shotDir $f
+            if (-not (Test-Path $fp)) { throw "Missing screenshot: $f" }
+            $len = (Get-Item $fp).Length
+            if ($len -lt 20000) { throw "Screenshot too small ($len bytes): $f" }
+          }
+          Get-ChildItem $shotDir | Format-Table Name, Length
+
+      - name: Generate SHA256SUMS
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem dist -File | Sort-Object Name
+          $lines = foreach ($f in $files) {
+            $h = (Get-FileHash -Path $f.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$h  $($f.Name)"
+          }
+          Set-Content -Path "dist/SHA256SUMS" -Value $lines -Encoding ASCII
+          Get-Content "dist/SHA256SUMS"
+
+      - name: Upload Windows Binaries Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Win11Netspeed-Full-${{ env.APP_VERSION }}-windows
+          path: dist/*
+          if-no-files-found: error
+
+      - name: Upload UI Screenshots Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Win11Netspeed-Full-${{ env.APP_VERSION }}-screenshots
+          path: screenshots/*.png
+          if-no-files-found: error
+
+      - name: Publish GitHub Release (${{ env.RELEASE_TAG }})
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $sha = Get-Content "dist/SHA256SUMS" -Raw
+          $notes = @"
+          # Win11Netspeed Full v${{ env.APP_VERSION }} (Windows 11 x64 & ARM64)
+
+          Phiên bản **Full** cao cấp cho Windows 11 với giám sát phần cứng chuyên sâu, biểu đồ Pro Spline mượt, FPS/Frametime ETW an toàn Anti-Cheat và ghim từng tab thành HUD nổi Gaming Overlay.
+
+          ## ⚡ Cài đặt & tự mở bản mới nhất (1 dòng PowerShell)
+          ``````powershell
+          irm https://raw.githubusercontent.com/trisanghy/trisanghy.github.io/tools/net-speed-full/tools/net-speed-full/install.ps1 | iex
+          ``````
+
+          ## ✨ Nâng cấp nổi bật v${{ env.APP_VERSION }}
+          - **Thanh Taskbar Win 11 Pro**: hiển thị đồng thời `↑/↓`, `CPU % + °C`, `GPU % + °C`, `RAM %`, `FPS`, `Quạt RPM`, tự ẩn khi fullscreen và đổi nền đỏ cảnh báo quá nhiệt.
+          - **9 Tab giám sát chuyên sâu**: Mạng · CPU (Xung nhịp GHz / Nhiệt / W) · GPU/FPS (VRAM / Hotspot / DXGI ETW FPS & 1% Low & Frametime ms) · RAM · Ổ cứng (Read/Write, SMART %, phân vùng) · Nhiệt độ đa vùng & Quạt RPM/PWM · Pin (W/V/A + Power Plan switcher) · Kết nối TCP/UDP trực tiếp · Đã chặn (Windows Firewall WFP).
+          - **Biểu đồ Pro Spline (Catmull-Rom Bezier)** mượt mà, đa đường, Min/Avg/Peak + Hover xem giá trị chi tiết.
+          - **Ghim từng Tab nổi độc lập (`📌`)** + **Gaming Xuyên Chuột (`WS_EX_TRANSPARENT`)** + phím tắt toàn cục **`Ctrl + Shift + O`**.
+          - **Xuất log phiên CSV**, 9 giao diện, 11 ngôn ngữ, tự cập nhật xác thực SHA-256.
+
+          ## 🔐 SHA256SUMS
+          ``````text
+          $sha
+          ``````
+          "@
+          Set-Content -Path "release-notes.md" -Value $notes -Encoding UTF8
+
+          $exists = gh release view "${{ env.RELEASE_TAG }}" 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload "${{ env.RELEASE_TAG }}" dist/* --clobber
+            gh release edit "${{ env.RELEASE_TAG }}" --notes-file release-notes.md --title "Win11Netspeed Full v${{ env.APP_VERSION }}"
+          } else {
+            gh release create "${{ env.RELEASE_TAG }}" dist/* `
+              --target "${{ github.sha }}" `
+              --title "Win11Netspeed Full v${{ env.APP_VERSION }}" `
+              --notes-file release-notes.md
+          }
