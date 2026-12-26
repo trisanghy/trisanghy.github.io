@@ -34,7 +34,7 @@ jobs:
           dotnet-version: '8.0.x'
 
       - name: Generate Win11Netspeed Full AppIcon.ico
-        shell: pwsh
+        shell: powershell
         run: |
           Add-Type -AssemblyName System.Drawing
           $outIco = "tools/net-speed-full/AppIcon.ico"
@@ -60,7 +60,6 @@ jobs:
             $bgBrush = New-Object System.Drawing.Drawing2D.LinearGradientBrush($rect, [System.Drawing.Color]::FromArgb(255, 14, 165, 233), [System.Drawing.Color]::FromArgb(255, 79, 70, 229), 45)
             $g.FillPath($bgBrush, $path)
 
-            # Draw sleek Pro dual-gauge spline + speed arrows
             $penW = [Math]::Max(1.5, $sz * 0.095)
             $whitePen = New-Object System.Drawing.Pen([System.Drawing.Color]::White, $penW)
             $whitePen.StartCap = [System.Drawing.Drawing2D.LineCap]::Round
@@ -72,12 +71,9 @@ jobs:
             $cyanPen.EndCap = [System.Drawing.Drawing2D.LineCap]::Round
             $cyanPen.LineJoin = [System.Drawing.Drawing2D.LineJoin]::Round
 
-            # Speedometer arc
             $arcRect = New-Object System.Drawing.RectangleF(($sz * 0.20), ($sz * 0.22), ($sz * 0.60), ($sz * 0.60))
             $g.DrawArc($whitePen, $arcRect, 150, 240)
-            # Needle pointing fast right-up
             $g.DrawLine($cyanPen, [float]($sz * 0.50), [float]($sz * 0.56), [float]($sz * 0.72), [float]($sz * 0.36))
-            # Center dot
             $dotSz = [Math]::Max(2, [int]($sz * 0.12))
             $g.FillEllipse([System.Drawing.Brushes]::White, [float]($sz * 0.50 - $dotSz / 2), [float]($sz * 0.56 - $dotSz / 2), [float]$dotSz, [float]$dotSz)
 
@@ -98,8 +94,9 @@ jobs:
           for ($i = 0; $i -lt $sizes.Count; $i++) {
             $s = $sizes[$i]
             $bytes = $msList[$i]
-            $bw.Write([byte](if ($s -ge 256) { 0 } else { $s }))
-            $bw.Write([byte](if ($s -ge 256) { 0 } else { $s }))
+            if ($s -ge 256) { $dimByte = [byte]0 } else { $dimByte = [byte]$s }
+            $bw.Write($dimByte)
+            $bw.Write($dimByte)
             $bw.Write([byte]0)
             $bw.Write([byte]0)
             $bw.Write([UInt16]1)
