@@ -1,0 +1,218 @@
+name: Win11Netspeed Windows 11 Universal (x64 & ARM64)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [tools/net-speed]
+    paths:
+      - 'tools/net-speed/windows/**'
+      - '.github/workflows/net-speed-windows.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: win11netspeed-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Generate Native Win11Netspeed AppIcon.ico
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          $icoPath = "tools/net-speed/windows/AppIcon.ico"
+          $sizes = @(16, 32, 48, 64, 128, 256)
+          $pngFrames = New-Object System.Collections.Generic.List[byte[]]
+
+          foreach ($sz in $sizes) {
+            $bmp = New-Object System.Drawing.Bitmap($sz, $sz)
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
+            $g.TextRenderingHint = [System.Drawing.Text.TextRenderingHint]::AntiAliasGridFit
+
+            $inset = [float]($sz * 0.06)
+            $w = [float]($sz - $inset * 2)
+            $r = [float]($sz * 0.22)
+            $path = New-Object System.Drawing.Drawing2D.GraphicsPath
+            $path.AddArc($inset, $inset, $r * 2, $r * 2, 180, 90)
+            $path.AddArc($inset + $w - $r * 2, $inset, $r * 2, $r * 2, 270, 90)
+            $path.AddArc($inset + $w - $r * 2, $inset + $w - $r * 2, $r * 2, $r * 2, 0, 90)
+            $path.AddArc($inset, $inset + $w - $r * 2, $r * 2, $r * 2, 90, 90)
+            $path.CloseFigure()
+
+            $grad = New-Object System.Drawing.Drawing2D.LinearGradientBrush(
+              (New-Object System.Drawing.RectangleF(0, 0, $sz, $sz)),
+              [System.Drawing.Color]::FromArgb(20, 132, 246),
+              [System.Drawing.Color]::FromArgb(14, 72, 178),
+              [System.Drawing.Drawing2D.LinearGradientMode]::Vertical
+            )
+            $g.FillPath($grad, $path)
+
+            $font = New-Object System.Drawing.Font("Segoe UI", [float]($sz * 0.42), [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
+            $sf = New-Object System.Drawing.StringFormat
+            $sf.Alignment = [System.Drawing.StringAlignment]::Center
+            $sf.LineAlignment = [System.Drawing.StringAlignment]::Center
+            $g.DrawString([char]0x2191 + [char]0x2193, $font, [System.Drawing.Brushes]::White, (New-Object System.Drawing.RectangleF(0, 0, $sz, $sz)), $sf)
+
+            $ms = New-Object System.IO.MemoryStream
+            $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
+            $pngFrames.Add($ms.ToArray())
+            $ms.Dispose(); $font.Dispose(); $grad.Dispose(); $path.Dispose(); $g.Dispose(); $bmp.Dispose()
+          }
+
+          $fs = [System.IO.File]::Create($icoPath)
+          $bw = New-Object System.IO.BinaryWriter($fs)
+          $bw.Write([UInt16]0)
+          $bw.Write([UInt16]1)
+          $bw.Write([UInt16]$sizes.Count)
+
+          $offset = 6 + 16 * $sizes.Count
+          for ($i = 0; $i -lt $sizes.Count; $i++) {
+            $sz = $sizes[$i]
+            $data = $pngFrames[$i]
+            $bw.Write([byte]($(if ($sz -eq 256) { 0 } else { $sz })))
+            $bw.Write([byte]($(if ($sz -eq 256) { 0 } else { $sz })))
+            $bw.Write([byte]0)
+            $bw.Write([byte]0)
+            $bw.Write([UInt16]1)
+            $bw.Write([UInt16]32)
+            $bw.Write([UInt32]$data.Length)
+            $bw.Write([UInt32]$offset)
+            $offset += $data.Length
+          }
+          foreach ($data in $pngFrames) { $bw.Write($data) }
+          $bw.Close(); $fs.Close()
+          Get-Item $icoPath | Select-Object Name, Length
+
+      - name: Build Self-Contained Win11Netspeed (x64 & ARM64) and Run Self-Test
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $VERSION = "1.4.2"
+          $APP_NAME = "Win11Netspeed"
+          $OUT = Join-Path $env:RUNNER_TEMP "output"
+          New-Item -ItemType Directory -Force -Path $OUT | Out-Null
+
+          foreach ($rid in @("win-x64", "win-arm64")) {
+            $pubDir = Join-Path $env:RUNNER_TEMP "pub-$rid"
+            dotnet publish tools/net-speed/windows/Win11Netspeed.csproj `
+              -c Release -r $rid --self-contained true `
+              -p:PublishSingleFile=true `
+              -p:IncludeNativeLibrariesForSelfExtract=true `
+              -p:EnableCompressionInSingleFile=true `
+              -o $pubDir
+
+            $builtExe = Join-Path $pubDir "$APP_NAME.exe"
+            if (-not (Test-Path $builtExe)) { throw "Missing $builtExe" }
+
+            $outExe = Join-Path $OUT "$APP_NAME-$VERSION-$rid.exe"
+            Copy-Item $builtExe $outExe -Force
+
+            $outZip = Join-Path $OUT "$APP_NAME-$VERSION-$rid.zip"
+            Compress-Archive -Path $builtExe -DestinationPath $outZip -Force
+          }
+
+          # Run real Windows selftest on the published x64 single-file binary
+          $testExe = Join-Path $OUT "$APP_NAME-$VERSION-win-x64.exe"
+          $testOut = & $testExe --selftest 2>&1
+          $testOut | ForEach-Object { Write-Host $_ }
+          if ($LASTEXITCODE -ne 0) { throw "Selftest failed with exit code $LASTEXITCODE" }
+          if (-not ($testOut -match "SELFTEST_OK")) { throw "SELFTEST_OK marker not found" }
+
+          # Generate SHA256SUMS
+          $sumLines = @()
+          Get-ChildItem $OUT -File | Where-Object { $_.Name -ne "SHA256SUMS" } | Sort-Object Name | ForEach-Object {
+            $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            $sumLines += "$hash  $($_.Name)"
+          }
+          $sumPath = Join-Path $OUT "SHA256SUMS"
+          [System.IO.File]::WriteAllLines($sumPath, $sumLines)
+          Get-Content $sumPath
+
+      - name: Upload Windows 11 Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Win11Netspeed-1.4.2-windows
+          path: ${{ runner.temp }}/output/
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub Release for Win11Netspeed
+        if: github.ref == 'refs/heads/tools/net-speed'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $VERSION = "1.4.2"
+          $APP_NAME = "Win11Netspeed"
+          $TAG = "win11netspeed-v$VERSION"
+          $OUT = Join-Path $env:RUNNER_TEMP "output"
+          $SHA_TEXT = Get-Content (Join-Path $OUT "SHA256SUMS") -Raw
+          $NOTES = Join-Path $env:RUNNER_TEMP "RELEASE_NOTES.md"
+
+          $md = @"
+          # Win11Netspeed $VERSION (Windows 11 x64 & ARM64)
+
+          **Win11Netspeed** là phiên bản native Windows 11 của MacNetspeed — hiển thị tốc độ mạng trực tiếp **trên thanh Taskbar Windows 11** (tương thích hoàn toàn Windows 11 22H2 / 23H2 / 24H2 / 25H2), kèm bảng HUD nổi không viền, Widget Desktop, theo dõi CPU/RAM/Pin (IOCTL Watts/Volt/Ampe), tắt hẳn tiến trình và chặn mạng từng ứng dụng bằng **Windows Firewall (WFP)**.
+
+          ## Cài đặt bản mới nhất & tự mở (PowerShell trên Windows 11)
+
+          Mở **PowerShell** (hoặc nhấn `Win + R` -> gõ `powershell`) và chạy lệnh sau để tự động tải đúng bản `x64`/`ARM64` mới nhất, cài vào `%LocalAppData%\Programs\Win11Netspeed`, tạo shortcut Start Menu và mở ngay **Win11Netspeed**:
+
+          ``````powershell
+          powershell -NoProfile -ExecutionPolicy Bypass -Command "`$a = if (`$env:PROCESSOR_ARCHITECTURE -eq 'ARM64') {'win-arm64.exe'} else {'win-x64.exe'}; `$r = Invoke-RestMethod 'https://api.github.com/repos/trisanghy/trisanghy.github.io/releases?per_page=50'; `$u = (`$r | Where-Object { `$_.tag_name -like 'win11netspeed-v*' } | ForEach-Object { `$_.assets } | Where-Object { `$_.name -like \"*`$a\" } | Select-Object -First 1).browser_download_url; if (-not `$u) { throw 'Khong tim thay ban Win11Netspeed moi nhat' }; `$d = Join-Path `$env:LOCALAPPDATA 'Programs\Win11Netspeed'; New-Item -ItemType Directory -Force -Path `$d | Out-Null; `$p = Join-Path `$d 'Win11Netspeed.exe'; Stop-Process -Name Win11Netspeed -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 300; Invoke-WebRequest -Uri `$u -OutFile `$p; `$ws = New-Object -ComObject WScript.Shell; `$sc = `$ws.CreateShortcut((Join-Path `$env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Win11Netspeed.lnk')); `$sc.TargetPath = `$p; `$sc.Save(); Start-Process `$p"
+          ``````
+
+          ## Điểm vượt trội trên Windows 11 so với TrafficMonitor
+
+          - **Không bị tàng hình dưới nền Acrylic trên Windows 11 24H2 / 25H2**: sử dụng Smart Taskbar Overlay Band tự căn pixel chuẩn theo `Shell_TrayWnd` + `TrayNotifyWnd` ở mọi mức DPI (100%–200%), không bị lỗi chìm dưới nền như kiểu `SetParent` cũ.
+          - **3 lớp bảo vệ luôn nổi + tự ẩn khi xem phim / chơi game toàn màn hình**: tự động phát hiện cửa sổ che đè để nổi lại tức thì, tự phục hồi sau khi restart `explorer.exe`, tự đổi màu chữ theo đúng theme Taskbar (`SystemUsesLightTheme`), hỗ trợ 3 vị trí (`Cạnh khay phải`, `Góc trái`, `Kéo tự do`).
+          - **Đầy đủ 100% tính năng từ MacNetspeed 1.4.2**: 5 tab (`Mạng`, `CPU`, `RAM`, `Pin`, `Đã chặn`), 9 Theme đẹp, 11 ngôn ngữ, Widget Desktop, nút tắt hẳn cây tiến trình (`✕`), chặn mạng triệt để cấp kernel bằng **Windows Firewall WFP** (`⊘`) không làm crash app, đo Pin thật qua Win32 `IOCTL_BATTERY_*` (W/V/A/Health/Cycles/Temp/ETA), tự cập nhật có kiểm tra **SHA-256** và mục Credit/Apps của `trisanghy`.
+
+          ## Tệp phát hành & SHA-256
+
+          - CI Run: https://github.com/$($env:GITHUB_REPOSITORY)/actions/runs/$($env:GITHUB_RUN_ID)
+          - Nhánh mã nguồn: [``tools/net-speed``](https://github.com/$($env:GITHUB_REPOSITORY)/tree/tools/net-speed/tools/net-speed/windows)
+
+          ``````text
+          $SHA_TEXT
+          ``````
+          "@
+
+          # Strip leading indentation
+          $clean = ($md -split "`r?`n" | ForEach-Object { $_ -replace '^          ', '' }) -join "`n"
+          [System.IO.File]::WriteAllText($NOTES, $clean, [System.Text.UTF8Encoding]::new($false))
+
+          $assets = @(
+            (Join-Path $OUT "$APP_NAME-$VERSION-win-x64.exe"),
+            (Join-Path $OUT "$APP_NAME-$VERSION-win-arm64.exe"),
+            (Join-Path $OUT "$APP_NAME-$VERSION-win-x64.zip"),
+            (Join-Path $OUT "$APP_NAME-$VERSION-win-arm64.zip"),
+            (Join-Path $OUT "SHA256SUMS")
+          )
+
+          $exists = $false
+          try { gh release view $TAG | Out-Null; if ($LASTEXITCODE -eq 0) { $exists = $true } } catch {}
+
+          if ($exists) {
+            gh release edit $TAG --title "Win11Netspeed $VERSION (Windows 11 x64 & ARM64)" --notes-file $NOTES
+            gh release upload $TAG --clobber @assets
+          } else {
+            gh release create $TAG `
+              --target $env:GITHUB_SHA `
+              --title "Win11Netspeed $VERSION (Windows 11 x64 & ARM64)" `
+              --notes-file $NOTES `
+              @assets
+          }

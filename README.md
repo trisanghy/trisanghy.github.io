@@ -12,6 +12,16 @@ bash -c 'set -e; URL=$(curl -fsSL "https://api.github.com/repos/trisanghy/trisan
 
 Hoặc tải file `.dmg` thủ công tại [GitHub Releases (`macnetspeed-v1.4.2`)](https://github.com/trisanghy/trisanghy.github.io/releases/tag/macnetspeed-v1.4.2).
 
+## Win11Netspeed — Phiên bản Windows 11 (x64 & ARM64)
+
+Mở **PowerShell** và chạy lệnh sau để tự động tải đúng bản `x64`/`ARM64` mới nhất của **Win11Netspeed**, cài vào `%LocalAppData%\Programs\Win11Netspeed`, tạo shortcut Start Menu và mở ngay ứng dụng (hiện tốc độ trực tiếp trên thanh Taskbar Windows 11, tương thích 22H2 / 23H2 / 24H2 / 25H2):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$a = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') {'win-arm64.exe'} else {'win-x64.exe'}; $r = Invoke-RestMethod 'https://api.github.com/repos/trisanghy/trisanghy.github.io/releases?per_page=50'; $u = ($r | Where-Object { $_.tag_name -like 'win11netspeed-v*' } | ForEach-Object { $_.assets } | Where-Object { $_.name -like \"*$a\" } | Select-Object -First 1).browser_download_url; if (-not $u) { throw 'Khong tim thay ban Win11Netspeed moi nhat' }; $d = Join-Path $env:LOCALAPPDATA 'Programs\Win11Netspeed'; New-Item -ItemType Directory -Force -Path $d | Out-Null; $p = Join-Path $d 'Win11Netspeed.exe'; Stop-Process -Name Win11Netspeed -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 300; Invoke-WebRequest -Uri $u -OutFile $p; $ws = New-Object -ComObject WScript.Shell; $sc = $ws.CreateShortcut((Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Win11Netspeed.lnk')); $sc.TargetPath = $p; $sc.Save(); Start-Process $p"
+```
+
+Hoặc tải file `.exe` / `.zip` thủ công tại [GitHub Releases (`win11netspeed-v1.4.2`)](https://github.com/trisanghy/trisanghy.github.io/releases/tag/win11netspeed-v1.4.2).
+
 ## Tính năng nổi bật
 
 - **Thanh menu linh hoạt & đồng màu hệ thống**

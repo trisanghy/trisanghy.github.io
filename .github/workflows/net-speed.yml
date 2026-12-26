@@ -5,7 +5,7 @@ on:
   push:
     branches: [tools/net-speed]
     paths:
-      - 'tools/net-speed/**'
+      - 'tools/net-speed/*.swift'
       - '.github/workflows/net-speed.yml'
 
 permissions:
