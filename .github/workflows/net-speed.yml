@@ -22,20 +22,27 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          VERSION="1.1.0"
+          VERSION="1.2.0"
           APP_NAME="MacNetspeed"
           APP="$RUNNER_TEMP/${APP_NAME}.app"
           OUT="$RUNNER_TEMP/output"
           mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$OUT"
 
+          SWIFT_SOURCES=(
+            tools/net-speed/Core.swift
+            tools/net-speed/Monitors.swift
+            tools/net-speed/UI.swift
+            tools/net-speed/main.swift
+          )
+
           # Compile both architectures (Apple Silicon arm64 + Intel x86_64)
           swiftc -swift-version 5 -O -target arm64-apple-macos13.0 \
             -framework AppKit -framework Foundation -framework ServiceManagement \
-            tools/net-speed/MacNetspeed.swift -o "$RUNNER_TEMP/${APP_NAME}-arm64"
+            "${SWIFT_SOURCES[@]}" -o "$RUNNER_TEMP/${APP_NAME}-arm64"
 
           swiftc -swift-version 5 -O -target x86_64-apple-macos13.0 \
             -framework AppKit -framework Foundation -framework ServiceManagement \
-            tools/net-speed/MacNetspeed.swift -o "$RUNNER_TEMP/${APP_NAME}-x86_64"
+            "${SWIFT_SOURCES[@]}" -o "$RUNNER_TEMP/${APP_NAME}-x86_64"
 
           # Combine into Universal binary
           lipo -create \
@@ -121,7 +128,7 @@ jobs:
                   'CFBundleIconFile': 'AppIcon',
                   'CFBundlePackageType': 'APPL',
                   'CFBundleShortVersionString': sys.argv[2],
-                  'CFBundleVersion': '3',
+                  'CFBundleVersion': '4',
                   'LSMinimumSystemVersion': '13.0',
                   'LSUIElement': True,
                   'NSHighResolutionCapable': True,
@@ -152,7 +159,7 @@ jobs:
       - name: Upload Universal macOS Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: MacNetspeed-1.1.0-universal
+          name: MacNetspeed-1.2.0-universal
           path: ${{ runner.temp }}/output/
           if-no-files-found: error
           retention-days: 30
@@ -164,7 +171,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          VERSION="1.1.0"
+          VERSION="1.2.0"
           APP_NAME="MacNetspeed"
           TAG="macnetspeed-v${VERSION}"
           OUT="$RUNNER_TEMP/output"
@@ -173,7 +180,7 @@ jobs:
           cat > "$NOTES" <<EOF
           # MacNetspeed ${VERSION} (macOS Universal)
 
-          **MacNetspeed** là ứng dụng hiển thị tốc độ mạng và theo dõi tài nguyên siêu nhẹ chạy native trên thanh menu macOS (**Universal Binary: Apple Silicon \`arm64\` + Intel \`x86_64\`**, hỗ trợ **macOS 13.0+**).
+          **MacNetspeed** là ứng dụng hiển thị tốc độ mạng, theo dõi CPU/RAM, quản lý & chặn mạng ứng dụng siêu nhẹ chạy native trên macOS (**Universal Binary: Apple Silicon \`arm64\` + Intel \`x86_64\`**, hỗ trợ **macOS 13.0+**).
 
           ## Cài đặt bản mới nhất & tự mở (macOS)
 
@@ -185,10 +192,12 @@ jobs:
 
           ## Có gì mới ở bản ${VERSION}
 
-          - **Popup theo dõi nổi luôn trên cùng (Borderless HUD)**: khi bấm **Theo dõi Mạng / CPU / RAM...** sẽ mở cửa sổ nổi kính mờ phong cách borderless, thanh tiêu đề & thanh trạng thái đồng màu liền mạch, có nút **\`✕\` để đóng** và nút **\`↻\` để đặt lại bộ đếm**.
-          - **Theo dõi theo phiên từ lúc bấm mở**: chỉ chạy đo sâu khi popup đang mở; tự thống kê **tổng lưu lượng mạng đã dùng kể từ lúc mở** (toàn hệ thống và từng ứng dụng).
-          - **Thêm đủ 3 tab: Mạng · CPU · RAM**: cơ chế log theo phiên đồng nhất (hiển thị giá trị hiện tại + đỉnh \`Peak\`), kèm **nút \`✕\` đóng nhanh cạnh từng ứng dụng** (giữ \`⌥ Option\` để buộc thoát).
-          - **Đa ngôn ngữ (11 ngôn ngữ phổ biến nhất)**: Tiếng Việt, English, 简体中文, 繁體中文, 日本語, 한국어, Español, Français, Deutsch, Русский, Português.
+          - **Giao diện kính mờ borderless chỉnh chu — xử lý dứt điểm viền vuông mờ ở góc**: áp dụng \`NSVisualEffectView.maskImage\` bo tròn chuẩn WindowServer, đồ thị **Sparkline** mượt theo màu nhấn từng tab, đồng màu liền mạch từ đầu tới thanh trạng thái đáy.
+          - **Widget Desktop trực tiếp**: đặt gọn trên màn hình Desktop (hoặc ghim luôn nổi trên cùng), kéo thả & tự nhớ vị trí, hiển thị tốc độ mạng + sparkline + CPU/RAM thời gian thực.
+          - **Sửa triệt để nút \`✕\` đóng ứng dụng**: quét & đóng toàn bộ tiến trình con/helper (kể cả Zalo, Chrome, Electron — tự nâng cấp sang \`SIGKILL\` nếu ứng dụng giữ tiến trình ngầm), đồng thời **bảo vệ các tiến trình hệ thống macOS quan trọng** để không tắt nhầm gây lỗi.
+          - **Chặn mạng triệt để (\`⊘\`) + Tab \`Đã chặn\`**: thêm nút \`⊘\` ngay cạnh nút \`✕\` để chặn toàn bộ kết nối IP của ứng dụng qua Seatbelt Sandbox (tự canh chặn nếu mở lại), quản lý và bấm **Bỏ chặn** dễ dàng trong tab **Đã chặn**.
+          - **Hiển thị thêm CPU & RAM trên thanh menu**: bật/tắt độc lập CPU & RAM, tuỳ chọn **ẩn biểu tượng CPU/RAM** và **ẩn dấu \`%\`**.
+          - **Cửa sổ Cài đặt tập trung tất cả tuỳ chọn**: thời gian lấy mẫu (\`0.5s\`–\`5s\`), tính thống kê từ **khi mở popup** hoặc **khi mở app**, **tự động xoá log** theo giờ/ngày/tuần (\`1 giờ\` → \`30 ngày\` / không tự xoá) + nút **Xoá ngay**, và **11 ngôn ngữ phổ biến**.
 
           ## Tệp phát hành & SHA-256
 
