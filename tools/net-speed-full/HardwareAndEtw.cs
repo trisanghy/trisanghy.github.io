@@ -567,23 +567,90 @@ namespace Win11NetspeedFull
             public IntPtr UserContext;
         }
 
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)]
         private delegate void EventRecordCallback(ref EVENT_RECORD record);
 
+        [StructLayout(LayoutKind.Sequential)]
+        private struct EVENT_TRACE_HEADER
+        {
+            public ushort Size;
+            public ushort FieldTypeFlags;
+            public uint Version;
+            public uint ThreadId;
+            public uint ProcessId;
+            public long TimeStamp;
+            public Guid Guid;
+            public ulong ClientContext;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct EVENT_TRACE
+        {
+            public EVENT_TRACE_HEADER Header;
+            public uint InstanceId;
+            public uint ParentInstanceId;
+            public Guid ParentGuid;
+            public IntPtr MofData;
+            public uint MofLength;
+            public uint BufferContext;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct SYSTEMTIME
+        {
+            public ushort Year, Month, DayOfWeek, Day, Hour, Minute, Second, Milliseconds;
+        }
+
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        private struct TIME_ZONE_INFORMATION
+        {
+            public int Bias;
+            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 32)] public ushort[] StandardName;
+            public SYSTEMTIME StandardDate;
+            public int StandardBias;
+            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 32)] public ushort[] DaylightName;
+            public SYSTEMTIME DaylightDate;
+            public int DaylightBias;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct TRACE_LOGFILE_HEADER
+        {
+            public uint BufferSize;
+            public uint Version;
+            public uint ProviderVersion;
+            public uint NumberOfProcessors;
+            public long EndTime;
+            public uint TimerResolution;
+            public uint MaximumFileSize;
+            public uint LogFileMode;
+            public uint BuffersWritten;
+            public Guid LogInstanceGuid;
+            public IntPtr LoggerName;
+            public IntPtr LogFileName;
+            public TIME_ZONE_INFORMATION TimeZone;
+            public long BootTime;
+            public long PerfFreq;
+            public long StartTime;
+            public uint ReservedFlags;
+            public uint BuffersLost;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
         private struct EVENT_TRACE_LOGFILE
         {
-            [MarshalAs(UnmanagedType.LPWStr)] public string? LogFileName;
-            [MarshalAs(UnmanagedType.LPWStr)] public string? LoggerName;
+            public IntPtr LogFileName;
+            public IntPtr LoggerName;
             public long CurrentTime;
             public uint BuffersRead;
             public uint ProcessTraceMode;
-            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 136)] public byte[] CurrentEvent; // padding for EVENT_TRACE
-            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 160)] public byte[] LogfileHeader;
+            public EVENT_TRACE CurrentEvent;
+            public TRACE_LOGFILE_HEADER LogfileHeader;
             public IntPtr BufferCallback;
             public uint BufferSize;
             public uint Filled;
             public uint EventsLost;
-            public EventRecordCallback? EventRecordCallback;
+            public IntPtr EventRecordCallback;
             public uint IsKernelTrace;
             public IntPtr Context;
         }
@@ -597,8 +664,8 @@ namespace Win11NetspeedFull
         [DllImport("advapi32.dll")]
         private static extern uint EnableTraceEx2(ulong traceHandle, ref Guid providerId, uint controlCode, byte level, ulong matchAnyKeyword, ulong matchAllKeyword, uint timeout, IntPtr enableParams);
 
-        [DllImport("advapi32.dll", CharSet = CharSet.Unicode)]
-        private static extern ulong OpenTrace(ref EVENT_TRACE_LOGFILE logfile);
+        [DllImport("advapi32.dll", EntryPoint = "OpenTraceW")]
+        private static extern ulong OpenTrace(IntPtr logfile);
 
         [DllImport("advapi32.dll")]
         private static extern uint ProcessTrace(ulong[] handleArray, uint handleCount, IntPtr startTime, IntPtr endTime);
@@ -613,6 +680,8 @@ namespace Win11NetspeedFull
         private ulong _fpsSessionHandle;
         private ulong _fpsTraceHandle;
         private EventRecordCallback? _fpsCallbackPin;
+        private IntPtr _fpsLogFilePtr;
+        private IntPtr _fpsLoggerNamePtr;
         private Thread? _fpsThread;
         private volatile bool _disposed;
 
@@ -659,15 +728,28 @@ namespace Win11NetspeedFull
                 EnableTraceEx2(_fpsSessionHandle, ref dwm, 1, 4, 0x20, 0, 0, IntPtr.Zero);
 
                 _fpsCallbackPin = OnFpsEventRecord;
+                _fpsLoggerNamePtr = Marshal.StringToHGlobalUni(FpsSessionName);
+                int lfSize = Marshal.SizeOf<EVENT_TRACE_LOGFILE>();
+                _fpsLogFilePtr = Marshal.AllocHGlobal(lfSize);
+                for (int i = 0; i < lfSize; i++) Marshal.WriteByte(_fpsLogFilePtr, i, 0);
+
                 var logFile = new EVENT_TRACE_LOGFILE
                 {
-                    LoggerName = FpsSessionName,
+                    LoggerName = _fpsLoggerNamePtr,
                     ProcessTraceMode = PROCESS_TRACE_MODE_REAL_TIME | PROCESS_TRACE_MODE_EVENT_RECORD,
-                    CurrentEvent = new byte[136],
-                    LogfileHeader = new byte[160],
-                    EventRecordCallback = _fpsCallbackPin
+                    EventRecordCallback = Marshal.GetFunctionPointerForDelegate(_fpsCallbackPin),
+                    LogfileHeader = new TRACE_LOGFILE_HEADER
+                    {
+                        TimeZone = new TIME_ZONE_INFORMATION
+                        {
+                            StandardName = new ushort[32],
+                            DaylightName = new ushort[32]
+                        }
+                    }
                 };
-                _fpsTraceHandle = OpenTrace(ref logFile);
+                Marshal.StructureToPtr(logFile, _fpsLogFilePtr, false);
+
+                _fpsTraceHandle = OpenTrace(_fpsLogFilePtr);
                 if (_fpsTraceHandle == ulong.MaxValue || _fpsTraceHandle == 0) return;
 
                 IsEtwFpsActive = true;
@@ -789,9 +871,13 @@ namespace Win11NetspeedFull
         public void Dispose()
         {
             _disposed = true;
-            try { if (_fpsTraceHandle != 0 && _fpsTraceHandle != ulong.MaxValue) CloseTrace(_fpsTraceHandle); } catch { }
             StopSessionByName(FpsSessionName);
             StopSessionByName(NetSessionName);
+            try { if (_fpsTraceHandle != 0 && _fpsTraceHandle != ulong.MaxValue) CloseTrace(_fpsTraceHandle); } catch { }
+            try { _fpsThread?.Join(800); } catch { }
+            if (_fpsLogFilePtr != IntPtr.Zero) { Marshal.FreeHGlobal(_fpsLogFilePtr); _fpsLogFilePtr = IntPtr.Zero; }
+            if (_fpsLoggerNamePtr != IntPtr.Zero) { Marshal.FreeHGlobal(_fpsLoggerNamePtr); _fpsLoggerNamePtr = IntPtr.Zero; }
+            GC.KeepAlive(_fpsCallbackPin);
         }
     }
 
