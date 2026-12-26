@@ -77,67 +77,51 @@ namespace Win11NetspeedFull
 
         public static void ApplyModernScrollBarStyle(ScrollViewer sv, ThemePalette pal)
         {
-            var thumbBrush = pal.IsDark ? ThemePalette.B(78, 255, 255, 255) : ThemePalette.B(72, 15, 23, 42);
-            var thumbHover = pal.IsDark ? ThemePalette.B(132, 255, 255, 255) : ThemePalette.B(120, 15, 23, 42);
+            string thumbHex = pal.IsDark ? "#52FFFFFF" : "#4A0F172A";
+            string hoverHex = pal.IsDark ? "#96FFFFFF" : "#800F172A";
 
-            var thumbTemplate = new ControlTemplate(typeof(Thumb));
-            var pill = new FrameworkElementFactory(typeof(Border), "ThumbPill");
-            pill.SetValue(Border.CornerRadiusProperty, new CornerRadius(3));
-            pill.SetValue(Border.WidthProperty, 5.0);
-            pill.SetValue(Border.HorizontalAlignmentProperty, HorizontalAlignment.Center);
-            pill.SetValue(Border.BackgroundProperty, thumbBrush);
-            thumbTemplate.VisualTree = pill;
+            string xaml = $@"
+<Style xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'
+       xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'
+       TargetType='{{x:Type ScrollBar}}'>
+  <Setter Property='OverridesDefaultStyle' Value='True'/>
+  <Setter Property='Background' Value='Transparent'/>
+  <Setter Property='Width' Value='8'/>
+  <Setter Property='MinWidth' Value='8'/>
+  <Setter Property='Margin' Value='2,4,2,4'/>
+  <Setter Property='Template'>
+    <Setter.Value>
+      <ControlTemplate TargetType='{{x:Type ScrollBar}}'>
+        <Grid Background='Transparent'>
+          <Track x:Name='PART_Track' IsDirectionReversed='True'>
+            <Track.DecreaseRepeatButton>
+              <RepeatButton Command='ScrollBar.PageUpCommand' Focusable='False' Opacity='0'/>
+            </Track.DecreaseRepeatButton>
+            <Track.Thumb>
+              <Thumb>
+                <Thumb.Template>
+                  <ControlTemplate TargetType='{{x:Type Thumb}}'>
+                    <Border x:Name='Pill' Width='5' CornerRadius='2.5' HorizontalAlignment='Center' Background='{thumbHex}'/>
+                    <ControlTemplate.Triggers>
+                      <Trigger Property='IsMouseOver' Value='True'>
+                        <Setter TargetName='Pill' Property='Background' Value='{hoverHex}'/>
+                      </Trigger>
+                    </ControlTemplate.Triggers>
+                  </ControlTemplate>
+                </Thumb.Template>
+              </Thumb>
+            </Track.Thumb>
+            <Track.IncreaseRepeatButton>
+              <RepeatButton Command='ScrollBar.PageDownCommand' Focusable='False' Opacity='0'/>
+            </Track.IncreaseRepeatButton>
+          </Track>
+        </Grid>
+      </ControlTemplate>
+    </Setter.Value>
+  </Setter>
+</Style>";
 
-            var hoverTrigger = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
-            hoverTrigger.Setters.Add(new Setter(Border.BackgroundProperty, thumbHover, "ThumbPill"));
-            thumbTemplate.Triggers.Add(hoverTrigger);
-
-            var thumbStyle = new Style(typeof(Thumb));
-            thumbStyle.Setters.Add(new Setter(Control.TemplateProperty, thumbTemplate));
-            thumbStyle.Setters.Add(new Setter(FrameworkElement.OverridesDefaultStyleProperty, true));
-
-            var repeatTemplate = new ControlTemplate(typeof(RepeatButton));
-            var repeatBg = new FrameworkElementFactory(typeof(Border));
-            repeatBg.SetValue(Border.BackgroundProperty, Brushes.Transparent);
-            repeatTemplate.VisualTree = repeatBg;
-
-            var repeatStyle = new Style(typeof(RepeatButton));
-            repeatStyle.Setters.Add(new Setter(Control.TemplateProperty, repeatTemplate));
-            repeatStyle.Setters.Add(new Setter(UIElement.FocusableProperty, false));
-            repeatStyle.Setters.Add(new Setter(FrameworkElement.OverridesDefaultStyleProperty, true));
-
-            var sbTemplate = new ControlTemplate(typeof(ScrollBar));
-            var rootGrid = new FrameworkElementFactory(typeof(Grid));
-            rootGrid.SetValue(Panel.BackgroundProperty, Brushes.Transparent);
-
-            var track = new FrameworkElementFactory(typeof(Track), "PART_Track");
-            track.SetValue(Track.IsDirectionReversedProperty, true);
-
-            var decBtn = new FrameworkElementFactory(typeof(RepeatButton));
-            decBtn.SetValue(FrameworkElement.StyleProperty, repeatStyle);
-            decBtn.SetValue(ButtonBase.CommandProperty, ScrollBar.PageUpCommand);
-
-            var incBtn = new FrameworkElementFactory(typeof(RepeatButton));
-            incBtn.SetValue(FrameworkElement.StyleProperty, repeatStyle);
-            incBtn.SetValue(ButtonBase.CommandProperty, ScrollBar.PageDownCommand);
-
-            var thumb = new FrameworkElementFactory(typeof(Thumb));
-            thumb.SetValue(FrameworkElement.StyleProperty, thumbStyle);
-
-            track.AppendChild(decBtn);
-            track.AppendChild(thumb);
-            track.AppendChild(incBtn);
-            rootGrid.AppendChild(track);
-            sbTemplate.VisualTree = rootGrid;
-
-            var sbStyle = new Style(typeof(ScrollBar));
-            sbStyle.Setters.Add(new Setter(FrameworkElement.OverridesDefaultStyleProperty, true));
-            sbStyle.Setters.Add(new Setter(Control.BackgroundProperty, Brushes.Transparent));
-            sbStyle.Setters.Add(new Setter(FrameworkElement.WidthProperty, 8.0));
-            sbStyle.Setters.Add(new Setter(FrameworkElement.MinWidthProperty, 8.0));
-            sbStyle.Setters.Add(new Setter(FrameworkElement.MarginProperty, new Thickness(2, 4, 2, 4)));
-            sbStyle.Setters.Add(new Setter(Control.TemplateProperty, sbTemplate));
-
+            var sbStyle = (Style)System.Windows.Markup.XamlReader.Parse(xaml);
             if (sv.Resources.Contains(typeof(ScrollBar))) sv.Resources.Remove(typeof(ScrollBar));
             sv.Resources.Add(typeof(ScrollBar), sbStyle);
         }
