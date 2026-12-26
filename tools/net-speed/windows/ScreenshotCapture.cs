@@ -199,6 +199,9 @@ namespace Win11Netspeed
         private static BitmapSource RenderVisual(FrameworkElement fe, double width, double height, double scale = 2.0)
         {
             var host = new Grid { Width = width, Height = height, Background = Brushes.Transparent };
+            TextOptions.SetTextRenderingMode(host, TextRenderingMode.Grayscale);
+            TextOptions.SetTextFormattingMode(host, TextFormattingMode.Ideal);
+            RenderOptions.SetBitmapScalingMode(host, BitmapScalingMode.HighQuality);
             host.Children.Add(fe);
             host.Measure(new Size(width, height));
             host.Arrange(new Rect(0, 0, width, height));
@@ -358,13 +361,11 @@ namespace Win11Netspeed
             // Right tray area: Win11Netspeed Smart Taskbar Strip + System Tray + Clock!
             var rightTray = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 14, 0) };
 
-            // Highlight subtle box around our taskbar strip to show exact position beside TrayNotifyWnd
+            // Render the actual borderless taskbar speed strip seamlessly next to TrayNotifyWnd
             var stripHost = new Border
             {
                 CornerRadius = new CornerRadius(6),
-                BorderBrush = new SolidColorBrush(Color.FromArgb(90, 59, 130, 246)),
-                BorderThickness = new Thickness(1),
-                Background = new SolidColorBrush(Color.FromArgb(26, 59, 130, 246)),
+                Background = Brushes.Transparent,
                 Margin = new Thickness(0, 0, 10, 0),
                 VerticalAlignment = VerticalAlignment.Center,
                 Child = new Image { Source = taskbarStripImg, Width = taskbarStripImg.PixelWidth / 2.0, Height = taskbarStripImg.PixelHeight / 2.0 }

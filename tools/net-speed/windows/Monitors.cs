@@ -1760,7 +1760,7 @@ namespace Win11Netspeed
                 Name = "Keep Screen On & Schedule",
                 Glyph = "☀",
                 AccentHex = "#F97316",
-                SubtitleVi = "Giữ sáng màn hình & hẹn giờ tắt/mở app, nguồn (macOS / Win)",
+                SubtitleVi = "Giữ sáng màn hình & hẹn giờ app, nguồn (macOS / Win)",
                 SubtitleEn = "Screen awake & app/power task scheduler (macOS / Win)",
                 Url = "https://github.com/trisanghy/keep-screen-on-apps-schedule"
             },

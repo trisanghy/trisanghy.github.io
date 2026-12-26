@@ -125,6 +125,184 @@ namespace Win11Netspeed
             return b;
         }
 
+        public static Viewbox VectorGlyph(string pathData, Brush stroke, double size = 13, double strokeThickness = 1.45, bool fill = false)
+        {
+            var path = new Path
+            {
+                Data = Geometry.Parse(pathData),
+                Stroke = fill ? null : stroke,
+                Fill = fill ? stroke : null,
+                StrokeThickness = fill ? 0 : strokeThickness,
+                StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round,
+                StrokeLineJoin = PenLineJoin.Round,
+                Width = 16,
+                Height = 16,
+                Stretch = Stretch.Uniform
+            };
+            return new Viewbox
+            {
+                Width = size,
+                Height = size,
+                Stretch = Stretch.Uniform,
+                IsHitTestVisible = false,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = path
+            };
+        }
+
+        public static Border VectorIconButton(string pathData, string tooltip, ThemePalette pal, Action onClick,
+            Brush? activeFg = null, Brush? hoverFg = null, double size = 26, double iconSize = 13, double strokeThickness = 1.45, bool fill = false)
+        {
+            var normalBrush = activeFg ?? pal.TextSecondary;
+            var path = new Path
+            {
+                Data = Geometry.Parse(pathData),
+                Stroke = fill ? null : normalBrush,
+                Fill = fill ? normalBrush : null,
+                StrokeThickness = fill ? 0 : strokeThickness,
+                StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round,
+                StrokeLineJoin = PenLineJoin.Round,
+                Width = 16,
+                Height = 16,
+                Stretch = Stretch.Uniform
+            };
+            var vb = new Viewbox
+            {
+                Width = iconSize,
+                Height = iconSize,
+                Stretch = Stretch.Uniform,
+                IsHitTestVisible = false,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = path
+            };
+
+            var b = new Border
+            {
+                Width = size,
+                Height = size,
+                CornerRadius = new CornerRadius(7),
+                Background = Brushes.Transparent,
+                Cursor = Cursors.Hand,
+                ToolTip = tooltip,
+                Child = vb
+            };
+
+            b.MouseEnter += (_, _) =>
+            {
+                b.Background = pal.HoverBg;
+                if (hoverFg != null)
+                {
+                    if (fill) path.Fill = hoverFg; else path.Stroke = hoverFg;
+                }
+            };
+            b.MouseLeave += (_, _) =>
+            {
+                b.Background = Brushes.Transparent;
+                if (fill) path.Fill = normalBrush; else path.Stroke = normalBrush;
+            };
+            b.MouseLeftButtonUp += (_, e) =>
+            {
+                e.Handled = true;
+                onClick();
+            };
+            return b;
+        }
+
+        private static readonly Color[] AvatarHues =
+        {
+            Color.FromRgb(59, 130, 246),  // Blue
+            Color.FromRgb(16, 185, 129),  // Emerald
+            Color.FromRgb(139, 92, 246),  // Purple
+            Color.FromRgb(249, 115, 22),  // Orange
+            Color.FromRgb(20, 184, 166),  // Teal
+            Color.FromRgb(236, 72, 153)   // Rose
+        };
+
+        /// Renders real app icon when available, or a sleek rounded initials badge matching the active theme.
+        public static FrameworkElement AppAvatar(string displayName, ImageSource? iconSrc, ThemePalette pal, double size = 24)
+        {
+            if (iconSrc != null)
+            {
+                var img = new Image
+                {
+                    Source = iconSrc,
+                    Width = size,
+                    Height = size,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
+                return img;
+            }
+
+            string clean = (displayName ?? "?").Trim();
+            var parts = clean.Split(new[] { ' ', '-', '_', '.' }, StringSplitOptions.RemoveEmptyEntries);
+            string initials = parts.Length >= 2
+                ? $"{char.ToUpperInvariant(parts[0][0])}{char.ToUpperInvariant(parts[1][0])}"
+                : (clean.Length >= 2 ? clean.Substring(0, 1).ToUpperInvariant() : (clean.Length == 1 ? clean.ToUpperInvariant() : "?"));
+
+            uint hash = 2166136261u;
+            foreach (char ch in clean.ToLowerInvariant())
+            {
+                hash ^= ch;
+                hash *= 16777619u;
+            }
+            var hue = AvatarHues[hash % (uint)AvatarHues.Length];
+            var bg = ThemePalette.B(pal.IsDark ? (byte)46 : (byte)30, hue.R, hue.G, hue.B);
+            var border = ThemePalette.B(pal.IsDark ? (byte)76 : (byte)52, hue.R, hue.G, hue.B);
+            var fg = pal.IsDark
+                ? ThemePalette.B(255, (byte)Math.Min(255, hue.R + 75), (byte)Math.Min(255, hue.G + 75), (byte)Math.Min(255, hue.B + 75))
+                : ThemePalette.B(255, (byte)(hue.R * 0.72), (byte)(hue.G * 0.72), (byte)(hue.B * 0.72));
+
+            return new Border
+            {
+                Width = size,
+                Height = size,
+                CornerRadius = new CornerRadius(7),
+                Background = bg,
+                BorderBrush = border,
+                BorderThickness = new Thickness(1),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = new TextBlock
+                {
+                    Text = initials,
+                    FontSize = initials.Length > 1 ? 9.5 : 11,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = fg,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
+                }
+            };
+        }
+
+        // Crisp 16x16 Fluent vector icon paths
+        public const string IconPin = "M 9.6,2.2 L 13.8,6.4 L 10.6,9.6 L 10.6,12.2 L 9.4,13.4 L 6.4,10.4 L 2.6,14.2 L 1.8,13.4 L 5.6,9.6 L 2.6,6.6 L 3.8,5.4 L 6.4,5.4 Z";
+        public const string IconWidget = "M 2.2,2.2 H 6.8 V 6.8 H 2.2 Z M 9.2,2.2 H 13.8 V 6.8 H 9.2 Z M 2.2,9.2 H 6.8 V 13.8 H 2.2 Z M 9.2,9.2 H 13.8 V 13.8 H 9.2 Z";
+        public const string IconSettings = "M 8,5.3 A 2.7,2.7 0 1 0 8,10.7 A 2.7,2.7 0 1 0 8,5.3 M 8,1.7 V 3.2 M 8,12.8 V 14.3 M 1.7,8 H 3.2 M 12.8,8 H 14.3 M 3.5,3.5 L 4.6,4.6 M 11.4,11.4 L 12.5,12.5 M 12.5,3.5 L 11.4,4.6 M 4.6,11.4 L 3.5,12.5";
+        public const string IconRefresh = "M 13.2,8 A 5.2,5.2 0 1 1 11.7,4.3 M 11.9,1.8 V 4.7 H 9.0";
+        public const string IconMinimize = "M 3.5,8 H 12.5";
+        public const string IconClose = "M 4,4 L 12,12 M 12,4 L 4,12";
+        public const string IconBlock = "M 8,2.2 A 5.8,5.8 0 1 0 8,13.8 A 5.8,5.8 0 1 0 8,2.2 M 4.1,4.1 L 11.9,11.9";
+        public const string IconShield = "M 8,1.8 L 13,3.8 V 7.8 C 13,11.1 10.8,13.4 8,14.4 C 5.2,13.4 3,11.1 3,7.8 V 3.8 Z";
+
+        public static string ShowcaseIconPath(string appName)
+        {
+            if (appName.Contains("Clipboard", StringComparison.OrdinalIgnoreCase))
+                return "M 5.5,3.2 H 4 C 3.2,3.2 2.6,3.8 2.6,4.6 V 13 C 2.6,13.8 3.2,14.4 4,14.4 H 12 C 12.8,14.4 13.4,13.8 13.4,13 V 4.6 C 13.4,3.8 12.8,3.2 12,3.2 H 10.5 M 5.8,2 H 10.2 C 10.6,2 11,2.4 11,2.8 V 4.2 H 5 V 2.8 C 5,2.4 5.4,2 5.8,2 Z M 5.2,8 H 10.8 M 5.2,10.8 H 9.2";
+            if (appName.Contains("Screen", StringComparison.OrdinalIgnoreCase))
+                return "M 8,5.2 A 2.8,2.8 0 1 0 8,10.8 A 2.8,2.8 0 1 0 8,5.2 M 8,1.6 V 3.1 M 8,12.9 V 14.4 M 1.6,8 H 3.1 M 12.9,8 H 14.4 M 3.5,3.5 L 4.6,4.6 M 11.4,11.4 L 12.5,12.5 M 12.5,3.5 L 11.4,4.6 M 4.6,11.4 L 3.5,12.5";
+            if (appName.Contains("Media", StringComparison.OrdinalIgnoreCase))
+                return "M 5,3.2 L 13,8 L 5,12.8 Z";
+            if (appName.Contains("IPTV", StringComparison.OrdinalIgnoreCase))
+                return "M 2.2,4.2 H 13.8 C 14.2,4.2 14.5,4.5 14.5,4.9 V 11.5 C 14.5,11.9 14.2,12.2 13.8,12.2 H 2.2 C 1.8,12.2 1.5,11.9 1.5,11.5 V 4.9 C 1.5,4.5 1.8,4.2 2.2,4.2 Z M 5.5,14.2 H 10.5 M 8,12.2 V 14.2 M 5.5,2 L 8,4.2 L 10.5,2";
+            return "M 3,6.2 H 5.8 L 9.6,3.2 V 12.8 L 5.8,9.8 H 3 Z M 11.8,5.8 C 12.8,6.9 12.8,9.1 11.8,10.2 M 13.5,4.2 C 15.2,6.2 15.2,9.8 13.5,11.8";
+        }
+
         public static Border PillButton(string text, Brush accent, Action onClick, bool filled = false)
         {
             var accentColor = (accent as SolidColorBrush)?.Color ?? Color.FromRgb(59, 130, 246);
@@ -877,6 +1055,7 @@ namespace Win11Netspeed
         private readonly StackPanel _headerActions;
         private readonly Border _tabStripBorder;
         private readonly Grid _tabGrid;
+        private readonly RowDefinition _cardsRow;
         private readonly Border _leftCard, _rightCard;
         private readonly TextBlock _leftTitle, _leftValue, _leftSub;
         private readonly TextBlock _rightTitle, _rightValue, _rightSub;
@@ -914,7 +1093,8 @@ namespace Win11Netspeed
             var rootGrid = new Grid();
             rootGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(46) });   // Header
             rootGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(36) });   // Tabs
-            rootGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(116) });  // Cards
+            _cardsRow = new RowDefinition { Height = new GridLength(116) };                   // Cards
+            rootGrid.RowDefinitions.Add(_cardsRow);
             rootGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) }); // List
             rootGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(30) });   // Footer
 
@@ -941,6 +1121,7 @@ namespace Win11Netspeed
             {
                 Margin = new Thickness(12, 2, 12, 4),
                 CornerRadius = new CornerRadius(10),
+                BorderThickness = new Thickness(1),
                 Padding = new Thickness(3),
                 Child = _tabGrid
             };
@@ -1022,7 +1203,7 @@ namespace Win11Netspeed
             Grid.SetRow(title, 0); Grid.SetRow(val, 1); Grid.SetRow(sub, 2); Grid.SetRow(chart, 3);
             g.Children.Add(title); g.Children.Add(val); g.Children.Add(sub); g.Children.Add(chart);
 
-            var card = new Border { CornerRadius = new CornerRadius(12), Padding = new Thickness(10, 7, 10, 6), Child = g };
+            var card = new Border { CornerRadius = new CornerRadius(12), BorderThickness = new Thickness(1), Padding = new Thickness(10, 7, 10, 6), Child = g };
             return (card, title, val, sub, chart);
         }
 
@@ -1058,8 +1239,11 @@ namespace Win11Netspeed
             _titleText.Foreground = _pal.TextPrimary;
             _durationPill.Foreground = _pal.TextSecondary;
             _tabStripBorder.Background = _pal.CardBg;
+            _tabStripBorder.BorderBrush = _pal.DividerBrush;
             _leftCard.Background = _pal.CardBg;
+            _leftCard.BorderBrush = _pal.DividerBrush;
             _rightCard.Background = _pal.CardBg;
+            _rightCard.BorderBrush = _pal.DividerBrush;
             _leftTitle.Foreground = _pal.TextSecondary;
             _leftValue.Foreground = _pal.TextPrimary;
             _leftSub.Foreground = _pal.TextSecondary;
@@ -1082,18 +1266,18 @@ namespace Win11Netspeed
             bool pinned = AppSettings.Shared.Data.PinMonitorOnTop;
             bool widgetOn = AppSettings.Shared.Data.ShowDesktopWidget;
 
-            _headerActions.Children.Add(UiFactory.IconButton("📌", L10n.S(L10nKey.PinMonitorTooltip), _pal,
-                () => TogglePinRequested?.Invoke(), activeFg: pinned ? _pal.Accent : _pal.TextTertiary, hoverFg: _pal.Accent));
-            _headerActions.Children.Add(UiFactory.IconButton("▦", L10n.S(L10nKey.WidgetTooltip), _pal,
-                () => ToggleWidgetRequested?.Invoke(), activeFg: widgetOn ? _pal.Accent : _pal.TextSecondary, hoverFg: _pal.Accent));
-            _headerActions.Children.Add(UiFactory.IconButton("⚙", L10n.S(L10nKey.SettingsTooltip), _pal,
-                () => OpenSettingsRequested?.Invoke(), hoverFg: _pal.Accent));
-            _headerActions.Children.Add(UiFactory.IconButton("↻", L10n.S(L10nKey.ResetTooltip), _pal,
-                () => ResetSessionRequested?.Invoke(), hoverFg: _pal.Accent));
-            _headerActions.Children.Add(UiFactory.IconButton("−", L10n.S(L10nKey.HidePopupTooltip), _pal,
-                () => HideRequested?.Invoke(), hoverFg: _pal.TextPrimary));
-            _headerActions.Children.Add(UiFactory.IconButton("✕", L10n.S(L10nKey.CloseWindowTooltip), _pal,
-                () => HideRequested?.Invoke(), hoverFg: _pal.Red));
+            _headerActions.Children.Add(UiFactory.VectorIconButton(UiFactory.IconPin, L10n.S(L10nKey.PinMonitorTooltip), _pal,
+                () => TogglePinRequested?.Invoke(), activeFg: pinned ? _pal.Accent : _pal.TextTertiary, hoverFg: _pal.Accent, iconSize: 13));
+            _headerActions.Children.Add(UiFactory.VectorIconButton(UiFactory.IconWidget, L10n.S(L10nKey.WidgetTooltip), _pal,
+                () => ToggleWidgetRequested?.Invoke(), activeFg: widgetOn ? _pal.Accent : _pal.TextSecondary, hoverFg: _pal.Accent, iconSize: 12.5));
+            _headerActions.Children.Add(UiFactory.VectorIconButton(UiFactory.IconSettings, L10n.S(L10nKey.SettingsTooltip), _pal,
+                () => OpenSettingsRequested?.Invoke(), hoverFg: _pal.Accent, iconSize: 13.5));
+            _headerActions.Children.Add(UiFactory.VectorIconButton(UiFactory.IconRefresh, L10n.S(L10nKey.ResetTooltip), _pal,
+                () => ResetSessionRequested?.Invoke(), hoverFg: _pal.Accent, iconSize: 13));
+            _headerActions.Children.Add(UiFactory.VectorIconButton(UiFactory.IconMinimize, L10n.S(L10nKey.HidePopupTooltip), _pal,
+                () => HideRequested?.Invoke(), hoverFg: _pal.TextPrimary, iconSize: 12));
+            _headerActions.Children.Add(UiFactory.VectorIconButton(UiFactory.IconClose, L10n.S(L10nKey.CloseWindowTooltip), _pal,
+                () => HideRequested?.Invoke(), hoverFg: _pal.Red, iconSize: 11.5));
         }
 
         private void RebuildTabs()
@@ -1169,6 +1353,7 @@ namespace Win11Netspeed
             _footerRight.Text = L10n.S(L10nKey.FooterLegend);
 
             _rowsPanel.Children.Clear();
+            _cardsRow.Height = _selectedTab == MonitorTab.Blocked ? new GridLength(82) : new GridLength(116);
             _leftChart.Visibility = Visibility.Visible;
             _rightChart.Visibility = Visibility.Collapsed;
 
@@ -1277,10 +1462,17 @@ namespace Win11Netspeed
                         string sign = bat.PowerWatts >= 0 ? "+" : "-";
                         _rightValue.Text = $"{sign}{Math.Abs(bat.PowerWatts):F1} W";
                         string va = bat.BatteryVoltageV > 1 ? $"{bat.BatteryVoltageV:F1}V · {Math.Abs(bat.BatteryAmps):F2}A" : "";
+                        var lang = AppSettings.Shared.Language;
+                        string fullPrefix = lang == AppLanguage.Vi ? "Đầy" : "Full";
+                        string leftPrefix = lang == AppLanguage.Vi ? "Còn" : "Left";
                         string eta = bat.IsCharging && bat.MinutesToFull.HasValue
-                            ? $"{L10n.S(L10nKey.EstChargeTime)}: {SpeedFormatter.EtaMinutes(bat.MinutesToFull.Value, AppSettings.Shared.Language)}"
+                            ? (string.IsNullOrEmpty(va)
+                                ? $"{L10n.S(L10nKey.EstChargeTime)}: {SpeedFormatter.EtaMinutes(bat.MinutesToFull.Value, lang)}"
+                                : $"{fullPrefix} {SpeedFormatter.EtaMinutes(bat.MinutesToFull.Value, lang)}")
                             : !bat.IsPluggedIn && bat.MinutesRemaining.HasValue
-                                ? $"{L10n.S(L10nKey.EstUsageTime)}: {SpeedFormatter.EtaMinutes(bat.MinutesRemaining.Value, AppSettings.Shared.Language)}"
+                                ? (string.IsNullOrEmpty(va)
+                                    ? $"{L10n.S(L10nKey.EstUsageTime)}: {SpeedFormatter.EtaMinutes(bat.MinutesRemaining.Value, lang)}"
+                                    : $"{leftPrefix} {SpeedFormatter.EtaMinutes(bat.MinutesRemaining.Value, lang)}")
                                 : bat.HealthPercent.HasValue ? $"{L10n.S(L10nKey.BatteryHealth)}: {bat.HealthPercent}%" : "";
                         _rightSub.Text = string.IsNullOrEmpty(va) ? eta : (string.IsNullOrEmpty(eta) ? va : $"{va} · {eta}");
                     }
@@ -1315,11 +1507,12 @@ namespace Win11Netspeed
                 case MonitorTab.Blocked:
                     var blocked = PreviewBlockedOverride ?? AppNetworkBlocker.Shared.GetBlockedRecords();
                     _leftChart.Visibility = Visibility.Collapsed;
+                    _rightChart.Visibility = Visibility.Collapsed;
                     _leftTitle.Text = L10n.S(L10nKey.TabBlocked);
                     _leftValue.Text = $"{blocked.Count}";
-                    _leftSub.Text = L10n.S(L10nKey.BlockedFirewallBadge);
+                    _leftSub.Text = "Windows Firewall (WFP)";
 
-                    _rightTitle.Text = "Windows Firewall (WFP)";
+                    _rightTitle.Text = "Firewall Status";
                     _rightValue.Text = blocked.Count > 0 ? "Active" : "Idle";
                     _rightSub.Text = "Outbound + Inbound Block";
 
@@ -1329,6 +1522,7 @@ namespace Win11Netspeed
                     _emptyLabel.Text = L10n.S(L10nKey.NoBlockedApps);
                     _emptyLabel.Visibility = blocked.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
                     _footerLeft.Text = L10n.Format(L10nKey.BlockedCount, blocked.Count);
+                    _footerRight.Text = "";
                     break;
             }
         }
@@ -1341,20 +1535,10 @@ namespace Win11Netspeed
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(84) });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(56) });
 
-            // Icon
-            var iconSrc = AppIconCache.GetIcon(target.ExePath);
-            if (iconSrc != null)
-            {
-                var img = new Image { Source = iconSrc, Width = 22, Height = 22, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-                Grid.SetColumn(img, 0);
-                grid.Children.Add(img);
-            }
-            else
-            {
-                var fallback = new TextBlock { Text = "▣", FontSize = 15, Foreground = _pal.TextTertiary, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-                Grid.SetColumn(fallback, 0);
-                grid.Children.Add(fallback);
-            }
+            // Real exe icon or sleek rounded initials badge
+            var avatar = UiFactory.AppAvatar(target.DisplayName, AppIconCache.GetIcon(target.ExePath), _pal, 24);
+            Grid.SetColumn(avatar, 0);
+            grid.Children.Add(avatar);
 
             // Name + subtitle + hairline progress bar
             var infoStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 4, 0) };
@@ -1399,30 +1583,30 @@ namespace Win11Netspeed
             var actPanel = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
             if (target.IsProtectedSystem)
             {
-                actPanel.Children.Add(new TextBlock
+                var shieldHost = new Border
                 {
-                    Text = "🛡",
-                    FontSize = 12,
-                    Foreground = _pal.TextTertiary,
+                    Width = 24, Height = 24,
                     ToolTip = L10n.S(L10nKey.ProtectedAppTooltip),
-                    Margin = new Thickness(0, 0, 6, 0)
-                });
+                    Margin = new Thickness(0, 0, 2, 0),
+                    Child = UiFactory.VectorGlyph(UiFactory.IconShield, _pal.TextTertiary, size: 13, strokeThickness: 1.45)
+                };
+                actPanel.Children.Add(shieldHost);
             }
             else
             {
                 if (target.CanBlock)
                 {
                     bool blocked = AppNetworkBlocker.Shared.IsBlocked(target.Key);
-                    actPanel.Children.Add(UiFactory.IconButton("⊘", L10n.S(L10nKey.BlockAppTooltip), _pal,
+                    actPanel.Children.Add(UiFactory.VectorIconButton(UiFactory.IconBlock, L10n.S(L10nKey.BlockAppTooltip), _pal,
                         () => BlockAppRequested?.Invoke(target),
                         activeFg: blocked ? _pal.Orange : _pal.TextTertiary,
-                        hoverFg: _pal.Orange, size: 24, fontSize: 12.5));
+                        hoverFg: _pal.Orange, size: 24, iconSize: 12.5));
                 }
                 if (target.CanClose)
                 {
-                    actPanel.Children.Add(UiFactory.IconButton("✕", L10n.S(L10nKey.CloseAppTooltip), _pal,
+                    actPanel.Children.Add(UiFactory.VectorIconButton(UiFactory.IconClose, L10n.S(L10nKey.CloseAppTooltip), _pal,
                         () => QuickCloseAppRequested?.Invoke(target),
-                        activeFg: _pal.TextTertiary, hoverFg: _pal.Red, size: 24, fontSize: 11.5));
+                        activeFg: _pal.TextTertiary, hoverFg: _pal.Red, size: 24, iconSize: 10.5));
                 }
             }
             Grid.SetColumn(actPanel, 3);
@@ -1441,13 +1625,9 @@ namespace Win11Netspeed
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-            var iconSrc = AppIconCache.GetIcon(rec.ExePath);
-            if (iconSrc != null)
-            {
-                var img = new Image { Source = iconSrc, Width = 22, Height = 22, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-                Grid.SetColumn(img, 0);
-                grid.Children.Add(img);
-            }
+            var avatar = UiFactory.AppAvatar(rec.DisplayName, AppIconCache.GetIcon(rec.ExePath), _pal, 24);
+            Grid.SetColumn(avatar, 0);
+            grid.Children.Add(avatar);
 
             var textStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 8, 0) };
             textStack.Children.Add(new TextBlock { Text = rec.DisplayName, FontSize = 12.2, FontWeight = FontWeights.SemiBold, Foreground = _pal.TextPrimary, TextTrimming = TextTrimming.CharacterEllipsis });
@@ -1675,7 +1855,7 @@ namespace Win11Netspeed
             _outerCard.BorderBrush = _pal.BorderBrush;
             _headerTitle.Text = L10n.S(L10nKey.Settings);
             _headerTitle.Foreground = _pal.TextPrimary;
-            _closeBtnHost.Child = UiFactory.IconButton("✕", L10n.S(L10nKey.CloseWindowTooltip), _pal, () => Hide(), hoverFg: _pal.Red);
+            _closeBtnHost.Child = UiFactory.VectorIconButton(UiFactory.IconClose, L10n.S(L10nKey.CloseWindowTooltip), _pal, () => Hide(), hoverFg: _pal.Red, iconSize: 11.5);
             UiFactory.ApplyModernScrollBar(_scroll, _pal);
 
             _contentStack.Children.Clear();
@@ -1779,6 +1959,8 @@ namespace Win11Netspeed
             {
                 CornerRadius = new CornerRadius(12),
                 Background = _pal.CardBg,
+                BorderBrush = _pal.DividerBrush,
+                BorderThickness = new Thickness(1),
                 Padding = new Thickness(0, 2, 0, 2),
                 Child = stack
             });
@@ -1876,11 +2058,15 @@ namespace Win11Netspeed
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
+            var ac = accent.Color;
+            bool fillIcon = item.Name.Contains("Media", StringComparison.OrdinalIgnoreCase);
             var iconBox = new Border
             {
                 Width = 26, Height = 26, CornerRadius = new CornerRadius(7),
-                Background = _pal.HoverBg,
-                Child = new TextBlock { Text = item.Glyph, FontSize = 13, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }
+                Background = ThemePalette.B(_pal.IsDark ? (byte)36 : (byte)24, ac.R, ac.G, ac.B),
+                BorderBrush = ThemePalette.B(_pal.IsDark ? (byte)58 : (byte)42, ac.R, ac.G, ac.B),
+                BorderThickness = new Thickness(1),
+                Child = UiFactory.VectorGlyph(UiFactory.ShowcaseIconPath(item.Name), accent, size: 13.5, strokeThickness: 1.45, fill: fillIcon)
             };
             Grid.SetColumn(iconBox, 0);
             g.Children.Add(iconBox);
