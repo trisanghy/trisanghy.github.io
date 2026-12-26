@@ -813,10 +813,25 @@ namespace Win11Netspeed
             }
         }
 
+        public List<BlockedAppRecord>? PreviewBlockedOverride { get; set; }
+
+        public void SelectTab(MonitorTab tab)
+        {
+            _selectedTab = tab;
+            RebuildTabs();
+            RenderSnapshot();
+        }
+
         public void UpdateSnapshot(SessionMonitorSnapshot snap)
         {
             _snapshot = snap;
             if (IsVisible) RenderSnapshot();
+        }
+
+        public void ForceUpdateSnapshot(SessionMonitorSnapshot snap)
+        {
+            _snapshot = snap;
+            RenderSnapshot();
         }
 
         public void RenderSnapshot()
@@ -972,7 +987,7 @@ namespace Win11Netspeed
                     break;
 
                 case MonitorTab.Blocked:
-                    var blocked = AppNetworkBlocker.Shared.GetBlockedRecords();
+                    var blocked = PreviewBlockedOverride ?? AppNetworkBlocker.Shared.GetBlockedRecords();
                     _leftChart.Visibility = Visibility.Collapsed;
                     _leftTitle.Text = L10n.S(L10nKey.TabBlocked);
                     _leftValue.Text = $"{blocked.Count}";

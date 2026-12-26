@@ -146,11 +146,32 @@ jobs:
           [System.IO.File]::WriteAllLines($sumPath, $sumLines)
           Get-Content $sumPath
 
+      - name: Capture Detailed UI Screenshots (Real WPF HiDPI)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $testExe = Join-Path $env:RUNNER_TEMP "output\Win11Netspeed-1.4.2-win-x64.exe"
+          $shotsDir = Join-Path $env:RUNNER_TEMP "screenshots"
+          New-Item -ItemType Directory -Force -Path $shotsDir | Out-Null
+          $proc = Start-Process -FilePath $testExe -ArgumentList "--capture-screenshots", $shotsDir -Wait -PassThru -NoNewWindow
+          if ($proc.ExitCode -ne 0) { throw "Screenshot capture failed with exit code $($proc.ExitCode)" }
+          $files = Get-ChildItem $shotsDir -Filter "*.png" | Sort-Object Name
+          $files | Select-Object Name, Length
+          if ($files.Count -lt 5) { throw "Expected 5 screenshots, got $($files.Count)" }
+
       - name: Upload Windows 11 Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: Win11Netspeed-1.4.2-windows
           path: ${{ runner.temp }}/output/
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload UI Screenshots Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Win11Netspeed-1.4.2-screenshots
+          path: ${{ runner.temp }}/screenshots/*.png
           if-no-files-found: error
           retention-days: 30
 

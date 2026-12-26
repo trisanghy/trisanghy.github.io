@@ -30,6 +30,14 @@ namespace Win11Netspeed
                 return RunSelfTest(outFile);
             }
 
+            for (int i = 0; i < args.Length - 1; i++)
+            {
+                if (string.Equals(args[i], "--capture-screenshots", StringComparison.OrdinalIgnoreCase))
+                {
+                    return ScreenshotCapture.Run(args[i + 1]);
+                }
+            }
+
             _singleInstanceMutex = new Mutex(true, "Local\\com.trisanghy.win11netspeed.singleton", out bool createdNew);
             if (!createdNew)
             {
