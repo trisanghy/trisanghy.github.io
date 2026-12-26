@@ -22,7 +22,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          VERSION="1.3.1"
+          VERSION="1.4.0"
           APP_NAME="MacNetspeed"
           APP="$RUNNER_TEMP/${APP_NAME}.app"
           OUT="$RUNNER_TEMP/output"
@@ -128,7 +128,7 @@ jobs:
                   'CFBundleIconFile': 'AppIcon',
                   'CFBundlePackageType': 'APPL',
                   'CFBundleShortVersionString': sys.argv[2],
-                  'CFBundleVersion': '6',
+                  'CFBundleVersion': '7',
                   'LSMinimumSystemVersion': '13.0',
                   'LSUIElement': True,
                   'NSHighResolutionCapable': True,
@@ -159,7 +159,7 @@ jobs:
       - name: Upload Universal macOS Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: MacNetspeed-1.3.1-universal
+          name: MacNetspeed-1.4.0-universal
           path: ${{ runner.temp }}/output/
           if-no-files-found: error
           retention-days: 30
@@ -171,7 +171,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          VERSION="1.3.1"
+          VERSION="1.4.0"
           APP_NAME="MacNetspeed"
           TAG="macnetspeed-v${VERSION}"
           OUT="$RUNNER_TEMP/output"
@@ -192,11 +192,10 @@ jobs:
 
           ## Có gì mới ở bản ${VERSION}
 
-          - **Đo công suất sạc chính xác theo đầu vào USB-C (\`PowerTelemetryData\`) + chi tiết Volt (V) / Ampe (A)**:
-            - Hiện **tổng công suất vào từ củ sạc** (\`SystemPowerIn\`, khớp sát dây sạc 50–60W) kèm điện áp & dòng trực tiếp (**\`V · A\`**).
-            - Tách rõ **\`Vào pin (+W, V·A)\`** và **\`Máy dùng (SystemLoad W)\`**.
-            - Biểu đồ công suất sạc và Widget Desktop cập nhật theo tổng công suất đầu vào thực tế.
-          - **Bật / tắt luôn nổi cho bảng theo dõi**: thêm nút ghim **\`📌\`** ngay trên tiêu đề popup và công tắc **\`Ghim bảng theo dõi luôn nổi\`** trong **Cài đặt**.
+          - **Cập nhật trực tiếp trong Cài đặt**: kiểm tra phiên bản mới từ GitHub Releases, tự tải \`.dmg\`, xác minh **SHA-256** + chữ ký & Bundle ID, tự cài đè và khởi động lại app chỉ với 1 bấm.
+          - **Credit & giới thiệu các ứng dụng khác của trisanghy** ngay trong Cài đặt: Open Clipboard Pro, Keep Screen On & Schedule, Open Media Player, Open IPTV Pro, UE BOOM Control cùng liên kết Website & GitHub.
+          - **Đo công suất sạc chuẩn theo đầu vào USB-C (\`PowerTelemetryData\`) + chi tiết Volt (V) / Ampe (A)**: hiện tổng công suất từ củ sạc (\`SystemPowerIn\`), tách rõ \`Vào pin (+W, V·A)\` và \`Máy dùng (SystemLoad W)\`.
+          - **Bật / tắt luôn nổi cho bảng theo dõi**: nút ghim \`📌\` ngay trên header popup và công tắc \`Ghim bảng theo dõi luôn nổi\` trong Cài đặt.
 
           ## Tệp phát hành & SHA-256
 

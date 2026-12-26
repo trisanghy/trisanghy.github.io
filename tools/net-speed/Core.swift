@@ -402,6 +402,18 @@ enum L10nKey: String {
     case pinMonitorTooltip
     case intoBattery
     case systemDraw
+    case sectionUpdateAbout
+    case sectionMoreApps
+    case checkUpdateBtn
+    case updateNowBtn
+    case checkingUpdate
+    case upToDate
+    case updateAvailable
+    case downloadingUpdate
+    case installingUpdate
+    case updateError
+    case developedBy
+    case openLinkBtn
     case monitoring
     case appsCount
     case blockedCount
@@ -1372,15 +1384,174 @@ struct L10n {
         .pt: [.pinMonitorOnTop: "Manter monitor sempre no topo", .pinMonitorTooltip: "Alternar sempre no topo", .intoBattery: "P/ bateria", .systemDraw: "Sistema"]
     ]
 
+    private static let updaterCreditsTable: [AppLanguage: [L10nKey: String]] = [
+        .vi: [
+            .sectionUpdateAbout: "Cập nhật & Thông tin",
+            .sectionMoreApps: "Các ứng dụng khác của trisanghy",
+            .checkUpdateBtn: "Kiểm tra",
+            .updateNowBtn: "Cập nhật",
+            .checkingUpdate: "Đang kiểm tra...",
+            .upToDate: "Đã là bản mới nhất",
+            .updateAvailable: "Có bản mới",
+            .downloadingUpdate: "Đang tải & xác minh...",
+            .installingUpdate: "Đang cài & khởi động lại...",
+            .updateError: "Không kiểm tra được",
+            .developedBy: "Phát triển bởi trisanghy",
+            .openLinkBtn: "Xem ↗"
+        ],
+        .en: [
+            .sectionUpdateAbout: "Updates & About",
+            .sectionMoreApps: "More Apps by trisanghy",
+            .checkUpdateBtn: "Check",
+            .updateNowBtn: "Update",
+            .checkingUpdate: "Checking...",
+            .upToDate: "Up to date",
+            .updateAvailable: "New version",
+            .downloadingUpdate: "Downloading & verifying...",
+            .installingUpdate: "Installing & relaunching...",
+            .updateError: "Check failed",
+            .developedBy: "Developed by trisanghy",
+            .openLinkBtn: "Open ↗"
+        ],
+        .zhHans: [
+            .sectionUpdateAbout: "更新与关于",
+            .sectionMoreApps: "trisanghy 的更多应用",
+            .checkUpdateBtn: "检查更新",
+            .updateNowBtn: "立即更新",
+            .checkingUpdate: "正在检查...",
+            .upToDate: "已是最新版本",
+            .updateAvailable: "发现新版本",
+            .downloadingUpdate: "正在下载并校验...",
+            .installingUpdate: "正在安装并重启...",
+            .updateError: "检查失败",
+            .developedBy: "由 trisanghy 开发",
+            .openLinkBtn: "查看 ↗"
+        ],
+        .zhHant: [
+            .sectionUpdateAbout: "更新與關於",
+            .sectionMoreApps: "trisanghy 的更多應用",
+            .checkUpdateBtn: "檢查更新",
+            .updateNowBtn: "立即更新",
+            .checkingUpdate: "正在檢查...",
+            .upToDate: "已是最新版本",
+            .updateAvailable: "有新版本",
+            .downloadingUpdate: "正在下載與驗證...",
+            .installingUpdate: "正在安裝並重啟...",
+            .updateError: "檢查失敗",
+            .developedBy: "由 trisanghy 開發",
+            .openLinkBtn: "查看 ↗"
+        ],
+        .ja: [
+            .sectionUpdateAbout: "アップデート & 情報",
+            .sectionMoreApps: "trisanghy の他のアプリ",
+            .checkUpdateBtn: "確認",
+            .updateNowBtn: "更新",
+            .checkingUpdate: "確認中...",
+            .upToDate: "最新バージョンです",
+            .updateAvailable: "新しいバージョン",
+            .downloadingUpdate: "ダウンロード中...",
+            .installingUpdate: "インストールして再起動...",
+            .updateError: "確認に失敗しました",
+            .developedBy: "開発: trisanghy",
+            .openLinkBtn: "開く ↗"
+        ],
+        .ko: [
+            .sectionUpdateAbout: "업데이트 및 정보",
+            .sectionMoreApps: "trisanghy의 다른 앱",
+            .checkUpdateBtn: "확인",
+            .updateNowBtn: "업데이트",
+            .checkingUpdate: "확인 중...",
+            .upToDate: "최신 버전입니다",
+            .updateAvailable: "새 버전 있음",
+            .downloadingUpdate: "다운로드 및 검증 중...",
+            .installingUpdate: "설치 및 재시작 중...",
+            .updateError: "확인 실패",
+            .developedBy: "개발: trisanghy",
+            .openLinkBtn: "열기 ↗"
+        ],
+        .es: [
+            .sectionUpdateAbout: "Actualizaciones y Acerca de",
+            .sectionMoreApps: "Más apps de trisanghy",
+            .checkUpdateBtn: "Buscar",
+            .updateNowBtn: "Actualizar",
+            .checkingUpdate: "Buscando...",
+            .upToDate: "Actualizado",
+            .updateAvailable: "Nueva versión",
+            .downloadingUpdate: "Descargando...",
+            .installingUpdate: "Instalando y reiniciando...",
+            .updateError: "Error al buscar",
+            .developedBy: "Desarrollado por trisanghy",
+            .openLinkBtn: "Ver ↗"
+        ],
+        .fr: [
+            .sectionUpdateAbout: "Mises à jour & À propos",
+            .sectionMoreApps: "Autres apps de trisanghy",
+            .checkUpdateBtn: "Vérifier",
+            .updateNowBtn: "Mettre à jour",
+            .checkingUpdate: "Vérification...",
+            .upToDate: "À jour",
+            .updateAvailable: "Nouvelle version",
+            .downloadingUpdate: "Téléchargement...",
+            .installingUpdate: "Installation...",
+            .updateError: "Échec",
+            .developedBy: "Développé par trisanghy",
+            .openLinkBtn: "Ouvrir ↗"
+        ],
+        .de: [
+            .sectionUpdateAbout: "Updates & Über",
+            .sectionMoreApps: "Weitere Apps von trisanghy",
+            .checkUpdateBtn: "Prüfen",
+            .updateNowBtn: "Updaten",
+            .checkingUpdate: "Prüfe...",
+            .upToDate: "Aktuell",
+            .updateAvailable: "Neue Version",
+            .downloadingUpdate: "Lade herunter...",
+            .installingUpdate: "Installiere...",
+            .updateError: "Fehler",
+            .developedBy: "Entwickelt von trisanghy",
+            .openLinkBtn: "Öffnen ↗"
+        ],
+        .ru: [
+            .sectionUpdateAbout: "Обновления и о программе",
+            .sectionMoreApps: "Другие приложения trisanghy",
+            .checkUpdateBtn: "Проверить",
+            .updateNowBtn: "Обновить",
+            .checkingUpdate: "Проверка...",
+            .upToDate: "Последняя версия",
+            .updateAvailable: "Доступно обновление",
+            .downloadingUpdate: "Загрузка и проверка...",
+            .installingUpdate: "Установка и перезапуск...",
+            .updateError: "Ошибка проверки",
+            .developedBy: "Разработчик: trisanghy",
+            .openLinkBtn: "Открыть ↗"
+        ],
+        .pt: [
+            .sectionUpdateAbout: "Atualizações e Sobre",
+            .sectionMoreApps: "Mais apps de trisanghy",
+            .checkUpdateBtn: "Verificar",
+            .updateNowBtn: "Atualizar",
+            .checkingUpdate: "Verificando...",
+            .upToDate: "Atualizado",
+            .updateAvailable: "Nova versão",
+            .downloadingUpdate: "Baixando...",
+            .installingUpdate: "Instalando...",
+            .updateError: "Falha",
+            .developedBy: "Desenvolvido por trisanghy",
+            .openLinkBtn: "Abrir ↗"
+        ]
+    ]
+
     static func s(_ key: L10nKey, lang: AppLanguage = Settings.shared.language) -> String {
         if let val = table[lang]?[key] { return val }
         if let val = extraTable[lang]?[key] { return val }
         if let val = batteryThemeTable[lang]?[key] { return val }
         if let val = detailPowerTable[lang]?[key] { return val }
+        if let val = updaterCreditsTable[lang]?[key] { return val }
         if let val = table[.en]?[key] { return val }
         if let val = extraTable[.en]?[key] { return val }
         if let val = batteryThemeTable[.en]?[key] { return val }
-        return detailPowerTable[.en]?[key] ?? key.rawValue
+        if let val = detailPowerTable[.en]?[key] { return val }
+        return updaterCreditsTable[.en]?[key] ?? key.rawValue
     }
 
     static func appsCount(_ count: Int, lang: AppLanguage = Settings.shared.language) -> String {

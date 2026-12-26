@@ -1629,10 +1629,197 @@ final class SettingsWindowController: NSObject {
             (L10n.s(.launchAtLogin), loginSwitch)
         ])
 
+        // Section 5: Updates & About (Credits)
+        addSectionHeader(L10n.s(.sectionUpdateAbout))
+        let updateCardH: CGFloat = 92
+        let updateCard = TintedCardView(frame: NSRect(x: pad, y: y, width: cardW, height: updateCardH), cornerRadius: 12, alpha: 0.055)
+        contentDoc.addSubview(updateCard)
+
+        // Row 1 (top half): Version + live update status + Check / Update Now button
+        let verLabel = NSTextField(labelWithString: "MacNetspeed v\(AppUpdater.currentVersion)")
+        verLabel.font = NSFont.systemFont(ofSize: 12.5, weight: .semibold)
+        verLabel.textColor = .labelColor
+        verLabel.frame = NSRect(x: 12, y: updateCardH - 25, width: 220, height: 17)
+        updateCard.addSubview(verLabel)
+
+        let statusText: String
+        let statusColor: NSColor
+        let btnTitle: String
+        let btnAccent: NSColor
+        var btnEnabled = true
+
+        switch AppUpdater.shared.state {
+        case .idle:
+            statusText = "Universal macOS (Apple Silicon + Intel)"
+            statusColor = .secondaryLabelColor
+            btnTitle = L10n.s(.checkUpdateBtn)
+            btnAccent = .controlAccentColor
+        case .checking:
+            statusText = L10n.s(.checkingUpdate)
+            statusColor = .secondaryLabelColor
+            btnTitle = L10n.s(.checkingUpdate)
+            btnAccent = .secondaryLabelColor
+            btnEnabled = false
+        case .upToDate(let ver):
+            statusText = "✓ \(L10n.s(.upToDate)) (v\(ver))"
+            statusColor = .systemGreen
+            btnTitle = L10n.s(.checkUpdateBtn)
+            btnAccent = .controlAccentColor
+        case .available(let info):
+            statusText = "● \(L10n.s(.updateAvailable)): v\(info.version)"
+            statusColor = .systemGreen
+            btnTitle = L10n.s(.updateNowBtn)
+            btnAccent = .systemGreen
+        case .downloading:
+            statusText = L10n.s(.downloadingUpdate)
+            statusColor = .controlAccentColor
+            btnTitle = "..."
+            btnAccent = .secondaryLabelColor
+            btnEnabled = false
+        case .installing:
+            statusText = L10n.s(.installingUpdate)
+            statusColor = .systemGreen
+            btnTitle = "..."
+            btnAccent = .secondaryLabelColor
+            btnEnabled = false
+        case .failed(let msg):
+            statusText = "\(L10n.s(.updateError)): \(msg)"
+            statusColor = .systemOrange
+            btnTitle = L10n.s(.checkUpdateBtn)
+            btnAccent = .controlAccentColor
+        }
+
+        let updStatusLbl = NSTextField(labelWithString: statusText)
+        updStatusLbl.font = NSFont.systemFont(ofSize: 10.5, weight: .medium)
+        updStatusLbl.textColor = statusColor
+        updStatusLbl.lineBreakMode = .byTruncatingTail
+        updStatusLbl.frame = NSRect(x: 12, y: updateCardH - 42, width: cardW - 118, height: 14)
+        updateCard.addSubview(updStatusLbl)
+
+        let updBtn = PillActionButton(
+            frame: NSRect(x: cardW - 96, y: updateCardH - 36, width: 84, height: 24),
+            title: btnTitle,
+            accent: btnAccent
+        )
+        updBtn.isEnabled = btnEnabled
+        updBtn.target = self
+        updBtn.action = #selector(updateActionClicked)
+        updateCard.addSubview(updBtn)
+
+        let updSep = HairlineDivider(frame: NSRect(x: 12, y: 40, width: cardW - 24, height: 0.5))
+        updateCard.addSubview(updSep)
+
+        // Row 2 (bottom half): Credits + Website / GitHub links
+        let creditLbl = NSTextField(labelWithString: L10n.s(.developedBy))
+        creditLbl.font = NSFont.systemFont(ofSize: 12, weight: .medium)
+        creditLbl.textColor = .secondaryLabelColor
+        creditLbl.frame = NSRect(x: 12, y: 12, width: cardW - 166, height: 16)
+        updateCard.addSubview(creditLbl)
+
+        let siteBtn = PillActionButton(frame: NSRect(x: cardW - 148, y: 9, width: 66, height: 22), title: "Website", accent: .controlAccentColor)
+        siteBtn.target = self
+        siteBtn.action = #selector(openWebsiteClicked)
+        updateCard.addSubview(siteBtn)
+
+        let ghBtn = PillActionButton(frame: NSRect(x: cardW - 76, y: 9, width: 64, height: 22), title: "GitHub", accent: .secondaryLabelColor)
+        ghBtn.target = self
+        ghBtn.action = #selector(openGitHubClicked)
+        updateCard.addSubview(ghBtn)
+
+        y += updateCardH + 14
+
+        // Section 6: More Apps by trisanghy (Showcase / PR)
+        addSectionHeader(L10n.s(.sectionMoreApps))
+        let appRowH: CGFloat = 46
+        let apps = ShowcaseApp.catalog
+        let appsCardH = CGFloat(apps.count) * appRowH
+        let appsCard = TintedCardView(frame: NSRect(x: pad, y: y, width: cardW, height: appsCardH), cornerRadius: 12, alpha: 0.055)
+        contentDoc.addSubview(appsCard)
+
+        for (idx, item) in apps.enumerated() {
+            let rowTop = appsCardH - CGFloat(idx) * appRowH
+            let rowBottom = rowTop - appRowH
+
+            let iconBg = TintedCardView(frame: NSRect(x: 10, y: rowBottom + 10, width: 26, height: 26), cornerRadius: 7, alpha: 0.08)
+            appsCard.addSubview(iconBg)
+
+            let iconView = NSImageView(frame: NSRect(x: 4, y: 4, width: 18, height: 18))
+            if let sym = NSImage(systemSymbolName: item.symbol, accessibilityDescription: nil) {
+                let cfg = NSImage.SymbolConfiguration(pointSize: 13, weight: .semibold)
+                iconView.image = sym.withSymbolConfiguration(cfg) ?? sym
+                iconView.contentTintColor = item.accent
+            }
+            iconBg.addSubview(iconView)
+
+            let openBtn = PillActionButton(
+                frame: NSRect(x: cardW - 74, y: rowBottom + 12, width: 62, height: 22),
+                title: L10n.s(.openLinkBtn),
+                accent: item.accent
+            )
+            openBtn.tag = idx
+            openBtn.target = self
+            openBtn.action = #selector(openShowcaseAppClicked(_:))
+            appsCard.addSubview(openBtn)
+
+            let nameLbl = NSTextField(labelWithString: item.name)
+            nameLbl.font = NSFont.systemFont(ofSize: 12, weight: .semibold)
+            nameLbl.textColor = .labelColor
+            nameLbl.lineBreakMode = .byTruncatingTail
+            nameLbl.frame = NSRect(x: 44, y: rowBottom + 23, width: cardW - 126, height: 16)
+            appsCard.addSubview(nameLbl)
+
+            let subLbl = NSTextField(labelWithString: item.subtitle())
+            subLbl.font = NSFont.systemFont(ofSize: 10.5, weight: .regular)
+            subLbl.textColor = .secondaryLabelColor
+            subLbl.lineBreakMode = .byTruncatingTail
+            subLbl.frame = NSRect(x: 44, y: rowBottom + 7, width: cardW - 126, height: 14)
+            appsCard.addSubview(subLbl)
+
+            if idx < apps.count - 1 {
+                let sep = HairlineDivider(frame: NSRect(x: 44, y: rowBottom, width: cardW - 56, height: 0.5))
+                appsCard.addSubview(sep)
+            }
+        }
+        y += appsCardH + 14
+
+        let savedY = scrollView.contentView.bounds.origin.y
         contentDoc.frame = NSRect(x: 0, y: 0, width: winW, height: max(scrollView.bounds.height, y + 8))
+        let maxY = max(0, contentDoc.frame.height - scrollView.bounds.height)
+        scrollView.contentView.scroll(to: NSPoint(x: 0, y: min(savedY, maxY)))
+        scrollView.reflectScrolledClipView(scrollView.contentView)
     }
 
     // MARK: - Actions
+
+    @objc private func updateActionClicked() {
+        switch AppUpdater.shared.state {
+        case .available(let info):
+            AppUpdater.shared.downloadAndInstall(info)
+        case .checking, .downloading, .installing:
+            break
+        default:
+            AppUpdater.shared.checkForUpdates()
+        }
+    }
+
+    @objc private func openWebsiteClicked() {
+        if let url = URL(string: "https://trisanghy.github.io") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    @objc private func openGitHubClicked() {
+        if let url = URL(string: "https://github.com/trisanghy") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    @objc private func openShowcaseAppClicked(_ sender: NSButton) {
+        let idx = sender.tag
+        guard idx >= 0 && idx < ShowcaseApp.catalog.count,
+              let url = URL(string: ShowcaseApp.catalog[idx].url) else { return }
+        NSWorkspace.shared.open(url)
+    }
 
     @objc private func toggleUpload(_ sender: NSSwitch) { Settings.shared.showUpload = (sender.state == .on); onSettingsChanged?() }
     @objc private func toggleDownload(_ sender: NSSwitch) { Settings.shared.showDownload = (sender.state == .on); onSettingsChanged?() }

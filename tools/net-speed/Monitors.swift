@@ -1655,3 +1655,287 @@ final class SessionMonitorEngine {
         return rows
     }
 }
+
+// MARK: - In-App Verified Updater (GitHub Releases + SHA-256 + Bundle Identity)
+
+struct UpdateReleaseInfo {
+    let version: String
+    let tagName: String
+    let dmgURL: URL
+    let dmgFileName: String
+    let sha256URL: URL?
+    let releasePageURL: URL
+}
+
+enum UpdateState {
+    case idle
+    case checking
+    case upToDate(current: String)
+    case available(UpdateReleaseInfo)
+    case downloading
+    case installing
+    case failed(String)
+}
+
+final class AppUpdater {
+    static let shared = AppUpdater()
+
+    static var currentVersion: String {
+        (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "1.4.0"
+    }
+
+    private(set) var state: UpdateState = .idle
+    var onStateChanged: ((UpdateState) -> Void)?
+
+    static func compareVersions(_ a: String, _ b: String) -> Int {
+        let pa = a.split(separator: ".").map { Int($0) ?? 0 }
+        let pb = b.split(separator: ".").map { Int($0) ?? 0 }
+        let count = max(pa.count, pb.count)
+        for i in 0..<count {
+            let va = i < pa.count ? pa[i] : 0
+            let vb = i < pb.count ? pb[i] : 0
+            if va != vb { return va > vb ? 1 : -1 }
+        }
+        return 0
+    }
+
+    private func setState(_ newState: UpdateState) {
+        DispatchQueue.main.async { [weak self] in
+            self?.state = newState
+            self?.onStateChanged?(newState)
+        }
+    }
+
+    func checkForUpdates() {
+        setState(.checking)
+        let ts = Int(Date().timeIntervalSince1970)
+        guard let url = URL(string: "https://api.github.com/repos/trisanghy/trisanghy.github.io/releases?per_page=50&_t=\(ts)") else {
+            setState(.failed("Invalid URL"))
+            return
+        }
+
+        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: 15)
+        req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        req.setValue("MacNetspeed/\(Self.currentVersion)", forHTTPHeaderField: "User-Agent")
+
+        URLSession.shared.dataTask(with: req) { [weak self] data, response, error in
+            guard let self = self else { return }
+            if let error = error {
+                self.setState(.failed(error.localizedDescription))
+                return
+            }
+            guard let http = response as? HTTPURLResponse, http.statusCode == 200,
+                  let data = data,
+                  let releases = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
+                self.setState(.failed("HTTP error"))
+                return
+            }
+
+            var best: UpdateReleaseInfo? = nil
+            for rel in releases {
+                if (rel["draft"] as? Bool) == true { continue }
+                guard let tag = rel["tag_name"] as? String,
+                      tag.hasPrefix("macnetspeed-v"),
+                      let htmlStr = rel["html_url"] as? String,
+                      let htmlURL = URL(string: htmlStr),
+                      let assets = rel["assets"] as? [[String: Any]] else { continue }
+
+                let ver = String(tag.dropFirst("macnetspeed-v".count))
+                var dmgURL: URL? = nil
+                var dmgName = ""
+                var shaURL: URL? = nil
+
+                for asset in assets {
+                    guard let name = asset["name"] as? String,
+                          let dlStr = asset["browser_download_url"] as? String,
+                          let dlURL = URL(string: dlStr) else { continue }
+                    if name.hasSuffix("universal.dmg") {
+                        dmgURL = dlURL
+                        dmgName = name
+                    } else if name == "SHA256SUMS" {
+                        shaURL = dlURL
+                    }
+                }
+
+                guard let finalDmgURL = dmgURL else { continue }
+                let candidate = UpdateReleaseInfo(
+                    version: ver,
+                    tagName: tag,
+                    dmgURL: finalDmgURL,
+                    dmgFileName: dmgName,
+                    sha256URL: shaURL,
+                    releasePageURL: htmlURL
+                )
+                if let currentBest = best {
+                    if Self.compareVersions(candidate.version, currentBest.version) > 0 {
+                        best = candidate
+                    }
+                } else {
+                    best = candidate
+                }
+            }
+
+            guard let newest = best else {
+                self.setState(.upToDate(current: Self.currentVersion))
+                return
+            }
+
+            if Self.compareVersions(newest.version, Self.currentVersion) > 0 {
+                self.setState(.available(newest))
+            } else {
+                self.setState(.upToDate(current: Self.currentVersion))
+            }
+        }.resume()
+    }
+
+    func downloadAndInstall(_ info: UpdateReleaseInfo) {
+        setState(.downloading)
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self = self else { return }
+            let tmpDir = FileManager.default.temporaryDirectory
+                .appendingPathComponent("MacNetspeed-update-\(UUID().uuidString)", isDirectory: true)
+            do {
+                try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+                let dmgPath = tmpDir.appendingPathComponent(info.dmgFileName)
+
+                // 1. Download DMG
+                let dmgData = try Data(contentsOf: info.dmgURL)
+                try dmgData.write(to: dmgPath)
+
+                // 2. Verify SHA-256 against SHA256SUMS if present
+                if let shaURL = info.sha256URL,
+                   let shaText = try? String(contentsOf: shaURL, encoding: .utf8) {
+                    let expectedLine = shaText.components(separatedBy: .newlines)
+                        .first { $0.contains(info.dmgFileName) }
+                    if let expectedHash = expectedLine?.split(whereSeparator: { $0.isWhitespace }).first.map(String.init) {
+                        let actualOut = SessionMonitorEngine.runCommand("/usr/bin/shasum", arguments: ["-a", "256", dmgPath.path])
+                        let actualHash = actualOut?.split(whereSeparator: { $0.isWhitespace }).first.map(String.init)
+                        guard actualHash?.lowercased() == expectedHash.lowercased() else {
+                            try? FileManager.default.removeItem(at: tmpDir)
+                            self.setState(.failed("SHA-256 mismatch"))
+                            return
+                        }
+                    }
+                }
+
+                // 3. Mount DMG, verify .app bundle ID & code signature
+                let mountDir = tmpDir.appendingPathComponent("mnt", isDirectory: true)
+                try FileManager.default.createDirectory(at: mountDir, withIntermediateDirectories: true)
+                guard SessionMonitorEngine.runCommand("/usr/bin/hdiutil", arguments: [
+                    "attach", dmgPath.path, "-nobrowse", "-quiet", "-mountpoint", mountDir.path
+                ]) != nil else {
+                    try? FileManager.default.removeItem(at: tmpDir)
+                    self.setState(.failed("Mount failed"))
+                    return
+                }
+
+                let newAppPath = mountDir.appendingPathComponent("MacNetspeed.app").path
+                guard let newBundle = Bundle(path: newAppPath),
+                      newBundle.bundleIdentifier == "com.trisanghy.macnetspeed",
+                      SessionMonitorEngine.runCommand("/usr/bin/codesign", arguments: ["--verify", "--deep", "--strict", newAppPath]) != nil else {
+                    _ = SessionMonitorEngine.runCommand("/usr/bin/hdiutil", arguments: ["detach", mountDir.path, "-quiet"])
+                    try? FileManager.default.removeItem(at: tmpDir)
+                    self.setState(.failed("Verify failed"))
+                    return
+                }
+
+                // 4. Spawn detached installer script to replace app after exit and relaunch cleanly
+                self.setState(.installing)
+                let currentBundlePath = Bundle.main.bundlePath
+                let targetAppPath: String
+                if currentBundlePath.hasSuffix(".app") && FileManager.default.isWritableFile(atPath: (currentBundlePath as NSString).deletingLastPathComponent) {
+                    targetAppPath = currentBundlePath
+                } else if FileManager.default.isWritableFile(atPath: "/Applications") {
+                    targetAppPath = "/Applications/MacNetspeed.app"
+                } else {
+                    let userApps = (NSHomeDirectory() as NSString).appendingPathComponent("Applications")
+                    try? FileManager.default.createDirectory(atPath: userApps, withIntermediateDirectories: true)
+                    targetAppPath = (userApps as NSString).appendingPathComponent("MacNetspeed.app")
+                }
+
+                let pid = ProcessInfo.processInfo.processIdentifier
+                let script = """
+                while kill -0 \(pid) 2>/dev/null; do sleep 0.2; done
+                rm -rf "$1"
+                ditto "$2" "$1"
+                xattr -dr com.apple.quarantine "$1" 2>/dev/null || true
+                hdiutil detach "$3" -quiet 2>/dev/null || true
+                rm -rf "$4"
+                open "$1"
+                """
+                let helper = Process()
+                helper.executableURL = URL(fileURLWithPath: "/bin/bash")
+                helper.arguments = ["-c", script, "_", targetAppPath, newAppPath, mountDir.path, tmpDir.path]
+                helper.standardInput = FileHandle.nullDevice
+                helper.standardOutput = FileHandle.nullDevice
+                helper.standardError = FileHandle.nullDevice
+                try helper.run()
+
+                DispatchQueue.main.async {
+                    NSApp.terminate(nil)
+                }
+            } catch {
+                try? FileManager.default.removeItem(at: tmpDir)
+                self.setState(.failed(error.localizedDescription))
+            }
+        }
+    }
+}
+
+// MARK: - Other Apps by trisanghy (Credits & Showcase)
+
+struct ShowcaseApp {
+    let name: String
+    let symbol: String
+    let accent: NSColor
+    let subtitleVi: String
+    let subtitleEn: String
+    let url: String
+
+    func subtitle(lang: AppLanguage = Settings.shared.language) -> String {
+        lang == .vi ? subtitleVi : subtitleEn
+    }
+
+    static let catalog: [ShowcaseApp] = [
+        ShowcaseApp(
+            name: "Open Clipboard Pro",
+            symbol: "doc.on.clipboard.fill",
+            accent: .controlAccentColor,
+            subtitleVi: "Quản lý lịch sử clipboard, ghim & ghi chú nổi (macOS / Win)",
+            subtitleEn: "Native clipboard manager, pinned items & floating notes",
+            url: "https://github.com/trisanghy/open-clipboard-pro"
+        ),
+        ShowcaseApp(
+            name: "Keep Screen On & Schedule",
+            symbol: "sun.max.fill",
+            accent: .systemOrange,
+            subtitleVi: "Giữ sáng màn hình & hẹn giờ tắt/mở app, nguồn (macOS / Win)",
+            subtitleEn: "Screen awake & app/power task scheduler (macOS / Win)",
+            url: "https://github.com/trisanghy/keep-screen-on-apps-schedule"
+        ),
+        ShowcaseApp(
+            name: "Open Media Player",
+            symbol: "play.circle.fill",
+            accent: .systemPurple,
+            subtitleVi: "Trình phát nhạc, video, ảnh và IPTV đa năng",
+            subtitleEn: "All-in-one music, video, photos & IPTV player",
+            url: "https://github.com/trisanghy/open-media-player"
+        ),
+        ShowcaseApp(
+            name: "Open IPTV Pro",
+            symbol: "tv.fill",
+            accent: .systemTeal,
+            subtitleVi: "Xem IPTV chuyên nghiệp: EPG, Timeshift, DVR, MultiView, AirPlay",
+            subtitleEn: "Pro IPTV player with EPG, Timeshift, DVR, MultiView & AirPlay",
+            url: "https://github.com/trisanghy/open-iptv-pro"
+        ),
+        ShowcaseApp(
+            name: "UE BOOM Control",
+            symbol: "hifispeaker.fill",
+            accent: .systemGreen,
+            subtitleVi: "Điều khiển loa Ultimate Ears BOOM 3 native trên macOS",
+            subtitleEn: "Native macOS controller for Ultimate Ears BOOM 3",
+            url: "https://github.com/trisanghy/ue-boom-control"
+        )
+    ]
+}

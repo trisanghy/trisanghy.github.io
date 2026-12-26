@@ -140,6 +140,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         AppNetworkBlocker.shared.onBlockedListChanged = { [weak self] in
             self?.monitorPopup.renderSnapshot()
         }
+
+        AppUpdater.shared.onStateChanged = { [weak self] _ in
+            self?.settingsWindow.rebuildControls()
+        }
     }
 
     private func setupMenu() {
@@ -394,19 +398,24 @@ func runSelfTest() -> Int32 {
           SpeedFormatter.etaMinutes(48, lang: .vi) == "48 phút",
           LogRetention.oneHour.seconds == 3600,
           LogRetention.oneWeek.seconds == 604_800,
-          AppTheme.allCases.count == 9 else {
-        fputs("FAIL: Formatters / LogRetention / AppTheme check failed\n", stderr)
+          AppTheme.allCases.count == 9,
+          AppUpdater.compareVersions("1.4.0", "1.3.1") == 1,
+          AppUpdater.compareVersions("1.4.0", "1.4.0") == 0,
+          AppUpdater.compareVersions("1.3.9", "1.4.0") == -1,
+          ShowcaseApp.catalog.count == 5 else {
+        fputs("FAIL: Formatters / LogRetention / AppTheme / Updater check failed\n", stderr)
         return 1
     }
 
-    // 2. All 11 languages have complete keys including Battery & Theme
+    // 2. All 11 languages have complete keys including Battery, Theme & Updater
     let requiredKeys: [L10nKey] = [
         .openMonitor, .desktopWidget, .settings, .tabNetwork, .tabCPU, .tabRAM, .tabBattery, .tabBlocked,
         .showMenuCPU, .showMenuRAM, .hideCpuRamIcons, .hideCpuRamPercent,
         .logAutoClear, .clearLogNow, .ret1h, .ret1d, .ret1w, .retNever,
         .themeLabel, .themeSystem, .themeLight, .themeDark, .themeTransparent,
         .batteryChart, .chargingPowerChart, .estUsageTime, .estChargeTime, .hidePopupTooltip,
-        .pinMonitorOnTop, .pinMonitorTooltip, .intoBattery, .systemDraw, .unblockButton
+        .pinMonitorOnTop, .pinMonitorTooltip, .intoBattery, .systemDraw,
+        .sectionUpdateAbout, .sectionMoreApps, .checkUpdateBtn, .updateNowBtn, .developedBy, .openLinkBtn, .unblockButton
     ]
     for lang in AppLanguage.allCases {
         for key in requiredKeys {

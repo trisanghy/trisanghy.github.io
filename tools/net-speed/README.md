@@ -10,7 +10,7 @@ Mở **Terminal** và chạy lệnh sau để tự động tải bản `.dmg` m�
 bash -c 'set -e; URL=$(curl -fsSL "https://api.github.com/repos/trisanghy/trisanghy.github.io/releases?per_page=100" | grep -oE "https://github\.com/trisanghy/trisanghy\.github\.io/releases/download/macnetspeed-[^\" ]+universal\.dmg" | head -n1); [ -n "$URL" ] || { echo "Khong tim thay ban MacNetspeed moi nhat"; exit 1; }; TMP=$(mktemp -d); trap "hdiutil detach \"$TMP/mnt\" -quiet 2>/dev/null || true; rm -rf \"$TMP\"" EXIT; curl -fsSL "$URL" -o "$TMP/MacNetspeed.dmg"; hdiutil attach "$TMP/MacNetspeed.dmg" -nobrowse -quiet -mountpoint "$TMP/mnt"; DEST="/Applications"; [ -w "$DEST" ] || { DEST="$HOME/Applications"; mkdir -p "$DEST"; }; pkill -x MacNetspeed 2>/dev/null || true; pkill -x NetSpeed 2>/dev/null || true; rm -rf "$DEST/NetSpeed.app" "$DEST/MacNetspeed.app"; ditto "$TMP/mnt/MacNetspeed.app" "$DEST/MacNetspeed.app"; xattr -dr com.apple.quarantine "$DEST/MacNetspeed.app" 2>/dev/null || true; open "$DEST/MacNetspeed.app"'
 ```
 
-Hoặc tải file `.dmg` thủ công tại [GitHub Releases (`macnetspeed-v1.3.1`)](https://github.com/trisanghy/trisanghy.github.io/releases/tag/macnetspeed-v1.3.1).
+Hoặc tải file `.dmg` thủ công tại [GitHub Releases (`macnetspeed-v1.4.0`)](https://github.com/trisanghy/trisanghy.github.io/releases/tag/macnetspeed-v1.4.0).
 
 ## Tính năng nổi bật
 
