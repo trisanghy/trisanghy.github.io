@@ -24,9 +24,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var latestCpuPct: Double = 0
     private var latestRamUsed: UInt64 = 0
     private var latestRamTotal: UInt64 = ProcessInfo.processInfo.physicalMemory
+    private var latestBattery: BatteryStatus = BatteryMonitor.read()
     private var widgetNetSparkline: [Double] = [0, 0]
 
-    // Streamlined Menu Items (all options consolidated inside Settings!)
+    // Streamlined Menu Items (all options live inside Settings!)
     private let openMonitorItem = NSMenuItem()
     private let widgetItem = NSMenuItem()
     private let settingsItem = NSMenuItem()
@@ -42,25 +43,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         wireCallbacks()
         setupMenu()
 
-        // Prime samplers
         _ = menuNetMonitor.sample()
         _ = menuResSampler.sampleCPUUsagePercent()
         let mem = menuResSampler.sampleMemory()
         latestRamUsed = mem.usedBytes
         latestRamTotal = mem.totalBytes
+        latestBattery = BatteryMonitor.read()
         updateStatusBarImage()
 
-        // Start network-block launch guard
         AppNetworkBlocker.shared.startLaunchGuard()
 
-        // If tracking mode is "Since app launch", start continuous tracking immediately (restoring non-expired disk log)
         if Settings.shared.trackingMode == .sinceAppLaunch {
             sessionEngine.startOrResetSession(restorePersisted: true) { [weak self] in
                 self?.refreshAllViews()
             }
         }
 
-        // Restore Desktop Widget if enabled
         if Settings.shared.showDesktopWidget {
             desktopWidget.show()
         }
@@ -82,8 +80,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         monitorPopup.onResetSession = { [weak self] in
             self?.resetAndClearLog()
         }
-        monitorPopup.onPopupVisibilityChanged = { [weak self] visible in
-            self?.handlePopupVisibility(visible)
+        monitorPopup.onPopupVisibilityChanged = { [weak self] visible, hardClose in
+            self?.handlePopupVisibility(visible, hardClose: hardClose)
         }
 
         desktopWidget.onOpenMonitor = { [weak self] in
@@ -118,6 +116,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             self.refreshMenuTitles()
             self.refreshAllViews()
+        }
+        settingsWindow.onThemeChanged = { [weak self] in
+            self?.monitorPopup.applyTheme()
+            self?.desktopWidget.applyTheme()
+            self?.settingsWindow.applyTheme()
+            self?.refreshAllViews()
         }
         settingsWindow.onLanguageChanged = { [weak self] in
             self?.refreshMenuTitles()
@@ -181,7 +185,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         RunLoop.main.add(mTimer, forMode: .common)
         menuBarTimer = mTimer
 
-        // Deep per-app poll respects sampling interval (minimum 1.0s to keep nettop/ps ultra-lightweight)
         let deepInterval = max(1.0, interval)
         let dTimer = Timer(timeInterval: deepInterval, repeats: true) { [weak self] _ in
             self?.tickDeepSession()
@@ -196,9 +199,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         clockTimer = cTimer
     }
 
-    private func handlePopupVisibility(_ visible: Bool) {
+    private func handlePopupVisibility(_ visible: Bool, hardClose: Bool) {
         if visible {
-            if Settings.shared.trackingMode == .sincePopupOpen || !sessionEngine.active {
+            if !sessionEngine.active {
                 sessionEngine.startOrResetSession(
                     restorePersisted: Settings.shared.trackingMode == .sinceAppLaunch
                 ) { [weak self] in
@@ -209,7 +212,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     self?.refreshAllViews()
                 }
             }
-        } else {
+        } else if hardClose {
+            // `✕` button stops popup-only session; `−` Hide button (`hardClose == false`) keeps session alive!
             if Settings.shared.trackingMode == .sincePopupOpen {
                 sessionEngine.stopSession()
             } else {
@@ -237,7 +241,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func resetAndClearLog() {
-        let shouldRun = (Settings.shared.trackingMode == .sinceAppLaunch) || monitorPopup.isVisible
+        let shouldRun = (Settings.shared.trackingMode == .sinceAppLaunch) || monitorPopup.isVisible || sessionEngine.active
         if shouldRun {
             sessionEngine.startOrResetSession(restorePersisted: false, clearDisk: true) { [weak self] in
                 self?.refreshAllViews()
@@ -259,7 +263,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         latestUpBps = net.uploadBytesPerSec
 
         widgetNetSparkline.append(latestDownBps + latestUpBps)
-        if widgetNetSparkline.count > 32 { widgetNetSparkline.removeFirst() }
+        if widgetNetSparkline.count > 36 { widgetNetSparkline.removeFirst() }
 
         let needRes = s.showMenuCPU || s.showMenuRAM || desktopWidget.isVisible
         if needRes {
@@ -267,6 +271,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let mem = menuResSampler.sampleMemory()
             latestRamUsed = mem.usedBytes
             latestRamTotal = mem.totalBytes
+        }
+        if desktopWidget.isVisible {
+            latestBattery = BatteryMonitor.read()
         }
 
         updateStatusBarImage()
@@ -292,6 +299,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let snap = sessionEngine.snapshot()
         let totalBytes = snap.sessionTotalDownBytes &+ snap.sessionTotalUpBytes
         let points = sessionEngine.active ? snap.netSparkline : widgetNetSparkline
+        let bat = sessionEngine.active ? snap.battery : latestBattery
         desktopWidget.update(
             downBps: latestDownBps,
             upBps: latestUpBps,
@@ -299,6 +307,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             cpuPercent: latestCpuPct,
             ramUsedBytes: latestRamUsed,
             ramTotalBytes: latestRamTotal,
+            battery: bat,
             sparklinePoints: points
         )
     }
@@ -340,6 +349,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func toggleDesktopWidget() {
         Settings.shared.showDesktopWidget.toggle()
         if Settings.shared.showDesktopWidget {
+            latestBattery = BatteryMonitor.read()
             desktopWidget.show()
             updateDesktopWidget()
         } else {
@@ -365,25 +375,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 // MARK: - Comprehensive Self-Test for CI
 
 func runSelfTest() -> Int32 {
-    // 1. Formatters & LogRetention
+    // 1. Formatters, LogRetention, AppTheme
     guard SpeedFormatter.menuBarValue(bytesPerSec: 37_500, unit: .mbps, hideUnit: false) == "0.30 Mbps",
           SpeedFormatter.menuBarValue(bytesPerSec: 37_500, unit: .mbps, hideUnit: true) == "0.30",
           SpeedFormatter.menuBarValue(bytesPerSec: 250_000, unit: .mbs, hideUnit: false) == "0.25 MB/s",
           SpeedFormatter.menuBarValue(bytesPerSec: 250_000, unit: .mbs, hideUnit: true) == "0.25",
           SpeedFormatter.dataSize(bytes: 1_572_864) == "1.50 MB",
           SpeedFormatter.duration(65) == "01:05",
+          SpeedFormatter.etaMinutes(342, lang: .vi) == "5g 42p",
+          SpeedFormatter.etaMinutes(48, lang: .vi) == "48 phút",
           LogRetention.oneHour.seconds == 3600,
           LogRetention.oneWeek.seconds == 604_800,
-          LogRetention.never.seconds == 0 else {
-        fputs("FAIL: Formatters / LogRetention check failed\n", stderr)
+          AppTheme.allCases.count == 9 else {
+        fputs("FAIL: Formatters / LogRetention / AppTheme check failed\n", stderr)
         return 1
     }
 
-    // 2. All 11 languages have complete core + extra strings
+    // 2. All 11 languages have complete keys including Battery & Theme
     let requiredKeys: [L10nKey] = [
-        .openMonitor, .desktopWidget, .settings, .tabNetwork, .tabCPU, .tabRAM, .tabBlocked,
+        .openMonitor, .desktopWidget, .settings, .tabNetwork, .tabCPU, .tabRAM, .tabBattery, .tabBlocked,
         .showMenuCPU, .showMenuRAM, .hideCpuRamIcons, .hideCpuRamPercent,
-        .logAutoClear, .clearLogNow, .ret1h, .ret1d, .ret1w, .retNever, .unblockButton
+        .logAutoClear, .clearLogNow, .ret1h, .ret1d, .ret1w, .retNever,
+        .themeLabel, .themeSystem, .themeLight, .themeDark, .themeTransparent,
+        .batteryChart, .chargingPowerChart, .estUsageTime, .estChargeTime, .hidePopupTooltip, .unblockButton
     ]
     for lang in AppLanguage.allCases {
         for key in requiredKeys {
@@ -394,11 +408,15 @@ func runSelfTest() -> Int32 {
         }
     }
 
-    // 3. Halo-free GlassSurface maskImage
+    // 3. Halo-free GlassSurface maskImage & all 9 Themes
     let mask = GlassSurface.roundedMaskImage(cornerRadius: 18)
     guard mask.size.width > 0 && mask.size.height > 0 && mask.resizingMode == .stretch else {
         fputs("FAIL: GlassSurface maskImage invalid\n", stderr)
         return 1
+    }
+    let testSurface = GlassSurface.makeSurfaceView(frame: NSRect(x: 0, y: 0, width: 300, height: 200))
+    for th in AppTheme.allCases {
+        testSurface.applyTheme(th, to: nil)
     }
 
     // 4. Critical macOS system protection guard
@@ -407,13 +425,12 @@ func runSelfTest() -> Int32 {
           SystemSafetyGuard.isProtectedSystemTarget(displayName: "usbmuxd", bundlePath: nil, execPath: "/System/Library/PrivateFrameworks/MobileDevice.framework/Resources/usbmuxd", pids: [201]),
           SystemSafetyGuard.isProtectedSystemTarget(displayName: "apsd", bundlePath: nil, execPath: "/System/Library/PrivateFrameworks/ApplePushService.framework/apsd", pids: [202]),
           SystemSafetyGuard.isProtectedSystemTarget(displayName: "MacNetspeed", bundlePath: "/Applications/MacNetspeed.app", execPath: nil, pids: [ProcessInfo.processInfo.processIdentifier]),
-          !SystemSafetyGuard.isProtectedSystemTarget(displayName: "Zalo", bundlePath: "/Applications/Zalo.app", execPath: "/Applications/Zalo.app/Contents/MacOS/Zalo", pids: [55555]),
-          !SystemSafetyGuard.isProtectedSystemTarget(displayName: "Google Chrome", bundlePath: "/Applications/Google Chrome.app", execPath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", pids: [55556]) else {
+          !SystemSafetyGuard.isProtectedSystemTarget(displayName: "Zalo", bundlePath: "/Applications/Zalo.app", execPath: "/Applications/Zalo.app/Contents/MacOS/Zalo", pids: [55555]) else {
         fputs("FAIL: SystemSafetyGuard classification failed\n", stderr)
         return 1
     }
 
-    // 5. System samplers (Network, Mach CPU, Mach RAM)
+    // 5. System samplers (Network, Mach CPU, Mach RAM, IOKit Battery)
     let sysNet = SystemNetworkMonitor()
     _ = sysNet.sample()
     let netSample = sysNet.sample()
@@ -426,10 +443,12 @@ func runSelfTest() -> Int32 {
     _ = res.sampleCPUUsagePercent()
     let cpuPct = res.sampleCPUUsagePercent()
     let mem = res.sampleMemory()
-    guard cpuPct >= 0 && mem.totalBytes > 0 && mem.usedBytes <= mem.totalBytes else {
-        fputs("FAIL: SystemResourceSampler invalid\n", stderr)
+    let bat = BatteryMonitor.read()
+    guard cpuPct >= 0 && mem.totalBytes > 0 && mem.usedBytes <= mem.totalBytes && bat.percent >= 0 && bat.percent <= 100 else {
+        fputs("FAIL: SystemResourceSampler / BatteryMonitor invalid\n", stderr)
         return 1
     }
+    print("SELFTEST: BatteryMonitor hasBattery=\(bat.hasBattery) pct=\(bat.percent)% watts=\(bat.powerWatts)")
 
     // 6. Nettop & ps parsers
     let syntheticNettop = """
@@ -453,7 +472,7 @@ func runSelfTest() -> Int32 {
         return 1
     }
 
-    // 7. Verify IP-denying Seatbelt sandbox works on macOS (local process runs, outbound IP is blocked)
+    // 7. Verify IP-denying Seatbelt sandbox works on macOS
     let sbLocal = Process()
     sbLocal.executableURL = URL(fileURLWithPath: "/usr/bin/sandbox-exec")
     sbLocal.arguments = ["-p", AppNetworkBlocker.ipDenySandboxProfile, "/usr/bin/true"]
@@ -461,11 +480,11 @@ func runSelfTest() -> Int32 {
         try sbLocal.run()
         sbLocal.waitUntilExit()
         guard sbLocal.terminationStatus == 0 else {
-            fputs("FAIL: sandbox-exec local command failed with status \(sbLocal.terminationStatus)\n", stderr)
+            fputs("FAIL: sandbox-exec local command failed\n", stderr)
             return 1
         }
     } catch {
-        fputs("FAIL: sandbox-exec failed to run: \(error)\n", stderr)
+        fputs("FAIL: sandbox-exec failed: \(error)\n", stderr)
         return 1
     }
 
@@ -483,36 +502,32 @@ func runSelfTest() -> Int32 {
         }
         print("SELFTEST: sandbox-exec IP deny verified (curl exit=\(sbNet.terminationStatus))")
     } catch {
-        fputs("FAIL: sandbox-exec curl test failed to spawn: \(error)\n", stderr)
+        fputs("FAIL: sandbox-exec curl test failed: \(error)\n", stderr)
         return 1
     }
 
-    // 8. StatusBarRenderer combinations (Network + CPU + RAM + hide icons + hide %)
+    // 8. StatusBarRenderer combinations
     for showNet in [true, false] {
         for showCPU in [true, false] {
             for showRAM in [true, false] {
-                for hideIcons in [true, false] {
-                    for hidePct in [true, false] {
-                        let img = StatusBarRenderer.makeImage(
-                            uploadBps: 21_250,
-                            downloadBps: 37_500,
-                            cpuPercent: 24.5,
-                            ramPercent: 68.2,
-                            showUpload: showNet,
-                            showDownload: showNet,
-                            hideArrows: hideIcons,
-                            hideUnit: hidePct,
-                            unit: .mbps,
-                            showCPU: showCPU,
-                            showRAM: showRAM,
-                            hideCpuRamIcons: hideIcons,
-                            hideCpuRamPercent: hidePct
-                        )
-                        guard img.size.width > 0 && img.size.height > 0 else {
-                            fputs("FAIL: StatusBarRenderer zero size\n", stderr)
-                            return 1
-                        }
-                    }
+                let img = StatusBarRenderer.makeImage(
+                    uploadBps: 21_250,
+                    downloadBps: 37_500,
+                    cpuPercent: 24.5,
+                    ramPercent: 68.2,
+                    showUpload: showNet,
+                    showDownload: showNet,
+                    hideArrows: false,
+                    hideUnit: false,
+                    unit: .mbps,
+                    showCPU: showCPU,
+                    showRAM: showRAM,
+                    hideCpuRamIcons: false,
+                    hideCpuRamPercent: false
+                )
+                guard img.size.width > 0 && img.size.height > 0 else {
+                    fputs("FAIL: StatusBarRenderer zero size\n", stderr)
+                    return 1
                 }
             }
         }

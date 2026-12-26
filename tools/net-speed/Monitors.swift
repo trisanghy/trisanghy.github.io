@@ -1,6 +1,142 @@
 import AppKit
 import Darwin
 import Foundation
+import IOKit
+import IOKit.ps
+
+// MARK: - Real macOS Battery Telemetry (IOKit AppleSmartBattery)
+
+struct BatteryStatus {
+    let hasBattery: Bool
+    let percent: Int
+    let isCharging: Bool
+    let isPluggedIn: Bool
+    let isFullyCharged: Bool
+    let powerWatts: Double          // positive = charging (+W), negative = discharging (-W)
+    let adapterWatts: Int?
+    let healthPercent: Int?
+    let cycleCount: Int?
+    let temperatureC: Double?
+    let minutesRemaining: Int?      // estimated usage time when unplugged
+    let minutesToFull: Int?         // estimated time to 100% when charging
+
+    static let desktopAC = BatteryStatus(
+        hasBattery: false,
+        percent: 100,
+        isCharging: false,
+        isPluggedIn: true,
+        isFullyCharged: true,
+        powerWatts: 0,
+        adapterWatts: nil,
+        healthPercent: nil,
+        cycleCount: nil,
+        temperatureC: nil,
+        minutesRemaining: nil,
+        minutesToFull: nil
+    )
+}
+
+enum BatteryMonitor {
+    private static func signedInt64(_ raw: Any?) -> Int64? {
+        if let num = raw as? NSNumber {
+            return num.int64Value
+        }
+        return nil
+    }
+
+    static func read() -> BatteryStatus {
+        let matching = IOServiceMatching("AppleSmartBattery")
+        let service = IOServiceGetMatchingService(kIOMainPortDefault, matching)
+        guard service != 0 else {
+            return .desktopAC
+        }
+        defer { IOObjectRelease(service) }
+
+        var propsRef: Unmanaged<CFMutableDictionary>?
+        let kr = IORegistryEntryCreateCFProperties(service, &propsRef, kCFAllocatorDefault, 0)
+        guard kr == KERN_SUCCESS,
+              let props = propsRef?.takeRetainedValue() as? [String: Any] else {
+            return .desktopAC
+        }
+
+        let currentCap = (props["CurrentCapacity"] as? NSNumber)?.intValue ?? 0
+        let maxCap = max(1, (props["MaxCapacity"] as? NSNumber)?.intValue ?? 100)
+        let pct = max(0, min(100, Int(round(Double(currentCap) / Double(maxCap) * 100.0))))
+
+        let isCharging = (props["IsCharging"] as? NSNumber)?.boolValue ?? false
+        let isPlugged = (props["ExternalConnected"] as? NSNumber)?.boolValue ?? false
+        let isFull = (props["FullyCharged"] as? NSNumber)?.boolValue ?? (pct >= 100 && isPlugged)
+
+        // Voltage (mV) and signed InstantAmperage / Amperage (mA)
+        let voltageMV = Double((props["Voltage"] as? NSNumber)?.int64Value ?? 0)
+        let rawAmp = signedInt64(props["InstantAmperage"]) ?? signedInt64(props["Amperage"]) ?? 0
+        let powerWatts = (voltageMV * Double(rawAmp)) / 1_000_000.0
+
+        var adapterWatts: Int? = nil
+        if let adapter = props["AdapterDetails"] as? [String: Any],
+           let watts = (adapter["Watts"] as? NSNumber)?.intValue, watts > 0 {
+            adapterWatts = watts
+        }
+
+        let designCap = (props["DesignCapacity"] as? NSNumber)?.doubleValue ?? 0
+        let nominalCap = (props["NominalChargeCapacity"] as? NSNumber)?.doubleValue
+            ?? (props["AppleRawMaxCapacity"] as? NSNumber)?.doubleValue
+            ?? 0
+        var healthPct: Int? = nil
+        if designCap > 0 && nominalCap > 0 {
+            healthPct = max(1, min(100, Int(round((nominalCap / designCap) * 100.0))))
+        }
+
+        let cycleCount = (props["CycleCount"] as? NSNumber)?.intValue
+        var tempC: Double? = nil
+        if let rawTemp = (props["Temperature"] as? NSNumber)?.doubleValue, rawTemp > 0 {
+            tempC = rawTemp / 100.0
+        }
+
+        // Time estimates (minutes) from IOKit with smart mAh / mA fallback
+        let rawCurrentMah = (props["AppleRawCurrentCapacity"] as? NSNumber)?.doubleValue ?? Double(currentCap)
+        let rawMaxMah = (props["AppleRawMaxCapacity"] as? NSNumber)?.doubleValue ?? Double(maxCap)
+
+        var minsRemaining: Int? = nil
+        if !isPlugged {
+            let ioEmpty = (props["AvgTimeToEmpty"] as? NSNumber)?.intValue
+                ?? (props["TimeRemaining"] as? NSNumber)?.intValue
+                ?? -1
+            if ioEmpty > 0 && ioEmpty < 65535 {
+                minsRemaining = ioEmpty
+            } else if rawAmp < -50 && rawCurrentMah > 0 {
+                let hrs = rawCurrentMah / Double(-rawAmp)
+                minsRemaining = max(1, min(2400, Int(round(hrs * 60.0))))
+            }
+        }
+
+        var minsToFull: Int? = nil
+        if isPlugged && !isFull {
+            let ioFull = (props["AvgTimeToFull"] as? NSNumber)?.intValue ?? -1
+            if ioFull > 0 && ioFull < 65535 {
+                minsToFull = ioFull
+            } else if rawAmp > 50 && rawMaxMah > rawCurrentMah {
+                let hrs = (rawMaxMah - rawCurrentMah) / Double(rawAmp)
+                minsToFull = max(1, min(1200, Int(round(hrs * 60.0))))
+            }
+        }
+
+        return BatteryStatus(
+            hasBattery: true,
+            percent: pct,
+            isCharging: isCharging,
+            isPluggedIn: isPlugged,
+            isFullyCharged: isFull,
+            powerWatts: powerWatts,
+            adapterWatts: adapterWatts,
+            healthPercent: healthPct,
+            cycleCount: cycleCount,
+            temperatureC: tempC,
+            minutesRemaining: minsRemaining,
+            minutesToFull: minsToFull
+        )
+    }
+}
 
 // MARK: - System Network Speed Monitor (getifaddrs)
 
@@ -766,6 +902,13 @@ struct AppRAMEntry {
     let peakBytes: UInt64
 }
 
+struct AppEnergyEntry {
+    let target: AppTarget
+    let energyImpact: Double
+    let peakImpact: Double
+    let cpuPercent: Double
+}
+
 struct SessionMonitorSnapshot {
     let startTime: Date
     let hasInitialized: Bool
@@ -778,12 +921,16 @@ struct SessionMonitorSnapshot {
     let systemRAMUsedBytes: UInt64
     let systemRAMTotalBytes: UInt64
     let peakSystemRAMBytes: UInt64
+    let battery: BatteryStatus
     let netSparkline: [Double]
     let cpuSparkline: [Double]
     let ramSparkline: [Double]
+    let batteryPercentHistory: [Double]
+    let batteryWattsHistory: [Double]
     let networkApps: [AppNetworkEntry]
     let cpuApps: [AppCPUEntry]
     let ramApps: [AppRAMEntry]
+    let energyApps: [AppEnergyEntry]
 }
 
 final class SessionMonitorEngine {
@@ -802,7 +949,7 @@ final class SessionMonitorEngine {
         var liveUpBps: Double
     }
 
-    private let maxSparklinePoints = 32
+    private let maxSparklinePoints = 36
     private let queue = DispatchQueue(label: "com.trisanghy.macnetspeed.session", qos: .utility)
     private let lock = NSLock()
     private let resolver = AppIdentityResolver()
@@ -819,6 +966,7 @@ final class SessionMonitorEngine {
     private var netSessionsByKey: [String: AppNetSession] = [:]
     private var peakCpuByKey: [String: Double] = [:]
     private var peakRamByKey: [String: UInt64] = [:]
+    private var peakEnergyByKey: [String: Double] = [:]
 
     private var sessionSysDownBytes: UInt64 = 0
     private var sessionSysUpBytes: UInt64 = 0
@@ -829,14 +977,18 @@ final class SessionMonitorEngine {
     private var liveSysRamUsed: UInt64 = 0
     private var liveSysRamTotal: UInt64 = ProcessInfo.processInfo.physicalMemory
     private var peakSysRam: UInt64 = 0
+    private var latestBattery: BatteryStatus = BatteryMonitor.read()
 
     private var netHistory: [Double] = Array(repeating: 0, count: 2)
     private var cpuHistory: [Double] = Array(repeating: 0, count: 2)
     private var ramHistory: [Double] = Array(repeating: 0, count: 2)
+    private var batteryPctHistory: [Double] = []
+    private var batteryWattHistory: [Double] = []
 
     private var latestNetworkApps: [AppNetworkEntry] = []
     private var latestCpuApps: [AppCPUEntry] = []
     private var latestRamApps: [AppRAMEntry] = []
+    private var latestEnergyApps: [AppEnergyEntry] = []
 
     private struct PersistedAppNet: Codable {
         let key: String
@@ -1039,6 +1191,7 @@ final class SessionMonitorEngine {
         latestCpuApps.removeAll { $0.target.key == key }
         latestRamApps.removeAll { $0.target.key == key }
         latestNetworkApps.removeAll { $0.target.key == key }
+        latestEnergyApps.removeAll { $0.target.key == key }
         lock.unlock()
     }
 
@@ -1057,12 +1210,16 @@ final class SessionMonitorEngine {
             systemRAMUsedBytes: liveSysRamUsed,
             systemRAMTotalBytes: liveSysRamTotal,
             peakSystemRAMBytes: peakSysRam,
+            battery: latestBattery,
             netSparkline: netHistory,
             cpuSparkline: cpuHistory,
             ramSparkline: ramHistory,
+            batteryPercentHistory: batteryPctHistory,
+            batteryWattsHistory: batteryWattHistory,
             networkApps: latestNetworkApps,
             cpuApps: latestCpuApps,
-            ramApps: latestRamApps
+            ramApps: latestRamApps,
+            energyApps: latestEnergyApps
         )
     }
 
@@ -1244,6 +1401,40 @@ final class SessionMonitorEngine {
                 return lhs.peakBytes > rhs.peakBytes
             }
 
+        // 3. Per-app Energy Impact (weighted CPU + active network + memory footprint)
+        let batStatus = BatteryMonitor.read()
+        var energyByKey: [String: (info: ResolvedAppInfo, pids: Set<Int32>, cpu: Double, impact: Double)] = [:]
+        for (key, entry) in cpuByKey {
+            let ramGB = Double(ramByKey[key]?.ram ?? 0) / 1_073_741_824.0
+            let netMBps = ((netSessionsByKey[key]?.liveDownBps ?? 0) + (netSessionsByKey[key]?.liveUpBps ?? 0)) / 1_048_576.0
+            let impact = entry.cpu + netMBps * 2.5 + ramGB * 0.45
+            if impact >= 0.1 {
+                energyByKey[key] = (info: entry.info, pids: entry.pids, cpu: entry.cpu, impact: impact)
+            }
+        }
+        for (key, entry) in energyByKey {
+            peakEnergyByKey[key] = max(peakEnergyByKey[key] ?? 0, entry.impact)
+        }
+        let sortedEnergy = energyByKey.values
+            .map { entry in
+                AppEnergyEntry(
+                    target: AppTarget(
+                        key: entry.info.key,
+                        displayName: entry.info.displayName,
+                        bundlePath: entry.info.bundlePath,
+                        execPath: entry.info.execPath,
+                        pids: Array(entry.pids)
+                    ),
+                    energyImpact: entry.impact,
+                    peakImpact: peakEnergyByKey[entry.info.key] ?? entry.impact,
+                    cpuPercent: entry.cpu
+                )
+            }
+            .sorted { lhs, rhs in
+                if lhs.energyImpact != rhs.energyImpact { return lhs.energyImpact > rhs.energyImpact }
+                return lhs.peakImpact > rhs.peakImpact
+            }
+
         lock.lock()
         guard isActive else {
             lock.unlock()
@@ -1258,6 +1449,7 @@ final class SessionMonitorEngine {
         liveSysRamUsed = sysRam.usedBytes
         liveSysRamTotal = sysRam.totalBytes
         peakSysRam = max(peakSysRam, sysRam.usedBytes)
+        latestBattery = batStatus
 
         netHistory.append(sysNet.downloadBytesPerSec + sysNet.uploadBytesPerSec)
         if netHistory.count > maxSparklinePoints { netHistory.removeFirst() }
@@ -1269,9 +1461,24 @@ final class SessionMonitorEngine {
         ramHistory.append(ramPct)
         if ramHistory.count > maxSparklinePoints { ramHistory.removeFirst() }
 
+        if batStatus.hasBattery {
+            let pctVal = Double(batStatus.percent)
+            let wattVal = abs(batStatus.powerWatts)
+            if batteryPctHistory.isEmpty {
+                batteryPctHistory = [pctVal, pctVal]
+                batteryWattHistory = [wattVal, wattVal]
+            } else {
+                batteryPctHistory.append(pctVal)
+                batteryWattHistory.append(wattVal)
+                if batteryPctHistory.count > maxSparklinePoints { batteryPctHistory.removeFirst() }
+                if batteryWattHistory.count > maxSparklinePoints { batteryWattHistory.removeFirst() }
+            }
+        }
+
         latestNetworkApps = Array(sortedNetwork.prefix(40))
         latestCpuApps = Array(sortedCPU.prefix(40))
         latestRamApps = Array(sortedRAM.prefix(40))
+        latestEnergyApps = Array(sortedEnergy.prefix(40))
         hasInitialized = true
         lock.unlock()
 

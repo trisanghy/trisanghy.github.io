@@ -47,7 +47,82 @@ enum MonitorTab: Int {
     case network = 0
     case cpu = 1
     case ram = 2
-    case blocked = 3
+    case battery = 3
+    case blocked = 4
+}
+
+enum AppTheme: String, CaseIterable {
+    case system = "system"
+    case light = "light"
+    case dark = "dark"
+    case amoled = "amoled"
+    case transparent = "transparent"
+    case midnight = "midnight"
+    case nord = "nord"
+    case emerald = "emerald"
+    case rose = "rose"
+
+    var appearanceName: NSAppearance.Name? {
+        switch self {
+        case .system: return nil
+        case .light, .rose: return .aqua
+        case .dark, .amoled, .transparent, .midnight, .nord, .emerald: return .darkAqua
+        }
+    }
+
+    var visualMaterial: NSVisualEffectView.Material {
+        switch self {
+        case .transparent: return .hudWindow
+        case .amoled: return .underWindowBackground
+        default: return .popover
+        }
+    }
+
+    /// Optional uniform surface tint layered smoothly over the frosted glass (nil = pure native vibrancy).
+    var surfaceTint: NSColor? {
+        switch self {
+        case .system, .light, .dark:
+            return nil
+        case .amoled:
+            return NSColor(calibratedRed: 0.0, green: 0.0, blue: 0.0, alpha: 0.96)
+        case .transparent:
+            return NSColor(calibratedRed: 0.08, green: 0.10, blue: 0.14, alpha: 0.18)
+        case .midnight:
+            return NSColor(calibratedRed: 0.05, green: 0.09, blue: 0.18, alpha: 0.78)
+        case .nord:
+            return NSColor(calibratedRed: 0.14, green: 0.17, blue: 0.22, alpha: 0.84)
+        case .emerald:
+            return NSColor(calibratedRed: 0.04, green: 0.14, blue: 0.11, alpha: 0.80)
+        case .rose:
+            return NSColor(calibratedRed: 0.99, green: 0.91, blue: 0.94, alpha: 0.65)
+        }
+    }
+
+    var rimColor: NSColor {
+        switch self {
+        case .amoled: return NSColor.white.withAlphaComponent(0.14)
+        case .transparent: return NSColor.white.withAlphaComponent(0.24)
+        case .midnight: return NSColor(calibratedRed: 0.45, green: 0.68, blue: 1.0, alpha: 0.20)
+        case .nord: return NSColor(calibratedRed: 0.53, green: 0.75, blue: 0.82, alpha: 0.20)
+        case .emerald: return NSColor(calibratedRed: 0.25, green: 0.85, blue: 0.60, alpha: 0.20)
+        case .rose: return NSColor(calibratedRed: 0.85, green: 0.40, blue: 0.55, alpha: 0.18)
+        default: return NSColor.labelColor.withAlphaComponent(0.11)
+        }
+    }
+
+    func displayName(lang: AppLanguage = Settings.shared.language) -> String {
+        switch self {
+        case .system: return L10n.s(.themeSystem, lang: lang)
+        case .light: return L10n.s(.themeLight, lang: lang)
+        case .dark: return L10n.s(.themeDark, lang: lang)
+        case .amoled: return "AMOLED"
+        case .transparent: return L10n.s(.themeTransparent, lang: lang)
+        case .midnight: return "Midnight Blue"
+        case .nord: return "Nord Frost"
+        case .emerald: return "Emerald Night"
+        case .rose: return "Rose Quartz"
+        }
+    }
 }
 
 enum LogRetention: String, CaseIterable {
@@ -104,6 +179,7 @@ final class Settings {
         static let hideCpuRamPercent = "hideCpuRamPercent"
         static let unit = "unit"
         static let language = "language"
+        static let theme = "appTheme"
         static let samplingInterval = "samplingInterval"
         static let trackingMode = "trackingMode"
         static let logRetention = "logRetention"
@@ -171,6 +247,15 @@ final class Settings {
             return parsed
         }
         set { defaults.set(newValue.rawValue, forKey: Keys.language) }
+    }
+
+    var theme: AppTheme {
+        get {
+            guard let raw = defaults.string(forKey: Keys.theme),
+                  let parsed = AppTheme(rawValue: raw) else { return .system }
+            return parsed
+        }
+        set { defaults.set(newValue.rawValue, forKey: Keys.theme) }
     }
 
     var samplingInterval: Double {
@@ -273,6 +358,11 @@ enum L10nKey: String {
     case retNever
     case showWidgetOption
     case pinWidgetOnTop
+    case themeLabel
+    case themeSystem
+    case themeLight
+    case themeDark
+    case themeTransparent
     case language
     case launchAtLogin
     case sectionMenuBar
@@ -282,12 +372,26 @@ enum L10nKey: String {
     case tabNetwork
     case tabCPU
     case tabRAM
+    case tabBattery
     case tabBlocked
     case liveSpeed
     case sessionTotal
     case systemCPU
     case peak
     case systemRAM
+    case batteryChart
+    case chargingPowerChart
+    case estUsageTime
+    case estChargeTime
+    case batteryHealth
+    case batteryCycles
+    case adapterWatts
+    case fullAtTime
+    case fullyCharged
+    case calculating
+    case acPowerDesktop
+    case energyImpact
+    case hidePopupTooltip
     case monitoring
     case appsCount
     case blockedCount
@@ -1010,11 +1114,247 @@ struct L10n {
         ]
     ]
 
+    private static let batteryThemeTable: [AppLanguage: [L10nKey: String]] = [
+        .vi: [
+            .themeLabel: "Giao diện (Theme)",
+            .themeSystem: "Theo hệ thống",
+            .themeLight: "Sáng",
+            .themeDark: "Tối",
+            .themeTransparent: "Trong suốt",
+            .tabBattery: "Pin",
+            .batteryChart: "Biểu đồ pin",
+            .chargingPowerChart: "Biểu đồ công suất sạc",
+            .estUsageTime: "Thời gian sử dụng",
+            .estChargeTime: "Dự đoán sạc đầy",
+            .batteryHealth: "Sức khoẻ",
+            .batteryCycles: "chu kỳ",
+            .adapterWatts: "Bộ sạc",
+            .fullAtTime: "Đầy 100% lúc",
+            .fullyCharged: "Đã sạc đầy",
+            .calculating: "Đang tính...",
+            .acPowerDesktop: "Nguồn điện trực tiếp",
+            .energyImpact: "Mức tiêu thụ pin",
+            .hidePopupTooltip: "Ẩn popup xuống thanh menu (vẫn giữ phiên theo dõi)"
+        ],
+        .en: [
+            .themeLabel: "Theme",
+            .themeSystem: "System Auto",
+            .themeLight: "Light",
+            .themeDark: "Dark",
+            .themeTransparent: "Transparent",
+            .tabBattery: "Battery",
+            .batteryChart: "Battery Chart",
+            .chargingPowerChart: "Charging Power",
+            .estUsageTime: "Est. Remaining",
+            .estChargeTime: "Time to Full",
+            .batteryHealth: "Health",
+            .batteryCycles: "cycles",
+            .adapterWatts: "Adapter",
+            .fullAtTime: "Full at",
+            .fullyCharged: "Fully Charged",
+            .calculating: "Calculating...",
+            .acPowerDesktop: "AC Power (Desktop)",
+            .energyImpact: "Energy Impact",
+            .hidePopupTooltip: "Hide popup to menu bar (keeps tracking)"
+        ],
+        .zhHans: [
+            .themeLabel: "主题外观",
+            .themeSystem: "跟随系统",
+            .themeLight: "浅色",
+            .themeDark: "深色",
+            .themeTransparent: "透明玻璃",
+            .tabBattery: "电池",
+            .batteryChart: "电量曲线",
+            .chargingPowerChart: "充电功率",
+            .estUsageTime: "预计续航",
+            .estChargeTime: "预计充满",
+            .batteryHealth: "健康度",
+            .batteryCycles: "循环",
+            .adapterWatts: "充电器",
+            .fullAtTime: "预计充满",
+            .fullyCharged: "已充满",
+            .calculating: "计算中...",
+            .acPowerDesktop: "交流电源",
+            .energyImpact: "耗电排行",
+            .hidePopupTooltip: "隐藏弹窗到菜单栏（保持后台统计）"
+        ],
+        .zhHant: [
+            .themeLabel: "主題外觀",
+            .themeSystem: "跟隨系統",
+            .themeLight: "淺色",
+            .themeDark: "深色",
+            .themeTransparent: "透明玻璃",
+            .tabBattery: "電池",
+            .batteryChart: "電量圖表",
+            .chargingPowerChart: "充電功率",
+            .estUsageTime: "預估續航",
+            .estChargeTime: "預估充飽",
+            .batteryHealth: "健康度",
+            .batteryCycles: "循環",
+            .adapterWatts: "充電器",
+            .fullAtTime: "預估充飽",
+            .fullyCharged: "已充飽",
+            .calculating: "計算中...",
+            .acPowerDesktop: "交流電源",
+            .energyImpact: "耗電排行",
+            .hidePopupTooltip: "隱藏視窗到選單列（保持監控）"
+        ],
+        .ja: [
+            .themeLabel: "テーマ",
+            .themeSystem: "システム自動",
+            .themeLight: "ライト",
+            .themeDark: "ダーク",
+            .themeTransparent: "透明ガラス",
+            .tabBattery: "バッテリー",
+            .batteryChart: "バッテリー推移",
+            .chargingPowerChart: "充電電力 (W)",
+            .estUsageTime: "残り使用時間",
+            .estChargeTime: "満充電まで",
+            .batteryHealth: "最大容量",
+            .batteryCycles: "回",
+            .adapterWatts: "電源",
+            .fullAtTime: "完了予定",
+            .fullyCharged: "充電完了",
+            .calculating: "計算中...",
+            .acPowerDesktop: "AC 電源",
+            .energyImpact: "消費電力",
+            .hidePopupTooltip: "ポップアップを隠す（計測継続）"
+        ],
+        .ko: [
+            .themeLabel: "테마",
+            .themeSystem: "시스템 자동",
+            .themeLight: "라이트",
+            .themeDark: "다크",
+            .themeTransparent: "투명 글래스",
+            .tabBattery: "배터리",
+            .batteryChart: "배터리 그래프",
+            .chargingPowerChart: "충전 전력",
+            .estUsageTime: "남은 사용 시간",
+            .estChargeTime: "완충 예상",
+            .batteryHealth: "성능 상태",
+            .batteryCycles: "사이클",
+            .adapterWatts: "어댑터",
+            .fullAtTime: "완충 예정",
+            .fullyCharged: "충전 완료",
+            .calculating: "계산 중...",
+            .acPowerDesktop: "전원 어댑터",
+            .energyImpact: "배터리 소모",
+            .hidePopupTooltip: "팝업 숨기기 (측정 계속)"
+        ],
+        .es: [
+            .themeLabel: "Tema",
+            .themeSystem: "Sistema",
+            .themeLight: "Claro",
+            .themeDark: "Oscuro",
+            .themeTransparent: "Transparente",
+            .tabBattery: "Batería",
+            .batteryChart: "Gráfico de batería",
+            .chargingPowerChart: "Potencia de carga",
+            .estUsageTime: "Tiempo restante",
+            .estChargeTime: "Carga completa en",
+            .batteryHealth: "Salud",
+            .batteryCycles: "ciclos",
+            .adapterWatts: "Cargador",
+            .fullAtTime: "100% a las",
+            .fullyCharged: "Cargada",
+            .calculating: "Calculando...",
+            .acPowerDesktop: "Corriente AC",
+            .energyImpact: "Consumo energético",
+            .hidePopupTooltip: "Ocultar ventana (seguir midiendo)"
+        ],
+        .fr: [
+            .themeLabel: "Thème",
+            .themeSystem: "Système",
+            .themeLight: "Clair",
+            .themeDark: "Sombre",
+            .themeTransparent: "Transparent",
+            .tabBattery: "Batterie",
+            .batteryChart: "Courbe batterie",
+            .chargingPowerChart: "Puissance de charge",
+            .estUsageTime: "Autonomie estimée",
+            .estChargeTime: "Charge complète",
+            .batteryHealth: "Santé",
+            .batteryCycles: "cycles",
+            .adapterWatts: "Chargeur",
+            .fullAtTime: "Pleine à",
+            .fullyCharged: "Chargée",
+            .calculating: "Calcul...",
+            .acPowerDesktop: "Alimentation secteur",
+            .energyImpact: "Impact énergétique",
+            .hidePopupTooltip: "Masquer la fenêtre (suivi actif)"
+        ],
+        .de: [
+            .themeLabel: "Design (Theme)",
+            .themeSystem: "System",
+            .themeLight: "Hell",
+            .themeDark: "Dunkel",
+            .themeTransparent: "Transparent",
+            .tabBattery: "Akku",
+            .batteryChart: "Akkuverlauf",
+            .chargingPowerChart: "Ladeleistung",
+            .estUsageTime: "Restlaufzeit",
+            .estChargeTime: "Voll geladen in",
+            .batteryHealth: "Zustand",
+            .batteryCycles: "Zyklen",
+            .adapterWatts: "Netzteil",
+            .fullAtTime: "100% um",
+            .fullyCharged: "Voll geladen",
+            .calculating: "Berechnung...",
+            .acPowerDesktop: "Netzbetrieb",
+            .energyImpact: "Energieverbrauch",
+            .hidePopupTooltip: "Fenster ausblenden (weiter messen)"
+        ],
+        .ru: [
+            .themeLabel: "Тема оформления",
+            .themeSystem: "Системная",
+            .themeLight: "Светлая",
+            .themeDark: "Тёмная",
+            .themeTransparent: "Прозрачная",
+            .tabBattery: "Батарея",
+            .batteryChart: "График батареи",
+            .chargingPowerChart: "Мощность зарядки",
+            .estUsageTime: "Осталось работы",
+            .estChargeTime: "До полной зарядки",
+            .batteryHealth: "Здоровье",
+            .batteryCycles: "циклов",
+            .adapterWatts: "Адаптер",
+            .fullAtTime: "100% в",
+            .fullyCharged: "Заряжено",
+            .calculating: "Расчёт...",
+            .acPowerDesktop: "Питание от сети",
+            .energyImpact: "Энергопотребление",
+            .hidePopupTooltip: "Свернуть в строку меню (продолжить учёт)"
+        ],
+        .pt: [
+            .themeLabel: "Tema",
+            .themeSystem: "Sistema",
+            .themeLight: "Claro",
+            .themeDark: "Escuro",
+            .themeTransparent: "Transparente",
+            .tabBattery: "Bateria",
+            .batteryChart: "Gráfico da bateria",
+            .chargingPowerChart: "Potência de carga",
+            .estUsageTime: "Tempo restante",
+            .estChargeTime: "Carga completa em",
+            .batteryHealth: "Saúde",
+            .batteryCycles: "ciclos",
+            .adapterWatts: "Carregador",
+            .fullAtTime: "100% às",
+            .fullyCharged: "Carregada",
+            .calculating: "Calculando...",
+            .acPowerDesktop: "Energia AC",
+            .energyImpact: "Consumo de bateria",
+            .hidePopupTooltip: "Ocultar janela (manter medição)"
+        ]
+    ]
+
     static func s(_ key: L10nKey, lang: AppLanguage = Settings.shared.language) -> String {
         if let val = table[lang]?[key] { return val }
         if let val = extraTable[lang]?[key] { return val }
+        if let val = batteryThemeTable[lang]?[key] { return val }
         if let val = table[.en]?[key] { return val }
-        return extraTable[.en]?[key] ?? key.rawValue
+        if let val = extraTable[.en]?[key] { return val }
+        return batteryThemeTable[.en]?[key] ?? key.rawValue
     }
 
     static func appsCount(_ count: Int, lang: AppLanguage = Settings.shared.language) -> String {
@@ -1082,12 +1422,91 @@ struct SpeedFormatter {
         return h > 0 ? String(format: "%02d:%02d:%02d", h, m, sec) : String(format: "%02d:%02d", m, sec)
     }
 
+    static func etaMinutes(_ minutes: Int, lang: AppLanguage = Settings.shared.language) -> String {
+        let clamped = max(1, minutes)
+        let h = clamped / 60
+        let m = clamped % 60
+        if lang == .vi {
+            return h > 0 ? "\(h)g \(m)p" : "\(m) phút"
+        }
+        return h > 0 ? "\(h)h \(m)m" : "\(m) min"
+    }
+
+    static func clockAfterMinutes(_ minutes: Int) -> String {
+        let target = Date().addingTimeInterval(TimeInterval(max(1, minutes) * 60))
+        let fmt = DateFormatter()
+        fmt.dateFormat = "HH:mm"
+        return fmt.string(from: target)
+    }
+
     static func intervalLabel(_ sec: Double) -> String {
         sec == floor(sec) ? String(format: "%.0fs", sec) : String(format: "%.1fs", sec)
     }
 }
 
-// MARK: - Borderless Frosted-Glass Helpers (Zero Corner Halo!)
+// MARK: - Borderless Themed Frosted-Glass Surface (Zero Corner Halo!)
+
+final class ThemedSurfaceTintView: NSView {
+    var fillColor: NSColor? { didSet { needsDisplay = true } }
+    private let radius: CGFloat
+
+    init(frame: NSRect, cornerRadius: CGFloat) {
+        self.radius = cornerRadius
+        super.init(frame: frame)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let fill = fillColor else { return }
+        let path = NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius)
+        fill.setFill()
+        path.fill()
+    }
+}
+
+final class ThemedGlassSurfaceView: NSVisualEffectView {
+    private let tintOverlay: ThemedSurfaceTintView
+    private let rimOverlay: GlassRimOverlayView
+
+    init(frame: NSRect, cornerRadius: CGFloat = 18) {
+        tintOverlay = ThemedSurfaceTintView(frame: NSRect(origin: .zero, size: frame.size), cornerRadius: cornerRadius)
+        rimOverlay = GlassRimOverlayView(frame: NSRect(origin: .zero, size: frame.size), cornerRadius: cornerRadius)
+        super.init(frame: frame)
+
+        blendingMode = .behindWindow
+        state = .active
+        maskImage = GlassSurface.roundedMaskImage(cornerRadius: cornerRadius)
+        autoresizingMask = [.width, .height]
+
+        tintOverlay.autoresizingMask = [.width, .height]
+        addSubview(tintOverlay)
+
+        rimOverlay.autoresizingMask = [.width, .height]
+        addSubview(rimOverlay)
+
+        applyTheme(Settings.shared.theme, to: nil)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func applyTheme(_ theme: AppTheme, to window: NSWindow?) {
+        material = theme.visualMaterial
+        tintOverlay.fillColor = theme.surfaceTint
+        rimOverlay.strokeColor = theme.rimColor
+        if let name = theme.appearanceName {
+            window?.appearance = NSAppearance(named: name)
+            appearance = NSAppearance(named: name)
+        } else {
+            window?.appearance = nil
+            appearance = nil
+        }
+        needsDisplay = true
+        window?.invalidateShadow()
+    }
+}
 
 enum GlassSurface {
     /// Stretchable rounded mask image so WindowServer clips backdrop blur & shadow cleanly with zero square corner halo.
@@ -1103,23 +1522,16 @@ enum GlassSurface {
         return image
     }
 
-    static func makeSurfaceView(frame: NSRect, cornerRadius: CGFloat = 18) -> NSVisualEffectView {
-        let v = NSVisualEffectView(frame: frame)
-        v.material = .popover
-        v.blendingMode = .behindWindow
-        v.state = .active
-        v.maskImage = roundedMaskImage(cornerRadius: cornerRadius)
-        v.autoresizingMask = [.width, .height]
-
-        let rim = GlassRimOverlayView(frame: v.bounds, cornerRadius: cornerRadius)
-        rim.autoresizingMask = [.width, .height]
-        v.addSubview(rim)
-        return v
+    static func makeSurfaceView(frame: NSRect, cornerRadius: CGFloat = 18) -> ThemedGlassSurfaceView {
+        ThemedGlassSurfaceView(frame: frame, cornerRadius: cornerRadius)
     }
 }
 
 final class GlassRimOverlayView: NSView {
     private let radius: CGFloat
+    var strokeColor: NSColor = NSColor.labelColor.withAlphaComponent(0.11) {
+        didSet { needsDisplay = true }
+    }
 
     init(frame: NSRect, cornerRadius: CGFloat) {
         self.radius = cornerRadius
@@ -1134,7 +1546,7 @@ final class GlassRimOverlayView: NSView {
         let insetRect = bounds.insetBy(dx: 0.5, dy: 0.5)
         let path = NSBezierPath(roundedRect: insetRect, xRadius: max(0, radius - 0.5), yRadius: max(0, radius - 0.5))
         path.lineWidth = 0.8
-        NSColor.labelColor.withAlphaComponent(0.11).setStroke()
+        strokeColor.setStroke()
         path.stroke()
     }
 }
@@ -1169,64 +1581,80 @@ final class FlippedView: NSView {
     override var isFlipped: Bool { true }
 }
 
-// MARK: - Smooth Mini Sparkline View
+// MARK: - Smooth Mini Sparkline & Dual Battery Chart View
 
 final class SparklineView: NSView {
-    var values: [Double] = [] {
-        didSet { needsDisplay = true }
-    }
-    var strokeColor: NSColor = .controlAccentColor {
-        didSet { needsDisplay = true }
-    }
+    var values: [Double] = [] { didSet { needsDisplay = true } }
+    var secondaryValues: [Double] = [] { didSet { needsDisplay = true } }
+    var strokeColor: NSColor = .controlAccentColor { didSet { needsDisplay = true } }
+    var secondaryColor: NSColor = .systemTeal { didSet { needsDisplay = true } }
+    var showGrid: Bool = false { didSet { needsDisplay = true } }
+    var fixedMax: Double? = nil { didSet { needsDisplay = true } }
 
     override func draw(_ dirtyRect: NSRect) {
-        guard values.count >= 2 else { return }
         let w = bounds.width
         let h = bounds.height
         guard w > 4, h > 4 else { return }
 
-        let maxVal = max(values.max() ?? 1.0, 1e-6)
-        let stepX = w / CGFloat(values.count - 1)
-
-        var pts: [NSPoint] = []
-        pts.reserveCapacity(values.count)
-        for (i, val) in values.enumerated() {
-            let norm = max(0.0, min(1.0, val / maxVal))
-            let x = CGFloat(i) * stepX
-            let y = 2.0 + CGFloat(norm) * (h - 5.0)
-            pts.append(NSPoint(x: x, y: y))
+        if showGrid {
+            NSColor.labelColor.withAlphaComponent(0.07).setStroke()
+            for frac in [0.25, 0.5, 0.75] {
+                let y = h * CGFloat(frac)
+                let grid = NSBezierPath()
+                grid.move(to: NSPoint(x: 0, y: y))
+                grid.line(to: NSPoint(x: w, y: y))
+                grid.lineWidth = 0.5
+                grid.stroke()
+            }
         }
 
-        let linePath = NSBezierPath()
-        linePath.move(to: pts[0])
-        for i in 1..<pts.count {
-            let prev = pts[i - 1]
-            let curr = pts[i]
-            let midX = (prev.x + curr.x) / 2.0
-            linePath.curve(
-                to: curr,
-                controlPoint1: NSPoint(x: midX, y: prev.y),
-                controlPoint2: NSPoint(x: midX, y: curr.y)
-            )
+        func drawCurve(data: [Double], maxBound: Double?, color: NSColor, fill: Bool, width: CGFloat) {
+            guard data.count >= 2 else { return }
+            let maxVal = max(maxBound ?? (data.max() ?? 1.0), 1e-6)
+            let stepX = w / CGFloat(data.count - 1)
+
+            var pts: [NSPoint] = []
+            pts.reserveCapacity(data.count)
+            for (i, val) in data.enumerated() {
+                let norm = max(0.0, min(1.0, val / maxVal))
+                pts.append(NSPoint(x: CGFloat(i) * stepX, y: 2.0 + CGFloat(norm) * (h - 5.0)))
+            }
+
+            let linePath = NSBezierPath()
+            linePath.move(to: pts[0])
+            for i in 1..<pts.count {
+                let prev = pts[i - 1]
+                let curr = pts[i]
+                let midX = (prev.x + curr.x) / 2.0
+                linePath.curve(
+                    to: curr,
+                    controlPoint1: NSPoint(x: midX, y: prev.y),
+                    controlPoint2: NSPoint(x: midX, y: curr.y)
+                )
+            }
+
+            if fill, let fillPath = linePath.copy() as? NSBezierPath {
+                fillPath.line(to: NSPoint(x: w, y: 0))
+                fillPath.line(to: NSPoint(x: 0, y: 0))
+                fillPath.close()
+                let grad = NSGradient(
+                    starting: color.withAlphaComponent(0.24),
+                    ending: color.withAlphaComponent(0.0)
+                )
+                grad?.draw(in: fillPath, angle: -90)
+            }
+
+            linePath.lineWidth = width
+            linePath.lineCapStyle = .round
+            linePath.lineJoinStyle = .round
+            color.withAlphaComponent(0.92).setStroke()
+            linePath.stroke()
         }
 
-        // Soft gradient fill under curve
-        if let fillPath = linePath.copy() as? NSBezierPath {
-            fillPath.line(to: NSPoint(x: w, y: 0))
-            fillPath.line(to: NSPoint(x: 0, y: 0))
-            fillPath.close()
-            let grad = NSGradient(
-                starting: strokeColor.withAlphaComponent(0.24),
-                ending: strokeColor.withAlphaComponent(0.0)
-            )
-            grad?.draw(in: fillPath, angle: -90)
+        if secondaryValues.count >= 2 {
+            drawCurve(data: secondaryValues, maxBound: 100.0, color: secondaryColor, fill: false, width: 1.2)
         }
-
-        linePath.lineWidth = 1.6
-        linePath.lineCapStyle = .round
-        linePath.lineJoinStyle = .round
-        strokeColor.withAlphaComponent(0.92).setStroke()
-        linePath.stroke()
+        drawCurve(data: values, maxBound: fixedMax, color: strokeColor, fill: true, width: 1.7)
     }
 }
 

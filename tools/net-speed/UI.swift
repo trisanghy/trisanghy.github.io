@@ -31,7 +31,6 @@ struct StatusBarRenderer {
             }
         }
 
-        // Helper to build attributed line with optional SF Symbol / text prefix
         func makeTextLine(prefix: String?, text: String, fontSize: CGFloat, boldPrefix: Bool = true) -> NSAttributedString {
             let result = NSMutableAttributedString()
             if let prefix = prefix, !prefix.isEmpty {
@@ -79,7 +78,6 @@ struct StatusBarRenderer {
             return result
         }
 
-        // Build Network column lines
         var netLines: [NSAttributedString] = []
         var netWidth: CGFloat = 0
         if hasNet {
@@ -101,7 +99,6 @@ struct StatusBarRenderer {
             netWidth = ceil(max(netLines.map { $0.size().width }.max() ?? 16, minSample.size().width))
         }
 
-        // Build CPU / RAM column lines
         var resLines: [NSAttributedString] = []
         var resWidth: CGFloat = 0
         if hasRes {
@@ -112,18 +109,14 @@ struct StatusBarRenderer {
             let ramStr = String(format: "%.0f%@", max(0, min(100, ramPercent)), suffix)
 
             if showCPU {
-                if hideCpuRamIcons {
-                    resLines.append(makeTextLine(prefix: nil, text: cpuStr, fontSize: fs))
-                } else {
-                    resLines.append(makeSymbolLine(symbolName: "cpu", text: cpuStr, fontSize: fs))
-                }
+                resLines.append(hideCpuRamIcons
+                    ? makeTextLine(prefix: nil, text: cpuStr, fontSize: fs)
+                    : makeSymbolLine(symbolName: "cpu", text: cpuStr, fontSize: fs))
             }
             if showRAM {
-                if hideCpuRamIcons {
-                    resLines.append(makeTextLine(prefix: nil, text: ramStr, fontSize: fs))
-                } else {
-                    resLines.append(makeSymbolLine(symbolName: "memorychip", text: ramStr, fontSize: fs))
-                }
+                resLines.append(hideCpuRamIcons
+                    ? makeTextLine(prefix: nil, text: ramStr, fontSize: fs)
+                    : makeSymbolLine(symbolName: "memorychip", text: ramStr, fontSize: fs))
             }
 
             let minSample: NSAttributedString = hideCpuRamIcons
@@ -241,7 +234,7 @@ final class MonitorAppRowView: NSView {
             addSubview(shield)
         }
 
-        let metricWidth: CGFloat = 98
+        let metricWidth: CGFloat = 102
         let metricX = blockX - metricWidth - 6
 
         if let bottomText = primaryBottom {
@@ -268,7 +261,7 @@ final class MonitorAppRowView: NSView {
         }
 
         let textX: CGFloat = 42
-        let textWidth = max(84, metricX - textX - 8)
+        let textWidth = max(90, metricX - textX - 8)
 
         let nameLabel = NSTextField(labelWithString: target.displayName)
         nameLabel.font = NSFont.systemFont(ofSize: 12.5, weight: .semibold)
@@ -348,7 +341,7 @@ final class ProgressHairlineView: NSView {
 
         let fillRect = NSRect(x: 0, y: 0, width: bounds.width * CGFloat(fraction), height: bounds.height)
         let fill = NSBezierPath(roundedRect: fillRect, xRadius: bounds.height / 2, yRadius: bounds.height / 2)
-        accent.withAlphaComponent(0.78).setFill()
+        accent.withAlphaComponent(0.80).setFill()
         fill.fill()
     }
 }
@@ -436,14 +429,14 @@ final class BlockedAppRowView: NSView {
     @objc private func handleUnblock() { onUnblock(record.key) }
 }
 
-// MARK: - Main Borderless Floating HUD Popup (4 Tabs + Sparklines + Uniform Color)
+// MARK: - Main Borderless Floating HUD Popup (5 Tabs: Network / CPU / RAM / Battery / Blocked)
 
 final class MonitorPopupController: NSObject {
-    private let panelWidth: CGFloat = 456
-    private let panelHeight: CGFloat = 524
+    private let panelWidth: CGFloat = 492
+    private let panelHeight: CGFloat = 540
 
     private let panel: FloatingBorderlessPanel
-    private let surfaceView: NSVisualEffectView
+    private let surfaceView: ThemedGlassSurfaceView
 
     private let badgeView = NSImageView()
     private let titleLabel = NSTextField(labelWithString: "MacNetspeed")
@@ -452,6 +445,7 @@ final class MonitorPopupController: NSObject {
     private var widgetButton: HoverIconButton!
     private var settingsButton: HoverIconButton!
     private var resetButton: HoverIconButton!
+    private var hideButton: HoverIconButton!
     private var closeButton: HoverIconButton!
 
     private var tabButtons: [TabPillButton] = []
@@ -480,7 +474,8 @@ final class MonitorPopupController: NSObject {
     var onOpenSettings: (() -> Void)?
     var onToggleWidget: (() -> Void)?
     var onResetSession: (() -> Void)?
-    var onPopupVisibilityChanged: ((Bool) -> Void)?
+    /// (isVisible, isHardClose) — `−` hide keeps session alive (`isHardClose == false`); `✕` close stops popup-mode session (`isHardClose == true`).
+    var onPopupVisibilityChanged: ((Bool, Bool) -> Void)?
 
     var isVisible: Bool { panel.isVisible }
 
@@ -506,6 +501,7 @@ final class MonitorPopupController: NSObject {
 
         super.init()
         panel.contentView = surfaceView
+        applyTheme()
         buildLayout()
         applyLocalization()
     }
@@ -515,8 +511,23 @@ final class MonitorPopupController: NSObject {
         case .network: return .controlAccentColor
         case .cpu: return .systemOrange
         case .ram: return .systemPurple
+        case .battery: return .systemGreen
         case .blocked: return .systemRed
         }
+    }
+
+    private func badgeSymbolForTab(_ tab: MonitorTab) -> String {
+        switch tab {
+        case .network: return "arrow.up.arrow.down.circle.fill"
+        case .cpu: return "cpu.fill"
+        case .ram: return "memorychip.fill"
+        case .battery: return "battery.75"
+        case .blocked: return "nosign"
+        }
+    }
+
+    func applyTheme() {
+        surfaceView.applyTheme(Settings.shared.theme, to: panel)
     }
 
     private func buildLayout() {
@@ -542,9 +553,10 @@ final class MonitorPopupController: NSObject {
 
         timerPill.font = NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .medium)
         timerPill.textColor = .secondaryLabelColor
-        timerPill.frame = NSRect(x: pad + 143, y: headerY + 7, width: 80, height: 15)
+        timerPill.frame = NSRect(x: pad + 143, y: headerY + 7, width: 78, height: 15)
         surfaceView.addSubview(timerPill)
 
+        // 5 sleek circular header buttons: Widget | Settings | Reset | Hide (−) | Close (✕)
         closeButton = HoverIconButton(
             frame: NSRect(x: panelWidth - pad - 24, y: headerY + 3, width: 24, height: 24),
             symbolName: "xmark",
@@ -557,14 +569,17 @@ final class MonitorPopupController: NSObject {
         closeButton.action = #selector(closePopup)
         surfaceView.addSubview(closeButton)
 
-        settingsButton = HoverIconButton(
+        hideButton = HoverIconButton(
             frame: NSRect(x: panelWidth - pad - 54, y: headerY + 3, width: 24, height: 24),
-            symbolName: "gearshape",
-            pointSize: 12
+            symbolName: "minus",
+            pointSize: 11.5,
+            normalTint: .secondaryLabelColor,
+            hoverTint: .systemYellow,
+            hoverFill: NSColor.systemYellow.withAlphaComponent(0.16)
         )
-        settingsButton.target = self
-        settingsButton.action = #selector(openSettingsClicked)
-        surfaceView.addSubview(settingsButton)
+        hideButton.target = self
+        hideButton.action = #selector(hidePopupOnly)
+        surfaceView.addSubview(hideButton)
 
         resetButton = HoverIconButton(
             frame: NSRect(x: panelWidth - pad - 84, y: headerY + 3, width: 24, height: 24),
@@ -575,8 +590,17 @@ final class MonitorPopupController: NSObject {
         resetButton.action = #selector(resetClicked)
         surfaceView.addSubview(resetButton)
 
-        widgetButton = HoverIconButton(
+        settingsButton = HoverIconButton(
             frame: NSRect(x: panelWidth - pad - 114, y: headerY + 3, width: 24, height: 24),
+            symbolName: "gearshape",
+            pointSize: 12
+        )
+        settingsButton.target = self
+        settingsButton.action = #selector(openSettingsClicked)
+        surfaceView.addSubview(settingsButton)
+
+        widgetButton = HoverIconButton(
+            frame: NSRect(x: panelWidth - pad - 144, y: headerY + 3, width: 24, height: 24),
             symbolName: "macwindow.on.rectangle",
             pointSize: 11.5
         )
@@ -584,7 +608,7 @@ final class MonitorPopupController: NSObject {
         widgetButton.action = #selector(widgetClicked)
         surfaceView.addSubview(widgetButton)
 
-        // 2. Segmented Pill Tabs (4 tabs: Mạng, CPU, RAM, Đã chặn)
+        // 2. Segmented Pill Tabs (5 tabs: Mạng · CPU · RAM · Pin · Đã chặn)
         let tabY = headerY - 38
         let tabW = panelWidth - pad * 2
         let tabContainer = TintedCardView(frame: NSRect(x: pad, y: tabY, width: tabW, height: 32), cornerRadius: 10, alpha: 0.06)
@@ -594,6 +618,7 @@ final class MonitorPopupController: NSObject {
             (.network, "arrow.up.arrow.down", .tabNetwork, .controlAccentColor),
             (.cpu, "cpu", .tabCPU, .systemOrange),
             (.ram, "memorychip", .tabRAM, .systemPurple),
+            (.battery, "bolt.batteryblock", .tabBattery, .systemGreen),
             (.blocked, "nosign", .tabBlocked, .systemRed)
         ]
         let innerPad: CGFloat = 3
@@ -613,14 +638,14 @@ final class MonitorPopupController: NSObject {
             tabButtons.append(btn)
         }
 
-        // 3. Summary Cards Strip (with smooth live Sparkline!)
-        let cardH: CGFloat = 78
+        // 3. Summary Cards Strip (tall enough for crisp Battery & Charging charts!)
+        let cardH: CGFloat = 94
         let cardY = tabY - cardH - 10
         summaryContainer.frame = NSRect(x: pad, y: cardY, width: tabW, height: cardH)
         surfaceView.addSubview(summaryContainer)
 
         let gap: CGFloat = 10
-        let leftW = floor((tabW - gap) * 0.56)
+        let leftW = floor((tabW - gap) * 0.58)
         let rightW = tabW - gap - leftW
 
         let leftCard = TintedCardView(frame: NSRect(x: 0, y: 0, width: leftW, height: cardH), cornerRadius: 12, alpha: 0.055)
@@ -628,22 +653,22 @@ final class MonitorPopupController: NSObject {
 
         leftCardTitle.font = NSFont.systemFont(ofSize: 10.5, weight: .medium)
         leftCardTitle.textColor = .secondaryLabelColor
-        leftCardTitle.frame = NSRect(x: 11, y: 58, width: leftW - 22, height: 14)
+        leftCardTitle.frame = NSRect(x: 11, y: 74, width: leftW - 22, height: 14)
         leftCard.addSubview(leftCardTitle)
 
-        leftCardValue.font = NSFont.monospacedDigitSystemFont(ofSize: 13.5, weight: .semibold)
+        leftCardValue.font = NSFont.monospacedDigitSystemFont(ofSize: 14, weight: .bold)
         leftCardValue.textColor = .labelColor
         leftCardValue.lineBreakMode = .byTruncatingTail
-        leftCardValue.frame = NSRect(x: 11, y: 39, width: leftW - 22, height: 18)
+        leftCardValue.frame = NSRect(x: 11, y: 54, width: leftW - 22, height: 19)
         leftCard.addSubview(leftCardValue)
 
         leftCardSub.font = NSFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .regular)
         leftCardSub.textColor = .secondaryLabelColor
         leftCardSub.lineBreakMode = .byTruncatingTail
-        leftCardSub.frame = NSRect(x: 11, y: 24, width: leftW - 22, height: 14)
+        leftCardSub.frame = NSRect(x: 11, y: 39, width: leftW - 22, height: 14)
         leftCard.addSubview(leftCardSub)
 
-        sparkline.frame = NSRect(x: 10, y: 4, width: leftW - 20, height: 20)
+        sparkline.frame = NSRect(x: 10, y: 5, width: leftW - 20, height: 31)
         leftCard.addSubview(sparkline)
 
         let rightCard = TintedCardView(frame: NSRect(x: leftW + gap, y: 0, width: rightW, height: cardH), cornerRadius: 12, alpha: 0.055)
@@ -651,22 +676,22 @@ final class MonitorPopupController: NSObject {
 
         rightCardTitle.font = NSFont.systemFont(ofSize: 10.5, weight: .medium)
         rightCardTitle.textColor = .secondaryLabelColor
-        rightCardTitle.frame = NSRect(x: 11, y: 58, width: rightW - 22, height: 14)
+        rightCardTitle.frame = NSRect(x: 11, y: 74, width: rightW - 22, height: 14)
         rightCard.addSubview(rightCardTitle)
 
-        rightCardValue.font = NSFont.monospacedDigitSystemFont(ofSize: 15, weight: .bold)
+        rightCardValue.font = NSFont.monospacedDigitSystemFont(ofSize: 16.5, weight: .bold)
         rightCardValue.textColor = .labelColor
         rightCardValue.lineBreakMode = .byTruncatingTail
-        rightCardValue.frame = NSRect(x: 11, y: 34, width: rightW - 22, height: 21)
+        rightCardValue.frame = NSRect(x: 11, y: 45, width: rightW - 22, height: 23)
         rightCard.addSubview(rightCardValue)
 
         rightCardSub.font = NSFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .regular)
         rightCardSub.textColor = .secondaryLabelColor
-        rightCardSub.lineBreakMode = .byTruncatingTail
-        rightCardSub.frame = NSRect(x: 11, y: 12, width: rightW - 22, height: 16)
+        rightCardSub.lineBreakMode = .byWordWrapping
+        rightCardSub.maximumNumberOfLines = 2
+        rightCardSub.frame = NSRect(x: 11, y: 10, width: rightW - 22, height: 30)
         rightCard.addSubview(rightCardSub)
 
-        // Subtle divider above app list
         let topDiv = HairlineDivider(frame: NSRect(x: pad, y: cardY - 9, width: tabW, height: 0.5))
         surfaceView.addSubview(topDiv)
 
@@ -698,19 +723,20 @@ final class MonitorPopupController: NSObject {
 
         statusLeftLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
         statusLeftLabel.textColor = .secondaryLabelColor
-        statusLeftLabel.frame = NSRect(x: pad, y: 10, width: 250, height: 15)
+        statusLeftLabel.frame = NSRect(x: pad, y: 10, width: 270, height: 15)
         surfaceView.addSubview(statusLeftLabel)
 
         statusRightLabel.font = NSFont.systemFont(ofSize: 10.5, weight: .regular)
         statusRightLabel.textColor = .tertiaryLabelColor
         statusRightLabel.alignment = .right
-        statusRightLabel.frame = NSRect(x: panelWidth - pad - 165, y: 10, width: 165, height: 15)
+        statusRightLabel.frame = NSRect(x: panelWidth - pad - 175, y: 10, width: 175, height: 15)
         surfaceView.addSubview(statusRightLabel)
     }
 
     private func updateBadgeIcon() {
-        if let sym = NSImage(systemSymbolName: "arrow.up.arrow.down.circle.fill", accessibilityDescription: nil) {
-            let cfg = NSImage.SymbolConfiguration(pointSize: 17, weight: .semibold)
+        let symName = badgeSymbolForTab(activeTab)
+        if let sym = NSImage(systemSymbolName: symName, accessibilityDescription: nil) {
+            let cfg = NSImage.SymbolConfiguration(pointSize: 16, weight: .semibold)
             badgeView.image = sym.withSymbolConfiguration(cfg) ?? sym
             badgeView.contentTintColor = accentForTab(activeTab)
         }
@@ -725,17 +751,26 @@ final class MonitorPopupController: NSObject {
             positionPanel(anchorWindowFrame: anchorWindowFrame)
             hasPositionedOnce = true
         }
+        applyTheme()
         panel.orderFrontRegardless()
         panel.invalidateShadow()
         applyLocalization()
-        onPopupVisibilityChanged?(true)
+        onPopupVisibilityChanged?(true, false)
         renderSnapshot()
     }
 
+    /// `−` Hide popup quietly to menu bar while keeping active tracking alive!
+    @objc func hidePopupOnly() {
+        guard panel.isVisible else { return }
+        panel.orderOut(nil)
+        onPopupVisibilityChanged?(false, false)
+    }
+
+    /// `✕` Hard close popup (stops popup-only tracking session).
     @objc func closePopup() {
         guard panel.isVisible else { return }
         panel.orderOut(nil)
-        onPopupVisibilityChanged?(false)
+        onPopupVisibilityChanged?(false, true)
     }
 
     @objc private func resetClicked() { onResetSession?() }
@@ -765,8 +800,9 @@ final class MonitorPopupController: NSObject {
 
     func applyLocalization() {
         widgetButton.toolTip = L10n.s(.widgetTooltip)
-        resetButton.toolTip = L10n.s(.resetTooltip)
         settingsButton.toolTip = L10n.s(.settingsTooltip)
+        resetButton.toolTip = L10n.s(.resetTooltip)
+        hideButton.toolTip = L10n.s(.hidePopupTooltip)
         closeButton.toolTip = L10n.s(.closeWindowTooltip)
         statusRightLabel.stringValue = L10n.s(.quickActionHint)
         updateTabTitles()
@@ -776,7 +812,7 @@ final class MonitorPopupController: NSObject {
     private func updateTabTitles() {
         let blockedNum = AppNetworkBlocker.shared.blockedRecords().count
         let blockedTitle = blockedNum > 0 ? "\(L10n.s(.tabBlocked)) (\(blockedNum))" : L10n.s(.tabBlocked)
-        let titles = [L10n.s(.tabNetwork), L10n.s(.tabCPU), L10n.s(.tabRAM), blockedTitle]
+        let titles = [L10n.s(.tabNetwork), L10n.s(.tabCPU), L10n.s(.tabRAM), L10n.s(.tabBattery), blockedTitle]
         for (idx, btn) in tabButtons.enumerated() where idx < titles.count {
             btn.setTabTitle(titles[idx])
         }
@@ -802,7 +838,9 @@ final class MonitorPopupController: NSObject {
 
         let rowWidth = scrollView.bounds.width - 6
         var rowViews: [NSView] = []
-        summaryContainer.isHidden = false
+        sparkline.secondaryValues = []
+        sparkline.fixedMax = nil
+        sparkline.showGrid = false
 
         switch activeTab {
         case .network:
@@ -815,7 +853,7 @@ final class MonitorPopupController: NSObject {
             let totalBytes = snap.sessionTotalDownBytes &+ snap.sessionTotalUpBytes
             rightCardTitle.stringValue = "\(L10n.s(.sessionTotal)) · \(scopeText)"
             rightCardValue.stringValue = SpeedFormatter.dataSize(bytes: totalBytes)
-            rightCardSub.stringValue = "↓ \(SpeedFormatter.dataSize(bytes: snap.sessionTotalDownBytes))  ↑ \(SpeedFormatter.dataSize(bytes: snap.sessionTotalUpBytes))"
+            rightCardSub.stringValue = "↓ \(SpeedFormatter.dataSize(bytes: snap.sessionTotalDownBytes))\n↑ \(SpeedFormatter.dataSize(bytes: snap.sessionTotalUpBytes))"
 
             let maxBytes = max(1, snap.networkApps.first?.sessionTotalBytes ?? 1)
             for app in snap.networkApps {
@@ -840,6 +878,8 @@ final class MonitorPopupController: NSObject {
             leftCardValue.stringValue = String(format: "%.1f%%", snap.systemCPUPercent)
             leftCardSub.stringValue = "\(ProcessInfo.processInfo.activeProcessorCount) cores"
             sparkline.strokeColor = .systemOrange
+            sparkline.fixedMax = 100.0
+            sparkline.showGrid = true
             sparkline.values = snap.cpuSparkline
 
             rightCardTitle.stringValue = "\(L10n.s(.peak)) · \(scopeText)"
@@ -872,6 +912,8 @@ final class MonitorPopupController: NSObject {
             leftCardValue.stringValue = SpeedFormatter.dataSize(bytes: snap.systemRAMUsedBytes)
             leftCardSub.stringValue = "/ \(SpeedFormatter.dataSize(bytes: snap.systemRAMTotalBytes)) (\(String(format: "%.0f%%", pct)))"
             sparkline.strokeColor = .systemPurple
+            sparkline.fixedMax = 100.0
+            sparkline.showGrid = true
             sparkline.values = snap.ramSparkline
 
             rightCardTitle.stringValue = "\(L10n.s(.peak)) · \(scopeText)"
@@ -895,6 +937,92 @@ final class MonitorPopupController: NSObject {
             }
             emptyLabel.stringValue = L10n.s(.measuring)
             statusLeftLabel.stringValue = "\(L10n.s(.monitoring)) · \(L10n.appsCount(snap.ramApps.count))"
+
+        case .battery:
+            let bat = snap.battery
+            sparkline.showGrid = true
+
+            if !bat.hasBattery {
+                leftCardTitle.stringValue = L10n.s(.tabBattery)
+                leftCardValue.stringValue = "AC"
+                leftCardSub.stringValue = L10n.s(.acPowerDesktop)
+                sparkline.strokeColor = .systemGreen
+                sparkline.values = [100, 100]
+
+                rightCardTitle.stringValue = L10n.s(.energyImpact)
+                rightCardValue.stringValue = String(format: "%.1f%% CPU", snap.systemCPUPercent)
+                rightCardSub.stringValue = "\(L10n.s(.monitoring)) · \(elapsed)"
+            } else if bat.isPluggedIn {
+                // Charging / Plugged-in state: show live charging wattage + wattage chart + battery % overlay + time to full
+                let wattStr = String(format: "%+.1f W", bat.powerWatts)
+                leftCardTitle.stringValue = L10n.s(.chargingPowerChart)
+                leftCardValue.stringValue = "⚡ \(bat.percent)% · \(wattStr)"
+                if let aw = bat.adapterWatts {
+                    leftCardSub.stringValue = "\(L10n.s(.adapterWatts)) \(aw)W"
+                } else {
+                    leftCardSub.stringValue = bat.isFullyCharged ? L10n.s(.fullyCharged) : L10n.s(.chargingPowerChart)
+                }
+                sparkline.strokeColor = .systemGreen
+                sparkline.values = snap.batteryWattsHistory.count >= 2 ? snap.batteryWattsHistory : [abs(bat.powerWatts), abs(bat.powerWatts)]
+                sparkline.secondaryColor = .systemTeal
+                sparkline.secondaryValues = snap.batteryPercentHistory
+
+                rightCardTitle.stringValue = L10n.s(.estChargeTime)
+                var metaParts: [String] = []
+                if bat.isFullyCharged {
+                    rightCardValue.stringValue = L10n.s(.fullyCharged)
+                } else if let mins = bat.minutesToFull {
+                    rightCardValue.stringValue = SpeedFormatter.etaMinutes(mins)
+                    metaParts.append("\(L10n.s(.fullAtTime)) \(SpeedFormatter.clockAfterMinutes(mins))")
+                } else {
+                    rightCardValue.stringValue = L10n.s(.calculating)
+                }
+                if let h = bat.healthPercent { metaParts.append("\(L10n.s(.batteryHealth)) \(h)%") }
+                if let t = bat.temperatureC { metaParts.append(String(format: "%.1f°C", t)) }
+                rightCardSub.stringValue = metaParts.joined(separator: " · ")
+            } else {
+                // On Battery state: show battery % + discharge wattage + battery % chart + estimated remaining usage time
+                let wattStr = String(format: "%.1f W", bat.powerWatts)
+                leftCardTitle.stringValue = L10n.s(.batteryChart)
+                leftCardValue.stringValue = "\(bat.percent)%  \(wattStr)"
+                var leftMeta: [String] = []
+                if let h = bat.healthPercent { leftMeta.append("\(L10n.s(.batteryHealth)) \(h)%") }
+                if let c = bat.cycleCount { leftMeta.append("\(c) \(L10n.s(.batteryCycles))") }
+                leftCardSub.stringValue = leftMeta.joined(separator: " · ")
+
+                sparkline.strokeColor = .systemGreen
+                sparkline.fixedMax = 100.0
+                sparkline.values = snap.batteryPercentHistory.count >= 2 ? snap.batteryPercentHistory : [Double(bat.percent), Double(bat.percent)]
+
+                rightCardTitle.stringValue = L10n.s(.estUsageTime)
+                if let mins = bat.minutesRemaining {
+                    rightCardValue.stringValue = SpeedFormatter.etaMinutes(mins)
+                } else {
+                    rightCardValue.stringValue = L10n.s(.calculating)
+                }
+                var rightMeta: [String] = []
+                if let t = bat.temperatureC { rightMeta.append(String(format: "%.1f°C", t)) }
+                rightMeta.append(String(format: "%.1f W", abs(bat.powerWatts)))
+                rightCardSub.stringValue = rightMeta.joined(separator: " · ")
+            }
+
+            let maxEnergy = max(1.0, snap.energyApps.first?.energyImpact ?? 1.0)
+            for app in snap.energyApps {
+                let sub = "CPU \(String(format: "%.1f%%", app.cpuPercent)) · \(L10n.s(.peak)): \(String(format: "%.1f", app.peakImpact))"
+                rowViews.append(MonitorAppRowView(
+                    width: rowWidth,
+                    target: app.target,
+                    subtitle: sub,
+                    primaryTop: String(format: "%.1f", app.energyImpact),
+                    primaryBottom: nil,
+                    progressFraction: app.energyImpact / maxEnergy,
+                    accentColor: .systemGreen,
+                    onQuickClose: { [weak self] t in self?.handleKill(t) },
+                    onBlockNetwork: { [weak self] t in self?.handleBlock(t) }
+                ))
+            }
+            emptyLabel.stringValue = L10n.s(.measuring)
+            statusLeftLabel.stringValue = "\(L10n.s(.energyImpact)) · \(L10n.appsCount(snap.energyApps.count))"
 
         case .blocked:
             let blocked = AppNetworkBlocker.shared.blockedRecords()
@@ -963,14 +1091,14 @@ final class MonitorPopupController: NSObject {
     }
 }
 
-// MARK: - Native Borderless Desktop Widget (Live Network + Sparkline + CPU + RAM)
+// MARK: - Native Borderless Desktop Widget (Live Network + Sparkline + CPU + RAM + Battery)
 
 final class DesktopWidgetController: NSObject, NSWindowDelegate {
-    private let widgetW: CGFloat = 256
-    private let widgetH: CGFloat = 144
+    private let widgetW: CGFloat = 274
+    private let widgetH: CGFloat = 148
 
     private let panel: FloatingBorderlessPanel
-    private let surfaceView: NSVisualEffectView
+    private let surfaceView: ThemedGlassSurfaceView
 
     private let titleLabel = NSTextField(labelWithString: "MacNetspeed")
     private let downLabel = NSTextField(labelWithString: "↓ 0.00 Mbps")
@@ -979,6 +1107,7 @@ final class DesktopWidgetController: NSObject, NSWindowDelegate {
     private let sparkline = SparklineView()
     private let cpuLabel = NSTextField(labelWithString: "CPU 0%")
     private let ramLabel = NSTextField(labelWithString: "RAM 0%")
+    private let batLabel = NSTextField(labelWithString: "AC")
 
     private var openBtn: HoverIconButton!
     private var closeBtn: HoverIconButton!
@@ -1008,8 +1137,13 @@ final class DesktopWidgetController: NSObject, NSWindowDelegate {
         super.init()
         panel.delegate = self
         panel.contentView = surfaceView
+        applyTheme()
         applyWindowLevel()
         buildLayout()
+    }
+
+    func applyTheme() {
+        surfaceView.applyTheme(Settings.shared.theme, to: panel)
     }
 
     private func buildLayout() {
@@ -1051,44 +1185,54 @@ final class DesktopWidgetController: NSObject, NSWindowDelegate {
         openBtn.action = #selector(openClicked)
         surfaceView.addSubview(openBtn)
 
-        // Speed readout + total
         downLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 14.5, weight: .bold)
         downLabel.textColor = .labelColor
-        downLabel.frame = NSRect(x: pad, y: widgetH - 55, width: 135, height: 20)
+        downLabel.frame = NSRect(x: pad, y: widgetH - 55, width: 145, height: 20)
         surfaceView.addSubview(downLabel)
 
         upLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .medium)
         upLabel.textColor = .secondaryLabelColor
-        upLabel.frame = NSRect(x: pad, y: widgetH - 72, width: 135, height: 16)
+        upLabel.frame = NSRect(x: pad, y: widgetH - 72, width: 145, height: 16)
         surfaceView.addSubview(upLabel)
 
         totalLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
         totalLabel.textColor = .secondaryLabelColor
         totalLabel.alignment = .right
-        totalLabel.frame = NSRect(x: widgetW - pad - 92, y: widgetH - 53, width: 92, height: 16)
+        totalLabel.frame = NSRect(x: widgetW - pad - 100, y: widgetH - 53, width: 100, height: 16)
         surfaceView.addSubview(totalLabel)
 
         sparkline.strokeColor = .controlAccentColor
-        sparkline.frame = NSRect(x: pad, y: 40, width: widgetW - pad * 2, height: 26)
+        sparkline.frame = NSRect(x: pad, y: 42, width: widgetW - pad * 2, height: 26)
         surfaceView.addSubview(sparkline)
 
-        // Bottom uniform pills for CPU & RAM
-        let pillW = (widgetW - pad * 2 - 8) / 2.0
+        // 3 compact bottom pills: CPU | RAM | Battery/Watts
+        let gap: CGFloat = 6
+        let pillW = floor((widgetW - pad * 2 - gap * 2) / 3.0)
+        let lastW = widgetW - pad * 2 - pillW * 2 - gap * 2
+
         let cpuCard = TintedCardView(frame: NSRect(x: pad, y: 12, width: pillW, height: 22), cornerRadius: 7, alpha: 0.065)
         surfaceView.addSubview(cpuCard)
-        cpuLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .semibold)
+        cpuLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .semibold)
         cpuLabel.textColor = .systemOrange
         cpuLabel.alignment = .center
-        cpuLabel.frame = NSRect(x: 4, y: 3, width: pillW - 8, height: 15)
+        cpuLabel.frame = NSRect(x: 2, y: 3, width: pillW - 4, height: 15)
         cpuCard.addSubview(cpuLabel)
 
-        let ramCard = TintedCardView(frame: NSRect(x: pad + pillW + 8, y: 12, width: pillW, height: 22), cornerRadius: 7, alpha: 0.065)
+        let ramCard = TintedCardView(frame: NSRect(x: pad + pillW + gap, y: 12, width: pillW, height: 22), cornerRadius: 7, alpha: 0.065)
         surfaceView.addSubview(ramCard)
-        ramLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .semibold)
+        ramLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .semibold)
         ramLabel.textColor = .systemPurple
         ramLabel.alignment = .center
-        ramLabel.frame = NSRect(x: 4, y: 3, width: pillW - 8, height: 15)
+        ramLabel.frame = NSRect(x: 2, y: 3, width: pillW - 4, height: 15)
         ramCard.addSubview(ramLabel)
+
+        let batCard = TintedCardView(frame: NSRect(x: pad + (pillW + gap) * 2, y: 12, width: lastW, height: 22), cornerRadius: 7, alpha: 0.065)
+        surfaceView.addSubview(batCard)
+        batLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .semibold)
+        batLabel.textColor = .systemGreen
+        batLabel.alignment = .center
+        batLabel.frame = NSRect(x: 2, y: 3, width: lastW - 4, height: 15)
+        batCard.addSubview(batLabel)
     }
 
     func applyWindowLevel() {
@@ -1101,6 +1245,7 @@ final class DesktopWidgetController: NSObject, NSWindowDelegate {
     }
 
     func show() {
+        applyTheme()
         applyWindowLevel()
         if let saved = Settings.shared.widgetOrigin {
             panel.setFrameOrigin(saved)
@@ -1112,9 +1257,7 @@ final class DesktopWidgetController: NSObject, NSWindowDelegate {
         panel.invalidateShadow()
     }
 
-    func hide() {
-        panel.orderOut(nil)
-    }
+    func hide() { panel.orderOut(nil) }
 
     func update(
         downBps: Double,
@@ -1123,6 +1266,7 @@ final class DesktopWidgetController: NSObject, NSWindowDelegate {
         cpuPercent: Double,
         ramUsedBytes: UInt64,
         ramTotalBytes: UInt64,
+        battery: BatteryStatus,
         sparklinePoints: [Double]
     ) {
         guard panel.isVisible else { return }
@@ -1134,6 +1278,15 @@ final class DesktopWidgetController: NSObject, NSWindowDelegate {
         cpuLabel.stringValue = String(format: "CPU %.0f%%", cpuPercent)
         let ramPct = ramTotalBytes > 0 ? (Double(ramUsedBytes) / Double(ramTotalBytes)) * 100.0 : 0
         ramLabel.stringValue = String(format: "RAM %.0f%%", ramPct)
+
+        if !battery.hasBattery {
+            batLabel.stringValue = "AC"
+        } else if battery.isPluggedIn {
+            let w = abs(battery.powerWatts)
+            batLabel.stringValue = w >= 1.0 ? String(format: "⚡%d%% %.0fW", battery.percent, w) : "⚡\(battery.percent)%"
+        } else {
+            batLabel.stringValue = String(format: "%d%% %.0fW", battery.percent, abs(battery.powerWatts))
+        }
     }
 
     func windowDidMove(_ notification: Notification) {
@@ -1144,14 +1297,14 @@ final class DesktopWidgetController: NSObject, NSWindowDelegate {
     @objc private func closeClicked() { onCloseWidget?() }
 }
 
-// MARK: - Borderless Unified Settings Window (All Options Consolidated)
+// MARK: - Borderless Unified Settings Window (All Options + 9 Themes!)
 
 final class SettingsWindowController: NSObject {
-    private let winW: CGFloat = 432
-    private let winH: CGFloat = 576
+    private let winW: CGFloat = 440
+    private let winH: CGFloat = 600
 
     private let panel: FloatingBorderlessPanel
-    private let surfaceView: NSVisualEffectView
+    private let surfaceView: ThemedGlassSurfaceView
     private let titleLabel = NSTextField(labelWithString: "")
     private let scrollView = NSScrollView()
     private let contentDoc = FlippedView()
@@ -1161,6 +1314,7 @@ final class SettingsWindowController: NSObject {
     var onTrackingModeChanged: (() -> Void)?
     var onClearLogNow: (() -> Void)?
     var onWidgetSettingChanged: (() -> Void)?
+    var onThemeChanged: (() -> Void)?
     var onLanguageChanged: (() -> Void)?
 
     override init() {
@@ -1183,8 +1337,13 @@ final class SettingsWindowController: NSObject {
 
         super.init()
         panel.contentView = surfaceView
+        applyTheme()
         buildChrome()
         rebuildControls()
+    }
+
+    func applyTheme() {
+        surfaceView.applyTheme(Settings.shared.theme, to: panel)
     }
 
     private func buildChrome() {
@@ -1201,7 +1360,7 @@ final class SettingsWindowController: NSObject {
 
         titleLabel.font = NSFont.systemFont(ofSize: 14, weight: .semibold)
         titleLabel.textColor = .labelColor
-        titleLabel.frame = NSRect(x: pad + 24, y: headerY + 5, width: 260, height: 18)
+        titleLabel.frame = NSRect(x: pad + 24, y: headerY + 5, width: 280, height: 18)
         surfaceView.addSubview(titleLabel)
 
         let closeBtn = HoverIconButton(
@@ -1230,6 +1389,7 @@ final class SettingsWindowController: NSObject {
     }
 
     func open() {
+        applyTheme()
         rebuildControls()
         let screen = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         panel.setFrameOrigin(NSPoint(x: screen.midX - winW / 2, y: screen.midY - winH / 2))
@@ -1237,9 +1397,7 @@ final class SettingsWindowController: NSObject {
         panel.invalidateShadow()
     }
 
-    @objc func closeSettings() {
-        panel.orderOut(nil)
-    }
+    @objc func closeSettings() { panel.orderOut(nil) }
 
     func rebuildControls() {
         titleLabel.stringValue = "MacNetspeed — \(L10n.s(.settings).replacingOccurrences(of: "...", with: ""))"
@@ -1326,7 +1484,7 @@ final class SettingsWindowController: NSObject {
         let intervalSeg = NSSegmentedControl(labels: intervalLabels, trackingMode: .selectOne, target: self, action: #selector(intervalChanged(_:)))
         intervalSeg.selectedSegment = Settings.supportedIntervals.firstIndex(of: s.samplingInterval) ?? 1
         intervalSeg.controlSize = .small
-        intervalSeg.frame = NSRect(x: 0, y: 0, width: 168, height: 22)
+        intervalSeg.frame = NSRect(x: 0, y: 0, width: 172, height: 22)
 
         let scopeSeg = NSSegmentedControl(
             labels: [L10n.s(.trackingSincePopup), L10n.s(.trackingSinceApp)],
@@ -1336,10 +1494,10 @@ final class SettingsWindowController: NSObject {
         )
         scopeSeg.selectedSegment = (s.trackingMode == .sincePopupOpen) ? 0 : 1
         scopeSeg.controlSize = .small
-        scopeSeg.frame = NSRect(x: 0, y: 0, width: 196, height: 22)
+        scopeSeg.frame = NSRect(x: 0, y: 0, width: 202, height: 22)
 
-        let retentionContainer = NSView(frame: NSRect(x: 0, y: 0, width: 196, height: 24))
-        let retentionPopup = NSPopUpButton(frame: NSRect(x: 0, y: 1, width: 118, height: 22), pullsDown: false)
+        let retentionContainer = NSView(frame: NSRect(x: 0, y: 0, width: 202, height: 24))
+        let retentionPopup = NSPopUpButton(frame: NSRect(x: 0, y: 1, width: 122, height: 22), pullsDown: false)
         retentionPopup.controlSize = .small
         for opt in LogRetention.allCases {
             retentionPopup.addItem(withTitle: opt.displayName())
@@ -1353,7 +1511,7 @@ final class SettingsWindowController: NSObject {
         retentionContainer.addSubview(retentionPopup)
 
         let clearBtn = PillActionButton(
-            frame: NSRect(x: 122, y: 1, width: 74, height: 22),
+            frame: NSRect(x: 126, y: 1, width: 76, height: 22),
             title: L10n.s(.clearLogNow),
             accent: .systemRed
         )
@@ -1374,9 +1532,22 @@ final class SettingsWindowController: NSObject {
             (L10n.s(.pinWidgetOnTop), makeSwitch(isOn: s.pinDesktopWidgetOnTop, action: #selector(togglePinWidget(_:))))
         ])
 
-        // Section 4: System
+        // Section 4: System & Theme
         addSectionHeader(L10n.s(.sectionSystem))
-        let langPopup = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 156, height: 22), pullsDown: false)
+
+        let themePopup = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 172, height: 22), pullsDown: false)
+        themePopup.controlSize = .small
+        for th in AppTheme.allCases {
+            themePopup.addItem(withTitle: th.displayName())
+            themePopup.lastItem?.representedObject = th.rawValue
+        }
+        if let idx = AppTheme.allCases.firstIndex(of: s.theme) {
+            themePopup.selectItem(at: idx)
+        }
+        themePopup.target = self
+        themePopup.action = #selector(themeChanged(_:))
+
+        let langPopup = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 172, height: 22), pullsDown: false)
         langPopup.controlSize = .small
         for lang in AppLanguage.allCases {
             langPopup.addItem(withTitle: lang.nativeName)
@@ -1391,6 +1562,7 @@ final class SettingsWindowController: NSObject {
         let loginSwitch = makeSwitch(isOn: SMAppService.mainApp.status == .enabled, action: #selector(toggleLaunchAtLogin(_:)))
 
         addCard(rows: [
+            (L10n.s(.themeLabel), themePopup),
             (L10n.s(.language), langPopup),
             (L10n.s(.launchAtLogin), loginSwitch)
         ])
@@ -1398,7 +1570,7 @@ final class SettingsWindowController: NSObject {
         contentDoc.frame = NSRect(x: 0, y: 0, width: winW, height: max(scrollView.bounds.height, y + 8))
     }
 
-    // MARK: - Setting Actions
+    // MARK: - Actions
 
     @objc private func toggleUpload(_ sender: NSSwitch) { Settings.shared.showUpload = (sender.state == .on); onSettingsChanged?() }
     @objc private func toggleDownload(_ sender: NSSwitch) { Settings.shared.showDownload = (sender.state == .on); onSettingsChanged?() }
@@ -1433,9 +1605,7 @@ final class SettingsWindowController: NSObject {
         onSettingsChanged?()
     }
 
-    @objc private func clearLogClicked() {
-        onClearLogNow?()
-    }
+    @objc private func clearLogClicked() { onClearLogNow?() }
 
     @objc private func toggleDesktopWidget(_ sender: NSSwitch) {
         Settings.shared.showDesktopWidget = (sender.state == .on)
@@ -1445,6 +1615,14 @@ final class SettingsWindowController: NSObject {
     @objc private func togglePinWidget(_ sender: NSSwitch) {
         Settings.shared.pinDesktopWidgetOnTop = (sender.state == .on)
         onWidgetSettingChanged?()
+    }
+
+    @objc private func themeChanged(_ sender: NSPopUpButton) {
+        guard let raw = sender.selectedItem?.representedObject as? String,
+              let th = AppTheme(rawValue: raw) else { return }
+        Settings.shared.theme = th
+        applyTheme()
+        onThemeChanged?()
     }
 
     @objc private func languageChanged(_ sender: NSPopUpButton) {
