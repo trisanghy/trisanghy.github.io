@@ -35,6 +35,8 @@ namespace Win11NetspeedFull
                 s.ShowMenuGpu = true; s.ShowMenuGpuTemp = true;
                 s.ShowMenuRam = true; s.ShowMenuFps = true; s.ShowMenuFan = true;
                 s.PinnedTabs = new List<MonitorTab> { MonitorTab.GpuFps, MonitorTab.ThermalFan, MonitorTab.Network };
+                s.FanMode = FanControlMode.AutoTemp; s.FanPreset = FanPreset.Balanced;
+                KeepAwakeManager.Shared.Activate(KeepAwakePreset.Hour1);
                 s.PinnedOverlayClickThrough = false;
                 s.PinnedOverlayOpacity = 0.94;
                 s.ShowGamingBar = true;
@@ -46,16 +48,16 @@ namespace Win11NetspeedFull
                 // 1. Single-Line Gaming Bar (A1) + Taskbar Pro with Ping (B2) + Network HUD with Search (A3) & 7-Day Data Chart (B4)
                 CaptureTaskbarGamingBarAndNetwork(snap, demoBlocked, Path.Combine(outDir, "full_01_taskbar_pro_and_network.png"));
 
-                // 2. CPU + GPU/FPS (DXGI ETW) + Disk (NVMe SMART/Partitions)
+                // 2. CPU (Keep Screen Awake + Search) + GPU/FPS (DXGI ETW) + Disk (NVMe SMART/Partitions)
                 CapturePopupTrio(snap, demoBlocked,
-                    new[] { (MonitorTab.Cpu, "CPU · Tìm nhanh, Xung nhịp & Công suất"), (MonitorTab.GpuFps, "GPU & FPS · DXGI ETW (An toàn Anti-Cheat)"), (MonitorTab.Disk, "Ổ cứng · Read/Write, SMART & Phân vùng") },
-                    "Win11Netspeed Full v2.1.0 — Giám sát phần cứng chuyên sâu (CPU · GPU/FPS · Ổ cứng)",
+                    new[] { (MonitorTab.Cpu, "CPU · Giữ sáng màn hình, Tìm nhanh & W"), (MonitorTab.GpuFps, "GPU & FPS · DXGI ETW (An toàn Anti-Cheat)"), (MonitorTab.Disk, "Ổ cứng · Read/Write, SMART & Phân vùng") },
+                    "Win11Netspeed Full v2.2.0 — Giám sát phần cứng chuyên sâu (CPU · GPU/FPS · Ổ cứng)",
                     Path.Combine(outDir, "full_02_cpu_gpu_fps_disk.png"));
 
-                // 3. Thermal Radial Gauges (A4) + RAM Trim (B5) + Connections with Copy/Block/Kill (B5)
+                // 3. Thermal Radial Gauges + PWM Fan Control + RAM Trim + Connections with Copy/Block/Kill
                 CapturePopupTrio(snap, demoBlocked,
-                    new[] { (MonitorTab.ThermalFan, "Nhiệt độ & Quạt · Đồng hồ vòng cung SVG"), (MonitorTab.Ram, "RAM · Dọn RAM 1 chạm & Lọc ứng dụng"), (MonitorTab.Connections, "Kết nối TCP/UDP · Copy IP · Chặn · Ngắt") },
-                    "Win11Netspeed Full v2.1.0 — Đồng hồ vòng cung SVG · Dọn RAM tức thì · Chặn Firewall trực tiếp",
+                    new[] { (MonitorTab.ThermalFan, "Nhiệt độ & Quạt · SVG Gauge + Điều khiển PWM"), (MonitorTab.Ram, "RAM · Dọn RAM 1 chạm & Lọc ứng dụng"), (MonitorTab.Connections, "Kết nối TCP/UDP · Copy IP · Chặn · Ngắt") },
+                    "Win11Netspeed Full v2.2.0 — SVG Gauge & Quạt PWM · Dọn RAM 1 chạm · Chặn Firewall trực tiếp",
                     Path.Combine(outDir, "full_03_thermal_fan_battery_sockets.png"));
 
                 // 4. Single-Line Gaming Bar + 4 Pinned Tab HUDs + Desktop Widget + Blocked Tab
@@ -160,10 +162,10 @@ namespace Win11NetspeedFull
 
             // Left feature highlights card
             var titleStack = new StackPanel { Margin = new Thickness(34, 96, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
-            titleStack.Children.Add(new TextBlock { Text = "Win11Netspeed Full v2.1.0", FontSize = 24, FontWeight = FontWeights.Bold, Foreground = Brushes.White });
+            titleStack.Children.Add(new TextBlock { Text = "Win11Netspeed Full v2.2.0", FontSize = 24, FontWeight = FontWeights.Bold, Foreground = Brushes.White });
             titleStack.Children.Add(new TextBlock
             {
-                Text = "100% Vector SVG · Gaming Bar 1 dòng · Ping · Lưu lượng 7 ngày · Sidebar Cài đặt · Khởi động không UAC",
+                Text = "100% Vector SVG · Gaming Bar 1 dòng · Quạt PWM · Giữ sáng · Ping · 7 ngày Data · Sidebar Cài đặt",
                 FontSize = 12.2, Foreground = ThemePalette.B(220, 185, 206, 238), Margin = new Thickness(0, 4, 0, 0)
             });
             root.Children.Add(titleStack);
@@ -176,7 +178,7 @@ namespace Win11NetspeedFull
                 Margin = new Thickness(34, 62, 0, 24)
             };
             var cs = new StackPanel();
-            cs.Children.Add(new TextBlock { Text = "Nâng cấp mới trên bản Full v2.1.0", FontSize = 15, FontWeight = FontWeights.Bold, Foreground = ThemePalette.B(255, 56, 189, 248), Margin = new Thickness(0, 0, 0, 12) });
+            cs.Children.Add(new TextBlock { Text = "Nâng cấp nổi bật bản Full v2.2.0 · 100% Vector SVG", FontSize = 15, FontWeight = FontWeights.Bold, Foreground = ThemePalette.B(255, 56, 189, 248), Margin = new Thickness(0, 0, 0, 12) });
             (SvgIcon Icon, SolidColorBrush Color, string Text)[] bullets =
             {
                 (SvgIcon.GpuGamepad, ThemePalette.B(255, 74, 222, 128), "Thanh Gaming Overlay 1 dòng siêu gọn + tự hít cạnh màn hình (Edge Snap) + xuyên chuột Ctrl+Shift+O"),
@@ -293,7 +295,7 @@ namespace Win11NetspeedFull
             root.Children.Add(MakeBackdrop(W, H));
 
             var title = new StackPanel { Margin = new Thickness(32, 18, 0, 0), VerticalAlignment = VerticalAlignment.Top };
-            title.Children.Add(new TextBlock { Text = "Win11Netspeed Full v2.1.0 — Thanh Gaming Bar 1 dòng, Thẻ Tab Ghim nổi & Firewall WFP", FontSize = 19.5, FontWeight = FontWeights.Bold, Foreground = Brushes.White });
+            title.Children.Add(new TextBlock { Text = "Win11Netspeed Full v2.2.0 — Thanh Gaming Bar 1 dòng, Thẻ Tab Ghim nổi & Firewall WFP", FontSize = 19.5, FontWeight = FontWeights.Bold, Foreground = Brushes.White });
             title.Children.Add(new TextBlock { Text = "Chuyển nhanh giữa Thanh Gaming Bar 1 dòng (Edge Snap) hoặc Ghim từng thẻ vuông độc lập · Ctrl+Shift+O bật/tắt xuyên chuột", FontSize = 12.2, Foreground = ThemePalette.B(220, 185, 206, 238), Margin = new Thickness(0, 4, 0, 0) });
             root.Children.Add(title);
 
@@ -378,7 +380,7 @@ namespace Win11NetspeedFull
             root.Children.Add(MakeBackdrop(W, H));
 
             var stack = new StackPanel { Margin = new Thickness(28, 20, 28, 20) };
-            stack.Children.Add(new TextBlock { Text = "Win11Netspeed Full v2.1.0 — Cài đặt Sidebar 5 mục chuẩn Windows 11 (100% Vector SVG · Borderless Pill ScrollBar)", FontSize = 18.5, FontWeight = FontWeights.Bold, Foreground = Brushes.White, Margin = new Thickness(8, 0, 0, 14) });
+            stack.Children.Add(new TextBlock { Text = "Win11Netspeed Full v2.2.0 — Cài đặt Sidebar 5 mục chuẩn Windows 11 (100% Vector SVG · Borderless Pill ScrollBar)", FontSize = 18.5, FontWeight = FontWeights.Bold, Foreground = Brushes.White, Margin = new Thickness(8, 0, 0, 14) });
 
             var row = new Grid();
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -410,7 +412,7 @@ namespace Win11NetspeedFull
             root.Children.Add(MakeBackdrop(W, H));
 
             var stack = new StackPanel { Margin = new Thickness(24, 18, 24, 18) };
-            stack.Children.Add(new TextBlock { Text = "Win11Netspeed Full v2.1.0 — 9 Giao diện (Theme) hỗ trợ 100% SVG, Đồng hồ vòng cung & Biểu đồ 7 ngày", FontSize = 19, FontWeight = FontWeights.Bold, Foreground = Brushes.White, Margin = new Thickness(6, 0, 0, 12) });
+            stack.Children.Add(new TextBlock { Text = "Win11Netspeed Full v2.2.0 — 9 Giao diện (Theme) hỗ trợ 100% SVG, Đồng hồ vòng cung & Biểu đồ 7 ngày", FontSize = 19, FontWeight = FontWeights.Bold, Foreground = Brushes.White, Margin = new Thickness(6, 0, 0, 12) });
 
             var row = new Grid();
             for (int i = 0; i < 4; i++) row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });

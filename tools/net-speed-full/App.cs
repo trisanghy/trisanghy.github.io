@@ -120,11 +120,16 @@ namespace Win11NetspeedFull
                 Log("[OK] SystemSafetyGuard & WFP Firewall command generator verified.");
 
                 // 5. Version comparator & Showcase catalog
-                Assert(AppUpdater.CompareVersions("2.1.0", "2.0.0") > 0, "2.1.0 > 2.0.0");
-                Assert(AppUpdater.CompareVersions("2.1.0", "2.1.0") == 0, "2.1.0 == 2.1.0");
-                Assert(AppUpdater.CompareVersions("1.9.9", "2.1.0") < 0, "1.9.9 < 2.1.0");
+                Assert(AppUpdater.CompareVersions("2.2.0", "2.1.0") > 0, "2.2.0 > 2.1.0");
+                Assert(AppUpdater.CompareVersions("2.2.0", "2.2.0") == 0, "2.2.0 == 2.2.0");
+                Assert(AppUpdater.CompareVersions("2.0.0", "2.2.0") < 0, "2.0.0 < 2.2.0");
+                Assert(FanPresetSpec.BuiltIn.Length == 5, "5 built-in fan presets");
+                Assert(FanControlEngine.ComputeCurvePercent(40, 45, 82, 30, 90) == 30, "fan curve low clamp");
+                Assert(FanControlEngine.ComputeCurvePercent(85, 45, 82, 30, 90) == 90, "fan curve high clamp");
+                Assert(KeepAwakePreset.Min15.DurationSeconds() == 900, "15m awake preset");
+                Assert(KeepAwakePreset.Indefinite.DurationSeconds() == 0, "indefinite awake preset");
                 Assert(ShowcaseApp.Catalog.Length == 5, "5 showcase apps");
-                Log("[OK] AppUpdater v2.1.0 & 5-app Showcase catalog verified.");
+                Log("[OK] AppUpdater v2.2.0, Fan/Awake & 5-app Showcase catalog verified.");
 
                 // 6. Live Windows Telemetry Samplers (Network, CPU/RAM, Battery, Hardware, Connections, PowerPlan)
                 var net = new SystemNetworkMonitor();
@@ -689,6 +694,7 @@ namespace Win11NetspeedFull
                 }
             }
             catch { }
+            try { KeepAwakeManager.Shared.Deactivate(); } catch { }
             try { _engine.PersistIfNeeded(force: true); _engine.Dispose(); } catch { }
             try { if (_trayIcon != null) { _trayIcon.Visible = false; _trayIcon.Dispose(); } } catch { }
             foreach (var hud in _pinnedHuds.Values) { try { hud.Close(); } catch { } }

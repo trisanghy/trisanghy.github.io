@@ -463,8 +463,58 @@ namespace Win11NetspeedFull
             return null;
         }
 
+        /// Drives LibreHardwareMonitor PWM fan controls directly (SetDefault for SystemAuto, SetSoftware for Manual/AutoTemp).
+        public int ApplyFanControl(bool systemAuto, float targetPercent)
+        {
+            EnsureOpen();
+            int controlled = 0;
+            lock (_lock)
+            {
+                if (_computer == null) return 0;
+                foreach (var hw in _computer.Hardware)
+                    controlled += ApplyFanControlRecursive(hw, systemAuto, targetPercent);
+            }
+            return controlled;
+        }
+
+        private static int ApplyFanControlRecursive(IHardware hw, bool systemAuto, float targetPercent)
+        {
+            int count = 0;
+            try
+            {
+                foreach (var sen in hw.Sensors)
+                {
+                    if (sen.SensorType == SensorType.Control && sen.Control != null)
+                    {
+                        try
+                        {
+                            if (systemAuto)
+                            {
+                                sen.Control.SetDefault();
+                            }
+                            else
+                            {
+                                float lo = sen.Control.MinSoftwareValue;
+                                float hi = sen.Control.MaxSoftwareValue;
+                                if (hi <= lo) { lo = 0f; hi = 100f; }
+                                float clamped = Math.Clamp(targetPercent, lo, hi);
+                                sen.Control.SetSoftware(clamped);
+                            }
+                            count++;
+                        }
+                        catch { }
+                    }
+                }
+                foreach (var sub in hw.SubHardware)
+                    count += ApplyFanControlRecursive(sub, systemAuto, targetPercent);
+            }
+            catch { }
+            return count;
+        }
+
         public void Dispose()
         {
+            try { ApplyFanControl(systemAuto: true, targetPercent: 0f); } catch { }
             lock (_lock)
             {
                 try { _computer?.Close(); } catch { }

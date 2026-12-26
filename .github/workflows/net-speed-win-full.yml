@@ -17,8 +17,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  APP_VERSION: 2.1.0
-  RELEASE_TAG: win11netspeed-full-v2.1.0
+  APP_VERSION: 2.2.0
+  RELEASE_TAG: win11netspeed-full-v2.2.0
 
 jobs:
   build-windows-full:
@@ -218,6 +218,7 @@ jobs:
           - **Biểu đồ lưu lượng 7 ngày (T2–CN) & Định mức tháng**: Lưu lịch sử dung lượng đã dùng từng ngày, cảnh báo theo gói dữ liệu hàng tháng.
           - **Đồng hồ tròn SVG (Radial Gauge)** cho CPU °C / GPU °C / Quạt RPM trong tab Nhiệt/Quạt.
           - **Tìm kiếm thời gian thực** (`Tìm ứng dụng, PID, IP...`) ngay trong Popup; nút **Dọn RAM 1 chạm** an toàn (`EmptyWorkingSet`); nút **Chặn Firewall trực tiếp** trên từng dòng Kết nối TCP/UDP.
+          - **Điều khiển Quạt PWM (LHM) & Giữ sáng màn hình (CPU)**: 5 preset quạt (Hệ thống · Yên tĩnh · Cân bằng · Hiệu năng · Mát tối đa), slider thủ công, đường cong tự động theo nhiệt độ + chống tắt màn hình 6 preset kèm đồng hồ đếm ngược.
           - **Khởi động Admin Không Hiện UAC** qua Windows Task Scheduler + **Tự động nhận diện ngữ cảnh** (Auto-Game Fullscreen & Auto-Battery tiết kiệm pin).
           - **9 Tab giám sát chuyên sâu** + **Biểu đồ Pro Spline (Catmull-Rom Bezier)** + **Ghim từng Tab độc lập (`📌`)** + **Xuất CSV**, 9 giao diện, 11 ngôn ngữ, tự cập nhật xác thực SHA-256.
 
