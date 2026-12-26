@@ -728,6 +728,7 @@ namespace Win11NetspeedFull
                 EnableTraceEx2(_fpsSessionHandle, ref dwm, 1, 4, 0x20, 0, 0, IntPtr.Zero);
 
                 _fpsCallbackPin = OnFpsEventRecord;
+                PinnedCallbacks.Add(_fpsCallbackPin);
                 _fpsLoggerNamePtr = Marshal.StringToHGlobalUni(FpsSessionName);
                 int lfSize = Marshal.SizeOf<EVENT_TRACE_LOGFILE>();
                 _fpsLogFilePtr = Marshal.AllocHGlobal(lfSize);
@@ -770,25 +771,29 @@ namespace Win11NetspeedFull
         private void OnFpsEventRecord(ref EVENT_RECORD rec)
         {
             if (_disposed) return;
-            // DXGI Present Start (42/43) or DWM Present
-            ushort id = rec.EventHeader.EventDescriptor.Id;
-            if (rec.EventHeader.ProviderId == DxgiProviderGuid && (id == 42 || id == 43))
+            try
             {
-                int pid = (int)rec.EventHeader.ProcessId;
-                if (pid <= 4) return;
-                long nowTicks = Stopwatch.GetTimestamp();
-                lock (_fpsLock)
+                // DXGI Present Start (42/43) or DWM Present
+                ushort id = rec.EventHeader.EventDescriptor.Id;
+                if (rec.EventHeader.ProviderId == DxgiProviderGuid && (id == 42 || id == 43))
                 {
-                    if (!_fpsTimestampsByPid.TryGetValue(pid, out var q))
+                    int pid = (int)rec.EventHeader.ProcessId;
+                    if (pid <= 4) return;
+                    long nowTicks = Stopwatch.GetTimestamp();
+                    lock (_fpsLock)
                     {
-                        q = new Queue<long>(256);
-                        _fpsTimestampsByPid[pid] = q;
+                        if (!_fpsTimestampsByPid.TryGetValue(pid, out var q))
+                        {
+                            q = new Queue<long>(256);
+                            _fpsTimestampsByPid[pid] = q;
+                        }
+                        q.Enqueue(nowTicks);
+                        long cutoff = nowTicks - Stopwatch.Frequency * 2;
+                        while (q.Count > 0 && q.Peek() < cutoff) q.Dequeue();
                     }
-                    q.Enqueue(nowTicks);
-                    long cutoff = nowTicks - Stopwatch.Frequency * 2;
-                    while (q.Count > 0 && q.Peek() < cutoff) q.Dequeue();
                 }
             }
+            catch { }
         }
 
         public FpsTelemetry SampleFps()
@@ -868,15 +873,21 @@ namespace Win11NetspeedFull
             finally { Marshal.FreeHGlobal(propsPtr); }
         }
 
+        private static readonly ConcurrentBag<EventRecordCallback> PinnedCallbacks = new();
+
         public void Dispose()
         {
             _disposed = true;
             StopSessionByName(FpsSessionName);
             StopSessionByName(NetSessionName);
             try { if (_fpsTraceHandle != 0 && _fpsTraceHandle != ulong.MaxValue) CloseTrace(_fpsTraceHandle); } catch { }
-            try { _fpsThread?.Join(800); } catch { }
-            if (_fpsLogFilePtr != IntPtr.Zero) { Marshal.FreeHGlobal(_fpsLogFilePtr); _fpsLogFilePtr = IntPtr.Zero; }
-            if (_fpsLoggerNamePtr != IntPtr.Zero) { Marshal.FreeHGlobal(_fpsLoggerNamePtr); _fpsLoggerNamePtr = IntPtr.Zero; }
+            bool exited = true;
+            try { if (_fpsThread != null && _fpsThread.IsAlive) exited = _fpsThread.Join(1500); } catch { exited = false; }
+            if (exited)
+            {
+                if (_fpsLogFilePtr != IntPtr.Zero) { Marshal.FreeHGlobal(_fpsLogFilePtr); _fpsLogFilePtr = IntPtr.Zero; }
+                if (_fpsLoggerNamePtr != IntPtr.Zero) { Marshal.FreeHGlobal(_fpsLoggerNamePtr); _fpsLoggerNamePtr = IntPtr.Zero; }
+            }
             GC.KeepAlive(_fpsCallbackPin);
         }
     }
