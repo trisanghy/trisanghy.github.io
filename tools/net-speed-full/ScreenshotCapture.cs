@@ -37,6 +37,8 @@ namespace Win11NetspeedFull
                 s.ShowMenuGpu = true; s.ShowMenuGpuTemp = true;
                 s.ShowMenuRam = true; s.ShowMenuFps = true; s.ShowMenuFan = true;
                 s.PinnedTabs = new List<MonitorTab> { MonitorTab.GpuFps, MonitorTab.ThermalFan, MonitorTab.Network };
+                s.FanMode = FanControlMode.AutoTemp; s.FanPreset = FanPreset.Balanced;
+                KeepAwakeManager.Shared.Activate(KeepAwakePreset.Hour1);
                 s.PinnedOverlayClickThrough = false;
                 s.PinnedOverlayOpacity = 0.94;
 
@@ -49,13 +51,13 @@ namespace Win11NetspeedFull
                 // 2. Hardware Pro Trio: CPU (Clock/Temp/W) + GPU/FPS (DXGI ETW 144 FPS) + Disk (NVMe SMART/Partitions)
                 CapturePopupTrio(snap, demoBlocked,
                     new[] { (MonitorTab.Cpu, "CPU · Xung nhịp, Nhiệt độ & Công suất"), (MonitorTab.GpuFps, "GPU & FPS · DXGI ETW (An toàn Anti-Cheat)"), (MonitorTab.Disk, "Ổ cứng · Read/Write, SMART & Phân vùng") },
-                    "Win11Netspeed Full v2.0.0 — Giám sát phần cứng chuyên sâu (CPU · GPU/FPS · Ổ cứng)",
+                    "Win11Netspeed Full v2.1.0 — Giám sát phần cứng chuyên sâu (CPU · GPU/FPS · Ổ cứng)",
                     Path.Combine(outDir, "full_02_cpu_gpu_fps_disk.png"));
 
                 // 3. Thermal/Fan + Battery/Power Plan + Live TCP/UDP Connections
                 CapturePopupTrio(snap, demoBlocked,
                     new[] { (MonitorTab.ThermalFan, "Nhiệt độ đa vùng & Quạt RPM/PWM"), (MonitorTab.Battery, "Pin (W/V/A) & Chuyển đổi nhanh Power Plan"), (MonitorTab.Connections, "Kết nối TCP/UDP trực tiếp (Copy IP / Ngắt)") },
-                    "Win11Netspeed Full v2.0.0 — Nhiệt độ/Quạt · Pin & Power Plan · Kết nối TCP/UDP",
+                    "Win11Netspeed Full v2.1.0 — Nhiệt độ/Quạt · Pin & Power Plan · Kết nối TCP/UDP",
                     Path.Combine(outDir, "full_03_thermal_fan_battery_sockets.png"));
 
                 // 4. Pop-Out Pinned Tab HUDs (Gaming Click-Through Overlay) + Desktop Widget + Blocked Tab
@@ -145,7 +147,7 @@ namespace Win11NetspeedFull
 
             // Title badge
             var titleStack = new StackPanel { Margin = new Thickness(34, 24, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
-            titleStack.Children.Add(new TextBlock { Text = "Win11Netspeed Full v2.0.0", FontSize = 23, FontWeight = FontWeights.Bold, Foreground = Brushes.White });
+            titleStack.Children.Add(new TextBlock { Text = "Win11Netspeed Full v2.1.0", FontSize = 23, FontWeight = FontWeights.Bold, Foreground = Brushes.White });
             titleStack.Children.Add(new TextBlock
             {
                 Text = "Thanh Taskbar Pro (Tốc độ mạng + CPU/GPU/Nhiệt độ + RAM + FPS + Quạt) & Bảng 9 Tab Biểu đồ Spline mượt",
@@ -171,7 +173,7 @@ namespace Win11NetspeedFull
                 Margin = new Thickness(34, 20, 0, 32)
             };
             var cs = new StackPanel();
-            cs.Children.Add(new TextBlock { Text = "Điểm nổi bật bản Full v2.0.0 · 100% Vector SVG", FontSize = 15, FontWeight = FontWeights.Bold, Foreground = ThemePalette.B(255, 56, 189, 248), Margin = new Thickness(0, 0, 0, 12) });
+            cs.Children.Add(new TextBlock { Text = "Điểm nổi bật bản Full v2.1.0 · 100% Vector SVG", FontSize = 15, FontWeight = FontWeights.Bold, Foreground = ThemePalette.B(255, 56, 189, 248), Margin = new Thickness(0, 0, 0, 12) });
             (SvgIcon Icon, SolidColorBrush Color, string Text)[] bullets =
             {
                 (SvgIcon.Bolt, ThemePalette.B(255, 56, 189, 248), "Taskbar Win 11 22H2–25H2 Pro: hiển thị đồng thời ↑/↓, CPU % + °C, GPU % + °C, RAM, FPS & Quạt RPM"),
@@ -385,7 +387,7 @@ namespace Win11NetspeedFull
             root.Children.Add(MakeBackdrop(W, H));
 
             var stack = new StackPanel { Margin = new Thickness(24, 18, 24, 18) };
-            stack.Children.Add(new TextBlock { Text = "Win11Netspeed Full v2.0.0 — Cài đặt toàn diện (Chọn Tab Ghim nổi · Taskbar Pro · Cảnh báo nhiệt · Updater & 5 App)", FontSize = 18.5, FontWeight = FontWeights.Bold, Foreground = Brushes.White, Margin = new Thickness(8, 0, 0, 12) });
+            stack.Children.Add(new TextBlock { Text = "Win11Netspeed Full v2.1.0 — Cài đặt toàn diện (Chọn Tab Ghim nổi · Taskbar Pro · Cảnh báo nhiệt · Updater & 5 App)", FontSize = 18.5, FontWeight = FontWeights.Bold, Foreground = Brushes.White, Margin = new Thickness(8, 0, 0, 12) });
 
             var row = new Grid();
             for (int i = 0; i < 3; i++) row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });

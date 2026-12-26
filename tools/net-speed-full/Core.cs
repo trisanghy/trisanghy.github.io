@@ -130,6 +130,18 @@ namespace Win11NetspeedFull
         public bool PinDesktopWidgetOnTop { get; set; } = true;
         public double? WidgetX { get; set; }
         public double? WidgetY { get; set; }
+
+        // Fan Control & Thermal Curve (persisted)
+        public FanControlMode FanMode { get; set; } = FanControlMode.SystemAuto;
+        public FanPreset FanPreset { get; set; } = FanPreset.System;
+        public int FanManualPercent { get; set; } = 50;
+        public int FanCurveMinTempC { get; set; } = 45;
+        public int FanCurveMaxTempC { get; set; } = 82;
+        public int FanCurveMinPercent { get; set; } = 30;
+        public int FanCurveMaxPercent { get; set; } = 90;
+
+        // Keep Screen Awake preferred preset (persisted)
+        public KeepAwakePreset KeepAwakePreset { get; set; } = KeepAwakePreset.Hour1;
     }
 
     public sealed class AppSettings
@@ -678,6 +690,10 @@ namespace Win11NetspeedFull
         LiveRam, PeakRam,
         DiskReadWrite, DiskPartitions, SmartHealth,
         ThermalZones, FanSpeeds, OverheatWarning, AlertThresholds,
+        FanPresetsTitle, FanControlModeTitle,
+        FanPresetSystem, FanPresetSilent, FanPresetBalanced, FanPresetPerformance, FanPresetMaxCool, FanPresetCustom,
+        FanModeSystem, FanModeManual, FanModeAutoTemp,
+        FanManualSpeedLabel, FanCurveStartLabel, FanCurveMaxLabel, KeepScreenAwake,
         BatteryLevel, ChargingPower, BatteryChart, ChargingPowerChart,
         EstUsageTime, EstChargeTime, BatteryHealth, BatteryCycles,
         PluggedInCharging, PluggedInFull, OnBattery, AcPowerDesktop, EnergyImpact,
@@ -760,6 +776,21 @@ namespace Win11NetspeedFull
                 [L10nKey.SmartHealth] = "Sức khoẻ SMART",
                 [L10nKey.ThermalZones] = "Nhiệt độ đa vùng (CPU/GPU/Main/SSD)",
                 [L10nKey.FanSpeeds] = "Tốc độ quạt (RPM / PWM)",
+                [L10nKey.FanPresetsTitle] = "PRESET QUẠT NHANH",
+                [L10nKey.FanControlModeTitle] = "ĐIỀU KHIỂN QUẠT (PWM / COOLING)",
+                [L10nKey.FanPresetSystem] = "Hệ thống",
+                [L10nKey.FanPresetSilent] = "Yên tĩnh",
+                [L10nKey.FanPresetBalanced] = "Cân bằng",
+                [L10nKey.FanPresetPerformance] = "Hiệu năng",
+                [L10nKey.FanPresetMaxCool] = "Mát tối đa",
+                [L10nKey.FanPresetCustom] = "Tuỳ chỉnh",
+                [L10nKey.FanModeSystem] = "Hệ thống",
+                [L10nKey.FanModeManual] = "Thủ công",
+                [L10nKey.FanModeAutoTemp] = "Theo nhiệt độ",
+                [L10nKey.FanManualSpeedLabel] = "Tốc độ mục tiêu",
+                [L10nKey.FanCurveStartLabel] = "Bắt đầu tăng (°C)",
+                [L10nKey.FanCurveMaxLabel] = "Quạt tối đa (°C)",
+                [L10nKey.KeepScreenAwake] = "Giữ sáng màn hình",
                 [L10nKey.OverheatWarning] = "CẢNH BÁO QUÁ NHIỆT",
                 [L10nKey.AlertThresholds] = "Ngưỡng cảnh báo",
                 [L10nKey.BatteryLevel] = "Mức pin",
@@ -909,6 +940,21 @@ namespace Win11NetspeedFull
                 [L10nKey.SmartHealth] = "SMART Health",
                 [L10nKey.ThermalZones] = "Multi-Zone Temperatures",
                 [L10nKey.FanSpeeds] = "Fan Speeds (RPM / PWM)",
+                [L10nKey.FanPresetsTitle] = "QUICK FAN PRESETS",
+                [L10nKey.FanControlModeTitle] = "FAN CONTROL (PWM / COOLING)",
+                [L10nKey.FanPresetSystem] = "System",
+                [L10nKey.FanPresetSilent] = "Silent",
+                [L10nKey.FanPresetBalanced] = "Balanced",
+                [L10nKey.FanPresetPerformance] = "Performance",
+                [L10nKey.FanPresetMaxCool] = "Max Cool",
+                [L10nKey.FanPresetCustom] = "Custom",
+                [L10nKey.FanModeSystem] = "System",
+                [L10nKey.FanModeManual] = "Manual",
+                [L10nKey.FanModeAutoTemp] = "Auto Temp",
+                [L10nKey.FanManualSpeedLabel] = "Target Speed",
+                [L10nKey.FanCurveStartLabel] = "Ramp Start (°C)",
+                [L10nKey.FanCurveMaxLabel] = "Max Fan (°C)",
+                [L10nKey.KeepScreenAwake] = "Keep Screen Awake",
                 [L10nKey.OverheatWarning] = "OVERHEAT ALERT",
                 [L10nKey.AlertThresholds] = "Alert Thresholds",
                 [L10nKey.BatteryLevel] = "Battery Level",

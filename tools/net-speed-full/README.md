@@ -1,4 +1,4 @@
-# Win11Netspeed Full (`v2.0.0`)
+# Win11Netspeed Full (`v2.1.0`)
 
 Phiên bản **Full** cao cấp dành riêng cho **Windows 11 (`x64` & `ARM64`)** — theo dõi tốc độ mạng trực tiếp trên thanh Taskbar Win 11 (22H2–25H2) kết hợp giám sát phần cứng chuyên sâu, biểu đồ Pro Spline mượt, FPS/Frametime an toàn Anti-Cheat và ghim từng tab thành HUD nổi Gaming Overlay.
 
@@ -22,7 +22,7 @@ $r=(irm "https://api.github.com/repos/trisanghy/trisanghy.github.io/releases?per
 
 ---
 
-## ✨ Tính năng nổi bật trên bản Full v2.0.0
+## ✨ Tính năng nổi bật trên bản Full v2.1.0
 
 | Nhóm tính năng | Chi tiết |
 |---|---|

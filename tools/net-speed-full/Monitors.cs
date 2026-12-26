@@ -938,7 +938,18 @@ namespace Win11NetspeedFull
             var bat = BatteryMonitor.Read();
             var plan = WindowsPowerPlanController.GetActivePlan();
             var fps = _etwEngine.SampleFps();
+            if (FanControlEngine.Shared.HardwarePwmWriter == null)
+                FanControlEngine.Shared.HardwarePwmWriter = (autoMode, pct) => _hwMonitor.ApplyFanControl(autoMode, pct);
             var hw = _hwMonitor.Sample(fps, ramPct);
+            double? hotTemp = (hw.CpuPackageTempC, hw.GpuCoreTempC) switch
+            {
+                (double c, double g) => Math.Max(c, g),
+                (double c, null) => c,
+                (null, double g) => g,
+                _ => null
+            };
+            FanControlEngine.Shared.EvaluateAndApply(hotTemp, forceWrite: false);
+            KeepAwakeManager.Shared.RefreshAssertionIfNeeded();
             var socketsByPid = NativeWin32.GetActiveSocketCountsByPid();
             var conns = NetworkConnectionsReader.ReadAll(60);
 
@@ -1124,7 +1135,7 @@ namespace Win11NetspeedFull
     public sealed class AppUpdater
     {
         public static readonly AppUpdater Shared = new();
-        public const string CurrentVersion = "2.0.0";
+        public const string CurrentVersion = "2.1.0";
         private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(25) };
 
         public UpdatePhase Phase { get; private set; } = UpdatePhase.Idle;
