@@ -34,6 +34,7 @@ jobs:
             tools/net-speed-mac-full/FanAndAwake.swift
             tools/net-speed-mac-full/ProHardware.swift
             tools/net-speed-mac-full/UI.swift
+            tools/net-speed-mac-full/ScreenshotCapture.swift
             tools/net-speed-mac-full/main.swift
           )
 
@@ -118,19 +119,19 @@ jobs:
           SWIFT
           iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
 
-          # Write Info.plist
-          python3 - "$APP/Contents/Info.plist" "$VERSION" <<'PY'
+          # Write Info.plist (CFBundleExecutable MUST match APP_NAME)
+          python3 - "$APP/Contents/Info.plist" "$VERSION" "$APP_NAME" <<'PY'
           import plistlib, sys
           with open(sys.argv[1], 'wb') as f:
               plistlib.dump({
-                  'CFBundleName': 'MacNetspeed',
-                  'CFBundleDisplayName': 'MacNetspeed',
-                  'CFBundleExecutable': 'MacNetspeed',
+                  'CFBundleName': 'MacNetspeed Full',
+                  'CFBundleDisplayName': 'MacNetspeed Full',
+                  'CFBundleExecutable': sys.argv[3],
                   'CFBundleIdentifier': 'com.trisanghy.macnetspeed.full',
                   'CFBundleIconFile': 'AppIcon',
                   'CFBundlePackageType': 'APPL',
                   'CFBundleShortVersionString': sys.argv[2],
-                  'CFBundleVersion': '9',
+                  'CFBundleVersion': '10',
                   'LSMinimumSystemVersion': '13.0',
                   'LSUIElement': True,
                   'NSHighResolutionCapable': True,
@@ -144,6 +145,12 @@ jobs:
 
           # Run self-test on universal binary
           "$APP/Contents/MacOS/$APP_NAME" --selftest
+
+          # Capture Retina showcase screenshots of all 9 tabs, Widget, Settings & Themes
+          SHOTS="$RUNNER_TEMP/screenshots"
+          mkdir -p "$SHOTS"
+          "$APP/Contents/MacOS/$APP_NAME" --capture-screenshots "$SHOTS"
+          ls -lh "$SHOTS"
 
           # Create ZIP and DMG packages
           ditto -c -k --sequesterRsrc --keepParent "$APP" "$OUT/${APP_NAME}-${VERSION}-universal.zip"
@@ -163,6 +170,14 @@ jobs:
         with:
           name: MacNetspeedFull-2.0.0-universal
           path: ${{ runner.temp }}/output/
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload MacNetspeed Full Screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: MacNetspeedFull-2.0.0-screenshots
+          path: ${{ runner.temp }}/screenshots/
           if-no-files-found: error
           retention-days: 30
 

@@ -803,6 +803,13 @@ final class AppNetworkBlocker {
     private var launchObserver: NSObjectProtocol?
     var onBlockedListChanged: (() -> Void)?
 
+    func setDebugRecordsForCapture(_ list: [BlockedAppRecord]) {
+        lock.lock()
+        records.removeAll()
+        for item in list { records[item.key] = item }
+        lock.unlock()
+    }
+
     private init() {
         loadPersistedSandboxedPids()
         loadFromSettings()
@@ -1734,9 +1741,14 @@ final class SessionMonitorEngine {
         lock.unlock()
     }
 
+    var debugOverrideSnapshot: SessionMonitorSnapshot?
+
     func snapshot() -> SessionMonitorSnapshot {
         lock.lock()
         defer { lock.unlock() }
+        if let overrideSnap = debugOverrideSnapshot {
+            return overrideSnap
+        }
         return SessionMonitorSnapshot(
             startTime: sessionStartTime,
             hasInitialized: hasInitialized,

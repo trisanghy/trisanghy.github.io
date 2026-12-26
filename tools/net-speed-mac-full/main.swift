@@ -636,6 +636,11 @@ if CommandLine.arguments.contains("--smc-set") {
     exit(FanControlEngine.runPrivilegedSmcCLI(arguments: CommandLine.arguments))
 }
 
+if let capIdx = CommandLine.arguments.firstIndex(of: "--capture-screenshots") {
+    let outDir = (capIdx + 1 < CommandLine.arguments.count) ? CommandLine.arguments[capIdx + 1] : "/tmp/macnetspeed-full-screenshots"
+    exit(runScreenshotCapture(outputDir: outDir))
+}
+
 if CommandLine.arguments.contains("--selftest") {
     exit(runSelfTest())
 }

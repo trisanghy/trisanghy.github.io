@@ -1327,8 +1327,17 @@ final class MonitorPopupController: NSObject {
         timerPill.stringValue = SpeedFormatter.duration(Date().timeIntervalSince(snap.startTime))
     }
 
-    func renderSnapshot() {
-        guard isVisible else { return }
+    var captureSurfaceView: NSView { surfaceView }
+
+    func selectTabForCapture(_ tab: MonitorTab) {
+        activeTab = tab
+        for btn in tabButtons { btn.isSelectedTab = (btn.tag == tab.rawValue) }
+        updateBadgeIcon()
+        renderSnapshot(force: true)
+    }
+
+    func renderSnapshot(force: Bool = false) {
+        guard isVisible || force else { return }
         updateTabTitles()
         let snap = sessionEngine.snapshot()
         let unit = Settings.shared.unit
@@ -1813,6 +1822,7 @@ final class DesktopWidgetController: NSObject, NSWindowDelegate {
     var onCloseWidget: (() -> Void)?
 
     var isVisible: Bool { panel.isVisible }
+    var captureSurfaceView: NSView { surfaceView }
 
     override init() {
         let rect = NSRect(x: 0, y: 0, width: widgetW, height: widgetH)
@@ -1964,9 +1974,10 @@ final class DesktopWidgetController: NSObject, NSWindowDelegate {
         ramUsedBytes: UInt64,
         ramTotalBytes: UInt64,
         battery: BatteryStatus,
-        sparklinePoints: [Double]
+        sparklinePoints: [Double],
+        force: Bool = false
     ) {
-        guard panel.isVisible else { return }
+        guard panel.isVisible || force else { return }
         let unit = Settings.shared.unit
         downLabel.stringValue = "↓ \(SpeedFormatter.appRate(bytesPerSec: downBps, unit: unit))"
         upLabel.stringValue = "↑ \(SpeedFormatter.appRate(bytesPerSec: upBps, unit: unit))"
@@ -2038,6 +2049,15 @@ final class SettingsWindowController: NSObject {
         applyTheme()
         buildChrome()
         rebuildControls()
+    }
+
+    var captureSurfaceView: NSView { surfaceView }
+
+    func scrollToOffsetForCapture(_ y: CGFloat) {
+        let maxY = max(0, contentDoc.frame.height - scrollView.contentView.bounds.height)
+        let clamped = max(0, min(y, maxY))
+        scrollView.contentView.scroll(to: NSPoint(x: 0, y: clamped))
+        scrollView.reflectScrolledClipView(scrollView.contentView)
     }
 
     func applyTheme() {
