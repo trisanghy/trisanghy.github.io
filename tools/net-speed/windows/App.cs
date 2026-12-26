@@ -18,7 +18,16 @@ namespace Win11Netspeed
         {
             if (args.Any(a => string.Equals(a, "--selftest", StringComparison.OrdinalIgnoreCase)))
             {
-                return RunSelfTest();
+                string? outFile = null;
+                for (int i = 0; i < args.Length - 1; i++)
+                {
+                    if (string.Equals(args[i], "--selftest-out", StringComparison.OrdinalIgnoreCase))
+                    {
+                        outFile = args[i + 1];
+                        break;
+                    }
+                }
+                return RunSelfTest(outFile);
             }
 
             _singleInstanceMutex = new Mutex(true, "Local\\com.trisanghy.win11netspeed.singleton", out bool createdNew);
@@ -31,8 +40,23 @@ namespace Win11Netspeed
             return app.Run();
         }
 
-        private static int RunSelfTest()
+        private static int RunSelfTest(string? outFile)
         {
+            var sb = new System.Text.StringBuilder();
+            void Log(string line)
+            {
+                sb.AppendLine(line);
+                Console.WriteLine(line);
+            }
+            int Fail(string msg)
+            {
+                sb.AppendLine(msg);
+                Console.Error.WriteLine(msg);
+                if (!string.IsNullOrEmpty(outFile))
+                    try { System.IO.File.WriteAllText(outFile, sb.ToString()); } catch { }
+                return 1;
+            }
+
             // 1. Formatters, LogRetention, AppTheme, Updater semver, Showcase
             if (SpeedFormatter.MenuBarValue(37_500, SpeedUnit.Mbps, false) != "0.30 Mbps" ||
                 SpeedFormatter.MenuBarValue(37_500, SpeedUnit.Mbps, true) != "0.30" ||
@@ -51,8 +75,7 @@ namespace Win11Netspeed
                 AppUpdater.CompareVersions("1.4.1", "1.4.2") != -1 ||
                 ShowcaseApp.Catalog.Length != 5)
             {
-                Console.Error.WriteLine("FAIL: Core formatters / themes / updater / showcase check failed");
-                return 1;
+                return Fail("FAIL: Core formatters / themes / updater / showcase check failed");
             }
 
             // 2. Localization completeness across all 11 languages
@@ -62,8 +85,7 @@ namespace Win11Netspeed
                 {
                     if (string.IsNullOrEmpty(L10n.S(key, lang)))
                     {
-                        Console.Error.WriteLine($"FAIL: Missing L10n key {key} for {lang}");
-                        return 1;
+                        return Fail($"FAIL: Missing L10n key {key} for {lang}");
                     }
                 }
             }
@@ -74,8 +96,7 @@ namespace Win11Netspeed
                 var p = ThemePalette.Resolve(th);
                 if (p.WindowBg == null || p.Accent == null)
                 {
-                    Console.Error.WriteLine($"FAIL: Theme {th} invalid");
-                    return 1;
+                    return Fail($"FAIL: Theme {th} invalid");
                 }
             }
 
@@ -101,8 +122,7 @@ namespace Win11Netspeed
                 idleUserApp.IsProtectedSystem || !idleUserApp.CanBlock || idleUserApp.CanClose ||
                 !protectedSys.IsProtectedSystem || protectedSys.CanBlock || protectedSys.CanClose)
             {
-                Console.Error.WriteLine("FAIL: SystemSafetyGuard / AppTarget check failed");
-                return 1;
+                return Fail("FAIL: SystemSafetyGuard / AppTarget check failed");
             }
 
             // 5. Windows Firewall rule command generation
@@ -115,8 +135,7 @@ namespace Win11Netspeed
                 !delCmd.Contains($"{ruleBase}_OUT") ||
                 !delCmd.Contains($"{ruleBase}_IN"))
             {
-                Console.Error.WriteLine("FAIL: Firewall rule generation failed");
-                return 1;
+                return Fail("FAIL: Firewall rule generation failed");
             }
 
             // 6. Real Windows samplers (Network, CPU, RAM, Battery, IPHelper Sockets)
@@ -133,12 +152,13 @@ namespace Win11Netspeed
             if (netSample.DownBps < 0 || netSample.UpBps < 0 || cpuPct < 0 ||
                 ramTotal == 0 || ramUsed > ramTotal || bat.Percent < 0 || bat.Percent > 100)
             {
-                Console.Error.WriteLine("FAIL: Windows system samplers invalid");
-                return 1;
+                return Fail("FAIL: Windows system samplers invalid");
             }
 
-            Console.WriteLine($"SELFTEST: RAM={SpeedFormatter.DataSize(ramUsed)}/{SpeedFormatter.DataSize(ramTotal)} CPU={cpuPct:F1}% Bat={bat.Percent}% Sockets={sockets.Count}");
-            Console.WriteLine("SELFTEST_OK");
+            Log($"SELFTEST: RAM={SpeedFormatter.DataSize(ramUsed)}/{SpeedFormatter.DataSize(ramTotal)} CPU={cpuPct:F1}% Bat={bat.Percent}% Sockets={sockets.Count}");
+            Log("SELFTEST_OK");
+            if (!string.IsNullOrEmpty(outFile))
+                try { System.IO.File.WriteAllText(outFile, sb.ToString()); } catch { }
             return 0;
         }
     }

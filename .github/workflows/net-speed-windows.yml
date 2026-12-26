@@ -123,12 +123,18 @@ jobs:
             Compress-Archive -Path $builtExe -DestinationPath $outZip -Force
           }
 
-          # Run real Windows selftest on the published x64 single-file binary
+          # Run real Windows selftest on the published x64 single-file WinExe binary
           $testExe = Join-Path $OUT "$APP_NAME-$VERSION-win-x64.exe"
-          $testOut = & $testExe --selftest 2>&1
-          $testOut | ForEach-Object { Write-Host $_ }
-          if ($LASTEXITCODE -ne 0) { throw "Selftest failed with exit code $LASTEXITCODE" }
-          if (-not ($testOut -match "SELFTEST_OK")) { throw "SELFTEST_OK marker not found" }
+          $logFile = Join-Path $env:RUNNER_TEMP "selftest.log"
+          $proc = Start-Process -FilePath $testExe -ArgumentList "--selftest", "--selftest-out", $logFile -Wait -PassThru -NoNewWindow
+          if (Test-Path $logFile) {
+            $testOut = Get-Content $logFile -Raw
+            Write-Host $testOut
+          } else {
+            $testOut = ""
+          }
+          if ($proc.ExitCode -ne 0) { throw "Selftest failed with exit code $($proc.ExitCode)" }
+          if ($testOut -notmatch "SELFTEST_OK") { throw "SELFTEST_OK marker not found" }
 
           # Generate SHA256SUMS
           $sumLines = @()
