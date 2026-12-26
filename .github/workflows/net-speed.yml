@@ -22,7 +22,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          VERSION="1.0.1"
+          VERSION="1.1.0"
           APP_NAME="MacNetspeed"
           APP="$RUNNER_TEMP/${APP_NAME}.app"
           OUT="$RUNNER_TEMP/output"
@@ -121,7 +121,7 @@ jobs:
                   'CFBundleIconFile': 'AppIcon',
                   'CFBundlePackageType': 'APPL',
                   'CFBundleShortVersionString': sys.argv[2],
-                  'CFBundleVersion': '2',
+                  'CFBundleVersion': '3',
                   'LSMinimumSystemVersion': '13.0',
                   'LSUIElement': True,
                   'NSHighResolutionCapable': True,
@@ -152,7 +152,7 @@ jobs:
       - name: Upload Universal macOS Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: MacNetspeed-1.0.1-universal
+          name: MacNetspeed-1.1.0-universal
           path: ${{ runner.temp }}/output/
           if-no-files-found: error
           retention-days: 30
@@ -164,7 +164,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          VERSION="1.0.1"
+          VERSION="1.1.0"
           APP_NAME="MacNetspeed"
           TAG="macnetspeed-v${VERSION}"
           OUT="$RUNNER_TEMP/output"
@@ -173,7 +173,7 @@ jobs:
           cat > "$NOTES" <<EOF
           # MacNetspeed ${VERSION} (macOS Universal)
 
-          **MacNetspeed** là ứng dụng hiển thị tốc độ mạng siêu nhẹ chạy native trên thanh menu macOS (**Universal Binary: Apple Silicon \`arm64\` + Intel \`x86_64\`**, hỗ trợ **macOS 13.0+**).
+          **MacNetspeed** là ứng dụng hiển thị tốc độ mạng và theo dõi tài nguyên siêu nhẹ chạy native trên thanh menu macOS (**Universal Binary: Apple Silicon \`arm64\` + Intel \`x86_64\`**, hỗ trợ **macOS 13.0+**).
 
           ## Cài đặt bản mới nhất & tự mở (macOS)
 
@@ -185,15 +185,10 @@ jobs:
 
           ## Có gì mới ở bản ${VERSION}
 
-          - Đổi tên chính thức thành **MacNetspeed** (\`MacNetspeed.app\`).
-          - Thêm **nút \`✕\` ngay cạnh mỗi ứng dụng** trong mục **Ứng dụng đang sử dụng mạng** để đóng nhanh (di chuột hiện đỏ, bấm để đóng nhẹ nhàng, giữ \`⌥ Option\` + bấm \`✕\` để buộc thoát).
-          - Cập nhật mô tả và lệnh cài nhanh tự dọn bản \`NetSpeed.app\` cũ khi nâng cấp.
-
-          ## Tính năng nổi bật
-
-          - **Hiển thị tốc độ mạng gọn gàng trên Menu Bar**: bật/tắt riêng **Upload** và **Download**, **Ẩn biểu tượng mũi tên** (\`↑\`/\`↓\`), **Ẩn đơn vị**, chuyển nhanh **Mbps** / **MB/s**.
-          - **Theo dõi & đóng nhanh ứng dụng dùng mạng**: danh sách ứng dụng sắp xếp từ nhiều đến ít theo thời gian thực kèm nút \`✕\` đóng nhanh.
-          - **Thân thiện với macOS**: chạy nền không chiếm Dock, đổi ngôn ngữ **Tiếng Việt / English**, hỗ trợ **Khởi động cùng máy**.
+          - **Popup theo dõi nổi luôn trên cùng (Borderless HUD)**: khi bấm **Theo dõi Mạng / CPU / RAM...** sẽ mở cửa sổ nổi kính mờ phong cách borderless, thanh tiêu đề & thanh trạng thái đồng màu liền mạch, có nút **\`✕\` để đóng** và nút **\`↻\` để đặt lại bộ đếm**.
+          - **Theo dõi theo phiên từ lúc bấm mở**: chỉ chạy đo sâu khi popup đang mở; tự thống kê **tổng lưu lượng mạng đã dùng kể từ lúc mở** (toàn hệ thống và từng ứng dụng).
+          - **Thêm đủ 3 tab: Mạng · CPU · RAM**: cơ chế log theo phiên đồng nhất (hiển thị giá trị hiện tại + đỉnh \`Peak\`), kèm **nút \`✕\` đóng nhanh cạnh từng ứng dụng** (giữ \`⌥ Option\` để buộc thoát).
+          - **Đa ngôn ngữ (11 ngôn ngữ phổ biến nhất)**: Tiếng Việt, English, 简体中文, 繁體中文, 日本語, 한국어, Español, Français, Deutsch, Русский, Português.
 
           ## Tệp phát hành & SHA-256
 
