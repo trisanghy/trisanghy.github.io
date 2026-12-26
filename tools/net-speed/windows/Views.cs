@@ -4,8 +4,10 @@ using System.Diagnostics;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
+using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
 using System.Windows.Shapes;
@@ -186,6 +188,329 @@ namespace Win11Netspeed
                 onChanged(state);
             };
             return track;
+        }
+
+        private static Style? _modernScrollBarStyle;
+
+        private const string ModernScrollBarStyleXaml = @"
+<Style xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation""
+       xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml""
+       TargetType=""{x:Type ScrollBar}"">
+  <Setter Property=""Background"" Value=""Transparent""/>
+  <Setter Property=""BorderThickness"" Value=""0""/>
+  <Style.Triggers>
+    <Trigger Property=""Orientation"" Value=""Vertical"">
+      <Setter Property=""Width"" Value=""10""/>
+      <Setter Property=""MinWidth"" Value=""10""/>
+      <Setter Property=""Template"">
+        <Setter.Value>
+          <ControlTemplate TargetType=""{x:Type ScrollBar}"">
+            <Grid Background=""Transparent"" Margin=""0,6,3,6"">
+              <Track x:Name=""PART_Track"" IsDirectionReversed=""True"" Focusable=""False"">
+                <Track.DecreaseRepeatButton>
+                  <RepeatButton Command=""{x:Static ScrollBar.PageUpCommand}"" Focusable=""False"">
+                    <RepeatButton.Template>
+                      <ControlTemplate TargetType=""{x:Type RepeatButton}"">
+                        <Border Background=""Transparent""/>
+                      </ControlTemplate>
+                    </RepeatButton.Template>
+                  </RepeatButton>
+                </Track.DecreaseRepeatButton>
+                <Track.Thumb>
+                  <Thumb MinHeight=""32"" Cursor=""Hand"" Focusable=""False"">
+                    <Thumb.Template>
+                      <ControlTemplate TargetType=""{x:Type Thumb}"">
+                        <Border x:Name=""Pill""
+                                Width=""4.5""
+                                HorizontalAlignment=""Center""
+                                CornerRadius=""2.25""
+                                Background=""{DynamicResource ModernScrollThumb}""
+                                SnapsToDevicePixels=""True""/>
+                        <ControlTemplate.Triggers>
+                          <Trigger Property=""IsMouseOver"" Value=""True"">
+                            <Setter TargetName=""Pill"" Property=""Background"" Value=""{DynamicResource ModernScrollThumbHover}""/>
+                            <Setter TargetName=""Pill"" Property=""Width"" Value=""5.5""/>
+                            <Setter TargetName=""Pill"" Property=""CornerRadius"" Value=""2.75""/>
+                          </Trigger>
+                          <Trigger Property=""IsDragging"" Value=""True"">
+                            <Setter TargetName=""Pill"" Property=""Background"" Value=""{DynamicResource ModernScrollThumbHover}""/>
+                            <Setter TargetName=""Pill"" Property=""Width"" Value=""5.5""/>
+                            <Setter TargetName=""Pill"" Property=""CornerRadius"" Value=""2.75""/>
+                          </Trigger>
+                        </ControlTemplate.Triggers>
+                      </ControlTemplate>
+                    </Thumb.Template>
+                  </Thumb>
+                </Track.Thumb>
+                <Track.IncreaseRepeatButton>
+                  <RepeatButton Command=""{x:Static ScrollBar.PageDownCommand}"" Focusable=""False"">
+                    <RepeatButton.Template>
+                      <ControlTemplate TargetType=""{x:Type RepeatButton}"">
+                        <Border Background=""Transparent""/>
+                      </ControlTemplate>
+                    </RepeatButton.Template>
+                  </RepeatButton>
+                </Track.IncreaseRepeatButton>
+              </Track>
+            </Grid>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Trigger>
+  </Style.Triggers>
+</Style>";
+
+        /// Applies a sleek, borderless, arrow-free rounded pill scrollbar matching the active theme.
+        public static void ApplyModernScrollBar(ScrollViewer sv, ThemePalette pal)
+        {
+            sv.Resources["ModernScrollThumb"] = pal.IsDark
+                ? ThemePalette.B(70, 255, 255, 255)
+                : ThemePalette.B(58, 15, 23, 42);
+            sv.Resources["ModernScrollThumbHover"] = pal.IsDark
+                ? ThemePalette.B(132, 255, 255, 255)
+                : ThemePalette.B(116, 15, 23, 42);
+
+            if (!sv.Resources.Contains(typeof(ScrollBar)))
+            {
+                _modernScrollBarStyle ??= (Style)XamlReader.Parse(ModernScrollBarStyleXaml);
+                sv.Resources[typeof(ScrollBar)] = _modernScrollBarStyle;
+            }
+        }
+
+        /// Borderless, same-tone, rounded Fluent dropdown replacing WPF's sharp white ComboBox.
+        public static Border ModernDropdown(string[] options, int selectedIdx, ThemePalette pal, Action<int> onChanged, double width = 168)
+        {
+            int currentIdx = Math.Clamp(selectedIdx, 0, Math.Max(0, options.Length - 1));
+            var normalBg = pal.IsDark ? ThemePalette.B(24, 255, 255, 255) : ThemePalette.B(14, 15, 23, 42);
+            var hoverBg = pal.IsDark ? ThemePalette.B(38, 255, 255, 255) : ThemePalette.B(24, 15, 23, 42);
+            var openBg = pal.IsDark ? ThemePalette.B(46, 255, 255, 255) : ThemePalette.B(32, 15, 23, 42);
+            var sheenBorder = pal.IsDark ? ThemePalette.B(22, 255, 255, 255) : ThemePalette.B(24, 15, 23, 42);
+
+            var labelText = new TextBlock
+            {
+                Text = options.Length > 0 ? options[currentIdx] : "",
+                FontSize = 11.5,
+                FontWeight = FontWeights.Medium,
+                Foreground = pal.TextPrimary,
+                VerticalAlignment = VerticalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            };
+
+            var chevron = new Path
+            {
+                Data = Geometry.Parse("M 0,0 L 4,4 L 8,0"),
+                Stroke = pal.TextSecondary,
+                StrokeThickness = 1.4,
+                StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round,
+                StrokeLineJoin = PenLineJoin.Round,
+                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                Margin = new Thickness(6, 1, 0, 0),
+                IsHitTestVisible = false
+            };
+
+            var pillGrid = new Grid();
+            pillGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            pillGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            Grid.SetColumn(labelText, 0);
+            Grid.SetColumn(chevron, 1);
+            pillGrid.Children.Add(labelText);
+            pillGrid.Children.Add(chevron);
+
+            var pill = new Border
+            {
+                Width = width,
+                Height = 28,
+                CornerRadius = new CornerRadius(9),
+                Background = normalBg,
+                BorderBrush = sheenBorder,
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(10, 0, 9, 0),
+                Cursor = Cursors.Hand,
+                Focusable = true,
+                SnapsToDevicePixels = true,
+                Child = pillGrid
+            };
+
+            var winColor = pal.WindowBg.Color;
+            var popupSurface = ThemePalette.B(Math.Max((byte)246, winColor.A), winColor.R, winColor.G, winColor.B);
+            var menuStack = new StackPanel { Orientation = Orientation.Vertical };
+            var menuScroll = new ScrollViewer
+            {
+                MaxHeight = 228,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                Content = menuStack
+            };
+            ApplyModernScrollBar(menuScroll, pal);
+
+            var popupCard = new Border
+            {
+                MinWidth = width,
+                Margin = new Thickness(8, 2, 8, 10),
+                CornerRadius = new CornerRadius(11),
+                Background = popupSurface,
+                BorderBrush = pal.BorderBrush,
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(4),
+                Effect = new DropShadowEffect { BlurRadius = 14, ShadowDepth = 4, Opacity = 0.32, Color = Colors.Black },
+                Child = menuScroll
+            };
+
+            var popup = new Popup
+            {
+                PlacementTarget = pill,
+                Placement = PlacementMode.Bottom,
+                HorizontalOffset = -8,
+                VerticalOffset = 2,
+                StaysOpen = false,
+                AllowsTransparency = true,
+                PopupAnimation = PopupAnimation.Fade,
+                Child = popupCard
+            };
+
+            DateTime lastClosedUtc = DateTime.MinValue;
+
+            void RebuildMenuItems()
+            {
+                menuStack.Children.Clear();
+                for (int i = 0; i < options.Length; i++)
+                {
+                    int idx = i;
+                    bool isSel = idx == currentIdx;
+                    var rowGrid = new Grid();
+                    rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                    rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+                    var itemText = new TextBlock
+                    {
+                        Text = options[idx],
+                        FontSize = 11.5,
+                        FontWeight = isSel ? FontWeights.SemiBold : FontWeights.Normal,
+                        Foreground = isSel ? pal.Accent : pal.TextPrimary,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        TextTrimming = TextTrimming.CharacterEllipsis
+                    };
+                    Grid.SetColumn(itemText, 0);
+                    rowGrid.Children.Add(itemText);
+
+                    if (isSel)
+                    {
+                        var check = new TextBlock
+                        {
+                            Text = "✓",
+                            FontSize = 11,
+                            FontWeight = FontWeights.Bold,
+                            Foreground = pal.Accent,
+                            Margin = new Thickness(8, 0, 0, 0),
+                            VerticalAlignment = VerticalAlignment.Center
+                        };
+                        Grid.SetColumn(check, 1);
+                        rowGrid.Children.Add(check);
+                    }
+
+                    var itemBorder = new Border
+                    {
+                        CornerRadius = new CornerRadius(7),
+                        Background = isSel ? pal.AccentSoft : Brushes.Transparent,
+                        Padding = new Thickness(9, 6, 9, 6),
+                        Margin = new Thickness(0, 1, 0, 1),
+                        Cursor = Cursors.Hand,
+                        Child = rowGrid
+                    };
+                    itemBorder.MouseEnter += (_, _) =>
+                    {
+                        if (!isSel) itemBorder.Background = pal.HoverBg;
+                    };
+                    itemBorder.MouseLeave += (_, _) =>
+                    {
+                        itemBorder.Background = isSel ? pal.AccentSoft : Brushes.Transparent;
+                    };
+                    itemBorder.MouseLeftButtonUp += (_, e) =>
+                    {
+                        e.Handled = true;
+                        popup.IsOpen = false;
+                        if (idx != currentIdx)
+                        {
+                            currentIdx = idx;
+                            labelText.Text = options[currentIdx];
+                            onChanged(currentIdx);
+                        }
+                    };
+                    menuStack.Children.Add(itemBorder);
+                }
+            }
+
+            popup.Closed += (_, _) =>
+            {
+                lastClosedUtc = DateTime.UtcNow;
+                pill.Background = pill.IsMouseOver ? hoverBg : normalBg;
+            };
+
+            pill.MouseEnter += (_, _) =>
+            {
+                if (!popup.IsOpen) pill.Background = hoverBg;
+            };
+            pill.MouseLeave += (_, _) =>
+            {
+                if (!popup.IsOpen) pill.Background = normalBg;
+            };
+            pill.MouseLeftButtonDown += (_, e) =>
+            {
+                e.Handled = true;
+                if (popup.IsOpen)
+                {
+                    popup.IsOpen = false;
+                    return;
+                }
+                if ((DateTime.UtcNow - lastClosedUtc).TotalMilliseconds < 180)
+                    return;
+                RebuildMenuItems();
+                pill.Background = openBg;
+                popup.IsOpen = true;
+            };
+            pill.KeyDown += (_, e) =>
+            {
+                if (e.Key == Key.Enter || e.Key == Key.Space)
+                {
+                    e.Handled = true;
+                    if (!popup.IsOpen)
+                    {
+                        RebuildMenuItems();
+                        pill.Background = openBg;
+                        popup.IsOpen = true;
+                    }
+                    else
+                    {
+                        popup.IsOpen = false;
+                    }
+                }
+                else if (e.Key == Key.Down && options.Length > 0)
+                {
+                    e.Handled = true;
+                    int next = (currentIdx + 1) % options.Length;
+                    if (next != currentIdx)
+                    {
+                        currentIdx = next;
+                        labelText.Text = options[currentIdx];
+                        onChanged(currentIdx);
+                    }
+                }
+                else if (e.Key == Key.Up && options.Length > 0)
+                {
+                    e.Handled = true;
+                    int prev = (currentIdx - 1 + options.Length) % options.Length;
+                    if (prev != currentIdx)
+                    {
+                        currentIdx = prev;
+                        labelText.Text = options[currentIdx];
+                        onChanged(currentIdx);
+                    }
+                }
+            };
+
+            return pill;
         }
 
         public static SolidColorBrush BrushFromHex(string hex)
@@ -638,8 +963,8 @@ namespace Win11Netspeed
             rootGrid.Children.Add(cardsGrid);
 
             // Row 3: Scrollable App List
-            var listHost = new Grid { Margin = new Thickness(10, 0, 10, 2) };
-            _rowsPanel = new StackPanel { Orientation = Orientation.Vertical };
+            var listHost = new Grid { Margin = new Thickness(10, 0, 6, 2) };
+            _rowsPanel = new StackPanel { Orientation = Orientation.Vertical, Margin = new Thickness(0, 0, 2, 0) };
             _scrollViewer = new ScrollViewer
             {
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
@@ -744,6 +1069,7 @@ namespace Win11Netspeed
             _emptyLabel.Foreground = _pal.TextSecondary;
             _footerLeft.Foreground = _pal.TextSecondary;
             _footerRight.Foreground = _pal.TextTertiary;
+            UiFactory.ApplyModernScrollBar(_scrollViewer, _pal);
 
             RebuildHeaderButtons();
             RebuildTabs();
@@ -1277,6 +1603,7 @@ namespace Win11Netspeed
         private readonly Border _outerCard;
         private readonly StackPanel _contentStack;
         private readonly TextBlock _headerTitle;
+        private readonly Border _closeBtnHost;
         private readonly ScrollViewer _scroll;
         private ThemePalette _pal = ThemePalette.Resolve(AppTheme.System);
 
@@ -1307,13 +1634,13 @@ namespace Win11Netspeed
             var header = new Grid { Margin = new Thickness(16, 10, 12, 4), Background = Brushes.Transparent };
             header.MouseLeftButtonDown += (_, e) => { if (e.ButtonState == MouseButtonState.Pressed) DragMove(); };
             _headerTitle = new TextBlock { Text = L10n.S(L10nKey.Settings), FontSize = 14.5, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center };
-            var closeBtn = new Border { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+            _closeBtnHost = new Border { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
             header.Children.Add(_headerTitle);
-            header.Children.Add(closeBtn);
+            header.Children.Add(_closeBtnHost);
             Grid.SetRow(header, 0);
             grid.Children.Add(header);
 
-            _contentStack = new StackPanel { Orientation = Orientation.Vertical, Margin = new Thickness(14, 2, 14, 14) };
+            _contentStack = new StackPanel { Orientation = Orientation.Vertical, Margin = new Thickness(14, 2, 6, 14) };
             _scroll = new ScrollViewer
             {
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
@@ -1336,7 +1663,6 @@ namespace Win11Netspeed
             SourceInitialized += (_, _) => Win11ShellHelper.ApplyWin11Dwm(this, _pal.IsDark, toolWindow: false);
             Closing += (_, e) => { e.Cancel = true; Hide(); };
 
-            closeBtn.Child = UiFactory.IconButton("✕", L10n.S(L10nKey.CloseWindowTooltip), _pal, () => Hide(), hoverFg: _pal.Red);
             RebuildControls();
         }
 
@@ -1349,6 +1675,8 @@ namespace Win11Netspeed
             _outerCard.BorderBrush = _pal.BorderBrush;
             _headerTitle.Text = L10n.S(L10nKey.Settings);
             _headerTitle.Foreground = _pal.TextPrimary;
+            _closeBtnHost.Child = UiFactory.IconButton("✕", L10n.S(L10nKey.CloseWindowTooltip), _pal, () => Hide(), hoverFg: _pal.Red);
+            UiFactory.ApplyModernScrollBar(_scroll, _pal);
 
             _contentStack.Children.Clear();
 
@@ -1434,7 +1762,7 @@ namespace Win11Netspeed
                 FontSize = 10.5,
                 FontWeight = FontWeights.SemiBold,
                 Foreground = _pal.TextTertiary,
-                Margin = new Thickness(4, 10, 0, 5)
+                Margin = new Thickness(4, 8, 0, 4)
             });
         }
 
@@ -1471,18 +1799,10 @@ namespace Win11Netspeed
         {
             var g = new Grid { Height = 38, Margin = new Thickness(12, 0, 12, 0) };
             g.Children.Add(new TextBlock { Text = label, FontSize = 12, Foreground = _pal.TextPrimary, VerticalAlignment = VerticalAlignment.Center });
-            var cb = new ComboBox
-            {
-                Width = 165,
-                Height = 26,
-                HorizontalAlignment = HorizontalAlignment.Right,
-                VerticalAlignment = VerticalAlignment.Center,
-                FontSize = 11.5,
-                ItemsSource = options,
-                SelectedIndex = Math.Clamp(selectedIdx, 0, Math.Max(0, options.Length - 1))
-            };
-            cb.SelectionChanged += (_, _) => { if (cb.SelectedIndex >= 0) onChanged(cb.SelectedIndex); };
-            g.Children.Add(cb);
+            var dd = UiFactory.ModernDropdown(options, selectedIdx, _pal, onChanged, width: 168);
+            dd.HorizontalAlignment = HorizontalAlignment.Right;
+            dd.VerticalAlignment = VerticalAlignment.Center;
+            g.Children.Add(dd);
             return g;
         }
 
@@ -1551,7 +1871,7 @@ namespace Win11Netspeed
         private UIElement BuildShowcaseRow(ShowcaseApp item)
         {
             var accent = UiFactory.BrushFromHex(item.AccentHex);
-            var g = new Grid { Height = 48, Margin = new Thickness(10, 0, 12, 0) };
+            var g = new Grid { Height = 46, Margin = new Thickness(10, 0, 12, 0) };
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(34) });
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
