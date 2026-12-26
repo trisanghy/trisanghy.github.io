@@ -533,22 +533,70 @@ final class AppIconCache {
     static let shared = AppIconCache()
     private var cache: [String: NSImage] = [:]
 
-    func icon(key: String, bundlePath: String?, size: CGFloat = 24) -> NSImage {
-        let cacheKey = "\(key)@\(Int(size))"
+    private static let avatarColors: [NSColor] = [
+        NSColor(calibratedRed: 0.23, green: 0.51, blue: 0.96, alpha: 1.0),
+        NSColor(calibratedRed: 0.06, green: 0.73, blue: 0.51, alpha: 1.0),
+        NSColor(calibratedRed: 0.55, green: 0.36, blue: 0.96, alpha: 1.0),
+        NSColor(calibratedRed: 0.98, green: 0.45, blue: 0.09, alpha: 1.0),
+        NSColor(calibratedRed: 0.08, green: 0.72, blue: 0.65, alpha: 1.0),
+        NSColor(calibratedRed: 0.93, green: 0.28, blue: 0.60, alpha: 1.0)
+    ]
+
+    func icon(key: String, bundlePath: String?, size: CGFloat = 24, displayName: String? = nil) -> NSImage {
+        let label = (displayName ?? URL(fileURLWithPath: key).lastPathComponent).trimmingCharacters(in: .whitespacesAndNewlines)
+        let cacheKey = "\(key)|\(label)@\(Int(size))"
         if let cached = cache[cacheKey] { return cached }
 
-        let raw: NSImage
-        if let bundlePath = bundlePath {
-            raw = NSWorkspace.shared.icon(forFile: bundlePath)
-        } else if let symbol = NSImage(systemSymbolName: "terminal", accessibilityDescription: nil) {
-            raw = symbol
+        let img: NSImage
+        if let bundlePath = bundlePath, FileManager.default.fileExists(atPath: bundlePath) {
+            let raw = NSWorkspace.shared.icon(forFile: bundlePath)
+            let resized = (raw.copy() as? NSImage) ?? raw
+            resized.size = NSSize(width: size, height: size)
+            img = resized
         } else {
-            raw = NSWorkspace.shared.icon(forFile: "/bin/ps")
+            img = Self.makeInitialsAvatar(name: label.isEmpty ? "?" : label, size: size)
         }
-        let resized = (raw.copy() as? NSImage) ?? raw
-        resized.size = NSSize(width: size, height: size)
-        cache[cacheKey] = resized
-        return resized
+        cache[cacheKey] = img
+        return img
+    }
+
+    private static func makeInitialsAvatar(name: String, size: CGFloat) -> NSImage {
+        let parts = name.components(separatedBy: CharacterSet(charactersIn: " -_.")).filter { !$0.isEmpty }
+        let initials: String
+        if parts.count >= 2, let c1 = parts[0].first, let c2 = parts[1].first {
+            initials = "\(c1)\(c2)".uppercased()
+        } else if let c1 = name.first {
+            initials = String(c1).uppercased()
+        } else {
+            initials = "?"
+        }
+
+        var hash: UInt32 = 2166136261
+        for b in name.lowercased().utf8 {
+            hash ^= UInt32(b)
+            hash = hash &* 16777619
+        }
+        let hue = avatarColors[Int(hash) % avatarColors.count]
+
+        let image = NSImage(size: NSSize(width: size, height: size))
+        image.lockFocus()
+        let rect = NSRect(x: 0.5, y: 0.5, width: size - 1, height: size - 1)
+        let path = NSBezierPath(roundedRect: rect, xRadius: 6.5, yRadius: 6.5)
+        hue.withAlphaComponent(0.20).setFill()
+        path.fill()
+        hue.withAlphaComponent(0.36).setStroke()
+        path.lineWidth = 1.0
+        path.stroke()
+
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: initials.count > 1 ? size * 0.39 : size * 0.46, weight: .semibold),
+            .foregroundColor: hue
+        ]
+        let str = NSAttributedString(string: initials, attributes: attrs)
+        let strSize = str.size()
+        str.draw(at: NSPoint(x: (size - strSize.width) / 2.0, y: (size - strSize.height) / 2.0))
+        image.unlockFocus()
+        return image
     }
 }
 
@@ -1393,11 +1441,14 @@ struct SessionMonitorSnapshot {
     let systemRAMTotalBytes: UInt64
     let peakSystemRAMBytes: UInt64
     let battery: BatteryStatus
+    let fan: FanTelemetrySnapshot
     let netSparkline: [Double]
     let cpuSparkline: [Double]
     let ramSparkline: [Double]
     let batteryPercentHistory: [Double]
     let batteryWattsHistory: [Double]
+    let fanRpmHistory: [Double]
+    let cpuTempHistory: [Double]
     let networkApps: [AppNetworkEntry]
     let cpuApps: [AppCPUEntry]
     let ramApps: [AppRAMEntry]
@@ -1455,6 +1506,8 @@ final class SessionMonitorEngine {
     private var ramHistory: [Double] = Array(repeating: 0, count: 2)
     private var batteryPctHistory: [Double] = []
     private var batteryWattHistory: [Double] = []
+    private var fanRpmHistory: [Double] = [0, 0]
+    private var cpuTempHistory: [Double] = [0, 0]
 
     private var latestNetworkApps: [AppNetworkEntry] = []
     private var latestCpuApps: [AppCPUEntry] = []
@@ -1682,11 +1735,14 @@ final class SessionMonitorEngine {
             systemRAMTotalBytes: liveSysRamTotal,
             peakSystemRAMBytes: peakSysRam,
             battery: latestBattery,
+            fan: FanControlEngine.shared.snapshot(),
             netSparkline: netHistory,
             cpuSparkline: cpuHistory,
             ramSparkline: ramHistory,
             batteryPercentHistory: batteryPctHistory,
             batteryWattsHistory: batteryWattHistory,
+            fanRpmHistory: fanRpmHistory,
+            cpuTempHistory: cpuTempHistory,
             networkApps: latestNetworkApps,
             cpuApps: latestCpuApps,
             ramApps: latestRamApps,
@@ -1895,6 +1951,8 @@ final class SessionMonitorEngine {
 
         // 3. Per-app Energy Impact (weighted CPU + active network + memory footprint)
         let batStatus = BatteryMonitor.read()
+        FanControlEngine.shared.pollAndEvaluate(batteryFallbackTempC: batStatus.temperatureC)
+        let fanSnap = FanControlEngine.shared.snapshot()
         var energyByKey: [String: (info: ResolvedAppInfo, pids: Set<Int32>, cpu: Double, impact: Double)] = [:]
         for (key, entry) in cpuByKey {
             let ramGB = Double(ramByKey[key]?.ram ?? 0) / 1_073_741_824.0
@@ -1966,6 +2024,14 @@ final class SessionMonitorEngine {
                 if batteryWattHistory.count > maxSparklinePoints { batteryWattHistory.removeFirst() }
             }
         }
+
+        let fanRpmVal = Double(fanSnap.fans.map { $0.currentRpm }.max() ?? Int(fanSnap.targetPercent * 45.0))
+        fanRpmHistory.append(fanRpmVal)
+        if fanRpmHistory.count > maxSparklinePoints { fanRpmHistory.removeFirst() }
+
+        let tempVal = fanSnap.cpuTempC ?? 0
+        cpuTempHistory.append(tempVal)
+        if cpuTempHistory.count > maxSparklinePoints { cpuTempHistory.removeFirst() }
 
         latestNetworkApps = Array(sortedNetwork.prefix(40))
         latestCpuApps = Array(sortedCPU.prefix(40))
@@ -2095,7 +2161,7 @@ final class AppUpdater {
     static let shared = AppUpdater()
 
     static var currentVersion: String {
-        (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "1.4.2"
+        (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "1.5.0"
     }
 
     private(set) var state: UpdateState = .idle
@@ -2323,7 +2389,7 @@ struct ShowcaseApp {
             name: "Keep Screen On & Schedule",
             symbol: "sun.max.fill",
             accent: .systemOrange,
-            subtitleVi: "Giữ sáng màn hình & hẹn giờ tắt/mở app, nguồn (macOS / Win)",
+            subtitleVi: "Giữ sáng màn hình & hẹn giờ app, nguồn (macOS / Win)",
             subtitleEn: "Screen awake & app/power task scheduler (macOS / Win)",
             url: "https://github.com/trisanghy/keep-screen-on-apps-schedule"
         ),

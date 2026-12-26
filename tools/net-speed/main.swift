@@ -67,10 +67,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        KeepAwakeManager.shared.deactivate()
         sessionEngine.persistNowIfNeeded(force: true)
     }
 
     private func wireCallbacks() {
+        KeepAwakeManager.shared.onStateChanged = { [weak self] in
+            self?.monitorPopup.renderSnapshot()
+        }
+        FanControlEngine.shared.onStateChanged = { [weak self] in
+            self?.monitorPopup.renderSnapshot()
+        }
         monitorPopup.onOpenSettings = { [weak self] in
             self?.settingsWindow.open()
         }
@@ -376,6 +383,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func quitApp() {
+        KeepAwakeManager.shared.deactivate()
         sessionEngine.persistNowIfNeeded(force: true)
         monitorPopup.closePopup()
         desktopWidget.hide()
@@ -387,7 +395,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 // MARK: - Comprehensive Self-Test for CI
 
 func runSelfTest() -> Int32 {
-    // 1. Formatters, LogRetention, AppTheme
+    // 1. Formatters, LogRetention, AppTheme, Fan Presets, SMC 80-byte ABI, KeepAwake
     guard SpeedFormatter.menuBarValue(bytesPerSec: 37_500, unit: .mbps, hideUnit: false) == "0.30 Mbps",
           SpeedFormatter.menuBarValue(bytesPerSec: 37_500, unit: .mbps, hideUnit: true) == "0.30",
           SpeedFormatter.menuBarValue(bytesPerSec: 250_000, unit: .mbs, hideUnit: false) == "0.25 MB/s",
@@ -399,23 +407,32 @@ func runSelfTest() -> Int32 {
           LogRetention.oneHour.seconds == 3600,
           LogRetention.oneWeek.seconds == 604_800,
           AppTheme.allCases.count == 9,
-          AppUpdater.compareVersions("1.4.2", "1.4.1") == 1,
-          AppUpdater.compareVersions("1.4.2", "1.4.2") == 0,
-          AppUpdater.compareVersions("1.4.1", "1.4.2") == -1,
+          AppUpdater.compareVersions("1.5.0", "1.4.2") == 1,
+          AppUpdater.compareVersions("1.5.0", "1.5.0") == 0,
+          AppUpdater.compareVersions("1.4.2", "1.5.0") == -1,
+          MemoryLayout<SMCKeyData_t>.size == 80,
+          MemoryLayout<SMCKeyData_t>.stride == 80,
+          FanPresetSpec.builtIn.count == 5,
+          FanControlEngine.computeCurvePercent(tempC: 40, minTempC: 45, maxTempC: 82, minPct: 30, maxPct: 90) == 30,
+          FanControlEngine.computeCurvePercent(tempC: 85, minTempC: 45, maxTempC: 82, minPct: 30, maxPct: 90) == 90,
+          KeepAwakePreset.min15.durationSeconds == 900,
+          KeepAwakePreset.indefinite.durationSeconds == 0,
           AppNetworkBlocker.blackholeProxyEnv["http_proxy"] != nil,
           ShowcaseApp.catalog.count == 5 else {
-        fputs("FAIL: Formatters / LogRetention / AppTheme / Updater check failed\n", stderr)
+        fputs("FAIL: Formatters / LogRetention / AppTheme / Updater / Fan / SMC check failed\n", stderr)
         return 1
     }
 
-    // 2. All 11 languages have complete keys including Battery, Theme & Updater
+    // 2. All 11 languages have complete keys including Battery, Theme, Fan, KeepAwake & Updater
     let requiredKeys: [L10nKey] = [
-        .openMonitor, .desktopWidget, .settings, .tabNetwork, .tabCPU, .tabRAM, .tabBattery, .tabBlocked,
+        .openMonitor, .desktopWidget, .settings, .tabNetwork, .tabCPU, .tabRAM, .tabBattery, .tabFan, .tabBlocked,
         .showMenuCPU, .showMenuRAM, .hideCpuRamIcons, .hideCpuRamPercent,
         .logAutoClear, .clearLogNow, .ret1h, .ret1d, .ret1w, .retNever,
         .themeLabel, .themeSystem, .themeLight, .themeDark, .themeTransparent,
         .batteryChart, .chargingPowerChart, .estUsageTime, .estChargeTime, .hidePopupTooltip,
         .pinMonitorOnTop, .pinMonitorTooltip, .intoBattery, .systemDraw,
+        .fanSpeedTitle, .cpuTempTitle, .fanPresetSystem, .fanPresetSilent, .fanPresetBalanced, .fanPresetPerformance, .fanPresetMaxCool,
+        .keepScreenAwake,
         .sectionUpdateAbout, .sectionMoreApps, .checkUpdateBtn, .updateNowBtn, .developedBy, .openLinkBtn, .unblockButton,
         .blockedSandboxBadge, .blockedRestrictedBadge, .blockedStrictBadge, .openOfflineTooltip
     ]
@@ -610,6 +627,10 @@ func runSelfTest() -> Int32 {
 }
 
 // MARK: - Entry Point
+
+if CommandLine.arguments.contains("--smc-set") {
+    exit(FanControlEngine.runPrivilegedSmcCLI(arguments: CommandLine.arguments))
+}
 
 if CommandLine.arguments.contains("--selftest") {
     exit(runSelfTest())

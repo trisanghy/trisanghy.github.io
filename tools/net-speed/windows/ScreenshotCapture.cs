@@ -53,19 +53,21 @@ namespace Win11Netspeed
                     darkDesktop: true,
                     popupImg: popupNet,
                     taskbarStripImg: stripImg,
-                    caption: "Win11Netspeed 1.4.2 — Windows 11 Smart Taskbar Strip + Tab Mạng (Dark Fluent)");
+                    caption: "Win11Netspeed 1.5.0 — Windows 11 Smart Taskbar Strip + Tab Mạng (Dark Fluent)");
 
-                // 2. CPU + RAM + Pin (Battery Charts, Watts/V/A, Energy Apps) side-by-side
+                // 2. CPU (with Keep Screen Awake active!) + RAM + Pin side-by-side
+                KeepAwakeManager.Shared.Activate(KeepAwakePreset.Hour1);
                 var popupCpu = CaptureMonitorPopup(snap, previewBlocked, MonitorTab.Cpu);
+                KeepAwakeManager.Shared.Deactivate();
                 var popupRam = CaptureMonitorPopup(snap, previewBlocked, MonitorTab.Ram);
                 var popupBat = CaptureMonitorPopup(snap, previewBlocked, MonitorTab.Battery);
                 ComposeMultiPanelGallery(
                     Path.Combine(outDir, "02_cpu_ram_battery_tabs.png"),
                     dark: true,
-                    title: "Win11Netspeed — Chi tiết 3 tab: CPU · RAM · Pin (IOCTL W/V/A & Biểu đồ)",
+                    title: "Win11Netspeed 1.5.0 — Chi tiết 3 tab: CPU (Giữ sáng màn hình) · RAM · Pin",
                     panels: new[]
                     {
-                        ("Tab CPU — Biểu đồ & Đỉnh phiên", popupCpu),
+                        ("Tab CPU — Biểu đồ & Giữ sáng màn hình", popupCpu),
                         ("Tab RAM — Bộ nhớ & Tắt/Chặn app", popupRam),
                         ("Tab Pin — Công suất +54.2W (V·A) & Ứng dụng tốn pin", popupBat)
                     });
@@ -78,16 +80,64 @@ namespace Win11Netspeed
                     popupBlocked,
                     widgetImg);
 
-                // 4. Consolidated Settings Window (Top: Win11 Taskbar & Tracking / Bottom: Themes, Updater & 5 trisanghy Apps)
+                // 4. Consolidated Settings Window
                 var (settingsTop, settingsBottom) = CaptureSettingsTopAndBottom();
                 ComposeMultiPanelGallery(
                     Path.Combine(outDir, "04_settings_updater_credits.png"),
                     dark: true,
-                    title: "Win11Netspeed — Cài đặt tập trung (Taskbar Win 11, 9 Theme, 11 Ngôn ngữ, Cập nhật SHA-256 & 5 App trisanghy)",
+                    title: "Win11Netspeed 1.5.0 — Cài đặt tập trung (Taskbar Win 11, 9 Theme, 11 Ngôn ngữ, Cập nhật SHA-256 & 5 App trisanghy)",
                     panels: new[]
                     {
                         ("Taskbar Win 11 · Tốc độ · Lấy mẫu & Nhật ký", settingsTop),
                         ("Giao diện · Cập nhật tự động · Credit & App trisanghy", settingsBottom)
+                    });
+
+                // 6. Fan Control Showcase (Auto-Temp Curve Balanced vs Manual 75%)
+                var previewFan = new FanTelemetrySnapshot
+                {
+                    Fans = new List<FanUnitReading>
+                    {
+                        new() { Name = "CPU Fan (Left)", CurrentRpm = 2480, MinRpm = 1200, MaxRpm = 5400 },
+                        new() { Name = "GPU Fan (Right)", CurrentRpm = 2320, MinRpm = 1200, MaxRpm = 5400 }
+                    },
+                    CpuTempC = 58.4,
+                    GpuTempC = 51.2,
+                    TargetPercent = 52,
+                    HasHardwareSensors = true,
+                    HasHardwareWriteControl = true,
+                    SensorSource = "LibreHardwareMonitor WMI"
+                };
+                s.Theme = AppTheme.Dark;
+                s.FanMode = FanControlMode.AutoTemp;
+                s.FanPreset = FanPreset.Balanced;
+                s.FanCurveMinTempC = 45; s.FanCurveMaxTempC = 82; s.FanCurveMinPercent = 30; s.FanCurveMaxPercent = 90;
+                var popupFanAuto = CaptureMonitorPopup(snap, previewBlocked, MonitorTab.Fan, previewFan);
+                s.FanMode = FanControlMode.Manual;
+                s.FanPreset = FanPreset.Custom;
+                s.FanManualPercent = 75;
+                var previewFanManual = new FanTelemetrySnapshot
+                {
+                    Fans = new List<FanUnitReading>
+                    {
+                        new() { Name = "CPU Fan (Left)", CurrentRpm = 4050, MinRpm = 1200, MaxRpm = 5400 },
+                        new() { Name = "GPU Fan (Right)", CurrentRpm = 3980, MinRpm = 1200, MaxRpm = 5400 }
+                    },
+                    CpuTempC = 49.6,
+                    GpuTempC = 44.1,
+                    TargetPercent = 75,
+                    HasHardwareSensors = true,
+                    HasHardwareWriteControl = true,
+                    SensorSource = "LibreHardwareMonitor WMI"
+                };
+                var popupFanManual = CaptureMonitorPopup(snap, previewBlocked, MonitorTab.Fan, previewFanManual);
+                ComposeMultiPanelGallery(
+                    Path.Combine(outDir, "06_fan_control_tabs.png"),
+                    dark: true,
+                    title: "Win11Netspeed 1.5.0 — Tab Quạt (5 Preset · Tự động theo nhiệt độ · Thủ công)",
+                    panels: new[]
+                    {
+                        ("Tự động theo nhiệt độ — Preset Cân bằng", popupFanAuto),
+                        ("Điều chỉnh thủ công — Kéo tốc độ mục tiêu 75%", popupFanManual)
                     });
 
                 // 5. Theme Showcase (Light, AMOLED Black, Midnight Blue, Emerald)
@@ -216,9 +266,9 @@ namespace Win11Netspeed
             return rtb;
         }
 
-        private static BitmapSource CaptureMonitorPopup(SessionMonitorSnapshot snap, List<BlockedAppRecord> blocked, MonitorTab tab)
+        private static BitmapSource CaptureMonitorPopup(SessionMonitorSnapshot snap, List<BlockedAppRecord> blocked, MonitorTab tab, FanTelemetrySnapshot? fanOverride = null)
         {
-            var win = new MonitorPopupWindow { PreviewBlockedOverride = blocked };
+            var win = new MonitorPopupWindow { PreviewBlockedOverride = blocked, PreviewFanOverride = fanOverride };
             win.ApplyThemeAndChrome();
             win.ForceUpdateSnapshot(snap);
             win.SelectTab(tab);

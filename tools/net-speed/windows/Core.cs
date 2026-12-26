@@ -13,7 +13,7 @@ using Microsoft.Win32;
 namespace Win11Netspeed
 {
     public enum SpeedUnit { Mbps, MBs }
-    public enum MonitorTab { Network, Cpu, Ram, Battery, Blocked }
+    public enum MonitorTab { Network, Cpu, Ram, Battery, Fan, Blocked }
     public enum TrackingMode { SincePopupOpen, SinceAppLaunch }
     public enum TaskbarAnchor { NextToTray, LeftSide, FreeDrag }
 
@@ -132,6 +132,18 @@ namespace Win11Netspeed
         public bool PinDesktopWidgetOnTop { get; set; } = true;
         public double? WidgetX { get; set; }
         public double? WidgetY { get; set; }
+
+        // Fan Control & Thermal Curve settings (persisted)
+        public FanControlMode FanMode { get; set; } = FanControlMode.SystemAuto;
+        public FanPreset FanPreset { get; set; } = FanPreset.System;
+        public int FanManualPercent { get; set; } = 50;
+        public int FanCurveMinTempC { get; set; } = 45;
+        public int FanCurveMaxTempC { get; set; } = 82;
+        public int FanCurveMinPercent { get; set; } = 30;
+        public int FanCurveMaxPercent { get; set; } = 90;
+
+        // Keep Screen Awake preferred preset (persisted)
+        public KeepAwakePreset KeepAwakePreset { get; set; } = KeepAwakePreset.Hour1;
     }
 
     public sealed class AppSettings
@@ -660,12 +672,17 @@ namespace Win11Netspeed
     public enum L10nKey
     {
         OpenMonitor, DesktopWidget, Settings, Quit,
-        TabNetwork, TabCpu, TabRam, TabBattery, TabBlocked,
+        TabNetwork, TabCpu, TabRam, TabBattery, TabFan, TabBlocked,
         CurrentSpeed, TotalTraffic, LiveCpu, PeakCpu, LiveRam, PeakRam,
         BatteryLevel, ChargingPower, BatteryChart, ChargingPowerChart,
         EstUsageTime, EstChargeTime, BatteryHealth, BatteryCycles,
         PluggedInCharging, PluggedInFull, OnBattery, AcPowerDesktop,
         EnergyImpact, IntoBattery, SystemDraw,
+        FanSpeedTitle, CpuTempTitle, FanPresetsTitle, FanControlModeTitle,
+        FanPresetSystem, FanPresetSilent, FanPresetBalanced, FanPresetPerformance, FanPresetMaxCool, FanPresetCustom,
+        FanModeSystem, FanModeManual, FanModeAutoTemp,
+        FanManualSpeedLabel, FanCurveStartLabel, FanCurveMaxLabel, FanSensorsTitle, FanPassiveNote,
+        KeepScreenAwake, KeepAwakeIndefinite,
         Monitoring, AppsCount, BlockedCount, NoAppsYet, NoBlockedApps,
         FooterLegend, CloseAppTooltip, BlockAppTooltip, ProtectedAppTooltip,
         PinMonitorTooltip, WidgetTooltip, SettingsTooltip, ResetTooltip, HidePopupTooltip, CloseWindowTooltip,
@@ -699,6 +716,7 @@ namespace Win11Netspeed
                 [L10nKey.TabCpu] = "CPU",
                 [L10nKey.TabRam] = "RAM",
                 [L10nKey.TabBattery] = "Pin",
+                [L10nKey.TabFan] = "Quạt",
                 [L10nKey.TabBlocked] = "Đã chặn",
                 [L10nKey.CurrentSpeed] = "Tốc độ hiện tại",
                 [L10nKey.TotalTraffic] = "Tổng lưu lượng",
@@ -721,6 +739,26 @@ namespace Win11Netspeed
                 [L10nKey.EnergyImpact] = "Tiêu thụ năng lượng",
                 [L10nKey.IntoBattery] = "Vào pin",
                 [L10nKey.SystemDraw] = "Công suất",
+                [L10nKey.FanSpeedTitle] = "Tốc độ quạt",
+                [L10nKey.CpuTempTitle] = "Nhiệt độ CPU",
+                [L10nKey.FanPresetsTitle] = "PRESET QUẠT NHANH",
+                [L10nKey.FanControlModeTitle] = "CHẾ ĐỘ ĐIỀU KHIỂN",
+                [L10nKey.FanPresetSystem] = "Hệ thống",
+                [L10nKey.FanPresetSilent] = "Yên tĩnh",
+                [L10nKey.FanPresetBalanced] = "Cân bằng",
+                [L10nKey.FanPresetPerformance] = "Hiệu năng",
+                [L10nKey.FanPresetMaxCool] = "Mát tối đa",
+                [L10nKey.FanPresetCustom] = "Tuỳ chỉnh",
+                [L10nKey.FanModeSystem] = "Hệ thống",
+                [L10nKey.FanModeManual] = "Thủ công",
+                [L10nKey.FanModeAutoTemp] = "Theo nhiệt độ",
+                [L10nKey.FanManualSpeedLabel] = "Tốc độ mục tiêu",
+                [L10nKey.FanCurveStartLabel] = "Bắt đầu tăng (°C)",
+                [L10nKey.FanCurveMaxLabel] = "Quạt tối đa (°C)",
+                [L10nKey.FanSensorsTitle] = "QUẠT & CẢM BIẾN NHIỆT",
+                [L10nKey.FanPassiveNote] = "Đang áp dụng Windows Cooling Policy (chạy LibreHardwareMonitor để đọc RPM chi tiết)",
+                [L10nKey.KeepScreenAwake] = "Giữ sáng màn hình",
+                [L10nKey.KeepAwakeIndefinite] = "Vô hạn",
                 [L10nKey.Monitoring] = "Đang theo dõi",
                 [L10nKey.AppsCount] = "{0} ứng dụng",
                 [L10nKey.BlockedCount] = "{0} ứng dụng đã chặn",
@@ -807,6 +845,7 @@ namespace Win11Netspeed
                 [L10nKey.TabCpu] = "CPU",
                 [L10nKey.TabRam] = "RAM",
                 [L10nKey.TabBattery] = "Battery",
+                [L10nKey.TabFan] = "Fan",
                 [L10nKey.TabBlocked] = "Blocked",
                 [L10nKey.CurrentSpeed] = "Live Speed",
                 [L10nKey.TotalTraffic] = "Total Traffic",
@@ -829,6 +868,26 @@ namespace Win11Netspeed
                 [L10nKey.EnergyImpact] = "Energy Impact",
                 [L10nKey.IntoBattery] = "To battery",
                 [L10nKey.SystemDraw] = "Power",
+                [L10nKey.FanSpeedTitle] = "Fan Speed",
+                [L10nKey.CpuTempTitle] = "CPU Temp",
+                [L10nKey.FanPresetsTitle] = "QUICK FAN PRESETS",
+                [L10nKey.FanControlModeTitle] = "CONTROL MODE",
+                [L10nKey.FanPresetSystem] = "System",
+                [L10nKey.FanPresetSilent] = "Silent",
+                [L10nKey.FanPresetBalanced] = "Balanced",
+                [L10nKey.FanPresetPerformance] = "Performance",
+                [L10nKey.FanPresetMaxCool] = "Max Cool",
+                [L10nKey.FanPresetCustom] = "Custom",
+                [L10nKey.FanModeSystem] = "System",
+                [L10nKey.FanModeManual] = "Manual",
+                [L10nKey.FanModeAutoTemp] = "Auto Temp",
+                [L10nKey.FanManualSpeedLabel] = "Target Speed",
+                [L10nKey.FanCurveStartLabel] = "Ramp Start (°C)",
+                [L10nKey.FanCurveMaxLabel] = "Max Fan (°C)",
+                [L10nKey.FanSensorsTitle] = "FANS & THERMAL SENSORS",
+                [L10nKey.FanPassiveNote] = "Using Windows Cooling Policy (run LibreHardwareMonitor for live RPM sensors)",
+                [L10nKey.KeepScreenAwake] = "Keep Screen Awake",
+                [L10nKey.KeepAwakeIndefinite] = "Indefinite",
                 [L10nKey.Monitoring] = "Monitoring",
                 [L10nKey.AppsCount] = "{0} apps",
                 [L10nKey.BlockedCount] = "{0} blocked apps",
@@ -910,7 +969,8 @@ namespace Win11Netspeed
                 [L10nKey.OpenMonitor] = "打开监控面板", [L10nKey.DesktopWidget] = "桌面小组件",
                 [L10nKey.Settings] = "设置", [L10nKey.Quit] = "退出 Win11Netspeed",
                 [L10nKey.TabNetwork] = "网络", [L10nKey.TabCpu] = "CPU", [L10nKey.TabRam] = "内存",
-                [L10nKey.TabBattery] = "电池", [L10nKey.TabBlocked] = "已拦截",
+                [L10nKey.TabBattery] = "电池", [L10nKey.TabFan] = "风扇", [L10nKey.TabBlocked] = "已拦截",
+                [L10nKey.KeepScreenAwake] = "保持屏幕常亮",
                 [L10nKey.CurrentSpeed] = "当前网速", [L10nKey.TotalTraffic] = "总流量",
                 [L10nKey.UnblockButton] = "解除拦截", [L10nKey.CheckUpdateBtn] = "检查更新",
                 [L10nKey.UpdateNowBtn] = "立即更新", [L10nKey.DevelopedBy] = "由 trisanghy 开发",
@@ -921,7 +981,8 @@ namespace Win11Netspeed
                 [L10nKey.OpenMonitor] = "開啟監控面板", [L10nKey.DesktopWidget] = "桌面小工具",
                 [L10nKey.Settings] = "設定", [L10nKey.Quit] = "結束 Win11Netspeed",
                 [L10nKey.TabNetwork] = "網路", [L10nKey.TabCpu] = "CPU", [L10nKey.TabRam] = "記憶體",
-                [L10nKey.TabBattery] = "電池", [L10nKey.TabBlocked] = "已封鎖",
+                [L10nKey.TabBattery] = "電池", [L10nKey.TabFan] = "風扇", [L10nKey.TabBlocked] = "已封鎖",
+                [L10nKey.KeepScreenAwake] = "保持螢幕恆亮",
                 [L10nKey.CurrentSpeed] = "目前網速", [L10nKey.TotalTraffic] = "總流量",
                 [L10nKey.UnblockButton] = "解除封鎖", [L10nKey.CheckUpdateBtn] = "檢查更新",
                 [L10nKey.UpdateNowBtn] = "立即更新", [L10nKey.DevelopedBy] = "由 trisanghy 開發",
@@ -932,7 +993,8 @@ namespace Win11Netspeed
                 [L10nKey.OpenMonitor] = "モニターを開く", [L10nKey.DesktopWidget] = "デスクトップウィジェット",
                 [L10nKey.Settings] = "設定", [L10nKey.Quit] = "終了",
                 [L10nKey.TabNetwork] = "通信", [L10nKey.TabCpu] = "CPU", [L10nKey.TabRam] = "メモリ",
-                [L10nKey.TabBattery] = "バッテリー", [L10nKey.TabBlocked] = "遮断済み",
+                [L10nKey.TabBattery] = "バッテリー", [L10nKey.TabFan] = "ファン", [L10nKey.TabBlocked] = "遮断済み",
+                [L10nKey.KeepScreenAwake] = "画面をスリープしない",
                 [L10nKey.CurrentSpeed] = "現在速度", [L10nKey.TotalTraffic] = "合計通信量",
                 [L10nKey.UnblockButton] = "解除", [L10nKey.CheckUpdateBtn] = "確認",
                 [L10nKey.UpdateNowBtn] = "今すぐ更新", [L10nKey.DevelopedBy] = "開発: trisanghy",
@@ -943,7 +1005,8 @@ namespace Win11Netspeed
                 [L10nKey.OpenMonitor] = "모니터 열기", [L10nKey.DesktopWidget] = "데스크톱 위젯",
                 [L10nKey.Settings] = "설정", [L10nKey.Quit] = "종료",
                 [L10nKey.TabNetwork] = "네트워크", [L10nKey.TabCpu] = "CPU", [L10nKey.TabRam] = "RAM",
-                [L10nKey.TabBattery] = "배터리", [L10nKey.TabBlocked] = "차단됨",
+                [L10nKey.TabBattery] = "배터리", [L10nKey.TabFan] = "팬", [L10nKey.TabBlocked] = "차단됨",
+                [L10nKey.KeepScreenAwake] = "화면 켜짐 유지",
                 [L10nKey.CurrentSpeed] = "현재 속도", [L10nKey.TotalTraffic] = "총 사용량",
                 [L10nKey.UnblockButton] = "해제", [L10nKey.CheckUpdateBtn] = "확인",
                 [L10nKey.UpdateNowBtn] = "지금 업데이트", [L10nKey.DevelopedBy] = "개발: trisanghy",
@@ -954,7 +1017,8 @@ namespace Win11Netspeed
                 [L10nKey.OpenMonitor] = "Abrir monitor", [L10nKey.DesktopWidget] = "Widget de escritorio",
                 [L10nKey.Settings] = "Configuración", [L10nKey.Quit] = "Salir",
                 [L10nKey.TabNetwork] = "Red", [L10nKey.TabCpu] = "CPU", [L10nKey.TabRam] = "RAM",
-                [L10nKey.TabBattery] = "Batería", [L10nKey.TabBlocked] = "Bloqueados",
+                [L10nKey.TabBattery] = "Batería", [L10nKey.TabFan] = "Vent.", [L10nKey.TabBlocked] = "Bloqueados",
+                [L10nKey.KeepScreenAwake] = "Mantener pantalla activa",
                 [L10nKey.UnblockButton] = "Desbloquear", [L10nKey.CheckUpdateBtn] = "Buscar",
                 [L10nKey.UpdateNowBtn] = "Actualizar", [L10nKey.DevelopedBy] = "Desarrollado por trisanghy",
                 [L10nKey.OpenLinkBtn] = "Ver ↗"
@@ -964,7 +1028,8 @@ namespace Win11Netspeed
                 [L10nKey.OpenMonitor] = "Ouvrir le moniteur", [L10nKey.DesktopWidget] = "Widget bureau",
                 [L10nKey.Settings] = "Paramètres", [L10nKey.Quit] = "Quitter",
                 [L10nKey.TabNetwork] = "Réseau", [L10nKey.TabCpu] = "CPU", [L10nKey.TabRam] = "RAM",
-                [L10nKey.TabBattery] = "Batterie", [L10nKey.TabBlocked] = "Bloqués",
+                [L10nKey.TabBattery] = "Batterie", [L10nKey.TabFan] = "Vent.", [L10nKey.TabBlocked] = "Bloqués",
+                [L10nKey.KeepScreenAwake] = "Garder l’écran allumé",
                 [L10nKey.UnblockButton] = "Débloquer", [L10nKey.CheckUpdateBtn] = "Vérifier",
                 [L10nKey.UpdateNowBtn] = "Mettre à jour", [L10nKey.DevelopedBy] = "Développé par trisanghy",
                 [L10nKey.OpenLinkBtn] = "Voir ↗"
@@ -974,7 +1039,8 @@ namespace Win11Netspeed
                 [L10nKey.OpenMonitor] = "Monitor öffnen", [L10nKey.DesktopWidget] = "Desktop-Widget",
                 [L10nKey.Settings] = "Einstellungen", [L10nKey.Quit] = "Beenden",
                 [L10nKey.TabNetwork] = "Netzwerk", [L10nKey.TabCpu] = "CPU", [L10nKey.TabRam] = "RAM",
-                [L10nKey.TabBattery] = "Akku", [L10nKey.TabBlocked] = "Gesperrt",
+                [L10nKey.TabBattery] = "Akku", [L10nKey.TabFan] = "Lüfter", [L10nKey.TabBlocked] = "Gesperrt",
+                [L10nKey.KeepScreenAwake] = "Bildschirm wach halten",
                 [L10nKey.UnblockButton] = "Freigeben", [L10nKey.CheckUpdateBtn] = "Prüfen",
                 [L10nKey.UpdateNowBtn] = "Jetzt aktualisieren", [L10nKey.DevelopedBy] = "Entwickelt von trisanghy",
                 [L10nKey.OpenLinkBtn] = "Öffnen ↗"
@@ -984,7 +1050,8 @@ namespace Win11Netspeed
                 [L10nKey.OpenMonitor] = "Открыть монитор", [L10nKey.DesktopWidget] = "Виджет рабочего стола",
                 [L10nKey.Settings] = "Настройки", [L10nKey.Quit] = "Выход",
                 [L10nKey.TabNetwork] = "Сеть", [L10nKey.TabCpu] = "ЦП", [L10nKey.TabRam] = "ОЗУ",
-                [L10nKey.TabBattery] = "Батарея", [L10nKey.TabBlocked] = "Заблокировано",
+                [L10nKey.TabBattery] = "Батарея", [L10nKey.TabFan] = "Вент.", [L10nKey.TabBlocked] = "Заблокировано",
+                [L10nKey.KeepScreenAwake] = "Не выключать экран",
                 [L10nKey.UnblockButton] = "Разблокировать", [L10nKey.CheckUpdateBtn] = "Проверить",
                 [L10nKey.UpdateNowBtn] = "Обновить", [L10nKey.DevelopedBy] = "Разработано trisanghy",
                 [L10nKey.OpenLinkBtn] = "Открыть ↗"
@@ -994,7 +1061,8 @@ namespace Win11Netspeed
                 [L10nKey.OpenMonitor] = "Abrir monitor", [L10nKey.DesktopWidget] = "Widget da área de trabalho",
                 [L10nKey.Settings] = "Configurações", [L10nKey.Quit] = "Sair",
                 [L10nKey.TabNetwork] = "Rede", [L10nKey.TabCpu] = "CPU", [L10nKey.TabRam] = "RAM",
-                [L10nKey.TabBattery] = "Bateria", [L10nKey.TabBlocked] = "Bloqueados",
+                [L10nKey.TabBattery] = "Bateria", [L10nKey.TabFan] = "Vent.", [L10nKey.TabBlocked] = "Bloqueados",
+                [L10nKey.KeepScreenAwake] = "Manter tela ligada",
                 [L10nKey.UnblockButton] = "Desbloquear", [L10nKey.CheckUpdateBtn] = "Verificar",
                 [L10nKey.UpdateNowBtn] = "Atualizar agora", [L10nKey.DevelopedBy] = "Desenvolvido por trisanghy",
                 [L10nKey.OpenLinkBtn] = "Abrir ↗"

@@ -976,11 +976,14 @@ namespace Win11Netspeed
         public ulong SystemRamTotalBytes { get; init; } = 1;
         public ulong PeakSystemRamBytes { get; init; }
         public BatteryStatus Battery { get; init; } = BatteryStatus.DesktopAC;
+        public FanTelemetrySnapshot Fan { get; init; } = new();
         public List<double> NetSparkline { get; init; } = new();
         public List<double> CpuSparkline { get; init; } = new();
         public List<double> RamSparkline { get; init; } = new();
         public List<double> BatteryPercentHistory { get; init; } = new();
         public List<double> BatteryWattsHistory { get; init; } = new();
+        public List<double> FanRpmHistory { get; init; } = new();
+        public List<double> CpuTempHistory { get; init; } = new();
         public List<AppNetworkEntry> NetworkApps { get; init; } = new();
         public List<AppCpuEntry> CpuApps { get; init; } = new();
         public List<AppRamEntry> RamApps { get; init; } = new();
@@ -1053,6 +1056,8 @@ namespace Win11Netspeed
         private readonly List<double> _ramHist = new() { 0, 0 };
         private readonly List<double> _batPctHist = new();
         private readonly List<double> _batWattHist = new();
+        private readonly List<double> _fanRpmHist = new() { 0, 0 };
+        private readonly List<double> _cpuTempHist = new() { 0, 0 };
 
         private List<AppNetworkEntry> _latestNetApps = new();
         private List<AppCpuEntry> _latestCpuApps = new();
@@ -1186,11 +1191,14 @@ namespace Win11Netspeed
                     SystemRamTotalBytes = _liveRamTotal,
                     PeakSystemRamBytes = _peakRam,
                     Battery = _latestBattery,
+                    Fan = FanControlEngine.Shared.GetSnapshot(),
                     NetSparkline = new List<double>(_netHist),
                     CpuSparkline = new List<double>(_cpuHist),
                     RamSparkline = new List<double>(_ramHist),
                     BatteryPercentHistory = new List<double>(_batPctHist),
                     BatteryWattsHistory = new List<double>(_batWattHist),
+                    FanRpmHistory = new List<double>(_fanRpmHist),
+                    CpuTempHistory = new List<double>(_cpuTempHist),
                     NetworkApps = new List<AppNetworkEntry>(_latestNetApps),
                     CpuApps = new List<AppCpuEntry>(_latestCpuApps),
                     RamApps = new List<AppRamEntry>(_latestRamApps),
@@ -1517,6 +1525,9 @@ namespace Win11Netspeed
                 PushPoint(_ramHist, (ramUsed * 100.0) / _liveRamTotal);
                 PushPoint(_batPctHist, bat.Percent);
                 PushPoint(_batWattHist, Math.Abs(bat.PowerWatts));
+                var fanSnap = FanControlEngine.Shared.GetSnapshot();
+                PushPoint(_fanRpmHist, fanSnap.Fans.Count > 0 ? fanSnap.Fans.Max(f => f.CurrentRpm) : fanSnap.TargetPercent * 45.0);
+                PushPoint(_cpuTempHist, fanSnap.CpuTempC ?? 0);
             }
 
             PersistIfNeeded();
@@ -1548,7 +1559,7 @@ namespace Win11Netspeed
     public sealed class AppUpdater
     {
         public static readonly AppUpdater Shared = new AppUpdater();
-        public const string CurrentVersion = "1.4.2";
+        public const string CurrentVersion = "1.5.0";
 
         private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(25) };
 

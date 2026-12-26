@@ -78,9 +78,14 @@ namespace Win11Netspeed
                 LogRetention.OneWeek.Seconds() != 604_800 ||
                 Enum.GetValues<AppTheme>().Length != 9 ||
                 Enum.GetValues<AppLanguage>().Length != 11 ||
-                AppUpdater.CompareVersions("1.4.2", "1.4.1") != 1 ||
-                AppUpdater.CompareVersions("1.4.2", "1.4.2") != 0 ||
-                AppUpdater.CompareVersions("1.4.1", "1.4.2") != -1 ||
+                AppUpdater.CompareVersions("1.5.0", "1.4.2") != 1 ||
+                AppUpdater.CompareVersions("1.5.0", "1.5.0") != 0 ||
+                AppUpdater.CompareVersions("1.4.2", "1.5.0") != -1 ||
+                FanPresetSpec.BuiltIn.Length != 5 ||
+                FanControlEngine.ComputeCurvePercent(40, 45, 82, 30, 90) != 30 ||
+                FanControlEngine.ComputeCurvePercent(85, 45, 82, 30, 90) != 90 ||
+                KeepAwakePreset.Min15.DurationSeconds() != 900 ||
+                KeepAwakePreset.Indefinite.DurationSeconds() != 0 ||
                 ShowcaseApp.Catalog.Length != 5)
             {
                 return Fail("FAIL: Core formatters / themes / updater / showcase check failed");
@@ -459,6 +464,9 @@ namespace Win11Netspeed
 
         private void SampleTick()
         {
+            KeepAwakeManager.Shared.RefreshAssertionIfNeeded();
+            FanControlEngine.Shared.PollIfDue();
+
             var (downBps, upBps, _, _) = _trayNetMonitor.Sample();
             double cpuPct = _trayResSampler.SampleCpuPercent();
             var (ramUsed, ramTotal) = _trayResSampler.SampleMemory();
@@ -493,6 +501,7 @@ namespace Win11Netspeed
 
         private void ShutdownApp()
         {
+            KeepAwakeManager.Shared.Deactivate();
             _sessionEngine.PersistIfNeeded(force: true);
             _sampleTimer?.Stop();
             if (_trayIcon != null)

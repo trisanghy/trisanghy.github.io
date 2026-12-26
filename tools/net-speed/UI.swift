@@ -188,7 +188,7 @@ final class MonitorAppRowView: NSView {
         super.init(frame: NSRect(x: 0, y: 0, width: width, height: 50))
 
         let iconView = NSImageView(frame: NSRect(x: 10, y: 13, width: 24, height: 24))
-        iconView.image = AppIconCache.shared.icon(key: target.key, bundlePath: target.bundlePath, size: 24)
+        iconView.image = AppIconCache.shared.icon(key: target.key, bundlePath: target.bundlePath, size: 24, displayName: target.displayName)
         iconView.imageScaling = .scaleProportionallyUpOrDown
         addSubview(iconView)
 
@@ -365,7 +365,7 @@ final class BlockedAppRowView: NSView {
         super.init(frame: NSRect(x: 0, y: 0, width: width, height: 48))
 
         let iconView = NSImageView(frame: NSRect(x: 10, y: 12, width: 24, height: 24))
-        iconView.image = AppIconCache.shared.icon(key: record.key, bundlePath: record.bundlePath, size: 24)
+        iconView.image = AppIconCache.shared.icon(key: record.key, bundlePath: record.bundlePath, size: 24, displayName: record.displayName)
         iconView.imageScaling = .scaleProportionallyUpOrDown
         addSubview(iconView)
 
@@ -459,7 +459,404 @@ final class BlockedAppRowView: NSView {
     @objc private func handleUnblock() { onUnblock(record.key) }
 }
 
-// MARK: - Main Borderless Floating HUD Popup (5 Tabs: Network / CPU / RAM / Battery / Blocked)
+// MARK: - Keep Screen Awake Card (Embedded inside CPU Tab)
+
+final class KeepAwakeCardView: NSView {
+    private let onRefresh: () -> Void
+    private var presetButtons: [NSButton] = []
+
+    init(width: CGFloat, onRefresh: @escaping () -> Void) {
+        self.onRefresh = onRefresh
+        super.init(frame: NSRect(x: 0, y: 0, width: width, height: 76))
+
+        let mgr = KeepAwakeManager.shared
+        let isOn = mgr.isActive
+        let activePreset = mgr.preset
+        let lang = Settings.shared.language
+
+        let card = TintedCardView(frame: bounds, cornerRadius: 11, alpha: 0.065)
+        card.wantsLayer = true
+        if isOn {
+            card.layer?.borderWidth = 1.0
+            card.layer?.borderColor = NSColor.systemOrange.withAlphaComponent(0.35).cgColor
+        }
+        addSubview(card)
+
+        // Top row (y = 44..68)
+        let iconBg = NSView(frame: NSRect(x: 10, y: 44, width: 22, height: 22))
+        iconBg.wantsLayer = true
+        iconBg.layer?.cornerRadius = 6
+        iconBg.layer?.backgroundColor = (isOn ? NSColor.systemOrange : NSColor.secondaryLabelColor).withAlphaComponent(isOn ? 0.18 : 0.10).cgColor
+        card.addSubview(iconBg)
+
+        let sunView = NSImageView(frame: NSRect(x: 3, y: 3, width: 16, height: 16))
+        if let sym = NSImage(systemSymbolName: isOn ? "sun.max.fill" : "sun.max", accessibilityDescription: nil) {
+            let cfg = NSImage.SymbolConfiguration(pointSize: 11.5, weight: .semibold)
+            sunView.image = sym.withSymbolConfiguration(cfg) ?? sym
+            sunView.contentTintColor = isOn ? .systemOrange : .secondaryLabelColor
+        }
+        iconBg.addSubview(sunView)
+
+        let titleLbl = NSTextField(labelWithString: L10n.s(.keepScreenAwake))
+        titleLbl.font = NSFont.systemFont(ofSize: 12, weight: .semibold)
+        titleLbl.textColor = .labelColor
+        titleLbl.sizeToFit()
+        titleLbl.frame = NSRect(x: 39, y: 47, width: min(170, titleLbl.frame.width + 4), height: 16)
+        card.addSubview(titleLbl)
+
+        let badgeStr = mgr.statusBadge(lang: lang)
+        let badgeLbl = NSTextField(labelWithString: badgeStr)
+        badgeLbl.font = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .semibold)
+        badgeLbl.textColor = isOn ? .systemOrange : .tertiaryLabelColor
+        badgeLbl.sizeToFit()
+        let badgeW = min(140, badgeLbl.frame.width + 12)
+        let badgePill = NSView(frame: NSRect(x: titleLbl.frame.maxX + 6, y: 46, width: badgeW, height: 18))
+        badgePill.wantsLayer = true
+        badgePill.layer?.cornerRadius = 6
+        badgePill.layer?.backgroundColor = (isOn ? NSColor.systemOrange.withAlphaComponent(0.16) : NSColor.labelColor.withAlphaComponent(0.06)).cgColor
+        badgeLbl.frame = NSRect(x: 6, y: 2, width: badgeW - 12, height: 14)
+        badgePill.addSubview(badgeLbl)
+        card.addSubview(badgePill)
+
+        let sw = NSSwitch(frame: NSRect(x: width - 50, y: 43, width: 40, height: 24))
+        sw.controlSize = .small
+        sw.state = isOn ? .on : .off
+        sw.target = self
+        sw.action = #selector(toggleChanged(_:))
+        card.addSubview(sw)
+
+        // Bottom row: 6 quick duration presets (15p, 30p, 1g, 2g, 4g, ∞)
+        let presets = KeepAwakePreset.allCases
+        let padX: CGFloat = 10
+        let gap: CGFloat = 5
+        let chipW = (width - padX * 2 - gap * CGFloat(presets.count - 1)) / CGFloat(presets.count)
+        for (idx, p) in presets.enumerated() {
+            let sel = (p == activePreset)
+            let btn = NSButton(frame: NSRect(x: padX + CGFloat(idx) * (chipW + gap), y: 10, width: chipW, height: 24))
+            btn.isBordered = false
+            btn.bezelStyle = .regularSquare
+            btn.wantsLayer = true
+            btn.layer?.cornerRadius = 7
+            let accent: NSColor = isOn ? .systemOrange : .controlAccentColor
+            btn.layer?.backgroundColor = sel ? accent.withAlphaComponent(0.20).cgColor : NSColor.labelColor.withAlphaComponent(0.055).cgColor
+            if sel && isOn {
+                btn.layer?.borderWidth = 1
+                btn.layer?.borderColor = NSColor.systemOrange.withAlphaComponent(0.45).cgColor
+            }
+            let titleAttr = NSAttributedString(
+                string: p.shortLabel(lang: lang),
+                attributes: [
+                    .font: NSFont.systemFont(ofSize: p == .indefinite ? 13 : 10.8, weight: sel ? .semibold : .medium),
+                    .foregroundColor: sel ? accent : NSColor.secondaryLabelColor
+                ]
+            )
+            btn.attributedTitle = titleAttr
+            btn.tag = p.rawValue
+            btn.target = self
+            btn.action = #selector(presetClicked(_:))
+            card.addSubview(btn)
+            presetButtons.append(btn)
+        }
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) not supported") }
+
+    @objc private func toggleChanged(_ sender: NSSwitch) {
+        KeepAwakeManager.shared.setEnabled(sender.state == .on)
+        onRefresh()
+    }
+
+    @objc private func presetClicked(_ sender: NSButton) {
+        guard let p = KeepAwakePreset(rawValue: sender.tag) else { return }
+        KeepAwakeManager.shared.selectPresetAndActivate(p)
+        onRefresh()
+    }
+}
+
+// MARK: - Fan Control Tab Cards (5 Presets, Manual Slider, Auto-Temp Curve & SMC Sensors)
+
+final class FanPresetsCardView: NSView {
+    private let onRefresh: () -> Void
+
+    init(width: CGFloat, onRefresh: @escaping () -> Void) {
+        self.onRefresh = onRefresh
+        super.init(frame: NSRect(x: 0, y: 0, width: width, height: 58))
+
+        let hdr = NSTextField(labelWithString: L10n.s(.fanPresetsTitle))
+        hdr.font = NSFont.systemFont(ofSize: 10, weight: .semibold)
+        hdr.textColor = .tertiaryLabelColor
+        hdr.frame = NSRect(x: 4, y: 42, width: width - 8, height: 14)
+        addSubview(hdr)
+
+        let card = TintedCardView(frame: NSRect(x: 0, y: 0, width: width, height: 38), cornerRadius: 11, alpha: 0.06)
+        addSubview(card)
+
+        let presets = FanPresetSpec.builtIn
+        let activePreset = Settings.shared.fanPreset
+        let pad: CGFloat = 5
+        let gap: CGFloat = 4
+        let chipW = (width - pad * 2 - gap * CGFloat(presets.count - 1)) / CGFloat(presets.count)
+        for (idx, spec) in presets.enumerated() {
+            let sel = (spec.preset == activePreset)
+            let btn = NSButton(frame: NSRect(x: pad + CGFloat(idx) * (chipW + gap), y: 5, width: chipW, height: 28))
+            btn.isBordered = false
+            btn.bezelStyle = .regularSquare
+            btn.wantsLayer = true
+            btn.layer?.cornerRadius = 8
+            btn.layer?.backgroundColor = sel ? NSColor.controlAccentColor.withAlphaComponent(0.20).cgColor : NSColor.labelColor.withAlphaComponent(0.055).cgColor
+            if sel {
+                btn.layer?.borderWidth = 1
+                btn.layer?.borderColor = NSColor.controlAccentColor.withAlphaComponent(0.45).cgColor
+            }
+            btn.attributedTitle = NSAttributedString(
+                string: L10n.s(spec.nameKey),
+                attributes: [
+                    .font: NSFont.systemFont(ofSize: 10.5, weight: sel ? .semibold : .medium),
+                    .foregroundColor: sel ? NSColor.controlAccentColor : NSColor.secondaryLabelColor
+                ]
+            )
+            btn.tag = spec.preset.rawValue
+            btn.target = self
+            btn.action = #selector(presetClicked(_:))
+            card.addSubview(btn)
+        }
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) not supported") }
+
+    @objc private func presetClicked(_ sender: NSButton) {
+        guard let p = FanPreset(rawValue: sender.tag) else { return }
+        FanControlEngine.shared.applyPreset(p)
+        onRefresh()
+    }
+}
+
+final class FanModeControlCardView: NSView {
+    private let onRefresh: () -> Void
+    private var manualValueLabel: NSTextField?
+
+    init(width: CGFloat, fan: FanTelemetrySnapshot, onRefresh: @escaping () -> Void) {
+        self.onRefresh = onRefresh
+        let s = Settings.shared
+        let extraAdminH: CGFloat = fan.needsAdminForWrite ? 32 : 0
+        let bodyH: CGFloat
+        switch s.fanMode {
+        case .manual: bodyH = 104 + extraAdminH
+        case .autoTemp: bodyH = 114 + extraAdminH
+        case .systemAuto: bodyH = 74
+        }
+        super.init(frame: NSRect(x: 0, y: 0, width: width, height: bodyH + 18))
+
+        let hdr = NSTextField(labelWithString: L10n.s(.fanControlModeTitle))
+        hdr.font = NSFont.systemFont(ofSize: 10, weight: .semibold)
+        hdr.textColor = .tertiaryLabelColor
+        hdr.frame = NSRect(x: 4, y: bodyH + 2, width: width - 8, height: 14)
+        addSubview(hdr)
+
+        let card = TintedCardView(frame: NSRect(x: 0, y: 0, width: width, height: bodyH), cornerRadius: 11, alpha: 0.06)
+        addSubview(card)
+
+        // 3-way segmented mode selector
+        let seg = NSSegmentedControl(
+            labels: [L10n.s(.fanModeSystem), L10n.s(.fanModeManual), L10n.s(.fanModeAutoTemp)],
+            trackingMode: .selectOne,
+            target: self,
+            action: #selector(modeChanged(_:))
+        )
+        seg.segmentStyle = .rounded
+        seg.selectedSegment = s.fanMode.rawValue
+        seg.frame = NSRect(x: 10, y: bodyH - 34, width: width - 20, height: 24)
+        card.addSubview(seg)
+
+        let contentTop = bodyH - 42
+
+        switch s.fanMode {
+        case .manual:
+            let pct = max(0, min(100, s.fanManualPercent))
+            let lbl = NSTextField(labelWithString: L10n.s(.fanManualSpeedLabel))
+            lbl.font = NSFont.systemFont(ofSize: 11.5, weight: .regular)
+            lbl.textColor = .secondaryLabelColor
+            lbl.frame = NSRect(x: 12, y: contentTop - 18, width: 200, height: 16)
+            card.addSubview(lbl)
+
+            let valLbl = NSTextField(labelWithString: "\(pct)%")
+            valLbl.font = NSFont.monospacedDigitSystemFont(ofSize: 12.5, weight: .bold)
+            valLbl.textColor = .systemTeal
+            valLbl.alignment = .right
+            valLbl.frame = NSRect(x: width - 82, y: contentTop - 18, width: 70, height: 16)
+            card.addSubview(valLbl)
+            manualValueLabel = valLbl
+
+            let slider = NSSlider(value: Double(pct), minValue: 0, maxValue: 100, target: self, action: #selector(sliderChanged(_:)))
+            slider.isContinuous = true
+            slider.frame = NSRect(x: 12, y: contentTop - 48, width: width - 24, height: 22)
+            card.addSubview(slider)
+
+        case .autoTemp:
+            addCurveRow(
+                to: card,
+                y: contentTop - 26,
+                width: width,
+                title: L10n.s(.fanCurveStartLabel),
+                value: "\(s.fanCurveMinTempC)°C (\(s.fanCurveMinPercent)%)",
+                minusTag: 1,
+                plusTag: 2
+            )
+            let div = HairlineDivider(frame: NSRect(x: 12, y: contentTop - 32, width: width - 24, height: 0.5))
+            card.addSubview(div)
+            addCurveRow(
+                to: card,
+                y: contentTop - 60,
+                width: width,
+                title: L10n.s(.fanCurveMaxLabel),
+                value: "\(s.fanCurveMaxTempC)°C (\(s.fanCurveMaxPercent)%)",
+                minusTag: 3,
+                plusTag: 4
+            )
+
+        case .systemAuto:
+            let note = NSTextField(labelWithString: Settings.shared.language == .vi
+                ? "macOS tự động quản lý tốc độ quạt theo đường cong nhiệt mặc định."
+                : "macOS firmware automatically manages fan speed.")
+            note.font = NSFont.systemFont(ofSize: 10.8, weight: .regular)
+            note.textColor = .secondaryLabelColor
+            note.lineBreakMode = .byWordWrapping
+            note.frame = NSRect(x: 12, y: 10, width: width - 24, height: 24)
+            card.addSubview(note)
+        }
+
+        if fan.needsAdminForWrite {
+            let adminBtn = PillActionButton(
+                frame: NSRect(x: 12, y: 8, width: width - 24, height: 24),
+                title: L10n.s(.fanAdminApplyBtn),
+                accent: .systemOrange
+            )
+            adminBtn.target = self
+            adminBtn.action = #selector(applyAdminClicked)
+            card.addSubview(adminBtn)
+        }
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) not supported") }
+
+    private func addCurveRow(to parent: NSView, y: CGFloat, width: CGFloat, title: String, value: String, minusTag: Int, plusTag: Int) {
+        let lbl = NSTextField(labelWithString: title)
+        lbl.font = NSFont.systemFont(ofSize: 11.2, weight: .regular)
+        lbl.textColor = .secondaryLabelColor
+        lbl.frame = NSRect(x: 12, y: y + 3, width: width - 160, height: 16)
+        parent.addSubview(lbl)
+
+        let plusBtn = makeStepBtn(frame: NSRect(x: width - 36, y: y, width: 24, height: 22), title: "+", tag: plusTag)
+        let minusBtn = makeStepBtn(frame: NSRect(x: width - 146, y: y, width: 24, height: 22), title: "−", tag: minusTag)
+        let valLbl = NSTextField(labelWithString: value)
+        valLbl.font = NSFont.monospacedDigitSystemFont(ofSize: 11.2, weight: .semibold)
+        valLbl.textColor = .labelColor
+        valLbl.alignment = .center
+        valLbl.frame = NSRect(x: width - 120, y: y + 3, width: 82, height: 16)
+
+        parent.addSubview(minusBtn)
+        parent.addSubview(valLbl)
+        parent.addSubview(plusBtn)
+    }
+
+    private func makeStepBtn(frame: NSRect, title: String, tag: Int) -> NSButton {
+        let btn = NSButton(frame: frame)
+        btn.isBordered = false
+        btn.bezelStyle = .regularSquare
+        btn.wantsLayer = true
+        btn.layer?.cornerRadius = 6
+        btn.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.08).cgColor
+        btn.attributedTitle = NSAttributedString(
+            string: title,
+            attributes: [.font: NSFont.systemFont(ofSize: 12.5, weight: .bold), .foregroundColor: NSColor.labelColor]
+        )
+        btn.tag = tag
+        btn.target = self
+        btn.action = #selector(stepClicked(_:))
+        return btn
+    }
+
+    @objc private func modeChanged(_ sender: NSSegmentedControl) {
+        guard let m = FanControlMode(rawValue: sender.selectedSegment) else { return }
+        FanControlEngine.shared.setMode(m)
+        onRefresh()
+    }
+
+    @objc private func sliderChanged(_ sender: NSSlider) {
+        let pct = Int(round(sender.doubleValue / 5.0)) * 5
+        manualValueLabel?.stringValue = "\(pct)%"
+        if NSApp.currentEvent?.type == .leftMouseUp || abs(pct - Settings.shared.fanManualPercent) >= 5 {
+            FanControlEngine.shared.setManualPercent(pct)
+        }
+    }
+
+    @objc private func stepClicked(_ sender: NSButton) {
+        let s = Settings.shared
+        switch sender.tag {
+        case 1: FanControlEngine.shared.setCurveRange(minTempC: s.fanCurveMinTempC - 2, maxTempC: s.fanCurveMaxTempC, minPct: s.fanCurveMinPercent, maxPct: s.fanCurveMaxPercent)
+        case 2: FanControlEngine.shared.setCurveRange(minTempC: s.fanCurveMinTempC + 2, maxTempC: s.fanCurveMaxTempC, minPct: s.fanCurveMinPercent, maxPct: s.fanCurveMaxPercent)
+        case 3: FanControlEngine.shared.setCurveRange(minTempC: s.fanCurveMinTempC, maxTempC: s.fanCurveMaxTempC - 2, minPct: s.fanCurveMinPercent, maxPct: s.fanCurveMaxPercent)
+        case 4: FanControlEngine.shared.setCurveRange(minTempC: s.fanCurveMinTempC, maxTempC: s.fanCurveMaxTempC + 2, minPct: s.fanCurveMinPercent, maxPct: s.fanCurveMaxPercent)
+        default: break
+        }
+        onRefresh()
+    }
+
+    @objc private func applyAdminClicked() {
+        FanControlEngine.shared.applyWithAdminPrivileges { [weak self] in
+            self?.onRefresh()
+        }
+    }
+}
+
+final class FanSensorsCardView: NSView {
+    init(width: CGFloat, fan: FanTelemetrySnapshot) {
+        let rowH: CGFloat = 34
+        let cardH: CGFloat = fan.fans.isEmpty ? 46 : (CGFloat(fan.fans.count) * rowH + 14)
+        super.init(frame: NSRect(x: 0, y: 0, width: width, height: cardH + 18))
+
+        let hdr = NSTextField(labelWithString: L10n.s(.fanSensorsTitle))
+        hdr.font = NSFont.systemFont(ofSize: 10, weight: .semibold)
+        hdr.textColor = .tertiaryLabelColor
+        hdr.frame = NSRect(x: 4, y: cardH + 2, width: width - 8, height: 14)
+        addSubview(hdr)
+
+        let card = TintedCardView(frame: NSRect(x: 0, y: 0, width: width, height: cardH), cornerRadius: 11, alpha: 0.06)
+        addSubview(card)
+
+        if fan.fans.isEmpty {
+            let note = NSTextField(labelWithString: L10n.s(.fanPassiveNote))
+            note.font = NSFont.systemFont(ofSize: 10.8, weight: .regular)
+            note.textColor = .secondaryLabelColor
+            note.lineBreakMode = .byWordWrapping
+            note.frame = NSRect(x: 12, y: 8, width: width - 24, height: 30)
+            card.addSubview(note)
+        } else {
+            for (idx, f) in fan.fans.enumerated() {
+                let y = cardH - 10 - CGFloat(idx + 1) * rowH + 4
+                let nameLbl = NSTextField(labelWithString: f.name)
+                nameLbl.font = NSFont.systemFont(ofSize: 11.5, weight: .semibold)
+                nameLbl.textColor = .labelColor
+                nameLbl.frame = NSRect(x: 12, y: y + 12, width: width * 0.52, height: 15)
+                card.addSubview(nameLbl)
+
+                let rpmLbl = NSTextField(labelWithString: "\(f.currentRpm) RPM · \(Int(round(f.percent)))%")
+                rpmLbl.font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+                rpmLbl.textColor = .systemTeal
+                rpmLbl.alignment = .right
+                rpmLbl.frame = NSRect(x: width * 0.50, y: y + 12, width: width * 0.50 - 12, height: 15)
+                card.addSubview(rpmLbl)
+
+                let bar = ProgressHairlineView(frame: NSRect(x: 12, y: y + 4, width: width - 24, height: 3), fraction: f.percent / 100.0, accent: .systemTeal)
+                card.addSubview(bar)
+            }
+        }
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) not supported") }
+}
+
+// MARK: - Main Borderless Floating HUD Popup (6 Tabs: Network / CPU / RAM / Battery / Fan / Blocked)
 
 final class MonitorPopupController: NSObject {
     private let panelWidth: CGFloat = 492
@@ -543,6 +940,7 @@ final class MonitorPopupController: NSObject {
         case .cpu: return .systemOrange
         case .ram: return .systemPurple
         case .battery: return .systemGreen
+        case .fan: return .systemTeal
         case .blocked: return .systemRed
         }
     }
@@ -553,6 +951,7 @@ final class MonitorPopupController: NSObject {
         case .cpu: return "cpu.fill"
         case .ram: return "memorychip.fill"
         case .battery: return "battery.75"
+        case .fan: return "fanblades.fill"
         case .blocked: return "nosign"
         }
     }
@@ -678,6 +1077,7 @@ final class MonitorPopupController: NSObject {
             (.cpu, "cpu", .tabCPU, .systemOrange),
             (.ram, "memorychip", .tabRAM, .systemPurple),
             (.battery, "bolt.batteryblock", .tabBattery, .systemGreen),
+            (.fan, "fanblades.fill", .tabFan, .systemTeal),
             (.blocked, "nosign", .tabBlocked, .systemRed)
         ]
         let innerPad: CGFloat = 3
@@ -874,7 +1274,7 @@ final class MonitorPopupController: NSObject {
     private func updateTabTitles() {
         let blockedNum = AppNetworkBlocker.shared.blockedRecords().count
         let blockedTitle = blockedNum > 0 ? "\(L10n.s(.tabBlocked)) (\(blockedNum))" : L10n.s(.tabBlocked)
-        let titles = [L10n.s(.tabNetwork), L10n.s(.tabCPU), L10n.s(.tabRAM), L10n.s(.tabBattery), blockedTitle]
+        let titles = [L10n.s(.tabNetwork), L10n.s(.tabCPU), L10n.s(.tabRAM), L10n.s(.tabBattery), L10n.s(.tabFan), blockedTitle]
         for (idx, btn) in tabButtons.enumerated() where idx < titles.count {
             btn.setTabTitle(titles[idx])
         }
@@ -903,6 +1303,7 @@ final class MonitorPopupController: NSObject {
         sparkline.secondaryValues = []
         sparkline.fixedMax = nil
         sparkline.showGrid = false
+        statusRightLabel.stringValue = L10n.s(.quickActionHint)
 
         switch activeTab {
         case .network:
@@ -947,6 +1348,10 @@ final class MonitorPopupController: NSObject {
             rightCardTitle.stringValue = "\(L10n.s(.peak)) · \(scopeText)"
             rightCardValue.stringValue = String(format: "%.1f%%", snap.peakSystemCPUPercent)
             rightCardSub.stringValue = "\(L10n.s(.monitoring)) · \(elapsed)"
+
+            rowViews.append(KeepAwakeCardView(width: rowWidth) { [weak self] in
+                self?.renderSnapshot()
+            })
 
             let maxCpu = max(1.0, snap.cpuApps.first?.currentPercent ?? 1.0)
             for app in snap.cpuApps {
@@ -1114,8 +1519,55 @@ final class MonitorPopupController: NSObject {
             emptyLabel.stringValue = L10n.s(.measuring)
             statusLeftLabel.stringValue = "\(L10n.s(.energyImpact)) · \(L10n.appsCount(snap.energyApps.count))"
 
+        case .fan:
+            let fan = snap.fan
+            let s = Settings.shared
+            sparkline.showGrid = true
+            sparkline.strokeColor = .systemTeal
+
+            leftCardTitle.stringValue = L10n.s(.fanSpeedTitle)
+            if let primary = fan.fans.first {
+                leftCardValue.stringValue = "\(primary.currentRpm) RPM"
+                leftCardSub.stringValue = s.fanMode == .systemAuto
+                    ? "\(fan.fans.count) fan · \(Int(round(primary.percent)))%"
+                    : "\(Int(round(primary.percent)))% · Target \(Int(round(fan.targetPercent)))%"
+            } else {
+                leftCardValue.stringValue = s.fanMode == .systemAuto ? "Auto" : "\(Int(round(fan.targetPercent)))%"
+                leftCardSub.stringValue = s.fanMode == .manual
+                    ? L10n.s(.fanModeManual)
+                    : (s.fanMode == .autoTemp ? L10n.s(.fanModeAutoTemp) : L10n.s(.fanModeSystem))
+            }
+            sparkline.values = snap.fanRpmHistory.count >= 2 ? snap.fanRpmHistory : [0, 0]
+
+            rightCardTitle.stringValue = L10n.s(.cpuTempTitle)
+            if let ct = fan.cpuTempC {
+                rightCardValue.stringValue = String(format: "%.1f °C", ct)
+            } else {
+                rightCardValue.stringValue = "-- °C"
+            }
+            if s.fanMode == .autoTemp {
+                rightCardSub.stringValue = "\(s.fanCurveMinTempC)°C → \(s.fanCurveMaxTempC)°C\n\(s.fanCurveMinPercent)% – \(s.fanCurveMaxPercent)%"
+            } else if let gt = fan.gpuTempC {
+                rightCardSub.stringValue = String(format: "GPU %.1f °C", gt)
+            } else {
+                rightCardSub.stringValue = fan.sensorSource
+            }
+
+            rowViews.append(FanPresetsCardView(width: rowWidth) { [weak self] in
+                self?.renderSnapshot()
+            })
+            rowViews.append(FanModeControlCardView(width: rowWidth, fan: fan) { [weak self] in
+                self?.renderSnapshot()
+            })
+            rowViews.append(FanSensorsCardView(width: rowWidth, fan: fan))
+
+            emptyLabel.stringValue = ""
+            statusLeftLabel.stringValue = fan.sensorSource
+            statusRightLabel.stringValue = Settings.shared.language == .vi ? "Tự động lưu cài đặt" : "Settings auto-saved"
+
         case .blocked:
             let blocked = AppNetworkBlocker.shared.blockedRecords()
+            statusRightLabel.stringValue = ""
             leftCardTitle.stringValue = L10n.s(.tabBlocked)
             leftCardValue.stringValue = L10n.blockedCount(blocked.count)
             leftCardSub.stringValue = L10n.s(.blockedSandboxBadge)
@@ -1777,7 +2229,12 @@ final class SettingsWindowController: NSObject {
             let rowTop = appsCardH - CGFloat(idx) * appRowH
             let rowBottom = rowTop - appRowH
 
-            let iconBg = TintedCardView(frame: NSRect(x: 10, y: rowBottom + 10, width: 26, height: 26), cornerRadius: 7, alpha: 0.08)
+            let iconBg = NSView(frame: NSRect(x: 10, y: rowBottom + 10, width: 26, height: 26))
+            iconBg.wantsLayer = true
+            iconBg.layer?.cornerRadius = 7
+            iconBg.layer?.backgroundColor = item.accent.withAlphaComponent(0.15).cgColor
+            iconBg.layer?.borderWidth = 1.0
+            iconBg.layer?.borderColor = item.accent.withAlphaComponent(0.28).cgColor
             appsCard.addSubview(iconBg)
 
             let iconView = NSImageView(frame: NSRect(x: 4, y: 4, width: 18, height: 18))

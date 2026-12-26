@@ -22,7 +22,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          VERSION="1.4.2"
+          VERSION="1.5.0"
           APP_NAME="MacNetspeed"
           APP="$RUNNER_TEMP/${APP_NAME}.app"
           OUT="$RUNNER_TEMP/output"
@@ -31,6 +31,7 @@ jobs:
           SWIFT_SOURCES=(
             tools/net-speed/Core.swift
             tools/net-speed/Monitors.swift
+            tools/net-speed/FanAndAwake.swift
             tools/net-speed/UI.swift
             tools/net-speed/main.swift
           )
@@ -159,7 +160,7 @@ jobs:
       - name: Upload Universal macOS Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: MacNetspeed-1.4.2-universal
+          name: MacNetspeed-1.5.0-universal
           path: ${{ runner.temp }}/output/
           if-no-files-found: error
           retention-days: 30
@@ -171,7 +172,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          VERSION="1.4.2"
+          VERSION="1.5.0"
           APP_NAME="MacNetspeed"
           TAG="macnetspeed-v${VERSION}"
           OUT="$RUNNER_TEMP/output"
@@ -190,7 +191,11 @@ jobs:
           bash -c 'set -e; URL=\$(curl -fsSL "https://api.github.com/repos/trisanghy/trisanghy.github.io/releases?per_page=100" | grep -oE "https://github\.com/trisanghy/trisanghy\.github\.io/releases/download/macnetspeed-[^\" ]+universal\.dmg" | head -n1); [ -n "\$URL" ] || { echo "Khong tim thay ban MacNetspeed moi nhat"; exit 1; }; TMP=\$(mktemp -d); trap "hdiutil detach \"\$TMP/mnt\" -quiet 2>/dev/null || true; rm -rf \"\$TMP\"" EXIT; curl -fsSL "\$URL" -o "\$TMP/MacNetspeed.dmg"; hdiutil attach "\$TMP/MacNetspeed.dmg" -nobrowse -quiet -mountpoint "\$TMP/mnt"; DEST="/Applications"; [ -w "\$DEST" ] || { DEST="\$HOME/Applications"; mkdir -p "\$DEST"; }; pkill -x MacNetspeed 2>/dev/null || true; pkill -x NetSpeed 2>/dev/null || true; rm -rf "\$DEST/NetSpeed.app" "\$DEST/MacNetspeed.app"; ditto "\$TMP/mnt/MacNetspeed.app" "\$DEST/MacNetspeed.app"; xattr -dr com.apple.quarantine "\$DEST/MacNetspeed.app" 2>/dev/null || true; open "\$DEST/MacNetspeed.app"'
           \`\`\`
 
-          ## Có gì mới ở bản ${VERSION}
+          ## Có gì mới ở bản ${VERSION} (Full Edition)
+
+          - **Tab Quạt mới (Apple SMC)**: đọc tốc độ quạt RPM & nhiệt độ CPU/SoC/GPU trực tiếp qua IOKit AppleSMC (hỗ trợ cả Apple Silicon \`flt \` & Intel \`fpe2\`), điều khiển **Thủ công (slider)**, **Tự động theo nhiệt độ** (đường cong hysteresis mượt), **5 Preset nhanh** (Hệ thống · Yên tĩnh · Cân bằng · Hiệu năng · Mát tối đa) và tự động lưu cài đặt.
+          - **Giữ sáng màn hình ngay trong Tab CPU**: bật/tắt bằng native \`IOPMAssertion\` (chống tắt màn hình & sleep), kèm 6 preset thời gian (\`15p\`, \`30p\`, \`1g\`, \`2g\`, \`4g\`, \`∞ Vô hạn\`) và đồng hồ đếm ngược trực tiếp.
+          - **Đồng bộ tinh chỉnh giao diện từ Win11Netspeed**: avatar chữ cái đầu bo tròn cho tiến trình không có icon app, icon màu accent cho 5 app trisanghy trong Cài đặt, rút gọn mô tả không cắt chữ.
 
           - **Sửa triệt để lỗi không hiện nút chặn (\`⊘\`) trên app người dùng (như UE Boom Control)**: đồng bộ PID sống từ \`ps\` & \`NSWorkspace\` cho mọi app đang rảnh/khôi phục từ log, không bao giờ gắn nhầm biểu tượng khiên hệ thống lên app thường.
           - **Sửa triệt để lỗi chặn mạng không ăn ở bản 1.4.1**: loại bỏ hoàn toàn fallback \`http_proxy\` vô hiệu trên macOS; chặn thật ở tầng kernel bằng **Seatbelt IP + DNS (\`mDNSResponder\`)** kèm tự thêm \`--no-sandbox\` cho app Electron/Chromium (Zalo, Chrome, VS Code, Discord...) để không crash sandbox lồng nhau.

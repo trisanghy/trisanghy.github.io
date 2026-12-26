@@ -48,7 +48,8 @@ enum MonitorTab: Int {
     case cpu = 1
     case ram = 2
     case battery = 3
-    case blocked = 4
+    case fan = 4
+    case blocked = 5
 }
 
 enum AppTheme: String, CaseIterable {
@@ -190,6 +191,14 @@ final class Settings {
         static let widgetOriginY = "widgetOriginY"
         static let hasWidgetOrigin = "hasWidgetOrigin"
         static let blockedApps = "blockedAppsV1"
+        static let fanMode = "fanModeV1"
+        static let fanPreset = "fanPresetV1"
+        static let fanManualPercent = "fanManualPercentV1"
+        static let fanCurveMinTempC = "fanCurveMinTempCV1"
+        static let fanCurveMaxTempC = "fanCurveMaxTempCV1"
+        static let fanCurveMinPercent = "fanCurveMinPercentV1"
+        static let fanCurveMaxPercent = "fanCurveMaxPercentV1"
+        static let keepAwakePreset = "keepAwakePresetV1"
     }
 
     var showUpload: Bool {
@@ -330,11 +339,76 @@ final class Settings {
     func saveBlockedAppsData(_ data: Data) {
         defaults.set(data, forKey: Keys.blockedApps)
     }
+
+    var fanMode: FanControlMode {
+        get { FanControlMode(rawValue: defaults.integer(forKey: Keys.fanMode)) ?? .systemAuto }
+        set { defaults.set(newValue.rawValue, forKey: Keys.fanMode) }
+    }
+
+    var fanPreset: FanPreset {
+        get { FanPreset(rawValue: defaults.integer(forKey: Keys.fanPreset)) ?? .system }
+        set { defaults.set(newValue.rawValue, forKey: Keys.fanPreset) }
+    }
+
+    var fanManualPercent: Int {
+        get { defaults.object(forKey: Keys.fanManualPercent) as? Int ?? 50 }
+        set { defaults.set(newValue, forKey: Keys.fanManualPercent) }
+    }
+
+    var fanCurveMinTempC: Int {
+        get { defaults.object(forKey: Keys.fanCurveMinTempC) as? Int ?? 45 }
+        set { defaults.set(newValue, forKey: Keys.fanCurveMinTempC) }
+    }
+
+    var fanCurveMaxTempC: Int {
+        get { defaults.object(forKey: Keys.fanCurveMaxTempC) as? Int ?? 82 }
+        set { defaults.set(newValue, forKey: Keys.fanCurveMaxTempC) }
+    }
+
+    var fanCurveMinPercent: Int {
+        get { defaults.object(forKey: Keys.fanCurveMinPercent) as? Int ?? 30 }
+        set { defaults.set(newValue, forKey: Keys.fanCurveMinPercent) }
+    }
+
+    var fanCurveMaxPercent: Int {
+        get { defaults.object(forKey: Keys.fanCurveMaxPercent) as? Int ?? 90 }
+        set { defaults.set(newValue, forKey: Keys.fanCurveMaxPercent) }
+    }
+
+    var keepAwakePreset: KeepAwakePreset {
+        get {
+            guard let raw = defaults.object(forKey: Keys.keepAwakePreset) as? Int,
+                  let p = KeepAwakePreset(rawValue: raw) else { return .hour1 }
+            return p
+        }
+        set { defaults.set(newValue.rawValue, forKey: Keys.keepAwakePreset) }
+    }
 }
 
 // MARK: - 11-Language Localization
 
 enum L10nKey: String {
+    case tabFan
+    case fanSpeedTitle
+    case cpuTempTitle
+    case fanPresetsTitle
+    case fanControlModeTitle
+    case fanPresetSystem
+    case fanPresetSilent
+    case fanPresetBalanced
+    case fanPresetPerformance
+    case fanPresetMaxCool
+    case fanPresetCustom
+    case fanModeSystem
+    case fanModeManual
+    case fanModeAutoTemp
+    case fanManualSpeedLabel
+    case fanCurveStartLabel
+    case fanCurveMaxLabel
+    case fanSensorsTitle
+    case fanPassiveNote
+    case fanAdminApplyBtn
+    case keepScreenAwake
     case openMonitor
     case desktopWidget
     case settings
@@ -1565,17 +1639,77 @@ struct L10n {
         ]
     ]
 
+    private static let fanAwakeTable: [AppLanguage: [L10nKey: String]] = [
+        .vi: [
+            .tabFan: "Quạt",
+            .fanSpeedTitle: "Tốc độ quạt",
+            .cpuTempTitle: "Nhiệt độ CPU / SoC",
+            .fanPresetsTitle: "PRESET QUẠT NHANH",
+            .fanControlModeTitle: "CHẾ ĐỘ ĐIỀU KHIỂN",
+            .fanPresetSystem: "Hệ thống",
+            .fanPresetSilent: "Yên tĩnh",
+            .fanPresetBalanced: "Cân bằng",
+            .fanPresetPerformance: "Hiệu năng",
+            .fanPresetMaxCool: "Mát tối đa",
+            .fanPresetCustom: "Tuỳ chỉnh",
+            .fanModeSystem: "Hệ thống",
+            .fanModeManual: "Thủ công",
+            .fanModeAutoTemp: "Theo nhiệt độ",
+            .fanManualSpeedLabel: "Tốc độ mục tiêu",
+            .fanCurveStartLabel: "Bắt đầu tăng (°C)",
+            .fanCurveMaxLabel: "Quạt tối đa (°C)",
+            .fanSensorsTitle: "QUẠT & CẢM BIẾN APPLE SMC",
+            .fanPassiveNote: "Không phát hiện quạt vật lý (Mac tản nhiệt thụ động hoặc máy ảo)",
+            .fanAdminApplyBtn: "Áp dụng SMC (Admin)",
+            .keepScreenAwake: "Giữ sáng màn hình"
+        ],
+        .en: [
+            .tabFan: "Fan",
+            .fanSpeedTitle: "Fan Speed",
+            .cpuTempTitle: "CPU / SoC Temp",
+            .fanPresetsTitle: "QUICK FAN PRESETS",
+            .fanControlModeTitle: "CONTROL MODE",
+            .fanPresetSystem: "System",
+            .fanPresetSilent: "Silent",
+            .fanPresetBalanced: "Balanced",
+            .fanPresetPerformance: "Performance",
+            .fanPresetMaxCool: "Max Cool",
+            .fanPresetCustom: "Custom",
+            .fanModeSystem: "System",
+            .fanModeManual: "Manual",
+            .fanModeAutoTemp: "Auto Temp",
+            .fanManualSpeedLabel: "Target Speed",
+            .fanCurveStartLabel: "Ramp Start (°C)",
+            .fanCurveMaxLabel: "Max Fan (°C)",
+            .fanSensorsTitle: "FANS & APPLE SMC SENSORS",
+            .fanPassiveNote: "No physical fan detected (fanless Mac or virtual machine)",
+            .fanAdminApplyBtn: "Apply SMC (Admin)",
+            .keepScreenAwake: "Keep Screen Awake"
+        ],
+        .zhHans: [.tabFan: "风扇", .keepScreenAwake: "保持屏幕常亮"],
+        .zhHant: [.tabFan: "風扇", .keepScreenAwake: "保持螢幕恆亮"],
+        .ja: [.tabFan: "ファン", .keepScreenAwake: "画面をスリープしない"],
+        .ko: [.tabFan: "팬", .keepScreenAwake: "화면 켜짐 유지"],
+        .es: [.tabFan: "Vent.", .keepScreenAwake: "Mantener pantalla activa"],
+        .fr: [.tabFan: "Vent.", .keepScreenAwake: "Garder l’écran allumé"],
+        .de: [.tabFan: "Lüfter", .keepScreenAwake: "Bildschirm wach halten"],
+        .ru: [.tabFan: "Вент.", .keepScreenAwake: "Не выключать экран"],
+        .pt: [.tabFan: "Vent.", .keepScreenAwake: "Manter tela ligada"]
+    ]
+
     static func s(_ key: L10nKey, lang: AppLanguage = Settings.shared.language) -> String {
         if let val = table[lang]?[key] { return val }
         if let val = extraTable[lang]?[key] { return val }
         if let val = batteryThemeTable[lang]?[key] { return val }
         if let val = detailPowerTable[lang]?[key] { return val }
         if let val = updaterCreditsTable[lang]?[key] { return val }
+        if let val = fanAwakeTable[lang]?[key] { return val }
         if let val = table[.en]?[key] { return val }
         if let val = extraTable[.en]?[key] { return val }
         if let val = batteryThemeTable[.en]?[key] { return val }
         if let val = detailPowerTable[.en]?[key] { return val }
-        return updaterCreditsTable[.en]?[key] ?? key.rawValue
+        if let val = updaterCreditsTable[.en]?[key] { return val }
+        return fanAwakeTable[.en]?[key] ?? key.rawValue
     }
 
     static func appsCount(_ count: Int, lang: AppLanguage = Settings.shared.language) -> String {

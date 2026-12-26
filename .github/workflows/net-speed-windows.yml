@@ -99,7 +99,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $VERSION = "1.4.2"
+          $VERSION = "1.5.0"
           $APP_NAME = "Win11Netspeed"
           $OUT = Join-Path $env:RUNNER_TEMP "output"
           New-Item -ItemType Directory -Force -Path $OUT | Out-Null
@@ -150,19 +150,19 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $testExe = Join-Path $env:RUNNER_TEMP "output\Win11Netspeed-1.4.2-win-x64.exe"
+          $testExe = Join-Path $env:RUNNER_TEMP "output\Win11Netspeed-1.5.0-win-x64.exe"
           $shotsDir = Join-Path $env:RUNNER_TEMP "screenshots"
           New-Item -ItemType Directory -Force -Path $shotsDir | Out-Null
           $proc = Start-Process -FilePath $testExe -ArgumentList "--capture-screenshots", $shotsDir -Wait -PassThru -NoNewWindow
           if ($proc.ExitCode -ne 0) { throw "Screenshot capture failed with exit code $($proc.ExitCode)" }
           $files = Get-ChildItem $shotsDir -Filter "*.png" | Sort-Object Name
           $files | Select-Object Name, Length
-          if ($files.Count -lt 5) { throw "Expected 5 screenshots, got $($files.Count)" }
+          if ($files.Count -lt 6) { throw "Expected 5 screenshots, got $($files.Count)" }
 
       - name: Upload Windows 11 Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: Win11Netspeed-1.4.2-windows
+          name: Win11Netspeed-1.5.0-windows
           path: ${{ runner.temp }}/output/
           if-no-files-found: error
           retention-days: 30
@@ -170,7 +170,7 @@ jobs:
       - name: Upload UI Screenshots Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Win11Netspeed-1.4.2-screenshots
+          name: Win11Netspeed-1.5.0-screenshots
           path: ${{ runner.temp }}/screenshots/*.png
           if-no-files-found: error
           retention-days: 30
@@ -182,7 +182,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $VERSION = "1.4.2"
+          $VERSION = "1.5.0"
           $APP_NAME = "Win11Netspeed"
           $TAG = "win11netspeed-v$VERSION"
           $OUT = Join-Path $env:RUNNER_TEMP "output"
@@ -206,7 +206,7 @@ jobs:
 
           - **Không bị tàng hình dưới nền Acrylic trên Windows 11 24H2 / 25H2**: sử dụng Smart Taskbar Overlay Band tự căn pixel chuẩn theo `Shell_TrayWnd` + `TrayNotifyWnd` ở mọi mức DPI (100%–200%), không bị lỗi chìm dưới nền như kiểu `SetParent` cũ.
           - **3 lớp bảo vệ luôn nổi + tự ẩn khi xem phim / chơi game toàn màn hình**: tự động phát hiện cửa sổ che đè để nổi lại tức thì, tự phục hồi sau khi restart `explorer.exe`, tự đổi màu chữ theo đúng theme Taskbar (`SystemUsesLightTheme`), hỗ trợ 3 vị trí (`Cạnh khay phải`, `Góc trái`, `Kéo tự do`).
-          - **Đầy đủ 100% tính năng từ MacNetspeed 1.4.2**: 5 tab (`Mạng`, `CPU`, `RAM`, `Pin`, `Đã chặn`), 9 Theme đẹp, 11 ngôn ngữ, Widget Desktop, nút tắt hẳn cây tiến trình (`✕`), chặn mạng triệt để cấp kernel bằng **Windows Firewall WFP** (`⊘`) không làm crash app, đo Pin thật qua Win32 `IOCTL_BATTERY_*` (W/V/A/Health/Cycles/Temp/ETA), tự cập nhật có kiểm tra **SHA-256** và mục Credit/Apps của `trisanghy`.
+          - **Đầy đủ 100% tính năng từ MacNetspeed 1.5.0**: 6 tab (`Mạng`, `CPU` + **Giữ sáng màn hình** 15p/30p/1g/2g/4g/∞, `RAM`, `Pin`, **`Quạt`** 5 Preset/Thủ công/Theo nhiệt độ, `Đã chặn`), 9 Theme đẹp, 11 ngôn ngữ, Widget Desktop, nút tắt hẳn cây tiến trình (`✕`), chặn mạng triệt để cấp kernel bằng **Windows Firewall WFP** (`⊘`) không làm crash app, đo Pin thật qua Win32 `IOCTL_BATTERY_*` (W/V/A/Health/Cycles/Temp/ETA), tự cập nhật có kiểm tra **SHA-256** và mục Credit/Apps của `trisanghy`.
 
           ## Tệp phát hành & SHA-256
 

@@ -1114,9 +1114,9 @@ namespace Win11Netspeed
             Grid.SetRow(header, 0);
             rootGrid.Children.Add(header);
 
-            // Row 1: Segmented Tabs
+            // Row 1: Segmented Tabs (Network, CPU, RAM, Battery, Fan, Blocked)
             _tabGrid = new Grid();
-            for (int i = 0; i < 5; i++) _tabGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            for (int i = 0; i < 6; i++) _tabGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             _tabStripBorder = new Border
             {
                 Margin = new Thickness(12, 2, 12, 4),
@@ -1289,6 +1289,7 @@ namespace Win11Netspeed
                 (MonitorTab.Cpu, L10nKey.TabCpu),
                 (MonitorTab.Ram, L10nKey.TabRam),
                 (MonitorTab.Battery, L10nKey.TabBattery),
+                (MonitorTab.Fan, L10nKey.TabFan),
                 (MonitorTab.Blocked, L10nKey.TabBlocked)
             };
 
@@ -1299,7 +1300,7 @@ namespace Win11Netspeed
                 var tb = new TextBlock
                 {
                     Text = L10n.S(item.Key),
-                    FontSize = 11.5,
+                    FontSize = 11,
                     FontWeight = selected ? FontWeights.SemiBold : FontWeights.Medium,
                     Foreground = selected ? _pal.Accent : _pal.TextSecondary,
                     HorizontalAlignment = HorizontalAlignment.Center,
@@ -1324,6 +1325,7 @@ namespace Win11Netspeed
         }
 
         public List<BlockedAppRecord>? PreviewBlockedOverride { get; set; }
+        public FanTelemetrySnapshot? PreviewFanOverride { get; set; }
 
         public void SelectTab(MonitorTab tab)
         {
@@ -1395,6 +1397,8 @@ namespace Win11Netspeed
                     _rightValue.Text = $"{_snapshot.PeakSystemCpuPercent:F1}%";
                     _rightSub.Text = scope;
 
+                    _rowsPanel.Children.Add(BuildKeepAwakeCard());
+
                     double maxCpu = Math.Max(1.0, _snapshot.CpuApps.FirstOrDefault()?.CurrentPercent ?? 1);
                     foreach (var app in _snapshot.CpuApps.Take(40))
                     {
@@ -1407,7 +1411,7 @@ namespace Win11Netspeed
                             _pal.Orange));
                     }
                     _emptyLabel.Text = L10n.S(L10nKey.NoAppsYet);
-                    _emptyLabel.Visibility = _snapshot.CpuApps.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+                    _emptyLabel.Visibility = Visibility.Collapsed;
                     _footerLeft.Text = $"{L10n.S(L10nKey.Monitoring)} · {L10n.Format(L10nKey.AppsCount, _snapshot.CpuApps.Count)}";
                     break;
 
@@ -1502,6 +1506,44 @@ namespace Win11Netspeed
                     _footerLeft.Text = bat.HasBattery && bat.HealthPercent.HasValue
                         ? $"{L10n.S(L10nKey.BatteryHealth)}: {bat.HealthPercent}%{(bat.CycleCount.HasValue ? $" · {bat.CycleCount} {L10n.S(L10nKey.BatteryCycles)}" : "")}"
                         : L10n.Format(L10nKey.AppsCount, _snapshot.EnergyApps.Count);
+                    break;
+
+                case MonitorTab.Fan:
+                    var fan = PreviewFanOverride ?? _snapshot.Fan;
+                    var fd = AppSettings.Shared.Data;
+                    _rightChart.Visibility = Visibility.Visible;
+
+                    _leftTitle.Text = L10n.S(L10nKey.FanSpeedTitle);
+                    if (fan.Fans.Count > 0)
+                    {
+                        var primary = fan.Fans[0];
+                        _leftValue.Text = $"{primary.CurrentRpm:N0} RPM";
+                        _leftSub.Text = fd.FanMode == FanControlMode.SystemAuto
+                            ? $"{fan.Fans.Count} fan · {primary.Percent:F0}%"
+                            : $"{primary.Percent:F0}% · Target {fan.TargetPercent:F0}%";
+                    }
+                    else
+                    {
+                        _leftValue.Text = fd.FanMode == FanControlMode.SystemAuto ? "Auto" : $"{fan.TargetPercent:F0}%";
+                        _leftSub.Text = fd.FanMode == FanControlMode.Manual
+                            ? L10n.S(L10nKey.FanModeManual)
+                            : (fd.FanMode == FanControlMode.AutoTemp ? L10n.S(L10nKey.FanModeAutoTemp) : L10n.S(L10nKey.FanModeSystem));
+                    }
+                    _leftChart.Update(_snapshot.FanRpmHistory.Count >= 2 ? _snapshot.FanRpmHistory : new List<double> { 1200, 1200 }, _pal.Teal.Color);
+
+                    _rightTitle.Text = L10n.S(L10nKey.CpuTempTitle);
+                    _rightValue.Text = fan.CpuTempC.HasValue ? $"{fan.CpuTempC:F1} °C" : "-- °C";
+                    _rightSub.Text = fd.FanMode == FanControlMode.AutoTemp
+                        ? $"{fd.FanCurveMinTempC}°C → {fd.FanCurveMaxTempC}°C ({fd.FanCurveMinPercent}–{fd.FanCurveMaxPercent}%)"
+                        : (fan.GpuTempC.HasValue ? $"GPU {fan.GpuTempC:F1} °C" : L10n.S(FanPresetLabelKey(fd.FanPreset)));
+                    _rightChart.Update(_snapshot.CpuTempHistory.Count >= 2 ? _snapshot.CpuTempHistory : new List<double> { 40, 40 }, _pal.Orange.Color, 100);
+
+                    foreach (var card in BuildFanControlBody(fan))
+                        _rowsPanel.Children.Add(card);
+
+                    _emptyLabel.Visibility = Visibility.Collapsed;
+                    _footerLeft.Text = fan.SensorSource;
+                    _footerRight.Text = AppSettings.Shared.Language == AppLanguage.Vi ? "Tự động lưu cài đặt" : "Settings auto-saved";
                     break;
 
                 case MonitorTab.Blocked:
@@ -1644,6 +1686,427 @@ namespace Win11Netspeed
             row.MouseEnter += (_, _) => row.Background = _pal.HoverBg;
             row.MouseLeave += (_, _) => row.Background = Brushes.Transparent;
             return row;
+        }
+
+        private static L10nKey FanPresetLabelKey(FanPreset p) => p switch
+        {
+            FanPreset.System => L10nKey.FanPresetSystem,
+            FanPreset.Silent => L10nKey.FanPresetSilent,
+            FanPreset.Balanced => L10nKey.FanPresetBalanced,
+            FanPreset.Performance => L10nKey.FanPresetPerformance,
+            FanPreset.MaxCool => L10nKey.FanPresetMaxCool,
+            _ => L10nKey.FanPresetCustom
+        };
+
+        private Border BuildKeepAwakeCard()
+        {
+            var mgr = KeepAwakeManager.Shared;
+            bool isOn = mgr.IsActive;
+            var activePreset = mgr.Preset;
+            var lang = AppSettings.Shared.Language;
+
+            var outer = new StackPanel { Orientation = Orientation.Vertical };
+
+            // Top row: Sun icon + title + live countdown badge + pill toggle switch
+            var topGrid = new Grid();
+            topGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            topGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            topGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var sunColor = isOn ? _pal.Orange.Color : _pal.TextSecondary.Color;
+            var iconBadge = new Border
+            {
+                Width = 22, Height = 22, CornerRadius = new CornerRadius(6),
+                Background = ThemePalette.B(isOn ? (byte)36 : (byte)18, sunColor.R, sunColor.G, sunColor.B),
+                Margin = new Thickness(0, 0, 8, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = UiFactory.VectorGlyph(UiFactory.ShowcaseIconPath("Screen"), isOn ? _pal.Orange : _pal.TextSecondary, size: 12.5, strokeThickness: 1.5)
+            };
+            Grid.SetColumn(iconBadge, 0);
+            topGrid.Children.Add(iconBadge);
+
+            var titleStack = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            titleStack.Children.Add(new TextBlock
+            {
+                Text = L10n.S(L10nKey.KeepScreenAwake),
+                FontSize = 11.8, FontWeight = FontWeights.SemiBold,
+                Foreground = _pal.TextPrimary, VerticalAlignment = VerticalAlignment.Center
+            });
+            var statusPill = new Border
+            {
+                CornerRadius = new CornerRadius(6),
+                Padding = new Thickness(6, 1.5, 6, 1.5),
+                Margin = new Thickness(7, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                Background = isOn ? ThemePalette.B(34, _pal.Orange.Color.R, _pal.Orange.Color.G, _pal.Orange.Color.B) : _pal.HoverBg,
+                Child = new TextBlock
+                {
+                    Text = mgr.StatusBadge(lang),
+                    FontSize = 9.8, FontWeight = FontWeights.SemiBold,
+                    Foreground = isOn ? _pal.Orange : _pal.TextTertiary
+                }
+            };
+            titleStack.Children.Add(statusPill);
+            Grid.SetColumn(titleStack, 1);
+            topGrid.Children.Add(titleStack);
+
+            var sw = UiFactory.ToggleSwitch(isOn, _pal, enabled =>
+            {
+                mgr.SetEnabled(enabled);
+                RenderSnapshot();
+            });
+            sw.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(sw, 2);
+            topGrid.Children.Add(sw);
+            outer.Children.Add(topGrid);
+
+            // Bottom row: 6 quick duration preset chips (15p, 30p, 1g, 2g, 4g, ∞)
+            var presets = Enum.GetValues<KeepAwakePreset>();
+            var presetGrid = new Grid { Margin = new Thickness(0, 7, 0, 0) };
+            for (int i = 0; i < presets.Length; i++)
+                presetGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            for (int i = 0; i < presets.Length; i++)
+            {
+                var p = presets[i];
+                bool sel = p == activePreset;
+                var chip = new Border
+                {
+                    CornerRadius = new CornerRadius(7),
+                    Padding = new Thickness(0, 4, 0, 4),
+                    Margin = new Thickness(i == 0 ? 0 : 4, 0, 0, 0),
+                    Cursor = Cursors.Hand,
+                    Background = sel
+                        ? (isOn ? ThemePalette.B(42, _pal.Orange.Color.R, _pal.Orange.Color.G, _pal.Orange.Color.B) : _pal.AccentSoft)
+                        : _pal.HoverBg,
+                    BorderBrush = sel && isOn ? ThemePalette.B(90, _pal.Orange.Color.R, _pal.Orange.Color.G, _pal.Orange.Color.B) : Brushes.Transparent,
+                    BorderThickness = new Thickness(1),
+                    Child = new TextBlock
+                    {
+                        Text = p.ShortLabel(lang),
+                        FontSize = p == KeepAwakePreset.Indefinite ? 12.5 : 10.5,
+                        FontWeight = sel ? FontWeights.SemiBold : FontWeights.Medium,
+                        Foreground = sel ? (isOn ? _pal.Orange : _pal.Accent) : _pal.TextSecondary,
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        VerticalAlignment = VerticalAlignment.Center
+                    }
+                };
+                chip.MouseLeftButtonUp += (_, e) =>
+                {
+                    e.Handled = true;
+                    mgr.SelectPresetAndActivate(p);
+                    RenderSnapshot();
+                };
+                Grid.SetColumn(chip, i);
+                presetGrid.Children.Add(chip);
+            }
+            outer.Children.Add(presetGrid);
+
+            return new Border
+            {
+                CornerRadius = new CornerRadius(11),
+                Background = _pal.CardBg,
+                BorderBrush = isOn ? ThemePalette.B(68, _pal.Orange.Color.R, _pal.Orange.Color.G, _pal.Orange.Color.B) : _pal.DividerBrush,
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(10, 8, 10, 8),
+                Margin = new Thickness(2, 0, 2, 6),
+                Child = outer
+            };
+        }
+
+        private List<UIElement> BuildFanControlBody(FanTelemetrySnapshot fan)
+        {
+            var items = new List<UIElement>();
+            var d = AppSettings.Shared.Data;
+
+            // 1. Quick Presets Card (5 built-in presets)
+            items.Add(new TextBlock
+            {
+                Text = L10n.S(L10nKey.FanPresetsTitle),
+                FontSize = 9.8, FontWeight = FontWeights.SemiBold,
+                Foreground = _pal.TextTertiary, Margin = new Thickness(6, 2, 0, 4)
+            });
+
+            var presetGrid = new Grid();
+            for (int i = 0; i < FanPresetSpec.BuiltIn.Length; i++)
+                presetGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            for (int i = 0; i < FanPresetSpec.BuiltIn.Length; i++)
+            {
+                var spec = FanPresetSpec.BuiltIn[i];
+                bool sel = d.FanPreset == spec.Preset;
+                var chip = new Border
+                {
+                    CornerRadius = new CornerRadius(8),
+                    Padding = new Thickness(2, 6, 2, 6),
+                    Margin = new Thickness(i == 0 ? 0 : 4, 0, 0, 0),
+                    Cursor = Cursors.Hand,
+                    Background = sel ? _pal.AccentSoft : _pal.HoverBg,
+                    BorderBrush = sel ? ThemePalette.B(95, _pal.Accent.Color.R, _pal.Accent.Color.G, _pal.Accent.Color.B) : Brushes.Transparent,
+                    BorderThickness = new Thickness(1),
+                    Child = new TextBlock
+                    {
+                        Text = L10n.S(spec.NameKey),
+                        FontSize = 10.2,
+                        FontWeight = sel ? FontWeights.SemiBold : FontWeights.Medium,
+                        Foreground = sel ? _pal.Accent : _pal.TextSecondary,
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        TextTrimming = TextTrimming.CharacterEllipsis
+                    }
+                };
+                chip.MouseLeftButtonUp += (_, e) =>
+                {
+                    e.Handled = true;
+                    FanControlEngine.Shared.ApplyPreset(spec.Preset);
+                    RenderSnapshot();
+                };
+                Grid.SetColumn(chip, i);
+                presetGrid.Children.Add(chip);
+            }
+            items.Add(new Border
+            {
+                CornerRadius = new CornerRadius(11),
+                Background = _pal.CardBg,
+                BorderBrush = _pal.DividerBrush,
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(6),
+                Margin = new Thickness(2, 0, 2, 8),
+                Child = presetGrid
+            });
+
+            // 2. Control Mode Card (System / Manual Slider / Auto-Temp Curve)
+            items.Add(new TextBlock
+            {
+                Text = L10n.S(L10nKey.FanControlModeTitle),
+                FontSize = 9.8, FontWeight = FontWeights.SemiBold,
+                Foreground = _pal.TextTertiary, Margin = new Thickness(6, 0, 0, 4)
+            });
+
+            var modeStack = new StackPanel { Orientation = Orientation.Vertical };
+            var modeSeg = new Grid();
+            var modes = new (FanControlMode Mode, L10nKey Key)[]
+            {
+                (FanControlMode.SystemAuto, L10nKey.FanModeSystem),
+                (FanControlMode.Manual, L10nKey.FanModeManual),
+                (FanControlMode.AutoTemp, L10nKey.FanModeAutoTemp)
+            };
+            for (int i = 0; i < modes.Length; i++)
+                modeSeg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            for (int i = 0; i < modes.Length; i++)
+            {
+                var m = modes[i];
+                bool sel = d.FanMode == m.Mode;
+                var segBtn = new Border
+                {
+                    CornerRadius = new CornerRadius(7),
+                    Padding = new Thickness(4, 5, 4, 5),
+                    Margin = new Thickness(i == 0 ? 0 : 3, 0, 0, 0),
+                    Cursor = Cursors.Hand,
+                    Background = sel ? _pal.AccentSoft : Brushes.Transparent,
+                    Child = new TextBlock
+                    {
+                        Text = L10n.S(m.Key),
+                        FontSize = 11,
+                        FontWeight = sel ? FontWeights.SemiBold : FontWeights.Medium,
+                        Foreground = sel ? _pal.Accent : _pal.TextSecondary,
+                        HorizontalAlignment = HorizontalAlignment.Center
+                    }
+                };
+                segBtn.MouseLeftButtonUp += (_, e) =>
+                {
+                    e.Handled = true;
+                    FanControlEngine.Shared.SetMode(m.Mode);
+                    RenderSnapshot();
+                };
+                Grid.SetColumn(segBtn, i);
+                modeSeg.Children.Add(segBtn);
+            }
+            modeStack.Children.Add(new Border
+            {
+                CornerRadius = new CornerRadius(9),
+                Background = _pal.HoverBg,
+                Padding = new Thickness(3),
+                Child = modeSeg
+            });
+
+            if (d.FanMode == FanControlMode.Manual)
+            {
+                int pct = Math.Clamp(d.FanManualPercent, 0, 100);
+                var hdr = new Grid { Margin = new Thickness(2, 9, 2, 5) };
+                hdr.Children.Add(new TextBlock { Text = L10n.S(L10nKey.FanManualSpeedLabel), FontSize = 11.2, Foreground = _pal.TextSecondary });
+                hdr.Children.Add(new TextBlock { Text = $"{pct}%", FontSize = 12, FontWeight = FontWeights.Bold, Foreground = _pal.Teal, HorizontalAlignment = HorizontalAlignment.Right });
+                modeStack.Children.Add(hdr);
+
+                // Interactive rounded pill slider track
+                var sliderRow = new Grid { Margin = new Thickness(0, 0, 0, 2) };
+                sliderRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                sliderRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                sliderRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+                var minusBtn = BuildMiniStepButton("−", () => { FanControlEngine.Shared.SetManualPercent(pct - 5); RenderSnapshot(); });
+                var plusBtn = BuildMiniStepButton("+", () => { FanControlEngine.Shared.SetManualPercent(pct + 5); RenderSnapshot(); });
+
+                var trackHost = new Grid { Height = 22, Margin = new Thickness(8, 0, 8, 0), Cursor = Cursors.Hand, Background = Brushes.Transparent };
+                var trackBg = new Border { Height = 6, CornerRadius = new CornerRadius(3), Background = _pal.DividerBrush, VerticalAlignment = VerticalAlignment.Center };
+                var trackFill = new Border
+                {
+                    Height = 6, CornerRadius = new CornerRadius(3), Background = _pal.Teal,
+                    HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center,
+                    Width = Math.Max(6, 2.75 * pct)
+                };
+                trackHost.Children.Add(trackBg);
+                trackHost.Children.Add(trackFill);
+                trackHost.MouseLeftButtonDown += (_, e) =>
+                {
+                    double w = Math.Max(1, trackHost.ActualWidth);
+                    int next = (int)Math.Round(Math.Clamp(e.GetPosition(trackHost).X / w, 0, 1) * 20) * 5;
+                    FanControlEngine.Shared.SetManualPercent(next);
+                    RenderSnapshot();
+                };
+
+                Grid.SetColumn(minusBtn, 0);
+                Grid.SetColumn(trackHost, 1);
+                Grid.SetColumn(plusBtn, 2);
+                sliderRow.Children.Add(minusBtn);
+                sliderRow.Children.Add(trackHost);
+                sliderRow.Children.Add(plusBtn);
+                modeStack.Children.Add(sliderRow);
+            }
+            else if (d.FanMode == FanControlMode.AutoTemp)
+            {
+                modeStack.Children.Add(BuildCurveStepperRow(
+                    L10n.S(L10nKey.FanCurveStartLabel),
+                    $"{d.FanCurveMinTempC}°C ({d.FanCurveMinPercent}%)",
+                    () => { FanControlEngine.Shared.SetCurveRange(d.FanCurveMinTempC - 2, d.FanCurveMaxTempC, d.FanCurveMinPercent, d.FanCurveMaxPercent); RenderSnapshot(); },
+                    () => { FanControlEngine.Shared.SetCurveRange(d.FanCurveMinTempC + 2, d.FanCurveMaxTempC, d.FanCurveMinPercent, d.FanCurveMaxPercent); RenderSnapshot(); }));
+
+                modeStack.Children.Add(new Border { Height = 1, Background = _pal.DividerBrush, Margin = new Thickness(2, 4, 2, 4) });
+
+                modeStack.Children.Add(BuildCurveStepperRow(
+                    L10n.S(L10nKey.FanCurveMaxLabel),
+                    $"{d.FanCurveMaxTempC}°C ({d.FanCurveMaxPercent}%)",
+                    () => { FanControlEngine.Shared.SetCurveRange(d.FanCurveMinTempC, d.FanCurveMaxTempC - 2, d.FanCurveMinPercent, d.FanCurveMaxPercent); RenderSnapshot(); },
+                    () => { FanControlEngine.Shared.SetCurveRange(d.FanCurveMinTempC, d.FanCurveMaxTempC + 2, d.FanCurveMinPercent, d.FanCurveMaxPercent); RenderSnapshot(); }));
+            }
+            else
+            {
+                modeStack.Children.Add(new TextBlock
+                {
+                    Text = AppSettings.Shared.Language == AppLanguage.Vi
+                        ? "Hệ thống tự động quản lý tốc độ quạt theo đường cong nhiệt mặc định."
+                        : "System firmware automatically manages fan speed.",
+                    FontSize = 10.5, Foreground = _pal.TextSecondary,
+                    TextWrapping = TextWrapping.Wrap, Margin = new Thickness(4, 8, 4, 2)
+                });
+            }
+
+            items.Add(new Border
+            {
+                CornerRadius = new CornerRadius(11),
+                Background = _pal.CardBg,
+                BorderBrush = _pal.DividerBrush,
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(10, 8, 10, 8),
+                Margin = new Thickness(2, 0, 2, 8),
+                Child = modeStack
+            });
+
+            // 3. Per-Fan & Thermal Sensors Card
+            items.Add(new TextBlock
+            {
+                Text = L10n.S(L10nKey.FanSensorsTitle),
+                FontSize = 9.8, FontWeight = FontWeights.SemiBold,
+                Foreground = _pal.TextTertiary, Margin = new Thickness(6, 0, 0, 4)
+            });
+
+            var sensorStack = new StackPanel { Orientation = Orientation.Vertical };
+            if (fan.Fans.Count > 0)
+            {
+                for (int i = 0; i < fan.Fans.Count; i++)
+                {
+                    var f = fan.Fans[i];
+                    var row = new StackPanel { Margin = new Thickness(2, i == 0 ? 0 : 6, 2, 0) };
+                    var top = new Grid();
+                    top.Children.Add(new TextBlock { Text = f.Name, FontSize = 11.5, FontWeight = FontWeights.SemiBold, Foreground = _pal.TextPrimary });
+                    top.Children.Add(new TextBlock { Text = $"{f.CurrentRpm:N0} RPM · {f.Percent:F0}%", FontSize = 11, Foreground = _pal.Teal, HorizontalAlignment = HorizontalAlignment.Right });
+                    row.Children.Add(top);
+
+                    var barTrack = new Border { Height = 3, CornerRadius = new CornerRadius(1.5), Background = _pal.DividerBrush, Margin = new Thickness(0, 4, 0, 0) };
+                    barTrack.Child = new Border
+                    {
+                        Height = 3, CornerRadius = new CornerRadius(1.5), Background = _pal.Teal,
+                        HorizontalAlignment = HorizontalAlignment.Left,
+                        Width = Math.Max(6, 3.6 * f.Percent)
+                    };
+                    row.Children.Add(barTrack);
+                    sensorStack.Children.Add(row);
+                }
+            }
+            else
+            {
+                sensorStack.Children.Add(new TextBlock
+                {
+                    Text = L10n.S(L10nKey.FanPassiveNote),
+                    FontSize = 10.5, Foreground = _pal.TextSecondary,
+                    TextWrapping = TextWrapping.Wrap, Margin = new Thickness(2)
+                });
+            }
+
+            items.Add(new Border
+            {
+                CornerRadius = new CornerRadius(11),
+                Background = _pal.CardBg,
+                BorderBrush = _pal.DividerBrush,
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(10, 8, 10, 8),
+                Margin = new Thickness(2, 0, 2, 4),
+                Child = sensorStack
+            });
+
+            return items;
+        }
+
+        private Border BuildMiniStepButton(string label, Action onClick)
+        {
+            var b = new Border
+            {
+                Width = 24, Height = 22, CornerRadius = new CornerRadius(6),
+                Background = _pal.HoverBg, Cursor = Cursors.Hand,
+                Child = new TextBlock
+                {
+                    Text = label, FontSize = 12, FontWeight = FontWeights.Bold,
+                    Foreground = _pal.TextPrimary,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
+                }
+            };
+            b.MouseEnter += (_, _) => b.Background = _pal.AccentSoft;
+            b.MouseLeave += (_, _) => b.Background = _pal.HoverBg;
+            b.MouseLeftButtonUp += (_, e) => { e.Handled = true; onClick(); };
+            return b;
+        }
+
+        private Grid BuildCurveStepperRow(string title, string valueText, Action onMinus, Action onPlus)
+        {
+            var g = new Grid { Margin = new Thickness(2, 6, 2, 2) };
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            g.Children.Add(new TextBlock { Text = title, FontSize = 11.2, Foreground = _pal.TextSecondary, VerticalAlignment = VerticalAlignment.Center });
+
+            var right = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            right.Children.Add(BuildMiniStepButton("−", onMinus));
+            right.Children.Add(new TextBlock
+            {
+                Text = valueText, FontSize = 11.2, FontWeight = FontWeights.SemiBold,
+                Foreground = _pal.TextPrimary, Width = 78, TextAlignment = TextAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            right.Children.Add(BuildMiniStepButton("+", onPlus));
+            Grid.SetColumn(right, 1);
+            g.Children.Add(right);
+            return g;
         }
     }
 

@@ -11,9 +11,9 @@
     <StartupObject>Win11Netspeed.Program</StartupObject>
     <AssemblyName>Win11Netspeed</AssemblyName>
     <RootNamespace>Win11Netspeed</RootNamespace>
-    <Version>1.4.2</Version>
-    <AssemblyVersion>1.4.2.0</AssemblyVersion>
-    <FileVersion>1.4.2.0</FileVersion>
+    <Version>1.5.0</Version>
+    <AssemblyVersion>1.5.0.0</AssemblyVersion>
+    <FileVersion>1.5.0.0</FileVersion>
     <Product>Win11Netspeed</Product>
     <Company>trisanghy</Company>
     <Description>Native Windows 11 taskbar network speed, CPU, RAM, Battery monitor, desktop widget &amp; per-app Windows Firewall blocker</Description>
