@@ -1,4 +1,4 @@
-name: NetSpeed macOS Universal
+name: MacNetspeed macOS Universal
 
 on:
   workflow_dispatch:
@@ -22,8 +22,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          VERSION="1.0.0"
-          APP_NAME="NetSpeed"
+          VERSION="1.0.1"
+          APP_NAME="MacNetspeed"
           APP="$RUNNER_TEMP/${APP_NAME}.app"
           OUT="$RUNNER_TEMP/output"
           mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$OUT"
@@ -31,16 +31,16 @@ jobs:
           # Compile both architectures (Apple Silicon arm64 + Intel x86_64)
           swiftc -swift-version 5 -O -target arm64-apple-macos13.0 \
             -framework AppKit -framework Foundation -framework ServiceManagement \
-            tools/net-speed/NetSpeed.swift -o "$RUNNER_TEMP/NetSpeed-arm64"
+            tools/net-speed/MacNetspeed.swift -o "$RUNNER_TEMP/${APP_NAME}-arm64"
 
           swiftc -swift-version 5 -O -target x86_64-apple-macos13.0 \
             -framework AppKit -framework Foundation -framework ServiceManagement \
-            tools/net-speed/NetSpeed.swift -o "$RUNNER_TEMP/NetSpeed-x86_64"
+            tools/net-speed/MacNetspeed.swift -o "$RUNNER_TEMP/${APP_NAME}-x86_64"
 
           # Combine into Universal binary
           lipo -create \
-            "$RUNNER_TEMP/NetSpeed-arm64" \
-            "$RUNNER_TEMP/NetSpeed-x86_64" \
+            "$RUNNER_TEMP/${APP_NAME}-arm64" \
+            "$RUNNER_TEMP/${APP_NAME}-x86_64" \
             -output "$APP/Contents/MacOS/$APP_NAME"
           chmod 755 "$APP/Contents/MacOS/$APP_NAME"
 
@@ -114,14 +114,14 @@ jobs:
           import plistlib, sys
           with open(sys.argv[1], 'wb') as f:
               plistlib.dump({
-                  'CFBundleName': 'NetSpeed',
-                  'CFBundleDisplayName': 'NetSpeed',
-                  'CFBundleExecutable': 'NetSpeed',
-                  'CFBundleIdentifier': 'com.trisanghy.netspeed',
+                  'CFBundleName': 'MacNetspeed',
+                  'CFBundleDisplayName': 'MacNetspeed',
+                  'CFBundleExecutable': 'MacNetspeed',
+                  'CFBundleIdentifier': 'com.trisanghy.macnetspeed',
                   'CFBundleIconFile': 'AppIcon',
                   'CFBundlePackageType': 'APPL',
                   'CFBundleShortVersionString': sys.argv[2],
-                  'CFBundleVersion': '1',
+                  'CFBundleVersion': '2',
                   'LSMinimumSystemVersion': '13.0',
                   'LSUIElement': True,
                   'NSHighResolutionCapable': True,
@@ -152,7 +152,7 @@ jobs:
       - name: Upload Universal macOS Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: NetSpeed-1.0.0-universal
+          name: MacNetspeed-1.0.1-universal
           path: ${{ runner.temp }}/output/
           if-no-files-found: error
           retention-days: 30
@@ -164,34 +164,36 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          VERSION="1.0.0"
-          TAG="net-speed-v${VERSION}"
+          VERSION="1.0.1"
+          APP_NAME="MacNetspeed"
+          TAG="macnetspeed-v${VERSION}"
           OUT="$RUNNER_TEMP/output"
           SHA_TEXT="$(cat "$OUT/SHA256SUMS")"
           NOTES="$RUNNER_TEMP/RELEASE_NOTES.md"
           cat > "$NOTES" <<EOF
-          # NetSpeed ${VERSION} (macOS Universal)
+          # MacNetspeed ${VERSION} (macOS Universal)
 
-          Ứng dụng hiển thị tốc độ mạng native cho macOS (**Universal Binary: Apple Silicon \`arm64\` + Intel \`x86_64\`**, hỗ trợ **macOS 13.0+**).
+          **MacNetspeed** là ứng dụng hiển thị tốc độ mạng siêu nhẹ chạy native trên thanh menu macOS (**Universal Binary: Apple Silicon \`arm64\` + Intel \`x86_64\`**, hỗ trợ **macOS 13.0+**).
 
-          ## Cài đặt bản mới nhất trực tiếp & tự mở (macOS)
+          ## Cài đặt bản mới nhất & tự mở (macOS)
 
-          Mở **Terminal** và dán lệnh sau để tự động tải file \`.dmg\` mới nhất, cài vào \`/Applications\`, gỡ quarantine và mở ngay **NetSpeed**:
+          Mở **Terminal** và chạy lệnh sau để tự động tải bản \`.dmg\` mới nhất, cài vào \`/Applications\`, gỡ quarantine và mở ngay **MacNetspeed**:
 
           \`\`\`bash
-          bash -c 'set -e; URL=\$(curl -fsSL "https://api.github.com/repos/trisanghy/trisanghy.github.io/releases?per_page=100" | grep -oE "https://github\.com/trisanghy/trisanghy\.github\.io/releases/download/net-speed-[^\" ]+universal\.dmg" | head -n1); [ -n "\$URL" ] || { echo "Khong tim thay ban NetSpeed moi nhat"; exit 1; }; TMP=\$(mktemp -d); trap "hdiutil detach \"\$TMP/mnt\" -quiet 2>/dev/null || true; rm -rf \"\$TMP\"" EXIT; curl -fsSL "\$URL" -o "\$TMP/NetSpeed.dmg"; hdiutil attach "\$TMP/NetSpeed.dmg" -nobrowse -quiet -mountpoint "\$TMP/mnt"; DEST="/Applications"; [ -w "\$DEST" ] || { DEST="\$HOME/Applications"; mkdir -p "\$DEST"; }; pkill -x NetSpeed 2>/dev/null || true; rm -rf "\$DEST/NetSpeed.app"; ditto "\$TMP/mnt/NetSpeed.app" "\$DEST/NetSpeed.app"; xattr -dr com.apple.quarantine "\$DEST/NetSpeed.app" 2>/dev/null || true; open "\$DEST/NetSpeed.app"'
+          bash -c 'set -e; URL=\$(curl -fsSL "https://api.github.com/repos/trisanghy/trisanghy.github.io/releases?per_page=100" | grep -oE "https://github\.com/trisanghy/trisanghy\.github\.io/releases/download/macnetspeed-[^\" ]+universal\.dmg" | head -n1); [ -n "\$URL" ] || { echo "Khong tim thay ban MacNetspeed moi nhat"; exit 1; }; TMP=\$(mktemp -d); trap "hdiutil detach \"\$TMP/mnt\" -quiet 2>/dev/null || true; rm -rf \"\$TMP\"" EXIT; curl -fsSL "\$URL" -o "\$TMP/MacNetspeed.dmg"; hdiutil attach "\$TMP/MacNetspeed.dmg" -nobrowse -quiet -mountpoint "\$TMP/mnt"; DEST="/Applications"; [ -w "\$DEST" ] || { DEST="\$HOME/Applications"; mkdir -p "\$DEST"; }; pkill -x MacNetspeed 2>/dev/null || true; pkill -x NetSpeed 2>/dev/null || true; rm -rf "\$DEST/NetSpeed.app" "\$DEST/MacNetspeed.app"; ditto "\$TMP/mnt/MacNetspeed.app" "\$DEST/MacNetspeed.app"; xattr -dr com.apple.quarantine "\$DEST/MacNetspeed.app" 2>/dev/null || true; open "\$DEST/MacNetspeed.app"'
           \`\`\`
 
-          ## Tính năng chính
+          ## Có gì mới ở bản ${VERSION}
 
-          - Hiển thị tốc độ **Upload** và **Download** theo thời gian thực trên thanh menu macOS
-          - Tuỳ chọn bật/tắt riêng **Hiển thị Tốc độ Upload** và **Hiển thị Tốc độ Download**
-          - **Ẩn biểu tượng mũi tên** (\`↑\` / \`↓\`)
-          - **Ẩn đơn vị** (\`Mbps\` / \`MB/s\`)
-          - Chuyển đổi đơn vị **Mbps** / **MB/s**
-          - **Ứng dụng đang sử dụng mạng**: bấm hoặc di chuột vào để xem danh sách các ứng dụng đang dùng mạng theo thời gian thực, sắp xếp từ nhiều đến ít
-          - Đổi ngôn ngữ **Tiếng Việt** / **English**
-          - **Khởi động cùng máy** (\`SMAppService\`)
+          - Đổi tên chính thức thành **MacNetspeed** (\`MacNetspeed.app\`).
+          - Thêm **nút \`✕\` ngay cạnh mỗi ứng dụng** trong mục **Ứng dụng đang sử dụng mạng** để đóng nhanh (di chuột hiện đỏ, bấm để đóng nhẹ nhàng, giữ \`⌥ Option\` + bấm \`✕\` để buộc thoát).
+          - Cập nhật mô tả và lệnh cài nhanh tự dọn bản \`NetSpeed.app\` cũ khi nâng cấp.
+
+          ## Tính năng nổi bật
+
+          - **Hiển thị tốc độ mạng gọn gàng trên Menu Bar**: bật/tắt riêng **Upload** và **Download**, **Ẩn biểu tượng mũi tên** (\`↑\`/\`↓\`), **Ẩn đơn vị**, chuyển nhanh **Mbps** / **MB/s**.
+          - **Theo dõi & đóng nhanh ứng dụng dùng mạng**: danh sách ứng dụng sắp xếp từ nhiều đến ít theo thời gian thực kèm nút \`✕\` đóng nhanh.
+          - **Thân thiện với macOS**: chạy nền không chiếm Dock, đổi ngôn ngữ **Tiếng Việt / English**, hỗ trợ **Khởi động cùng máy**.
 
           ## Tệp phát hành & SHA-256
 
@@ -202,7 +204,6 @@ jobs:
           ${SHA_TEXT}
           \`\`\`
           EOF
-          # Strip leading indentation added by YAML block
           python3 - "$NOTES" <<'PY'
           import sys, textwrap
           p = sys.argv[1]
@@ -213,17 +214,17 @@ jobs:
           PY
 
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release edit "$TAG" --title "NetSpeed ${VERSION} (macOS Universal)" --notes-file "$NOTES"
+            gh release edit "$TAG" --title "MacNetspeed ${VERSION} (macOS Universal)" --notes-file "$NOTES"
             gh release upload "$TAG" --clobber \
-              "$OUT/NetSpeed-${VERSION}-universal.dmg" \
-              "$OUT/NetSpeed-${VERSION}-universal.zip" \
+              "$OUT/${APP_NAME}-${VERSION}-universal.dmg" \
+              "$OUT/${APP_NAME}-${VERSION}-universal.zip" \
               "$OUT/SHA256SUMS"
           else
             gh release create "$TAG" \
               --target "$GITHUB_SHA" \
-              --title "NetSpeed ${VERSION} (macOS Universal)" \
+              --title "MacNetspeed ${VERSION} (macOS Universal)" \
               --notes-file "$NOTES" \
-              "$OUT/NetSpeed-${VERSION}-universal.dmg" \
-              "$OUT/NetSpeed-${VERSION}-universal.zip" \
+              "$OUT/${APP_NAME}-${VERSION}-universal.dmg" \
+              "$OUT/${APP_NAME}-${VERSION}-universal.zip" \
               "$OUT/SHA256SUMS"
           fi

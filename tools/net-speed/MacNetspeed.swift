@@ -90,6 +90,7 @@ struct L10n {
     static var appsHeaderRight: String { text("Tải xuống / Tải lên", "Down / Up") }
     static var noActiveApps: String { text("Không có ứng dụng nào đang dùng mạng", "No apps currently using network") }
     static var measuringApps: String { text("Đang đo lưu lượng mạng...", "Measuring network traffic...") }
+    static var closeAppTooltip: String { text("Đóng nhanh ứng dụng (giữ ⌥ để buộc thoát)", "Quick close app (hold ⌥ to force quit)") }
 }
 
 // MARK: - Speed Formatting
@@ -261,11 +262,17 @@ struct AppNetworkUsage {
     let key: String
     let displayName: String
     let bundlePath: String?
+    let pids: [Int32]
     let downloadBytesPerSec: Double
     let uploadBytesPerSec: Double
 
     var totalBytesPerSec: Double {
         downloadBytesPerSec + uploadBytesPerSec
+    }
+
+    var canQuickClose: Bool {
+        let selfPid = ProcessInfo.processInfo.processIdentifier
+        return pids.contains { $0 > 1 && $0 != selfPid }
     }
 }
 
@@ -292,6 +299,35 @@ final class AppIconCache {
     }
 }
 
+enum AppTerminator {
+    static func terminate(app: AppNetworkUsage, force: Bool) {
+        let selfPid = ProcessInfo.processInfo.processIdentifier
+        var handledByWorkspace = false
+
+        if let bundlePath = app.bundlePath {
+            let matchingApps = NSWorkspace.shared.runningApplications.filter { running in
+                running.processIdentifier != selfPid && running.bundleURL?.path == bundlePath
+            }
+            for running in matchingApps {
+                let ok = force ? running.forceTerminate() : running.terminate()
+                if ok {
+                    handledByWorkspace = true
+                }
+            }
+        }
+
+        if !handledByWorkspace {
+            for pid in app.pids where pid > 1 && pid != selfPid {
+                if let running = NSRunningApplication(processIdentifier: pid) {
+                    let ok = force ? running.forceTerminate() : running.terminate()
+                    if ok { continue }
+                }
+                _ = Darwin.kill(pid, force ? SIGKILL : SIGTERM)
+            }
+        }
+    }
+}
+
 final class ProcessNetworkMonitor {
     private struct PidSnapshot {
         let rawName: String
@@ -306,7 +342,7 @@ final class ProcessNetworkMonitor {
         let bundlePath: String?
     }
 
-    private let queue = DispatchQueue(label: "com.trisanghy.netspeed.nettop", qos: .utility)
+    private let queue = DispatchQueue(label: "com.trisanghy.macnetspeed.nettop", qos: .utility)
     private let lock = NSLock()
     private var previousByPid: [Int32: PidSnapshot] = [:]
     private var resolvedCache: [Int32: ResolvedApp] = [:]
@@ -318,6 +354,12 @@ final class ProcessNetworkMonitor {
         lock.lock()
         defer { lock.unlock() }
         return (latestApps, hasCompletedBaseline)
+    }
+
+    func removeAppFromSnapshot(key: String) {
+        lock.lock()
+        latestApps.removeAll { $0.key == key }
+        lock.unlock()
     }
 
     static func parseNettopOutput(_ output: String) -> [NettopRow] {
@@ -481,7 +523,7 @@ final class ProcessNetworkMonitor {
             var nextByPid: [Int32: PidSnapshot] = [:]
             nextByPid.reserveCapacity(rows.count)
 
-            var aggregated: [String: (app: ResolvedApp, downBps: Double, upBps: Double)] = [:]
+            var aggregated: [String: (app: ResolvedApp, pids: Set<Int32>, downBps: Double, upBps: Double)] = [:]
             let hadBaseline = !self.previousByPid.isEmpty
 
             for row in rows {
@@ -504,18 +546,16 @@ final class ProcessNetworkMonitor {
                 }
 
                 let app = self.resolveApp(pid: row.pid, rawName: row.rawName)
-                if let existing = aggregated[app.key] {
-                    aggregated[app.key] = (
-                        app: existing.app,
-                        downBps: existing.downBps + downBps,
-                        upBps: existing.upBps + upBps
-                    )
+                if var existing = aggregated[app.key] {
+                    existing.pids.insert(row.pid)
+                    existing.downBps += downBps
+                    existing.upBps += upBps
+                    aggregated[app.key] = existing
                 } else {
-                    aggregated[app.key] = (app: app, downBps: downBps, upBps: upBps)
+                    aggregated[app.key] = (app: app, pids: [row.pid], downBps: downBps, upBps: upBps)
                 }
             }
 
-            // Prune dead PIDs from resolve cache
             let activePids = Set(nextByPid.keys)
             for pid in self.resolvedCache.keys where !activePids.contains(pid) {
                 self.resolvedCache.removeValue(forKey: pid)
@@ -527,6 +567,7 @@ final class ProcessNetworkMonitor {
                     key: entry.app.key,
                     displayName: entry.app.displayName,
                     bundlePath: entry.app.bundlePath,
+                    pids: Array(entry.pids),
                     downloadBytesPerSec: entry.downBps,
                     uploadBytesPerSec: entry.upBps
                 )
@@ -567,7 +608,7 @@ struct StatusBarRenderer {
         let barHeight: CGFloat = 22.0
 
         if !showUpload && !showDownload {
-            if let symbol = NSImage(systemSymbolName: "arrow.up.arrow.down", accessibilityDescription: "NetSpeed") {
+            if let symbol = NSImage(systemSymbolName: "arrow.up.arrow.down", accessibilityDescription: "MacNetspeed") {
                 symbol.isTemplate = true
                 return symbol
             }
@@ -636,16 +677,86 @@ struct StatusBarRenderer {
     }
 }
 
-// MARK: - Custom App Usage Row View for Submenu
+// MARK: - Custom App Usage Row View with Quick-Close Button
+
+final class QuickCloseButton: NSButton {
+    private var trackingArea: NSTrackingArea?
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        isBordered = false
+        bezelStyle = .regularSquare
+        imagePosition = .imageOnly
+        title = ""
+        if let sym = NSImage(systemSymbolName: "xmark.circle.fill", accessibilityDescription: "Close") {
+            let cfg = NSImage.SymbolConfiguration(pointSize: 13, weight: .medium)
+            image = sym.withSymbolConfiguration(cfg) ?? sym
+        } else {
+            title = "×"
+            font = NSFont.systemFont(ofSize: 13, weight: .bold)
+        }
+        contentTintColor = .tertiaryLabelColor
+        toolTip = L10n.closeAppTooltip
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let area = trackingArea {
+            removeTrackingArea(area)
+        }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        super.mouseEntered(with: event)
+        contentTintColor = .systemRed
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        super.mouseExited(with: event)
+        contentTintColor = .tertiaryLabelColor
+    }
+}
 
 final class AppUsageRowView: NSView {
-    init(app: AppNetworkUsage, unit: SpeedUnit, width: CGFloat = 330) {
-        super.init(frame: NSRect(x: 0, y: 0, width: width, height: 26))
+    private let appUsage: AppNetworkUsage
+    private let onQuickClose: (AppNetworkUsage, Bool) -> Void
 
-        let iconView = NSImageView(frame: NSRect(x: 12, y: 5, width: 16, height: 16))
+    init(
+        app: AppNetworkUsage,
+        unit: SpeedUnit,
+        width: CGFloat = 368,
+        onQuickClose: @escaping (AppNetworkUsage, Bool) -> Void
+    ) {
+        self.appUsage = app
+        self.onQuickClose = onQuickClose
+        super.init(frame: NSRect(x: 0, y: 0, width: width, height: 28))
+
+        let iconView = NSImageView(frame: NSRect(x: 12, y: 6, width: 16, height: 16))
         iconView.image = AppIconCache.shared.icon(for: app)
         iconView.imageScaling = .scaleProportionallyUpOrDown
         addSubview(iconView)
+
+        let closeSize: CGFloat = 20
+        let closeRightMargin: CGFloat = 10
+        let closeX = width - closeRightMargin - closeSize
+        if app.canQuickClose {
+            let closeBtn = QuickCloseButton(frame: NSRect(x: closeX, y: 4, width: closeSize, height: closeSize))
+            closeBtn.target = self
+            closeBtn.action = #selector(handleCloseClick)
+            addSubview(closeBtn)
+        }
 
         let speedText = "↓ \(SpeedFormatter.appRowValue(bytesPerSec: app.downloadBytesPerSec, unit: unit))   ↑ \(SpeedFormatter.appRowValue(bytesPerSec: app.uploadBytesPerSec, unit: unit))"
         let speedLabel = NSTextField(labelWithString: speedText)
@@ -653,27 +764,33 @@ final class AppUsageRowView: NSView {
         speedLabel.textColor = .secondaryLabelColor
         speedLabel.alignment = .right
         speedLabel.sizeToFit()
-        let speedWidth = max(140, ceil(speedLabel.frame.width) + 4)
-        speedLabel.frame = NSRect(x: width - speedWidth - 12, y: 5, width: speedWidth, height: 16)
+        let speedWidth = max(142, ceil(speedLabel.frame.width) + 4)
+        let speedX = closeX - speedWidth - 8
+        speedLabel.frame = NSRect(x: speedX, y: 6, width: speedWidth, height: 16)
         addSubview(speedLabel)
 
         let nameX: CGFloat = 34
-        let nameWidth = max(80, width - speedWidth - nameX - 18)
+        let nameWidth = max(84, speedX - nameX - 10)
         let nameLabel = NSTextField(labelWithString: app.displayName)
         nameLabel.font = NSFont.systemFont(ofSize: 12.5, weight: .medium)
         nameLabel.textColor = .labelColor
         nameLabel.lineBreakMode = .byTruncatingTail
-        nameLabel.frame = NSRect(x: nameX, y: 5, width: nameWidth, height: 16)
+        nameLabel.frame = NSRect(x: nameX, y: 6, width: nameWidth, height: 16)
         addSubview(nameLabel)
     }
 
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
+
+    @objc private func handleCloseClick() {
+        let force = NSEvent.modifierFlags.contains(.option)
+        onQuickClose(appUsage, force)
+    }
 }
 
 final class AppUsageHeaderView: NSView {
-    init(leftTitle: String, rightTitle: String, width: CGFloat = 330) {
+    init(leftTitle: String, rightTitle: String, width: CGFloat = 368) {
         super.init(frame: NSRect(x: 0, y: 0, width: width, height: 22))
 
         let leftLabel = NSTextField(labelWithString: leftTitle)
@@ -686,7 +803,7 @@ final class AppUsageHeaderView: NSView {
         rightLabel.font = NSFont.systemFont(ofSize: 11, weight: .semibold)
         rightLabel.textColor = .secondaryLabelColor
         rightLabel.alignment = .right
-        rightLabel.frame = NSRect(x: width - 152, y: 3, width: 140, height: 15)
+        rightLabel.frame = NSRect(x: width - 180, y: 3, width: 142, height: 15)
         addSubview(rightLabel)
     }
 
@@ -732,18 +849,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         setupMenus()
         updateStatusBarImage()
 
-        // Prime monitors
         _ = systemMonitor.sample()
         processMonitor.refreshAsync()
 
-        // 1-second system network speed timer (runs in .common mode so it keeps updating while menu is open)
         let sTimer = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
             self?.tickSystemSpeed()
         }
         RunLoop.main.add(sTimer, forMode: .common)
         speedTimer = sTimer
 
-        // Background per-app traffic monitor (refreshes every 2s; updates submenu live when open)
         let pTimer = Timer(timeInterval: 2.0, repeats: true) { [weak self] _ in
             self?.tickProcessUsage()
         }
@@ -877,8 +991,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         for app in snapshot.apps {
             let item = NSMenuItem()
-            item.view = AppUsageRowView(app: app, unit: unit)
+            item.view = AppUsageRowView(app: app, unit: unit) { [weak self] targetApp, force in
+                self?.handleQuickClose(targetApp, force: force)
+            }
             appsSubmenu.addItem(item)
+        }
+    }
+
+    private func handleQuickClose(_ app: AppNetworkUsage, force: Bool) {
+        AppTerminator.terminate(app: app, force: force)
+        processMonitor.removeAppFromSnapshot(key: app.key)
+        if isAppsMenuOpen {
+            rebuildAppsSubmenu()
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { [weak self] in
+            self?.processMonitor.refreshAsync {
+                guard let self = self, self.isAppsMenuOpen else { return }
+                self.rebuildAppsSubmenu()
+            }
         }
     }
 
@@ -988,7 +1118,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 try SMAppService.mainApp.register()
             }
         } catch {
-            NSLog("NetSpeed: Launch at login toggle failed: \(error.localizedDescription)")
+            NSLog("MacNetspeed: Launch at login toggle failed: \(error.localizedDescription)")
         }
         refreshMenuTitlesAndStates()
     }
@@ -1001,7 +1131,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 // MARK: - Self-Test for CI
 
 func runSelfTest() -> Int32 {
-    // 1. Speed formatting checks (Mbps & MB/s, with and without unit)
     let mbpsWithUnit = SpeedFormatter.menuBarValue(bytesPerSec: 37_500, unit: .mbps, hideUnit: false)
     let mbpsNoUnit = SpeedFormatter.menuBarValue(bytesPerSec: 37_500, unit: .mbps, hideUnit: true)
     let mbsWithUnit = SpeedFormatter.menuBarValue(bytesPerSec: 250_000, unit: .mbs, hideUnit: false)
@@ -1014,7 +1143,6 @@ func runSelfTest() -> Int32 {
         return 1
     }
 
-    // 2. System interface monitor check
     let sysMon = SystemNetworkMonitor()
     _ = sysMon.sample()
     let sample = sysMon.sample()
@@ -1023,7 +1151,6 @@ func runSelfTest() -> Int32 {
         return 1
     }
 
-    // 3. Nettop CSV parser check (synthetic + live macOS nettop)
     let syntheticCSV = """
     time,,bytes_in,bytes_out,
     07:55:00.000,Google Chrome H.1234,1048576,262144,
@@ -1038,6 +1165,28 @@ func runSelfTest() -> Int32 {
         return 1
     }
 
+    // Verify self-protection in canQuickClose
+    let selfApp = AppNetworkUsage(
+        key: "self",
+        displayName: "MacNetspeed",
+        bundlePath: nil,
+        pids: [ProcessInfo.processInfo.processIdentifier],
+        downloadBytesPerSec: 100,
+        uploadBytesPerSec: 100
+    )
+    let otherApp = AppNetworkUsage(
+        key: "other",
+        displayName: "Chrome",
+        bundlePath: "/Applications/Google Chrome.app",
+        pids: [99999],
+        downloadBytesPerSec: 1000,
+        uploadBytesPerSec: 500
+    )
+    guard !selfApp.canQuickClose && otherApp.canQuickClose else {
+        fputs("FAIL: canQuickClose guard failed\n", stderr)
+        return 1
+    }
+
     if let liveOutput = ProcessNetworkMonitor.runNettopOnce() {
         let liveRows = ProcessNetworkMonitor.parseNettopOutput(liveOutput)
         print("SELFTEST: live nettop parsed \(liveRows.count) process rows")
@@ -1045,7 +1194,6 @@ func runSelfTest() -> Int32 {
         print("SELFTEST: live nettop unavailable in runner environment (non-fatal)")
     }
 
-    // 4. StatusBarRenderer check (all display combinations)
     for showUp in [true, false] {
         for showDown in [true, false] {
             for hideArrows in [true, false] {
