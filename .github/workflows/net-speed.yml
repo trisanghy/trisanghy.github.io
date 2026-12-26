@@ -9,7 +9,7 @@ on:
       - '.github/workflows/net-speed.yml'
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-universal:
@@ -156,3 +156,74 @@ jobs:
           path: ${{ runner.temp }}/output/
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publish GitHub Release with DMG
+        if: github.ref == 'refs/heads/tools/net-speed'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="1.0.0"
+          TAG="net-speed-v${VERSION}"
+          OUT="$RUNNER_TEMP/output"
+          SHA_TEXT="$(cat "$OUT/SHA256SUMS")"
+          NOTES="$RUNNER_TEMP/RELEASE_NOTES.md"
+          cat > "$NOTES" <<EOF
+          # NetSpeed ${VERSION} (macOS Universal)
+
+          Ứng dụng hiển thị tốc độ mạng native cho macOS (**Universal Binary: Apple Silicon \`arm64\` + Intel \`x86_64\`**, hỗ trợ **macOS 13.0+**).
+
+          ## Cài đặt bản mới nhất trực tiếp & tự mở (macOS)
+
+          Mở **Terminal** và dán lệnh sau để tự động tải file \`.dmg\` mới nhất, cài vào \`/Applications\`, gỡ quarantine và mở ngay **NetSpeed**:
+
+          \`\`\`bash
+          bash -c 'set -e; URL=\$(curl -fsSL "https://api.github.com/repos/trisanghy/trisanghy.github.io/releases?per_page=100" | grep -oE "https://github\.com/trisanghy/trisanghy\.github\.io/releases/download/net-speed-[^\" ]+universal\.dmg" | head -n1); [ -n "\$URL" ] || { echo "Khong tim thay ban NetSpeed moi nhat"; exit 1; }; TMP=\$(mktemp -d); trap "hdiutil detach \"\$TMP/mnt\" -quiet 2>/dev/null || true; rm -rf \"\$TMP\"" EXIT; curl -fsSL "\$URL" -o "\$TMP/NetSpeed.dmg"; hdiutil attach "\$TMP/NetSpeed.dmg" -nobrowse -quiet -mountpoint "\$TMP/mnt"; DEST="/Applications"; [ -w "\$DEST" ] || { DEST="\$HOME/Applications"; mkdir -p "\$DEST"; }; pkill -x NetSpeed 2>/dev/null || true; rm -rf "\$DEST/NetSpeed.app"; ditto "\$TMP/mnt/NetSpeed.app" "\$DEST/NetSpeed.app"; xattr -dr com.apple.quarantine "\$DEST/NetSpeed.app" 2>/dev/null || true; open "\$DEST/NetSpeed.app"'
+          \`\`\`
+
+          ## Tính năng chính
+
+          - Hiển thị tốc độ **Upload** và **Download** theo thời gian thực trên thanh menu macOS
+          - Tuỳ chọn bật/tắt riêng **Hiển thị Tốc độ Upload** và **Hiển thị Tốc độ Download**
+          - **Ẩn biểu tượng mũi tên** (\`↑\` / \`↓\`)
+          - **Ẩn đơn vị** (\`Mbps\` / \`MB/s\`)
+          - Chuyển đổi đơn vị **Mbps** / **MB/s**
+          - **Ứng dụng đang sử dụng mạng**: bấm hoặc di chuột vào để xem danh sách các ứng dụng đang dùng mạng theo thời gian thực, sắp xếp từ nhiều đến ít
+          - Đổi ngôn ngữ **Tiếng Việt** / **English**
+          - **Khởi động cùng máy** (\`SMAppService\`)
+
+          ## Tệp phát hành & SHA-256
+
+          - CI Run: https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}
+          - Nhánh mã nguồn: [\`tools/net-speed\`](https://github.com/${GITHUB_REPOSITORY}/tree/tools/net-speed)
+
+          \`\`\`text
+          ${SHA_TEXT}
+          \`\`\`
+          EOF
+          # Strip leading indentation added by YAML block
+          python3 - "$NOTES" <<'PY'
+          import sys, textwrap
+          p = sys.argv[1]
+          with open(p, 'r', encoding='utf-8') as f:
+              text = f.read()
+          with open(p, 'w', encoding='utf-8') as f:
+              f.write(textwrap.dedent(text))
+          PY
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "NetSpeed ${VERSION} (macOS Universal)" --notes-file "$NOTES"
+            gh release upload "$TAG" --clobber \
+              "$OUT/NetSpeed-${VERSION}-universal.dmg" \
+              "$OUT/NetSpeed-${VERSION}-universal.zip" \
+              "$OUT/SHA256SUMS"
+          else
+            gh release create "$TAG" \
+              --target "$GITHUB_SHA" \
+              --title "NetSpeed ${VERSION} (macOS Universal)" \
+              --notes-file "$NOTES" \
+              "$OUT/NetSpeed-${VERSION}-universal.dmg" \
+              "$OUT/NetSpeed-${VERSION}-universal.zip" \
+              "$OUT/SHA256SUMS"
+          fi
