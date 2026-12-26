@@ -1146,7 +1146,7 @@ namespace Win11Netspeed
     public sealed class DesktopWidgetWindow : Window
     {
         private readonly Border _card;
-        private readonly TextBlock _title, _downText, _upText, _cpuText, _ramText, _batText;
+        private readonly TextBlock _title, _closeBtn, _downText, _upText, _cpuText, _ramText, _batText;
         private ThemePalette _pal = ThemePalette.Resolve(AppTheme.System);
 
         public event Action? OpenMonitorRequested;
@@ -1171,10 +1171,10 @@ namespace Win11Netspeed
 
             var header = new Grid();
             _title = new TextBlock { Text = "Win11Netspeed", FontSize = 11.5, FontWeight = FontWeights.Bold };
-            var closeBtn = new TextBlock { Text = "✕", FontSize = 11, HorizontalAlignment = HorizontalAlignment.Right, Cursor = Cursors.Hand };
-            closeBtn.MouseLeftButtonUp += (_, e) => { e.Handled = true; CloseWidgetRequested?.Invoke(); };
+            _closeBtn = new TextBlock { Text = "✕", FontSize = 11, HorizontalAlignment = HorizontalAlignment.Right, Cursor = Cursors.Hand };
+            _closeBtn.MouseLeftButtonUp += (_, e) => { e.Handled = true; CloseWidgetRequested?.Invoke(); };
             header.Children.Add(_title);
-            header.Children.Add(closeBtn);
+            header.Children.Add(_closeBtn);
             Grid.SetRow(header, 0);
             grid.Children.Add(header);
 
@@ -1248,6 +1248,7 @@ namespace Win11Netspeed
             _card.Background = _pal.WindowBg;
             _card.BorderBrush = _pal.BorderBrush;
             _title.Foreground = _pal.TextSecondary;
+            _closeBtn.Foreground = _pal.TextSecondary;
             _downText.Foreground = _pal.TextPrimary;
             _upText.Foreground = _pal.Accent;
             _cpuText.Foreground = _pal.Orange;

@@ -198,17 +198,18 @@ namespace Win11Netspeed
 
         private static BitmapSource RenderVisual(FrameworkElement fe, double width, double height, double scale = 2.0)
         {
-            fe.Width = width;
-            fe.Height = height;
-            fe.Measure(new Size(width, height));
-            fe.Arrange(new Rect(0, 0, width, height));
-            fe.UpdateLayout();
+            var host = new Grid { Width = width, Height = height, Background = Brushes.Transparent };
+            host.Children.Add(fe);
+            host.Measure(new Size(width, height));
+            host.Arrange(new Rect(0, 0, width, height));
+            host.UpdateLayout();
 
             int pxW = (int)Math.Ceiling(width * scale);
             int pxH = (int)Math.Ceiling(height * scale);
             var rtb = new RenderTargetBitmap(pxW, pxH, 96.0 * scale, 96.0 * scale, PixelFormats.Pbgra32);
-            rtb.Render(fe);
+            rtb.Render(host);
             rtb.Freeze();
+            host.Children.Clear();
             return rtb;
         }
 
