@@ -120,11 +120,11 @@ namespace Win11NetspeedFull
                 Log("[OK] SystemSafetyGuard & WFP Firewall command generator verified.");
 
                 // 5. Version comparator & Showcase catalog
-                Assert(AppUpdater.CompareVersions("2.0.0", "1.4.2") > 0, "2.0.0 > 1.4.2");
-                Assert(AppUpdater.CompareVersions("2.0.0", "2.0.0") == 0, "2.0.0 == 2.0.0");
-                Assert(AppUpdater.CompareVersions("1.9.9", "2.0.0") < 0, "1.9.9 < 2.0.0");
+                Assert(AppUpdater.CompareVersions("2.1.0", "2.0.0") > 0, "2.1.0 > 2.0.0");
+                Assert(AppUpdater.CompareVersions("2.1.0", "2.1.0") == 0, "2.1.0 == 2.1.0");
+                Assert(AppUpdater.CompareVersions("1.9.9", "2.1.0") < 0, "1.9.9 < 2.1.0");
                 Assert(ShowcaseApp.Catalog.Length == 5, "5 showcase apps");
-                Log("[OK] AppUpdater & 5-app Showcase catalog verified.");
+                Log("[OK] AppUpdater v2.1.0 & 5-app Showcase catalog verified.");
 
                 // 6. Live Windows Telemetry Samplers (Network, CPU/RAM, Battery, Hardware, Connections, PowerPlan)
                 var net = new SystemNetworkMonitor();
@@ -155,13 +155,17 @@ namespace Win11NetspeedFull
                 var plan = WindowsPowerPlanController.GetActivePlan();
                 Log($"[OK] Live Win32 telemetry: CPU={cpuPct:F1}%, RAM={SpeedFormatter.DataSize(ramUsed)}/{SpeedFormatter.DataSize(ramTotal)}, Drives={hw.Partitions.Count}, Sockets={conns!.Count}, Plan={plan}, Battery={bat.Percent}%");
 
-                // 7. All 37 pure vector SVG icons parse & construct cleanly
+                // 7. All 37 pure vector SVG icons + v2.1.0 ProExtras widgets verified
                 foreach (var ico in Enum.GetValues<SvgIcon>())
                 {
                     var el = SvgIcons.Create(ico, System.Windows.Media.Brushes.White, 14);
                     Assert(el != null, $"SvgIcon {ico}");
                 }
-                Log($"[OK] All {Enum.GetValues<SvgIcon>().Length} vector SVG icons verified.");
+                var dailyStore = new DailyDataUsageStore();
+                Assert(dailyStore.GetLast7Days().Count == 7, "DailyDataUsageStore 7 days");
+                var gauge = new SvgRadialGauge(86);
+                Assert(gauge != null, "SvgRadialGauge");
+                Log($"[OK] All {Enum.GetValues<SvgIcon>().Length} vector SVG icons & v2.1.0 ProExtras verified.");
 
                 // 8. SessionMonitorEngine + CSV Export check (wait cleanly for initial poll)
                 using var engine = new SessionMonitorEngine();
@@ -196,16 +200,19 @@ namespace Win11NetspeedFull
         private const int HotkeyIdToggleOverlay = 0x574E;
 
         private readonly SessionMonitorEngine _engine = new();
+        private readonly AutoContextProfileController _autoProfile = new();
         private readonly Dictionary<MonitorTab, PinnedTabHudWindow> _pinnedHuds = new();
 
         private TaskbarSpeedStripWindow _taskbarStrip = null!;
         private MonitorPopupWindow _popup = null!;
         private DesktopWidgetWindow _widget = null!;
+        private GamingOverlayBarWindow _gamingBar = null!;
         private SettingsWindow _settings = null!;
         private WinForms.NotifyIcon _trayIcon = null!;
         private DispatcherTimer _pollTimer = null!;
         private HwndSource? _hotkeySource;
         private DateTime _lastOverheatToast = DateTime.MinValue;
+        private bool _autoShowGamingBar;
 
         public Win11NetspeedFullApp()
         {
@@ -219,12 +226,13 @@ namespace Win11NetspeedFull
             _taskbarStrip = new TaskbarSpeedStripWindow();
             _popup = new MonitorPopupWindow();
             _widget = new DesktopWidgetWindow();
+            _gamingBar = new GamingOverlayBarWindow();
             _settings = new SettingsWindow();
 
             WireEvents();
             SetupTrayIcon();
 
-            // Always run engine in Full edition so Taskbar Pro, Pinned HUDs, and Overheat Alerts stay live.
+            // Always run engine in Full edition so Taskbar Pro, Pinned HUDs, Gaming Bar, and Alerts stay live.
             bool restore = AppSettings.Shared.Data.TrackingMode == TrackingMode.SinceAppLaunch;
             _engine.StartOrResetSession(restorePersisted: restore, clearDisk: false, onUpdate: OnSnapshotUpdated);
 
@@ -237,6 +245,7 @@ namespace Win11NetspeedFull
             RegisterGlobalHotkey();
             SyncDesktopWidget();
             SyncPinnedTabs();
+            SyncGamingBar();
 
             _pollTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(Math.Clamp(AppSettings.Shared.Data.SamplingInterval, 0.5, 5.0)) };
             _pollTimer.Tick += (_, _) => _engine.PollIfActive(OnSnapshotUpdated);
@@ -289,10 +298,34 @@ namespace Win11NetspeedFull
                 if (NetworkConnectionsReader.CloseTcpConnection(conn))
                     _engine.PollIfActive(OnSnapshotUpdated);
             };
+            _popup.BlockConnectionAppRequested += conn =>
+            {
+                if (string.IsNullOrEmpty(conn.ExePath)) return;
+                var target = new AppTarget { Key = conn.ExePath.ToLowerInvariant(), DisplayName = conn.AppName, ExePath = conn.ExePath, Pids = new() { conn.Pid } };
+                AppNetworkBlocker.Shared.Block(target, ok => { if (ok) OnSnapshotUpdated(); });
+            };
+            _popup.TrimRamRequested += onDone =>
+            {
+                System.Threading.Tasks.Task.Run(() =>
+                {
+                    double freed = RamTrimmer.TrimAllSafeProcesses();
+                    Dispatcher.BeginInvoke(() => { onDone(freed); _engine.PollIfActive(OnSnapshotUpdated); });
+                });
+            };
             _popup.SetPowerPlanRequested += plan =>
             {
                 if (WindowsPowerPlanController.SetPlan(plan))
                     _engine.PollIfActive(OnSnapshotUpdated);
+            };
+
+            _gamingBar.OpenMainMonitorRequested += ToggleMonitorPopup;
+            _gamingBar.CloseRequested += () =>
+            {
+                AppSettings.Shared.Data.ShowGamingBar = false;
+                _autoShowGamingBar = false;
+                AppSettings.Shared.Save();
+                SyncGamingBar();
+                _settings.RebuildControls();
             };
 
             _widget.OpenMonitorRequested += ToggleMonitorPopup;
@@ -321,6 +354,7 @@ namespace Win11NetspeedFull
             _settings.PinnedTabsChanged += () =>
             {
                 SyncPinnedTabs();
+                SyncGamingBar();
                 _popup.ApplyThemeAndChrome();
                 RebuildTrayMenu();
             };
@@ -340,6 +374,7 @@ namespace Win11NetspeedFull
                 _taskbarStrip.ApplyTaskbarColors();
                 _popup.ApplyThemeAndChrome();
                 _widget.ApplyTheme();
+                _gamingBar.ApplyThemeAndOverlaySettings();
                 foreach (var hud in _pinnedHuds.Values) hud.ApplyThemeAndOverlaySettings();
                 RebuildTrayMenu();
             };
@@ -375,6 +410,7 @@ namespace Win11NetspeedFull
                 var s = AppSettings.Shared.Data;
                 s.PinnedOverlayClickThrough = !s.PinnedOverlayClickThrough;
                 AppSettings.Shared.Save();
+                _gamingBar.ApplyThemeAndOverlaySettings();
                 foreach (var hud in _pinnedHuds.Values) hud.ApplyThemeAndOverlaySettings();
                 _settings.RebuildControls();
                 RebuildTrayMenu();
@@ -423,9 +459,28 @@ namespace Win11NetspeedFull
             RebuildTrayMenu();
         }
 
+        private void SyncGamingBar()
+        {
+            var s = AppSettings.Shared.Data;
+            bool shouldShow = s.ShowGamingBar || _autoShowGamingBar || (s.OverlayStyle == PinnedOverlayStyle.SingleLineGamingBar && s.PinnedTabs.Count > 0);
+            if (shouldShow)
+            {
+                _gamingBar.ApplyThemeAndOverlaySettings();
+                _gamingBar.UpdateSnapshot(_engine.GetSnapshot());
+                if (!_gamingBar.IsVisible) _gamingBar.Show();
+            }
+            else if (_gamingBar.IsVisible)
+            {
+                _gamingBar.Hide();
+            }
+        }
+
         private void SyncPinnedTabs()
         {
-            var wanted = new HashSet<MonitorTab>(AppSettings.Shared.Data.PinnedTabs);
+            var s = AppSettings.Shared.Data;
+            var wanted = s.OverlayStyle == PinnedOverlayStyle.SingleLineGamingBar
+                ? new HashSet<MonitorTab>()
+                : new HashSet<MonitorTab>(s.PinnedTabs);
 
             foreach (var existing in _pinnedHuds.Keys.ToList())
             {
@@ -477,10 +532,24 @@ namespace Win11NetspeedFull
             if (_taskbarStrip.IsVisible) _taskbarStrip.UpdateMetrics(snap);
             if (_popup.IsVisible) _popup.UpdateSnapshot(snap);
             if (_widget.IsVisible) _widget.UpdateMetrics(snap);
+            if (_gamingBar.IsVisible) _gamingBar.UpdateSnapshot(snap);
             foreach (var hud in _pinnedHuds.Values)
             {
                 if (hud.IsVisible) hud.UpdateSnapshot(snap);
             }
+
+            // B3: Smart Auto-Context Profiles (Auto-Game Fullscreen + Auto-Battery Saver)
+            _autoProfile.Evaluate(snap,
+                onAutoGamingBarChanged: enable =>
+                {
+                    _autoShowGamingBar = enable;
+                    if (enable) AppSettings.Shared.Data.PinnedOverlayClickThrough = true;
+                    SyncGamingBar();
+                },
+                onAutoIntervalChanged: sec =>
+                {
+                    _pollTimer.Interval = TimeSpan.FromSeconds(Math.Clamp(sec, 0.5, 5.0));
+                });
 
             if (AppSettings.Shared.Data.EnableOverheatAlerts && snap.Hardware.HasOverheatAlert)
             {

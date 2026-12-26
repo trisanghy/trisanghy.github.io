@@ -317,7 +317,7 @@ namespace Win11NetspeedFull
         private readonly Border _pillBorder;
         private readonly StackPanel _rootStack, _netStack, _fanGroup;
         private readonly UIElement _fanIcon;
-        private readonly TextBlock _upLabel, _downLabel, _cpuLabel, _gpuLabel, _ramLabel, _fpsLabel, _fanLabel;
+        private readonly TextBlock _upLabel, _downLabel, _pingLabel, _cpuLabel, _gpuLabel, _ramLabel, _fpsLabel, _fanLabel;
         private readonly DispatcherTimer _guardTimer;
 
         private bool _isDragging, _wasDragged, _isHovered, _isAlerting;
@@ -352,6 +352,7 @@ namespace Win11NetspeedFull
                 VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(leftMargin, 0, 0, 0), Visibility = Visibility.Collapsed
             };
 
+            _pingLabel = MetricText(8);
             _cpuLabel = MetricText(9);
             _gpuLabel = MetricText(8);
             _ramLabel = MetricText(8);
@@ -364,6 +365,7 @@ namespace Win11NetspeedFull
 
             _rootStack = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             _rootStack.Children.Add(_netStack);
+            _rootStack.Children.Add(_pingLabel);
             _rootStack.Children.Add(_cpuLabel);
             _rootStack.Children.Add(_gpuLabel);
             _rootStack.Children.Add(_ramLabel);
@@ -492,6 +494,25 @@ namespace Win11NetspeedFull
             _downLabel.Text = s.HideArrows ? downVal : $"↓ {downVal}";
 
             string p = s.HideCpuRamPercent ? "" : "%";
+
+            // Live Ping (ms)
+            if (s.ShowMenuPing && snap.Ping != null)
+            {
+                if (!snap.Ping.IsOnline)
+                {
+                    _pingLabel.Text = "Off";
+                    _pingLabel.Foreground = ThemePalette.B(255, 248, 113, 113);
+                }
+                else if (snap.Ping.CurrentMs > 0)
+                {
+                    _pingLabel.Text = $"{snap.Ping.CurrentMs:F0}ms";
+                    _pingLabel.Foreground = snap.Ping.CurrentMs < 40 ? ThemePalette.B(255, 74, 222, 128)
+                        : snap.Ping.CurrentMs < 90 ? ThemePalette.B(255, 251, 146, 60)
+                        : ThemePalette.B(255, 248, 113, 113);
+                }
+                _pingLabel.Visibility = snap.Ping.CurrentMs > 0 || !snap.Ping.IsOnline ? Visibility.Visible : Visibility.Collapsed;
+            }
+            else _pingLabel.Visibility = Visibility.Collapsed;
 
             // CPU % + optional CPU Temp
             if (s.ShowMenuCpu || (s.ShowMenuCpuTemp && hw.CpuPackageTempC.HasValue))
@@ -851,10 +872,15 @@ namespace Win11NetspeedFull
         private readonly StackPanel _rowsPanel;
         private readonly TextBlock _emptyLabel, _footerLeft;
         private readonly StackPanel _footerRightHost;
+        private readonly Border _searchBarBorder, _searchClearHost;
+        private readonly TextBox _searchBox;
+        private readonly TextBlock _searchPlaceholder;
 
         private MonitorTab _selectedTab = MonitorTab.Network;
         private SessionMonitorSnapshot _snapshot = new();
         private ThemePalette _pal = ThemePalette.Resolve(AppTheme.System);
+        private string _searchQuery = "";
+        private string? _ramTrimStatus;
 
         public List<BlockedAppRecord>? PreviewBlockedOverride { get; set; }
 
@@ -868,13 +894,15 @@ namespace Win11NetspeedFull
         public event Action<AppTarget>? BlockAppRequested;
         public event Action<string>? UnblockAppRequested;
         public event Action<ActiveConnectionEntry>? KillConnectionRequested;
+        public event Action<ActiveConnectionEntry>? BlockConnectionAppRequested;
         public event Action<PowerPlanKind>? SetPowerPlanRequested;
+        public event Action<Action<double>>? TrimRamRequested;
 
         public MonitorPopupWindow()
         {
             Title = "Win11Netspeed Full";
             Width = 492;
-            Height = 656;
+            Height = 682;
             WindowStyle = WindowStyle.None;
             AllowsTransparency = true;
             Background = Brushes.Transparent;
@@ -886,7 +914,8 @@ namespace Win11NetspeedFull
             rootGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(44) });   // Header
             rootGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });     // Overheat Alert Banner
             rootGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });     // 2-row 9-Tab Bar
-            rootGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(136) }); // Dual Pro Chart Cards
+            rootGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(132) }); // Dual Pro Chart Cards
+            rootGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });     // Search / Filter Bar (A3)
             rootGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) }); // Detail List
             rootGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(30) });  // Footer
 
@@ -933,7 +962,7 @@ namespace Win11NetspeedFull
             rootGrid.Children.Add(_tabStripBorder);
 
             // Row 3: Dual Pro Spline Metric Cards
-            var cardsGrid = new Grid { Margin = new Thickness(12, 2, 12, 6) };
+            var cardsGrid = new Grid { Margin = new Thickness(12, 2, 12, 5) };
             cardsGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             cardsGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
             cardsGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -947,23 +976,65 @@ namespace Win11NetspeedFull
             Grid.SetRow(cardsGrid, 3);
             rootGrid.Children.Add(cardsGrid);
 
-            // Row 4: Scrollable List / Sensors / Connections
+            // Row 4: Sleek Search / Filter Bar (A3)
+            var searchGrid = new Grid { Height = 26 };
+            searchGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(24) });
+            searchGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            searchGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var sIco = SvgIcons.Create(SvgIcon.Search, ThemePalette.B(180, 148, 163, 184), 12.0, 2.0);
+            Grid.SetColumn(sIco, 0);
+            searchGrid.Children.Add(sIco);
+
+            _searchClearHost = new Border { VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed };
+            Grid.SetColumn(_searchClearHost, 2);
+            searchGrid.Children.Add(_searchClearHost);
+
+            var tbHost = new Grid();
+            _searchPlaceholder = new TextBlock { Text = "Tìm ứng dụng, PID, IP...", FontSize = 11.0, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
+            _searchBox = new TextBox
+            {
+                Background = Brushes.Transparent, BorderThickness = new Thickness(0), FontSize = 11.2,
+                VerticalContentAlignment = VerticalAlignment.Center, CaretBrush = Brushes.White
+            };
+            _searchBox.TextChanged += (_, _) =>
+            {
+                _searchQuery = (_searchBox.Text ?? "").Trim();
+                _searchPlaceholder.Visibility = string.IsNullOrEmpty(_searchQuery) ? Visibility.Visible : Visibility.Collapsed;
+                _searchClearHost.Visibility = string.IsNullOrEmpty(_searchQuery) ? Visibility.Collapsed : Visibility.Visible;
+                RenderSnapshot();
+            };
+            tbHost.Children.Add(_searchPlaceholder);
+            tbHost.Children.Add(_searchBox);
+            Grid.SetColumn(tbHost, 1);
+            searchGrid.Children.Add(tbHost);
+
+            _searchBarBorder = new Border
+            {
+                Margin = new Thickness(12, 0, 12, 5), Padding = new Thickness(6, 0, 4, 0),
+                CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1),
+                Child = searchGrid
+            };
+            Grid.SetRow(_searchBarBorder, 4);
+            rootGrid.Children.Add(_searchBarBorder);
+
+            // Row 5: Scrollable List / Sensors / Connections
             var listHost = new Grid { Margin = new Thickness(10, 0, 10, 2) };
             _rowsPanel = new StackPanel { Orientation = Orientation.Vertical };
             _scrollViewer = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = _rowsPanel };
             _emptyLabel = new TextBlock { FontSize = 12, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed };
             listHost.Children.Add(_scrollViewer);
             listHost.Children.Add(_emptyLabel);
-            Grid.SetRow(listHost, 4);
+            Grid.SetRow(listHost, 5);
             rootGrid.Children.Add(listHost);
 
-            // Row 5: Footer (with crisp inline SVG legend!)
+            // Row 6: Footer (with crisp inline SVG legend!)
             var footer = new Grid { Margin = new Thickness(14, 0, 14, 8) };
             _footerLeft = new TextBlock { FontSize = 10.8, VerticalAlignment = VerticalAlignment.Center };
             _footerRightHost = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
             footer.Children.Add(_footerLeft);
             footer.Children.Add(_footerRightHost);
-            Grid.SetRow(footer, 5);
+            Grid.SetRow(footer, 6);
             rootGrid.Children.Add(footer);
 
             _outerCard = new Border
@@ -1032,6 +1103,13 @@ namespace Win11NetspeedFull
             _rightTitle.Foreground = _pal.TextSecondary; _rightValue.Foreground = _pal.TextPrimary; _rightSub.Foreground = _pal.TextSecondary;
             _emptyLabel.Foreground = _pal.TextSecondary;
             _footerLeft.Foreground = _pal.TextSecondary;
+            _searchBarBorder.Background = _pal.CardBg;
+            _searchBarBorder.BorderBrush = _pal.BorderBrush;
+            _searchBox.Foreground = _pal.TextPrimary;
+            _searchBox.CaretBrush = _pal.TextPrimary;
+            _searchPlaceholder.Foreground = _pal.TextTertiary;
+            _searchPlaceholder.Text = AppSettings.Shared.Language == AppLanguage.Vi ? "Tìm ứng dụng, PID, IP..." : "Filter apps, PID, IP...";
+            _searchClearHost.Child = UiFactory.SvgIconButton(SvgIcon.Close, "Clear", _pal, () => { _searchBox.Text = ""; }, hoverFg: _pal.Red, size: 20, iconSize: 10);
             RebuildFooterLegend();
             UiFactory.ApplyModernScrollBarStyle(_scrollViewer, _pal);
 
@@ -1158,6 +1236,14 @@ namespace Win11NetspeedFull
             }
             else _alertBanner.Visibility = Visibility.Collapsed;
 
+            bool showSearch = _selectedTab is MonitorTab.Network or MonitorTab.Cpu or MonitorTab.Ram or MonitorTab.Connections;
+            _searchBarBorder.Visibility = showSearch ? Visibility.Visible : Visibility.Collapsed;
+            bool isVi = AppSettings.Shared.Language == AppLanguage.Vi;
+            string q = _searchQuery;
+            bool MatchText(string? s1, string? s2 = null) => string.IsNullOrEmpty(q)
+                || (!string.IsNullOrEmpty(s1) && s1.Contains(q, StringComparison.OrdinalIgnoreCase))
+                || (!string.IsNullOrEmpty(s2) && s2.Contains(q, StringComparison.OrdinalIgnoreCase));
+
             _rowsPanel.Children.Clear();
             _leftChart.Visibility = Visibility.Visible;
             _rightChart.Visibility = Visibility.Visible;
@@ -1178,13 +1264,26 @@ namespace Win11NetspeedFull
                     _rightChart.SetSeries(_pal.IsDark, null,
                         new ChartSeries { Label = "↑ Up", Unit = " KB/s", Color = _pal.Purple.Color, Values = _snapshot.NetUpHistory });
 
-                    double maxNet = Math.Max(1.0, _snapshot.NetworkApps.FirstOrDefault()?.SessionTotalBytes ?? 1);
-                    foreach (var app in _snapshot.NetworkApps.Take(35))
+                    // B2: Live Ping & Loss Status Pill
+                    if (_snapshot.Ping != null)
+                        _rowsPanel.Children.Add(BuildPingStrip(_snapshot.Ping, isVi));
+
+                    // B4: 7-Day Daily Data Usage Bar Chart (when not actively filtering)
+                    if (string.IsNullOrEmpty(q) && _snapshot.Last7Days.Count > 0)
+                    {
+                        var barChart = new DailyUsageBarChart();
+                        barChart.Render(_snapshot.Last7Days, _snapshot.MonthTotalBytes, AppSettings.Shared.Data.MonthlyDataQuotaGB, _pal, isVi);
+                        _rowsPanel.Children.Add(barChart);
+                    }
+
+                    var filteredNet = _snapshot.NetworkApps.Where(a => MatchText(a.Target.DisplayName, a.Target.ExePath)).ToList();
+                    double maxNet = Math.Max(1.0, filteredNet.FirstOrDefault()?.SessionTotalBytes ?? 1);
+                    foreach (var app in filteredNet.Take(35))
                         _rowsPanel.Children.Add(BuildAppRow(app.Target,
                             $"{L10n.S(L10nKey.TotalPrefix)}: {SpeedFormatter.DataSize(app.SessionTotalBytes)} (↓{SpeedFormatter.DataSize(app.SessionDownBytes)} ↑{SpeedFormatter.DataSize(app.SessionUpBytes)})",
                             $"↓ {SpeedFormatter.CompactRate(app.LiveDownBps)}", $"↑ {SpeedFormatter.CompactRate(app.LiveUpBps)}",
                             app.SessionTotalBytes / maxNet, _pal.Cyan));
-                    SetEmptyAndFooter(_snapshot.NetworkApps.Count == 0, L10n.S(L10nKey.NoAppsYet), $"{L10n.S(L10nKey.Monitoring)} · {L10n.Format(L10nKey.AppsCount, _snapshot.NetworkApps.Count)}");
+                    SetEmptyAndFooter(filteredNet.Count == 0, L10n.S(L10nKey.NoAppsYet), $"{L10n.S(L10nKey.Monitoring)} · {L10n.Format(L10nKey.AppsCount, filteredNet.Count)}");
                     break;
 
                 case MonitorTab.Cpu:
@@ -1200,12 +1299,13 @@ namespace Win11NetspeedFull
                     _rightChart.SetSeries(_pal.IsDark, 105,
                         new ChartSeries { Label = "Temp", Unit = "°C", Color = _pal.Red.Color, Values = _snapshot.CpuTempHistory });
 
-                    double maxCpu = Math.Max(1.0, _snapshot.CpuApps.FirstOrDefault()?.CurrentPercent ?? 1);
-                    foreach (var app in _snapshot.CpuApps.Take(35))
+                    var filteredCpu = _snapshot.CpuApps.Where(a => MatchText(a.Target.DisplayName, a.Target.ExePath)).ToList();
+                    double maxCpu = Math.Max(1.0, filteredCpu.FirstOrDefault()?.CurrentPercent ?? 1);
+                    foreach (var app in filteredCpu.Take(35))
                         _rowsPanel.Children.Add(BuildAppRow(app.Target,
                             $"{L10n.S(L10nKey.PeakPrefix)}: {app.PeakPercent:F1}% · {app.Target.Pids.Count} proc",
                             $"{app.CurrentPercent:F1}%", null, app.CurrentPercent / maxCpu, _pal.Orange));
-                    SetEmptyAndFooter(_snapshot.CpuApps.Count == 0, L10n.S(L10nKey.NoAppsYet), $"{Environment.ProcessorCount} threads · {L10n.Format(L10nKey.AppsCount, _snapshot.CpuApps.Count)}");
+                    SetEmptyAndFooter(filteredCpu.Count == 0, L10n.S(L10nKey.NoAppsYet), $"{Environment.ProcessorCount} threads · {L10n.Format(L10nKey.AppsCount, filteredCpu.Count)}");
                     break;
 
                 case MonitorTab.GpuFps:
@@ -1225,7 +1325,6 @@ namespace Win11NetspeedFull
                         new ChartSeries { Label = "FPS", Unit = "", Color = _pal.Green.Color, Values = _snapshot.FpsHistory },
                         new ChartSeries { Label = "ms", Unit = "ms", Color = _pal.Orange.Color, Values = _snapshot.FrametimeHistory, FillArea = false });
 
-                    // Detailed GPU sensor breakdown rows
                     AddInfoMetricRow("GPU Model", hw.GpuName, hw.GpuCoreClockMHz.HasValue ? SpeedFormatter.ClockMHz(hw.GpuCoreClockMHz.Value) : "--", _pal.Purple);
                     if (hw.GpuMemClockMHz.HasValue) AddInfoMetricRow("GPU Memory Clock", "VRAM Frequency", SpeedFormatter.ClockMHz(hw.GpuMemClockMHz.Value), _pal.Cyan);
                     if (hw.GpuHotspotTempC.HasValue) AddInfoMetricRow("GPU Hotspot Temp", "Junction / Hotspot", $"{hw.GpuHotspotTempC:F1}°C", _pal.Red);
@@ -1243,15 +1342,19 @@ namespace Win11NetspeedFull
 
                     _rightTitle.Text = L10n.S(L10nKey.PeakRam);
                     _rightValue.Text = SpeedFormatter.DataSize(_snapshot.PeakSystemRamBytes);
-                    _rightSub.Text = scope;
+                    _rightSub.Text = _ramTrimStatus ?? scope;
                     _rightChart.Visibility = Visibility.Collapsed;
 
-                    double maxRam = Math.Max(1.0, _snapshot.RamApps.FirstOrDefault()?.CurrentBytes ?? 1);
-                    foreach (var app in _snapshot.RamApps.Take(35))
+                    // B5: One-Click Safe RAM Trim Bar
+                    _rowsPanel.Children.Add(BuildRamTrimRow(ramPct, isVi));
+
+                    var filteredRam = _snapshot.RamApps.Where(a => MatchText(a.Target.DisplayName, a.Target.ExePath)).ToList();
+                    double maxRam = Math.Max(1.0, filteredRam.FirstOrDefault()?.CurrentBytes ?? 1);
+                    foreach (var app in filteredRam.Take(35))
                         _rowsPanel.Children.Add(BuildAppRow(app.Target,
                             $"{L10n.S(L10nKey.PeakPrefix)}: {SpeedFormatter.DataSize(app.PeakBytes)} · {app.Target.Pids.Count} proc",
                             SpeedFormatter.DataSize(app.CurrentBytes), null, app.CurrentBytes / maxRam, _pal.Purple));
-                    SetEmptyAndFooter(_snapshot.RamApps.Count == 0, L10n.S(L10nKey.NoAppsYet), $"{ramPct:F0}% RAM · {L10n.Format(L10nKey.AppsCount, _snapshot.RamApps.Count)}");
+                    SetEmptyAndFooter(filteredRam.Count == 0, L10n.S(L10nKey.NoAppsYet), $"{ramPct:F0}% RAM · {L10n.Format(L10nKey.AppsCount, filteredRam.Count)}");
                     break;
 
                 case MonitorTab.Disk:
@@ -1276,7 +1379,7 @@ namespace Win11NetspeedFull
                             (dr.TempC.HasValue ? $" · {dr.TempC:F0}°C" : "") +
                             (dr.TotalWrittenGB.HasValue ? $" · TBW {dr.TotalWrittenGB / 1024.0:F1} TB" : "");
                         string val = dr.SmartLifePercent.HasValue ? $"SMART {dr.SmartLifePercent:F0}%" : $"{dr.ActivePercent:F0}%";
-                        AddBarRow(dr.Name, sub, val, (dr.SmartLifePercent ?? 100) / 100.0, _pal.Teal);
+                        AddBarRow(dr.Name, sub, val, (dr.SmartLifePercent ?? 100) / 100.0, _pal.Teal, SvgIcon.Disk);
                     }
                     foreach (var pt in hw.Partitions)
                     {
@@ -1299,6 +1402,9 @@ namespace Win11NetspeedFull
                     _rightValue.Text = hw.PrimaryFanRpm.HasValue ? $"{hw.PrimaryFanRpm:F0} RPM" : $"{hw.Fans.Count} fans";
                     _rightSub.Text = hw.Fans.Count > 0 ? string.Join(" · ", hw.Fans.Take(2).Select(f => $"{f.Name}: {f.Rpm:F0}")) : "No PWM fan telemetry";
                     _rightChart.Visibility = Visibility.Collapsed;
+
+                    // A4: Pure Vector SVG Radial Gauges (CPU °C · GPU °C · Fan RPM)
+                    _rowsPanel.Children.Add(BuildThermalRadialGauges(hw));
 
                     foreach (var f in hw.Fans)
                     {
@@ -1332,7 +1438,6 @@ namespace Win11NetspeedFull
                     _rightSub.Text = string.Join(" · ", new[] { va, eta }.Where(x => !string.IsNullOrEmpty(x)));
                     _rightChart.SetSeries(_pal.IsDark, null, new ChartSeries { Label = "W", Unit = "W", Color = bat.IsCharging ? _pal.Green.Color : _pal.Orange.Color, Values = _snapshot.BatteryWattsHistory });
 
-                    // Quick Windows Power Plan Switcher Bar
                     _rowsPanel.Children.Add(BuildPowerPlanRow(_snapshot.ActivePowerPlan));
 
                     double maxEn = Math.Max(1.0, _snapshot.EnergyApps.FirstOrDefault()?.EnergyImpact ?? 1);
@@ -1349,11 +1454,12 @@ namespace Win11NetspeedFull
                     _leftSub.Text = $"ESTABLISHED: {_snapshot.Connections.Count(c => c.State == "ESTABLISHED")} · LISTEN: {_snapshot.Connections.Count(c => c.State == "LISTEN")}";
                     _rightTitle.Text = "Socket Inspector";
                     _rightValue.Text = "TCP / IPv4";
-                    _rightSub.Text = "Copy IP · Kill TCP Connection";
+                    _rightSub.Text = isVi ? "Copy IP · Chặn Firewall · Ngắt TCP" : "Copy IP · Block App · Kill TCP";
 
-                    foreach (var conn in _snapshot.Connections.Take(50))
-                        _rowsPanel.Children.Add(BuildConnectionRow(conn));
-                    SetEmptyAndFooter(_snapshot.Connections.Count == 0, L10n.S(L10nKey.NoConnections), $"{_snapshot.Connections.Count} active sockets");
+                    var filteredConns = _snapshot.Connections.Where(c => MatchText(c.AppName, $"{c.RemoteIp}:{c.RemotePort} {c.Pid}")).ToList();
+                    foreach (var conn in filteredConns.Take(50))
+                        _rowsPanel.Children.Add(BuildConnectionRow(conn, isVi));
+                    SetEmptyAndFooter(filteredConns.Count == 0, L10n.S(L10nKey.NoConnections), $"{filteredConns.Count} active sockets");
                     break;
 
                 case MonitorTab.Blocked:
@@ -1371,6 +1477,87 @@ namespace Win11NetspeedFull
                     SetEmptyAndFooter(blocked.Count == 0, L10n.S(L10nKey.NoBlockedApps), L10n.Format(L10nKey.BlockedCount, blocked.Count));
                     break;
             }
+        }
+
+        private Border BuildPingStrip(PingTelemetry p, bool isVi)
+        {
+            var col = !p.IsOnline ? _pal.Red : p.CurrentMs < 40 ? _pal.Green : p.CurrentMs < 90 ? _pal.Orange : _pal.Red;
+            var g = new Grid { Margin = new Thickness(9, 5, 9, 5) };
+            var left = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            var ico = SvgIcons.Create(SvgIcon.Wifi, col, 12.5, 2.0);
+            if (ico is FrameworkElement ife) ife.Margin = new Thickness(0, 0, 6, 0);
+            left.Children.Add(ico);
+            left.Children.Add(new TextBlock
+            {
+                Text = !p.IsOnline ? (isVi ? $"Ping Offline · {p.Host}" : $"Ping Offline · {p.Host}")
+                     : $"Ping {p.CurrentMs:F0} ms  ·  {p.PacketLossPercent:F0}% loss",
+                FontSize = 10.8, FontWeight = FontWeights.SemiBold, Foreground = col, VerticalAlignment = VerticalAlignment.Center
+            });
+            g.Children.Add(left);
+
+            g.Children.Add(new TextBlock
+            {
+                Text = $"Avg {p.AvgMs:F0}ms · Jitter {p.JitterMs:F1}ms · {p.Host}",
+                FontSize = 9.8, Foreground = _pal.TextTertiary, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center
+            });
+            var c = col.Color;
+            return new Border
+            {
+                CornerRadius = new CornerRadius(9), Margin = new Thickness(2, 1, 2, 4),
+                Background = new SolidColorBrush(Color.FromArgb(24, c.R, c.G, c.B)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(65, c.R, c.G, c.B)),
+                BorderThickness = new Thickness(1), Child = g
+            };
+        }
+
+        private Border BuildThermalRadialGauges(HardwareSnapshot hw)
+        {
+            var g = new Grid { Margin = new Thickness(4, 4, 4, 4) };
+            for (int i = 0; i < 3; i++) g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            double cpuT = hw.CpuPackageTempC ?? 0;
+            double gpuT = hw.GpuCoreTempC ?? 0;
+            double fanRpm = hw.PrimaryFanRpm ?? 0;
+
+            var gCpu = new SvgRadialGauge(86);
+            gCpu.SetGauge("CPU", cpuT > 0 ? $"{cpuT:F0}°C" : "--", $"{_snapshot.SystemCpuPercent:F0}%", cpuT / 100.0,
+                cpuT >= 85 ? _pal.Red : cpuT >= 70 ? _pal.Orange : _pal.Cyan, _pal);
+            var gGpu = new SvgRadialGauge(86);
+            gGpu.SetGauge("GPU", gpuT > 0 ? $"{gpuT:F0}°C" : "--", $"{hw.GpuLoadPercent:F0}%", gpuT / 100.0,
+                gpuT >= 85 ? _pal.Red : gpuT >= 72 ? _pal.Orange : _pal.Purple, _pal);
+            var gFan = new SvgRadialGauge(86);
+            gFan.SetGauge("FAN", fanRpm > 0 ? $"{fanRpm:F0}" : "--", "RPM", fanRpm / 3200.0, _pal.Green, _pal);
+
+            Grid.SetColumn(gCpu, 0); Grid.SetColumn(gGpu, 1); Grid.SetColumn(gFan, 2);
+            g.Children.Add(gCpu); g.Children.Add(gGpu); g.Children.Add(gFan);
+            return new Border { CornerRadius = new CornerRadius(10), Background = _pal.CardBg, Margin = new Thickness(2, 2, 2, 5), Child = g };
+        }
+
+        private Border BuildRamTrimRow(double ramPct, bool isVi)
+        {
+            var g = new Grid { Margin = new Thickness(9, 6, 9, 6) };
+            var left = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            left.Children.Add(new TextBlock
+            {
+                Text = isVi ? $"Đang dùng {ramPct:F0}% RAM · Giải phóng bộ nhớ thừa" : $"Using {ramPct:F0}% RAM · Trim Unused Working Set",
+                FontSize = 11.0, FontWeight = FontWeights.SemiBold, Foreground = _pal.TextPrimary
+            });
+            if (!string.IsNullOrEmpty(_ramTrimStatus))
+                left.Children.Add(new TextBlock { Text = _ramTrimStatus, FontSize = 9.8, Foreground = _pal.Green });
+            g.Children.Add(left);
+
+            var btn = UiFactory.PillButton(isVi ? "Dọn RAM" : "Trim RAM", _pal.Purple, () =>
+            {
+                TrimRamRequested?.Invoke(freedMb =>
+                {
+                    _ramTrimStatus = isVi ? $"Đã giải phóng {freedMb:F0} MB RAM an toàn" : $"Freed {freedMb:F0} MB RAM safely";
+                    RenderSnapshot();
+                });
+            }, filled: true, fontSize: 10.2, pad: new Thickness(9, 3.5, 9, 3.5), leadingIcon: SvgIcon.Bolt);
+            btn.HorizontalAlignment = HorizontalAlignment.Right;
+            btn.VerticalAlignment = VerticalAlignment.Center;
+            g.Children.Add(btn);
+            return new Border { CornerRadius = new CornerRadius(9), Background = _pal.CardBg, Margin = new Thickness(2, 2, 2, 5), Child = g };
         }
 
         private void SetEmptyAndFooter(bool empty, string emptyText, string footerLeft)
@@ -1441,7 +1628,7 @@ namespace Win11NetspeedFull
             return new Border { CornerRadius = new CornerRadius(9), Background = _pal.CardBg, Margin = new Thickness(2, 2, 2, 5), Child = g };
         }
 
-        private Border BuildConnectionRow(ActiveConnectionEntry conn)
+        private Border BuildConnectionRow(ActiveConnectionEntry conn, bool isVi)
         {
             var g = new Grid { Height = 44, Margin = new Thickness(6, 0, 6, 0) };
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -1454,10 +1641,16 @@ namespace Win11NetspeedFull
             g.Children.Add(left);
 
             var acts = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            acts.Children.Add(UiFactory.PillButton(L10n.S(L10nKey.CopyIpBtn), _pal.Accent, () => { try { Clipboard.SetText($"{conn.RemoteIp}:{conn.RemotePort}"); } catch { } }, fontSize: 9.8, pad: new Thickness(6, 2, 6, 2)));
+            acts.Children.Add(UiFactory.PillButton(L10n.S(L10nKey.CopyIpBtn), _pal.Accent, () => { try { Clipboard.SetText($"{conn.RemoteIp}:{conn.RemotePort}"); } catch { } }, fontSize: 9.6, pad: new Thickness(6, 2, 6, 2)));
+            if (!string.IsNullOrEmpty(conn.ExePath) && !SystemSafetyGuard.IsProtectedSystemTarget(conn.AppName, conn.ExePath, new[] { conn.Pid }))
+            {
+                var blk = UiFactory.PillButton(isVi ? "Chặn" : "Block", _pal.Orange, () => BlockConnectionAppRequested?.Invoke(conn), fontSize: 9.6, pad: new Thickness(6, 2, 6, 2));
+                blk.Margin = new Thickness(4, 0, 0, 0);
+                acts.Children.Add(blk);
+            }
             if (conn.CanKillTcp)
             {
-                var kill = UiFactory.PillButton(L10n.S(L10nKey.KillConnBtn), _pal.Red, () => KillConnectionRequested?.Invoke(conn), fontSize: 9.8, pad: new Thickness(6, 2, 6, 2));
+                var kill = UiFactory.PillButton(L10n.S(L10nKey.KillConnBtn), _pal.Red, () => KillConnectionRequested?.Invoke(conn), fontSize: 9.6, pad: new Thickness(6, 2, 6, 2));
                 kill.Margin = new Thickness(4, 0, 0, 0);
                 acts.Children.Add(kill);
             }
@@ -1671,293 +1864,6 @@ namespace Win11NetspeedFull
             else _fanRow.Visibility = Visibility.Collapsed;
             var b = snap.Battery;
             _batText.Text = b.HasBattery ? $"{b.Percent}% · {Math.Abs(b.PowerWatts):F0}W" : "AC";
-        }
-    }
-
-    // MARK: - Consolidated Full Settings Window (Taskbar Pro + Pinned Tabs Selector + Overheat Alerts + Updater + Credits)
-
-    public sealed class SettingsWindow : Window
-    {
-        private readonly Border _outerCard;
-        private readonly StackPanel _contentStack;
-        private readonly TextBlock _headerTitle;
-        private readonly ScrollViewer _scroll;
-        private ThemePalette _pal = ThemePalette.Resolve(AppTheme.System);
-
-        public event Action? SettingsChanged;
-        public event Action? PinnedTabsChanged;
-        public event Action? SamplingIntervalChanged;
-        public event Action? TrackingModeChanged;
-        public event Action? ClearLogNowRequested;
-        public event Action? ExportCsvRequested;
-        public event Action? ThemeOrLanguageChanged;
-        public event Action? MonitorPinChanged;
-        public event Action? WidgetChanged;
-
-        public SettingsWindow()
-        {
-            Title = "Win11Netspeed Full Settings";
-            Width = 472;
-            Height = 668;
-            WindowStyle = WindowStyle.None;
-            AllowsTransparency = true;
-            Background = Brushes.Transparent;
-            ResizeMode = ResizeMode.NoResize;
-            WindowStartupLocation = WindowStartupLocation.CenterScreen;
-            Topmost = true;
-
-            var grid = new Grid();
-            grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(46) });
-            grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-
-            var header = new Grid { Margin = new Thickness(16, 10, 12, 4), Background = Brushes.Transparent };
-            header.MouseLeftButtonDown += (_, e) => { if (e.ButtonState == MouseButtonState.Pressed) DragMove(); };
-            _headerTitle = new TextBlock { Text = L10n.S(L10nKey.Settings), FontSize = 14.5, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center };
-            var closeHost = new Border { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
-            header.Children.Add(_headerTitle); header.Children.Add(closeHost);
-            Grid.SetRow(header, 0); grid.Children.Add(header);
-
-            _contentStack = new StackPanel { Orientation = Orientation.Vertical, Margin = new Thickness(14, 2, 8, 14) };
-            _scroll = new ScrollViewer { Margin = new Thickness(0, 0, 5, 6), VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = _contentStack };
-            Grid.SetRow(_scroll, 1); grid.Children.Add(_scroll);
-
-            _outerCard = new Border
-            {
-                Margin = new Thickness(8), CornerRadius = new CornerRadius(16), BorderThickness = new Thickness(1),
-                Effect = new DropShadowEffect { BlurRadius = 18, ShadowDepth = 4, Opacity = 0.36, Color = Colors.Black },
-                Child = grid
-            };
-            Content = _outerCard;
-
-            SourceInitialized += (_, _) => Win11ShellHelper.ApplyWin11Dwm(this, _pal.IsDark, toolWindow: false);
-            Closing += (_, e) => { e.Cancel = true; Hide(); };
-
-            closeHost.Child = UiFactory.SvgIconButton(SvgIcon.Close, L10n.S(L10nKey.CloseWindowTooltip), _pal, () => Hide(), hoverFg: _pal.Red, size: 26, iconSize: 12);
-            RebuildControls();
-        }
-
-        public void RebuildControls()
-        {
-            double savedOffset = _scroll.VerticalOffset;
-            var s = AppSettings.Shared.Data;
-            _pal = ThemePalette.Resolve(s.Theme);
-            _outerCard.Background = _pal.WindowBg;
-            _outerCard.BorderBrush = _pal.BorderBrush;
-            _headerTitle.Text = $"{L10n.S(L10nKey.Settings)} · Full";
-            _headerTitle.Foreground = _pal.TextPrimary;
-            UiFactory.ApplyModernScrollBarStyle(_scroll, _pal);
-
-            _contentStack.Children.Clear();
-
-            // Section 1: Pinned Tabs & Gaming Overlay (each tab has its own crisp vector SVG!)
-            AddSectionHeader(L10n.S(L10nKey.PinnedTabsSection));
-            var pinRows = new List<UIElement>();
-            foreach (var tab in Enum.GetValues<MonitorTab>())
-            {
-                bool pinned = s.PinnedTabs.Contains(tab);
-                pinRows.Add(ToggleRow(L10n.S(L10n.TabKey(tab)), pinned, v =>
-                {
-                    if (v && !s.PinnedTabs.Contains(tab)) s.PinnedTabs.Add(tab);
-                    else if (!v) s.PinnedTabs.Remove(tab);
-                    AppSettings.Shared.Save();
-                    PinnedTabsChanged?.Invoke();
-                }, icon: SvgIcons.ForTab(tab), iconBrush: pinned ? _pal.Accent : _pal.TextSecondary));
-            }
-            pinRows.Add(ToggleRow(L10n.S(L10nKey.ClickThroughOverlay), s.PinnedOverlayClickThrough, v =>
-            {
-                s.PinnedOverlayClickThrough = v; AppSettings.Shared.Save(); PinnedTabsChanged?.Invoke();
-            }, icon: SvgIcon.GpuGamepad, iconBrush: s.PinnedOverlayClickThrough ? _pal.Green : _pal.TextSecondary));
-            pinRows.Add(ComboRow(L10n.S(L10nKey.OverlayOpacity), new[] { "60%", "75%", "85%", "94%", "100%" },
-                s.PinnedOverlayOpacity <= 0.65 ? 0 : s.PinnedOverlayOpacity <= 0.8 ? 1 : s.PinnedOverlayOpacity <= 0.9 ? 2 : s.PinnedOverlayOpacity <= 0.97 ? 3 : 4,
-                idx => { double[] ops = { 0.60, 0.75, 0.85, 0.94, 1.0 }; s.PinnedOverlayOpacity = ops[idx]; AppSettings.Shared.Save(); PinnedTabsChanged?.Invoke(); }));
-            pinRows.Add(new TextBlock { Text = L10n.S(L10nKey.HotkeyHint), FontSize = 10.5, Foreground = _pal.TextTertiary, Margin = new Thickness(12, 6, 12, 8) });
-            AddCard(pinRows.ToArray());
-
-            // Section 2: Windows 11 Taskbar Pro Strip
-            AddSectionHeader(L10n.S(L10nKey.SectionStatusBar));
-            AddCard(new UIElement[]
-            {
-                ToggleRow(L10n.S(L10nKey.ShowTaskbarStrip), s.ShowTaskbarStrip, v => { s.ShowTaskbarStrip = v; AppSettings.Shared.Save(); SettingsChanged?.Invoke(); }),
-                ComboRow(L10n.S(L10nKey.TaskbarPositionLabel), new[] { L10n.S(L10nKey.AnchorNextToTray), L10n.S(L10nKey.AnchorLeftSide), L10n.S(L10nKey.AnchorFreeDrag) }, (int)s.TaskbarAnchor, idx => { s.TaskbarAnchor = (TaskbarAnchor)idx; AppSettings.Shared.Save(); SettingsChanged?.Invoke(); }),
-                ToggleRow(L10n.S(L10nKey.HideInFullscreen), s.HideTaskbarInFullscreen, v => { s.HideTaskbarInFullscreen = v; AppSettings.Shared.Save(); SettingsChanged?.Invoke(); }),
-                ToggleRow(L10n.S(L10nKey.ShowUpload), s.ShowUpload, v => { s.ShowUpload = v; AppSettings.Shared.Save(); SettingsChanged?.Invoke(); }),
-                ToggleRow(L10n.S(L10nKey.ShowDownload), s.ShowDownload, v => { s.ShowDownload = v; AppSettings.Shared.Save(); SettingsChanged?.Invoke(); }),
-                ToggleRow(L10n.S(L10nKey.HideArrows), s.HideArrows, v => { s.HideArrows = v; AppSettings.Shared.Save(); SettingsChanged?.Invoke(); }),
-                ToggleRow(L10n.S(L10nKey.HideUnit), s.HideUnit, v => { s.HideUnit = v; AppSettings.Shared.Save(); SettingsChanged?.Invoke(); }),
-                ComboRow(L10n.S(L10nKey.UnitLabel), new[] { "Mbps", "MB/s" }, s.Unit == SpeedUnit.Mbps ? 0 : 1, idx => { s.Unit = idx == 0 ? SpeedUnit.Mbps : SpeedUnit.MBs; AppSettings.Shared.Save(); SettingsChanged?.Invoke(); }),
-                ToggleRow(L10n.S(L10nKey.ShowMenuCpu), s.ShowMenuCpu, v => { s.ShowMenuCpu = v; AppSettings.Shared.Save(); SettingsChanged?.Invoke(); }),
-                ToggleRow(L10n.S(L10nKey.ShowMenuCpuTemp), s.ShowMenuCpuTemp, v => { s.ShowMenuCpuTemp = v; AppSettings.Shared.Save(); SettingsChanged?.Invoke(); }),
-                ToggleRow(L10n.S(L10nKey.ShowMenuGpu), s.ShowMenuGpu, v => { s.ShowMenuGpu = v; AppSettings.Shared.Save(); SettingsChanged?.Invoke(); }),
-                ToggleRow(L10n.S(L10nKey.ShowMenuGpuTemp), s.ShowMenuGpuTemp, v => { s.ShowMenuGpuTemp = v; AppSettings.Shared.Save(); SettingsChanged?.Invoke(); }),
-                ToggleRow(L10n.S(L10nKey.ShowMenuRam), s.ShowMenuRam, v => { s.ShowMenuRam = v; AppSettings.Shared.Save(); SettingsChanged?.Invoke(); }),
-                ToggleRow(L10n.S(L10nKey.ShowMenuFps), s.ShowMenuFps, v => { s.ShowMenuFps = v; AppSettings.Shared.Save(); SettingsChanged?.Invoke(); }),
-                ToggleRow(L10n.S(L10nKey.ShowMenuFan), s.ShowMenuFan, v => { s.ShowMenuFan = v; AppSettings.Shared.Save(); SettingsChanged?.Invoke(); })
-            });
-
-            // Section 3: Overheat & Overload Alerts
-            AddSectionHeader(L10n.S(L10nKey.SectionAlerts));
-            int[] cpuLimits = { 75, 80, 85, 90, 95 };
-            int[] diskLimits = { 55, 60, 65, 70, 75 };
-            AddCard(new UIElement[]
-            {
-                ToggleRow(L10n.S(L10nKey.EnableOverheatAlerts), s.EnableOverheatAlerts, v => { s.EnableOverheatAlerts = v; AppSettings.Shared.Save(); SettingsChanged?.Invoke(); }),
-                ComboRow(L10n.S(L10nKey.CpuGpuTempLimit), cpuLimits.Select(x => $"{x}°C").ToArray(), Math.Max(0, Array.IndexOf(cpuLimits, s.CpuGpuAlertTempC)), idx => { s.CpuGpuAlertTempC = cpuLimits[idx]; AppSettings.Shared.Save(); }),
-                ComboRow(L10n.S(L10nKey.DiskTempLimit), diskLimits.Select(x => $"{x}°C").ToArray(), Math.Max(0, Array.IndexOf(diskLimits, s.DiskAlertTempC)), idx => { s.DiskAlertTempC = diskLimits[idx]; AppSettings.Shared.Save(); })
-            });
-
-            // Section 4: Tracking, Logs & CSV Export
-            AddSectionHeader(L10n.S(L10nKey.SectionTrackingLog));
-            int intIdx = Math.Max(0, Array.FindIndex(AppSettings.SupportedIntervals, x => Math.Abs(x - s.SamplingInterval) < 0.05));
-            var rets = Enum.GetValues<LogRetention>();
-            AddCard(new UIElement[]
-            {
-                ComboRow(L10n.S(L10nKey.SamplingInterval), AppSettings.SupportedIntervals.Select(x => $"{x:0.#}s").ToArray(), intIdx, idx => { s.SamplingInterval = AppSettings.SupportedIntervals[idx]; AppSettings.Shared.Save(); SamplingIntervalChanged?.Invoke(); }),
-                ComboRow(L10n.S(L10nKey.TrackingScope), new[] { L10n.S(L10nKey.SincePopupShort), L10n.S(L10nKey.SinceAppShort) }, s.TrackingMode == TrackingMode.SincePopupOpen ? 0 : 1, idx => { s.TrackingMode = idx == 0 ? TrackingMode.SincePopupOpen : TrackingMode.SinceAppLaunch; AppSettings.Shared.Save(); TrackingModeChanged?.Invoke(); }),
-                ComboRow(L10n.S(L10nKey.LogAutoClear), rets.Select(r => L10n.S(r.LabelKey())).ToArray(), Math.Max(0, Array.IndexOf(rets, s.LogRetention)), idx => { s.LogRetention = rets[idx]; AppSettings.Shared.Save(); }),
-                ActionRow(L10n.S(L10nKey.ExportCsv), L10n.S(L10nKey.ExportCsv), _pal.Teal, () => ExportCsvRequested?.Invoke()),
-                ActionRow(L10n.S(L10nKey.ClearLogNow), L10n.S(L10nKey.ClearLogNow), _pal.Red, () => ClearLogNowRequested?.Invoke())
-            });
-
-            // Section 5: Appearance & Window
-            AddSectionHeader(L10n.S(L10nKey.SectionAppearance));
-            var themes = Enum.GetValues<AppTheme>();
-            var langs = Enum.GetValues<AppLanguage>();
-            AddCard(new UIElement[]
-            {
-                ComboRow(L10n.S(L10nKey.ThemeLabel), themes.Select(t => L10n.S(ThemePalette.ThemeLabelKey(t))).ToArray(), Math.Max(0, Array.IndexOf(themes, s.Theme)), idx => { s.Theme = themes[idx]; AppSettings.Shared.Save(); ThemeOrLanguageChanged?.Invoke(); RebuildControls(); }),
-                ComboRow(L10n.S(L10nKey.LanguageLabel), langs.Select(l => l.NativeName()).ToArray(), Math.Max(0, Array.IndexOf(langs, AppSettings.Shared.Language)), idx => { AppSettings.Shared.Language = langs[idx]; ThemeOrLanguageChanged?.Invoke(); RebuildControls(); }),
-                ToggleRow(L10n.S(L10nKey.LaunchAtStartup), AppSettings.Shared.LaunchAtStartup, v => AppSettings.Shared.LaunchAtStartup = v),
-                ToggleRow(L10n.S(L10nKey.PinMonitorOnTop), s.PinMonitorOnTop, v => { s.PinMonitorOnTop = v; AppSettings.Shared.Save(); MonitorPinChanged?.Invoke(); }),
-                ToggleRow(L10n.S(L10nKey.DesktopWidget), s.ShowDesktopWidget, v => { s.ShowDesktopWidget = v; AppSettings.Shared.Save(); WidgetChanged?.Invoke(); }),
-                ToggleRow(L10n.S(L10nKey.PinWidgetOnTop), s.PinDesktopWidgetOnTop, v => { s.PinDesktopWidgetOnTop = v; AppSettings.Shared.Save(); WidgetChanged?.Invoke(); })
-            });
-
-            // Section 6: Updater & Credits
-            AddSectionHeader(L10n.S(L10nKey.SectionUpdateAbout));
-            AddCard(new UIElement[] { BuildUpdaterRow(), BuildCreditsRow() });
-
-            // Section 7: 5 trisanghy Apps
-            AddSectionHeader(L10n.S(L10nKey.SectionMoreApps));
-            AddCard(ShowcaseApp.Catalog.Select(BuildShowcaseRow).ToArray());
-
-            _scroll.ScrollToVerticalOffset(savedOffset);
-        }
-
-        private void AddSectionHeader(string title) => _contentStack.Children.Add(new TextBlock { Text = title, FontSize = 10.5, FontWeight = FontWeights.SemiBold, Foreground = _pal.TextTertiary, Margin = new Thickness(4, 10, 0, 5) });
-
-        private void AddCard(UIElement[] rows)
-        {
-            var stack = new StackPanel();
-            for (int i = 0; i < rows.Length; i++)
-            {
-                stack.Children.Add(rows[i]);
-                if (i < rows.Length - 1) stack.Children.Add(new Border { Height = 1, Background = _pal.DividerBrush, Margin = new Thickness(12, 0, 12, 0) });
-            }
-            _contentStack.Children.Add(new Border { CornerRadius = new CornerRadius(12), Background = _pal.CardBg, Padding = new Thickness(0, 2, 0, 2), Child = stack });
-        }
-
-        private UIElement ToggleRow(string label, bool isOn, Action<bool> onChanged, SvgIcon? icon = null, Brush? iconBrush = null)
-        {
-            var g = new Grid { Height = 35, Margin = new Thickness(12, 0, 12, 0) };
-            if (icon.HasValue)
-            {
-                var left = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-                var el = SvgIcons.Create(icon.Value, iconBrush ?? _pal.TextSecondary, 13, 1.9);
-                if (el is FrameworkElement fe) fe.Margin = new Thickness(0, 0, 8, 0);
-                left.Children.Add(el);
-                left.Children.Add(new TextBlock { Text = label, FontSize = 11.8, Foreground = _pal.TextPrimary, VerticalAlignment = VerticalAlignment.Center });
-                g.Children.Add(left);
-            }
-            else
-            {
-                g.Children.Add(new TextBlock { Text = label, FontSize = 11.8, Foreground = _pal.TextPrimary, VerticalAlignment = VerticalAlignment.Center });
-            }
-            var sw = UiFactory.ToggleSwitch(isOn, _pal, onChanged);
-            sw.HorizontalAlignment = HorizontalAlignment.Right; sw.VerticalAlignment = VerticalAlignment.Center;
-            g.Children.Add(sw);
-            return g;
-        }
-
-        private UIElement ComboRow(string label, string[] options, int selectedIdx, Action<int> onChanged)
-        {
-            var g = new Grid { Height = 36, Margin = new Thickness(12, 0, 12, 0) };
-            g.Children.Add(new TextBlock { Text = label, FontSize = 11.8, Foreground = _pal.TextPrimary, VerticalAlignment = VerticalAlignment.Center });
-            var dd = UiFactory.ModernDropdown(options, selectedIdx, _pal, onChanged, width: 168);
-            dd.HorizontalAlignment = HorizontalAlignment.Right; dd.VerticalAlignment = VerticalAlignment.Center;
-            g.Children.Add(dd);
-            return g;
-        }
-
-        private UIElement ActionRow(string label, string btnText, Brush accent, Action onClick)
-        {
-            var g = new Grid { Height = 36, Margin = new Thickness(12, 0, 12, 0) };
-            g.Children.Add(new TextBlock { Text = label, FontSize = 11.8, Foreground = _pal.TextPrimary, VerticalAlignment = VerticalAlignment.Center });
-            var btn = UiFactory.PillButton(btnText, accent, onClick);
-            btn.HorizontalAlignment = HorizontalAlignment.Right; btn.VerticalAlignment = VerticalAlignment.Center;
-            g.Children.Add(btn);
-            return g;
-        }
-
-        private UIElement BuildUpdaterRow()
-        {
-            var u = AppUpdater.Shared;
-            string statusText = u.Phase switch
-            {
-                UpdatePhase.Checking => L10n.S(L10nKey.CheckingUpdate),
-                UpdatePhase.UpToDate => L10n.S(L10nKey.UpToDateStatus),
-                UpdatePhase.Available => L10n.Format(L10nKey.UpdateAvailableStatus, u.AvailableRelease?.Version ?? ""),
-                UpdatePhase.Downloading => L10n.S(L10nKey.DownloadingUpdate),
-                UpdatePhase.Installing => L10n.S(L10nKey.InstallingUpdate),
-                UpdatePhase.Failed => L10n.Format(L10nKey.UpdateFailedStatus, u.ErrorMessage ?? "Error"),
-                _ => $"Win11Netspeed Full v{AppUpdater.CurrentVersion}"
-            };
-            var g = new Grid { Height = 46, Margin = new Thickness(12, 0, 12, 0) };
-            var left = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-            left.Children.Add(new TextBlock { Text = $"Win11Netspeed Full v{AppUpdater.CurrentVersion}", FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = _pal.TextPrimary });
-            left.Children.Add(new TextBlock { Text = statusText, FontSize = 10.2, Foreground = u.Phase == UpdatePhase.Available ? _pal.Green : _pal.TextSecondary });
-            g.Children.Add(left);
-
-            var btn = UiFactory.PillButton(u.Phase == UpdatePhase.Available ? L10n.S(L10nKey.UpdateNowBtn) : L10n.S(L10nKey.CheckUpdateBtn), u.Phase == UpdatePhase.Available ? _pal.Green : _pal.Accent, () =>
-            {
-                if (u.Phase == UpdatePhase.Available && u.AvailableRelease != null) u.DownloadAndInstall(u.AvailableRelease);
-                else if (u.Phase is not (UpdatePhase.Checking or UpdatePhase.Downloading or UpdatePhase.Installing)) u.CheckForUpdates();
-            }, filled: u.Phase == UpdatePhase.Available);
-            btn.HorizontalAlignment = HorizontalAlignment.Right; btn.VerticalAlignment = VerticalAlignment.Center;
-            g.Children.Add(btn);
-            return g;
-        }
-
-        private UIElement BuildCreditsRow()
-        {
-            var g = new Grid { Height = 38, Margin = new Thickness(12, 0, 12, 0) };
-            g.Children.Add(new TextBlock { Text = L10n.S(L10nKey.DevelopedBy), FontSize = 11.8, FontWeight = FontWeights.Medium, Foreground = _pal.TextSecondary, VerticalAlignment = VerticalAlignment.Center });
-            var btns = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
-            var site = UiFactory.PillButton("Website", _pal.Accent, () => UiFactory.OpenUrl("https://trisanghy.github.io"), trailingIcon: SvgIcon.ExternalLink);
-            site.Margin = new Thickness(0, 0, 6, 0);
-            btns.Children.Add(site);
-            btns.Children.Add(UiFactory.PillButton("GitHub", _pal.TextSecondary, () => UiFactory.OpenUrl("https://github.com/trisanghy"), trailingIcon: SvgIcon.ExternalLink));
-            g.Children.Add(btns);
-            return g;
-        }
-
-        private UIElement BuildShowcaseRow(ShowcaseApp item)
-        {
-            var g = new Grid { Height = 46, Margin = new Thickness(10, 0, 12, 0) };
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(36) });
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-            var accent = UiFactory.BrushFromHex(item.AccentHex);
-            var iconBox = UiFactory.TintedSvgBadge(item.Icon, accent, boxSize: 28, iconSize: 14.5);
-            Grid.SetColumn(iconBox, 0); g.Children.Add(iconBox);
-            var txt = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 8, 0) };
-            txt.Children.Add(new TextBlock { Text = item.Name, FontSize = 11.8, FontWeight = FontWeights.SemiBold, Foreground = _pal.TextPrimary });
-            txt.Children.Add(new TextBlock { Text = item.Subtitle(), FontSize = 10.0, Foreground = _pal.TextSecondary, TextTrimming = TextTrimming.CharacterEllipsis });
-            Grid.SetColumn(txt, 1); g.Children.Add(txt);
-            string openLabel = L10n.S(L10nKey.OpenLinkBtn).Replace("↗", "").Trim();
-            var open = UiFactory.PillButton(openLabel, accent, () => UiFactory.OpenUrl(item.Url), trailingIcon: SvgIcon.ExternalLink);
-            open.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(open, 2); g.Children.Add(open);
-            return g;
         }
     }
 }

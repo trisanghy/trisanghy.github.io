@@ -77,6 +77,8 @@ namespace Win11NetspeedFull
         }
     }
 
+    public enum PinnedOverlayStyle { SeparateCards, SingleLineGamingBar }
+
     public sealed class SavedPoint { public double X { get; set; } public double Y { get; set; } }
 
     public sealed class AppSettingsData
@@ -95,6 +97,7 @@ namespace Win11NetspeedFull
         public bool HideUnit { get; set; } = false;
         public SpeedUnit Unit { get; set; } = SpeedUnit.Mbps;
 
+        public bool ShowMenuPing { get; set; } = true;
         public bool ShowMenuCpu { get; set; } = true;
         public bool ShowMenuRam { get; set; } = true;
         public bool ShowMenuCpuTemp { get; set; } = true;
@@ -105,11 +108,23 @@ namespace Win11NetspeedFull
         public bool HideCpuRamIcons { get; set; } = false;
         public bool HideCpuRamPercent { get; set; } = false;
 
-        // Pinned per-tab floating HUDs & Gaming Overlay
+        // Pinned per-tab floating HUDs & Single-Line Gaming Bar (v2.1.0)
+        public PinnedOverlayStyle OverlayStyle { get; set; } = PinnedOverlayStyle.SeparateCards;
+        public bool ShowGamingBar { get; set; } = false;
+        public bool EnableEdgeSnap { get; set; } = true;
+        public double? GamingBarX { get; set; }
+        public double? GamingBarY { get; set; }
         public List<MonitorTab> PinnedTabs { get; set; } = new();
         public Dictionary<string, SavedPoint> PinnedTabPositions { get; set; } = new();
         public bool PinnedOverlayClickThrough { get; set; } = false;
         public double PinnedOverlayOpacity { get; set; } = 0.94;
+
+        // Ping, Data Quota & Smart Auto-Profiles (v2.1.0)
+        public string PingHost { get; set; } = "1.1.1.1";
+        public int MonthlyDataQuotaGB { get; set; } = 100;
+        public bool AutoGameProfile { get; set; } = true;
+        public bool AutoBatteryProfile { get; set; } = true;
+        public bool StartupViaTaskScheduler { get; set; } = true;
 
         // Thermal & Overload Alerts
         public bool EnableOverheatAlerts { get; set; } = true;
@@ -124,6 +139,7 @@ namespace Win11NetspeedFull
 
         // Appearance & Window
         public AppTheme Theme { get; set; } = AppTheme.System;
+        public bool EnableWin11Acrylic { get; set; } = true;
         public AppLanguage? Language { get; set; }
         public bool PinMonitorOnTop { get; set; } = true;
         public bool ShowDesktopWidget { get; set; } = false;
@@ -167,6 +183,7 @@ namespace Win11NetspeedFull
         {
             get
             {
+                if (TaskSchedulerStartupHelper.IsEnabled()) return true;
                 try
                 {
                     using var key = Registry.CurrentUser.OpenSubKey(StartupRunKey, false);
@@ -176,6 +193,19 @@ namespace Win11NetspeedFull
             }
             set
             {
+                if (Data.StartupViaTaskScheduler)
+                {
+                    // Admin Silent startup via Windows Task Scheduler (zero UAC prompt on boot!)
+                    TaskSchedulerStartupHelper.SetEnabled(value);
+                    // Clean up legacy Registry key to prevent duplicate launch
+                    try { using var k = Registry.CurrentUser.OpenSubKey(StartupRunKey, true); k?.DeleteValue(StartupValueName, false); } catch { }
+                    if (value && TaskSchedulerStartupHelper.IsEnabled()) return;
+                }
+                else
+                {
+                    TaskSchedulerStartupHelper.SetEnabled(false);
+                }
+
                 try
                 {
                     using var key = Registry.CurrentUser.OpenSubKey(StartupRunKey, true);
@@ -534,6 +564,11 @@ namespace Win11NetspeedFull
                 DwmSetWindowAttribute(hwnd, 20, ref darkVal, sizeof(int));
                 int corner = 2; // DWMWCP_ROUND
                 DwmSetWindowAttribute(hwnd, 33, ref corner, sizeof(int));
+                if (AppSettings.Shared.Data.EnableWin11Acrylic && AppSettings.Shared.Data.Theme == AppTheme.Transparent)
+                {
+                    int backdrop = 3; // DWMSBT_TRANSIENTWINDOW (Win11 Acrylic)
+                    DwmSetWindowAttribute(hwnd, 38, ref backdrop, sizeof(int));
+                }
 
                 int ex = GetWindowLong(hwnd, GWL_EXSTYLE);
                 if (toolWindow) ex |= WS_EX_TOOLWINDOW;

@@ -17,8 +17,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  APP_VERSION: 2.0.0
-  RELEASE_TAG: win11netspeed-full-v2.0.0
+  APP_VERSION: 2.1.0
+  RELEASE_TAG: win11netspeed-full-v2.1.0
 
 jobs:
   build-windows-full:
@@ -211,11 +211,15 @@ jobs:
           ``````
 
           ## ✨ Nâng cấp nổi bật v${{ env.APP_VERSION }}
-          - **Thanh Taskbar Win 11 Pro**: hiển thị đồng thời `↑/↓`, `CPU % + °C`, `GPU % + °C`, `RAM %`, `FPS`, `Quạt RPM`, tự ẩn khi fullscreen và đổi nền đỏ cảnh báo quá nhiệt.
-          - **9 Tab giám sát chuyên sâu**: Mạng · CPU (Xung nhịp GHz / Nhiệt / W) · GPU/FPS (VRAM / Hotspot / DXGI ETW FPS & 1% Low & Frametime ms) · RAM · Ổ cứng (Read/Write, SMART %, phân vùng) · Nhiệt độ đa vùng & Quạt RPM/PWM · Pin (W/V/A + Power Plan switcher) · Kết nối TCP/UDP trực tiếp · Đã chặn (Windows Firewall WFP).
-          - **Biểu đồ Pro Spline (Catmull-Rom Bezier)** mượt mà, đa đường, Min/Avg/Peak + Hover xem giá trị chi tiết.
-          - **Ghim từng Tab nổi độc lập (`📌`)** + **Gaming Xuyên Chuột (`WS_EX_TRANSPARENT`)** + phím tắt toàn cục **`Ctrl + Shift + O`**.
-          - **Xuất log phiên CSV**, 9 giao diện, 11 ngôn ngữ, tự cập nhật xác thực SHA-256.
+          - **100% Vector SVG & Acrylic Win 11**: Toàn bộ 37+ icon là vector SVG siêu nét ở mọi DPI, thanh cuộn ẩn dạng viên thuốc, nền mờ Windows 11 Acrylic thật (`DWMWA_SYSTEMBACKDROP_TYPE`).
+          - **Thanh Gaming Overlay 1 dòng (Floating Single-Line Bar)**: Dải HUD ngang gọn nhẹ (`FPS | CPU | GPU | RAM | ↑↓ | Ping`), hỗ trợ **Hút dính cạnh màn hình (Edge Snap)** và bật/tắt xuyên chuột bằng **`Ctrl + Shift + O`**.
+          - **Cài đặt Sidebar 5 mục chuẩn Windows 11**: Bố cục 2 cột hiện đại (*Hiển thị & Thanh Taskbar*, *Hiệu năng & Nhiệt độ*, *Ghim HUD & Gaming Overlay*, *Cảnh báo, Ngữ cảnh & Tiện ích*, *Giao diện, Cập nhật & Tác giả*).
+          - **Đo Ping & Packet Loss trực tiếp**: Theo dõi độ trễ `ms` + `% mất gói` ngay trên Taskbar, tab Mạng và thanh Gaming Bar.
+          - **Biểu đồ lưu lượng 7 ngày (T2–CN) & Định mức tháng**: Lưu lịch sử dung lượng đã dùng từng ngày, cảnh báo theo gói dữ liệu hàng tháng.
+          - **Đồng hồ tròn SVG (Radial Gauge)** cho CPU °C / GPU °C / Quạt RPM trong tab Nhiệt/Quạt.
+          - **Tìm kiếm thời gian thực** (`Tìm ứng dụng, PID, IP...`) ngay trong Popup; nút **Dọn RAM 1 chạm** an toàn (`EmptyWorkingSet`); nút **Chặn Firewall trực tiếp** trên từng dòng Kết nối TCP/UDP.
+          - **Khởi động Admin Không Hiện UAC** qua Windows Task Scheduler + **Tự động nhận diện ngữ cảnh** (Auto-Game Fullscreen & Auto-Battery tiết kiệm pin).
+          - **9 Tab giám sát chuyên sâu** + **Biểu đồ Pro Spline (Catmull-Rom Bezier)** + **Ghim từng Tab độc lập (`📌`)** + **Xuất CSV**, 9 giao diện, 11 ngôn ngữ, tự cập nhật xác thực SHA-256.
 
           ## 🔐 SHA256SUMS
           ``````text

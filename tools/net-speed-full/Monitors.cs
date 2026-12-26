@@ -664,6 +664,11 @@ namespace Win11NetspeedFull
         public BatteryStatus Battery { get; init; } = BatteryStatus.DesktopAC;
         public PowerPlanKind ActivePowerPlan { get; init; } = PowerPlanKind.Balanced;
         public HardwareSnapshot Hardware { get; init; } = new();
+        public PingTelemetry Ping { get; init; } = new();
+        public List<double> PingHistory { get; init; } = new();
+        public List<DailyUsageEntry> Last7Days { get; init; } = new();
+        public ulong MonthTotalBytes { get; init; }
+        public bool IsQuotaExceeded { get; init; }
 
         // Rich multi-series histories for smooth Spline ProChartCanvas!
         public List<double> NetDownHistory { get; init; } = new();
@@ -701,6 +706,8 @@ namespace Win11NetspeedFull
         private readonly SystemResourceSampler _resSampler = new();
         private readonly HardwareSensorMonitor _hwMonitor = new();
         private readonly NativeEtwEngine _etwEngine = new();
+        private readonly PingMonitor _pingMonitor = new();
+        private readonly DailyDataUsageStore _dailyUsage = new();
 
         private bool _isActive;
         private int _isPolling;
@@ -747,6 +754,7 @@ namespace Win11NetspeedFull
         public SessionMonitorEngine()
         {
             _etwEngine.Start();
+            _pingMonitor.Start();
         }
 
         public void StartOrResetSession(bool restorePersisted = false, bool clearDisk = false, Action? onUpdate = null)
@@ -864,6 +872,13 @@ namespace Win11NetspeedFull
 
         public SessionMonitorSnapshot GetSnapshot()
         {
+            var ping = _pingMonitor.Latest;
+            var pingHist = _pingMonitor.History;
+            var days7 = _dailyUsage.GetLast7Days();
+            ulong monthBytes = _dailyUsage.GetCurrentMonthTotalBytes();
+            int quotaGb = AppSettings.Shared.Data.MonthlyDataQuotaGB;
+            bool quotaExceeded = quotaGb > 0 && (monthBytes / (1024.0 * 1024.0 * 1024.0)) >= quotaGb;
+
             lock (_lock)
             {
                 return new SessionMonitorSnapshot
@@ -874,6 +889,7 @@ namespace Win11NetspeedFull
                     SystemCpuPercent = _liveCpu, PeakSystemCpuPercent = _peakCpu,
                     SystemRamUsedBytes = _liveRamUsed, SystemRamTotalBytes = _liveRamTotal, PeakSystemRamBytes = _peakRam,
                     Battery = _latestBattery, ActivePowerPlan = _activePlan, Hardware = _latestHw,
+                    Ping = ping, PingHistory = pingHist, Last7Days = days7, MonthTotalBytes = monthBytes, IsQuotaExceeded = quotaExceeded,
                     NetDownHistory = new(_netDownHist), NetUpHistory = new(_netUpHist),
                     CpuHistory = new(_cpuHist), CpuTempHistory = new(_cpuTempHist),
                     GpuLoadHistory = new(_gpuLoadHist), GpuTempHistory = new(_gpuTempHist),
@@ -1069,6 +1085,7 @@ namespace Win11NetspeedFull
 
                 _liveDownBps = downBps; _liveUpBps = upBps;
                 _sysDownTotal += deltaRx; _sysUpTotal += deltaTx;
+                _dailyUsage.RecordDelta(deltaRx, deltaTx);
                 _liveCpu = sysCpu; _peakCpu = Math.Max(_peakCpu, sysCpu);
                 _liveRamUsed = ramUsed; _liveRamTotal = Math.Max(1, ramTotal); _peakRam = Math.Max(_peakRam, ramUsed);
                 _latestBattery = bat; _activePlan = plan; _latestHw = hw;
@@ -1111,6 +1128,8 @@ namespace Win11NetspeedFull
             _disposed = true;
             lock (_lock) _isActive = false;
             try { _inflightTask?.Wait(3000); } catch { }
+            _pingMonitor.Dispose();
+            _dailyUsage.Save();
             _etwEngine.Dispose();
             _hwMonitor.Dispose();
         }
@@ -1124,7 +1143,7 @@ namespace Win11NetspeedFull
     public sealed class AppUpdater
     {
         public static readonly AppUpdater Shared = new();
-        public const string CurrentVersion = "2.0.0";
+        public const string CurrentVersion = "2.1.0";
         private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(25) };
 
         public UpdatePhase Phase { get; private set; } = UpdatePhase.Idle;
