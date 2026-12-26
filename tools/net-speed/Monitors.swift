@@ -12,13 +12,27 @@ struct BatteryStatus {
     let isCharging: Bool
     let isPluggedIn: Bool
     let isFullyCharged: Bool
-    let powerWatts: Double          // positive = charging (+W), negative = discharging (-W)
-    let adapterWatts: Int?
+    let powerWatts: Double          // battery pack power: positive = into battery (+W), negative = discharging (-W)
+    let batteryVoltageV: Double     // battery pack voltage (V), e.g. 12.14V
+    let batteryAmps: Double         // battery pack current (A), signed (+ charging / - discharging)
+    let adapterInputWatts: Double?  // real-time USB-C wall input power (PowerTelemetryData.SystemPowerIn), e.g. 54.4W
+    let adapterInputVoltageV: Double? // real-time USB-C input voltage (V), e.g. 20.0V
+    let adapterInputAmps: Double?   // real-time USB-C input current (A), e.g. 2.72A
+    let systemLoadWatts: Double?    // real-time Mac system load (PowerTelemetryData.SystemLoad), e.g. 14.6W
+    let adapterWatts: Int?          // negotiated max adapter wattage, e.g. 60W / 67W
     let healthPercent: Int?
     let cycleCount: Int?
     let temperatureC: Double?
     let minutesRemaining: Int?      // estimated usage time when unplugged
     let minutesToFull: Int?         // estimated time to 100% when charging
+
+    /// Primary display power: when plugged in, prefer real USB-C adapter input watts (matches cable wattmeter); when unplugged, battery draw.
+    var primaryPowerWatts: Double {
+        if isPluggedIn, let inputW = adapterInputWatts, inputW > 0.1 {
+            return inputW
+        }
+        return powerWatts
+    }
 
     static let desktopAC = BatteryStatus(
         hasBattery: false,
@@ -27,6 +41,12 @@ struct BatteryStatus {
         isPluggedIn: true,
         isFullyCharged: true,
         powerWatts: 0,
+        batteryVoltageV: 0,
+        batteryAmps: 0,
+        adapterInputWatts: nil,
+        adapterInputVoltageV: nil,
+        adapterInputAmps: nil,
+        systemLoadWatts: nil,
         adapterWatts: nil,
         healthPercent: nil,
         cycleCount: nil,
@@ -42,6 +62,12 @@ enum BatteryMonitor {
             return num.int64Value
         }
         return nil
+    }
+
+    private static func positiveDouble(_ raw: Any?) -> Double? {
+        guard let num = raw as? NSNumber else { return nil }
+        let v = num.doubleValue
+        return v > 0 ? v : nil
     }
 
     static func read() -> BatteryStatus {
@@ -67,15 +93,61 @@ enum BatteryMonitor {
         let isPlugged = (props["ExternalConnected"] as? NSNumber)?.boolValue ?? false
         let isFull = (props["FullyCharged"] as? NSNumber)?.boolValue ?? (pct >= 100 && isPlugged)
 
-        // Voltage (mV) and signed InstantAmperage / Amperage (mA)
+        // Battery pack Voltage (mV -> V) and signed InstantAmperage (mA -> A)
         let voltageMV = Double((props["Voltage"] as? NSNumber)?.int64Value ?? 0)
         let rawAmp = signedInt64(props["InstantAmperage"]) ?? signedInt64(props["Amperage"]) ?? 0
+        let batteryVoltageV = voltageMV / 1000.0
+        let batteryAmps = Double(rawAmp) / 1000.0
         let powerWatts = (voltageMV * Double(rawAmp)) / 1_000_000.0
 
+        // Negotiated USB-C Adapter max wattage
         var adapterWatts: Int? = nil
-        if let adapter = props["AdapterDetails"] as? [String: Any],
-           let watts = (adapter["Watts"] as? NSNumber)?.intValue, watts > 0 {
-            adapterWatts = watts
+        var negotiatedAdapterV: Double? = nil
+        if let adapter = props["AdapterDetails"] as? [String: Any] {
+            if let watts = (adapter["Watts"] as? NSNumber)?.intValue, watts > 0 {
+                adapterWatts = watts
+            }
+            if let mv = positiveDouble(adapter["AdapterVoltage"]) {
+                negotiatedAdapterV = mv / 1000.0
+            }
+        }
+
+        // Real-time USB-C input telemetry (PowerTelemetryData — matches external USB-C wattmeter!)
+        var adapterInputW: Double? = nil
+        var adapterInputV: Double? = nil
+        var adapterInputA: Double? = nil
+        var systemLoadW: Double? = nil
+
+        if let telemetry = props["PowerTelemetryData"] as? [String: Any] {
+            if let mv = positiveDouble(telemetry["SystemVoltageIn"]) {
+                adapterInputV = mv / 1000.0
+            }
+            if let ma = positiveDouble(telemetry["SystemCurrentIn"]) {
+                adapterInputA = ma / 1000.0
+            }
+            if let mw = positiveDouble(telemetry["SystemPowerIn"]) {
+                adapterInputW = mw / 1000.0
+            } else if let v = adapterInputV, let a = adapterInputA {
+                adapterInputW = v * a
+            }
+            if let loadMw = positiveDouble(telemetry["SystemLoad"]) {
+                systemLoadW = loadMw / 1000.0
+            }
+        }
+
+        // Fallback if PowerTelemetryData omitted V or A while SystemPowerIn & AdapterVoltage exist
+        if adapterInputV == nil, isPlugged, let v = negotiatedAdapterV {
+            adapterInputV = v
+        }
+        if adapterInputA == nil, let w = adapterInputW, let v = adapterInputV, v > 1.0 {
+            adapterInputA = w / v
+        }
+        if systemLoadW == nil {
+            if !isPlugged {
+                systemLoadW = abs(powerWatts)
+            } else if let inW = adapterInputW {
+                systemLoadW = max(0, inW - max(0, powerWatts))
+            }
         }
 
         let designCap = (props["DesignCapacity"] as? NSNumber)?.doubleValue ?? 0
@@ -128,6 +200,12 @@ enum BatteryMonitor {
             isPluggedIn: isPlugged,
             isFullyCharged: isFull,
             powerWatts: powerWatts,
+            batteryVoltageV: batteryVoltageV,
+            batteryAmps: batteryAmps,
+            adapterInputWatts: adapterInputW,
+            adapterInputVoltageV: adapterInputV,
+            adapterInputAmps: adapterInputA,
+            systemLoadWatts: systemLoadW,
             adapterWatts: adapterWatts,
             healthPercent: healthPct,
             cycleCount: cycleCount,
@@ -1463,7 +1541,7 @@ final class SessionMonitorEngine {
 
         if batStatus.hasBattery {
             let pctVal = Double(batStatus.percent)
-            let wattVal = abs(batStatus.powerWatts)
+            let wattVal = abs(batStatus.primaryPowerWatts)
             if batteryPctHistory.isEmpty {
                 batteryPctHistory = [pctVal, pctVal]
                 batteryWattHistory = [wattVal, wattVal]

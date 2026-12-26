@@ -442,6 +442,7 @@ final class MonitorPopupController: NSObject {
     private let titleLabel = NSTextField(labelWithString: "MacNetspeed")
     private let liveDot = NSView()
     private let timerPill = NSTextField(labelWithString: "00:00")
+    private var pinButton: HoverIconButton!
     private var widgetButton: HoverIconButton!
     private var settingsButton: HoverIconButton!
     private var resetButton: HoverIconButton!
@@ -473,6 +474,7 @@ final class MonitorPopupController: NSObject {
 
     var onOpenSettings: (() -> Void)?
     var onToggleWidget: (() -> Void)?
+    var onTogglePinMonitor: (() -> Void)?
     var onResetSession: (() -> Void)?
     /// (isVisible, isHardClose) — `−` hide keeps session alive (`isHardClose == false`); `✕` close stops popup-mode session (`isHardClose == true`).
     var onPopupVisibilityChanged: ((Bool, Bool) -> Void)?
@@ -489,8 +491,6 @@ final class MonitorPopupController: NSObject {
             backing: .buffered,
             defer: false
         )
-        panel.level = .floating
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = true
@@ -503,6 +503,7 @@ final class MonitorPopupController: NSObject {
         panel.contentView = surfaceView
         applyTheme()
         buildLayout()
+        applyWindowLevel()
         applyLocalization()
     }
 
@@ -530,6 +531,22 @@ final class MonitorPopupController: NSObject {
         surfaceView.applyTheme(Settings.shared.theme, to: panel)
     }
 
+    func applyWindowLevel() {
+        let pinned = Settings.shared.pinMonitorOnTop
+        if pinned {
+            panel.level = .floating
+            panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+        } else {
+            panel.level = .normal
+            panel.collectionBehavior = [.managed, .participatesInCycle]
+        }
+        pinButton?.updateAppearance(
+            symbolName: pinned ? "pin.fill" : "pin",
+            pointSize: 11.5,
+            normalTint: pinned ? .controlAccentColor : .secondaryLabelColor
+        )
+    }
+
     private func buildLayout() {
         let pad: CGFloat = 15
 
@@ -553,10 +570,10 @@ final class MonitorPopupController: NSObject {
 
         timerPill.font = NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .medium)
         timerPill.textColor = .secondaryLabelColor
-        timerPill.frame = NSRect(x: pad + 143, y: headerY + 7, width: 78, height: 15)
+        timerPill.frame = NSRect(x: pad + 143, y: headerY + 7, width: 72, height: 15)
         surfaceView.addSubview(timerPill)
 
-        // 5 sleek circular header buttons: Widget | Settings | Reset | Hide (−) | Close (✕)
+        // 6 sleek circular header buttons: Pin | Widget | Settings | Reset | Hide (−) | Close (✕)
         closeButton = HoverIconButton(
             frame: NSRect(x: panelWidth - pad - 24, y: headerY + 3, width: 24, height: 24),
             symbolName: "xmark",
@@ -570,7 +587,7 @@ final class MonitorPopupController: NSObject {
         surfaceView.addSubview(closeButton)
 
         hideButton = HoverIconButton(
-            frame: NSRect(x: panelWidth - pad - 54, y: headerY + 3, width: 24, height: 24),
+            frame: NSRect(x: panelWidth - pad - 52, y: headerY + 3, width: 24, height: 24),
             symbolName: "minus",
             pointSize: 11.5,
             normalTint: .secondaryLabelColor,
@@ -582,7 +599,7 @@ final class MonitorPopupController: NSObject {
         surfaceView.addSubview(hideButton)
 
         resetButton = HoverIconButton(
-            frame: NSRect(x: panelWidth - pad - 84, y: headerY + 3, width: 24, height: 24),
+            frame: NSRect(x: panelWidth - pad - 80, y: headerY + 3, width: 24, height: 24),
             symbolName: "arrow.counterclockwise",
             pointSize: 11.5
         )
@@ -591,7 +608,7 @@ final class MonitorPopupController: NSObject {
         surfaceView.addSubview(resetButton)
 
         settingsButton = HoverIconButton(
-            frame: NSRect(x: panelWidth - pad - 114, y: headerY + 3, width: 24, height: 24),
+            frame: NSRect(x: panelWidth - pad - 108, y: headerY + 3, width: 24, height: 24),
             symbolName: "gearshape",
             pointSize: 12
         )
@@ -600,13 +617,25 @@ final class MonitorPopupController: NSObject {
         surfaceView.addSubview(settingsButton)
 
         widgetButton = HoverIconButton(
-            frame: NSRect(x: panelWidth - pad - 144, y: headerY + 3, width: 24, height: 24),
+            frame: NSRect(x: panelWidth - pad - 136, y: headerY + 3, width: 24, height: 24),
             symbolName: "macwindow.on.rectangle",
             pointSize: 11.5
         )
         widgetButton.target = self
         widgetButton.action = #selector(widgetClicked)
         surfaceView.addSubview(widgetButton)
+
+        pinButton = HoverIconButton(
+            frame: NSRect(x: panelWidth - pad - 164, y: headerY + 3, width: 24, height: 24),
+            symbolName: Settings.shared.pinMonitorOnTop ? "pin.fill" : "pin",
+            pointSize: 11.5,
+            normalTint: Settings.shared.pinMonitorOnTop ? .controlAccentColor : .secondaryLabelColor,
+            hoverTint: .controlAccentColor,
+            hoverFill: NSColor.controlAccentColor.withAlphaComponent(0.14)
+        )
+        pinButton.target = self
+        pinButton.action = #selector(pinClicked)
+        surfaceView.addSubview(pinButton)
 
         // 2. Segmented Pill Tabs (5 tabs: Mạng · CPU · RAM · Pin · Đã chặn)
         let tabY = headerY - 38
@@ -752,6 +781,7 @@ final class MonitorPopupController: NSObject {
             hasPositionedOnce = true
         }
         applyTheme()
+        applyWindowLevel()
         panel.orderFrontRegardless()
         panel.invalidateShadow()
         applyLocalization()
@@ -776,6 +806,7 @@ final class MonitorPopupController: NSObject {
     @objc private func resetClicked() { onResetSession?() }
     @objc private func openSettingsClicked() { onOpenSettings?() }
     @objc private func widgetClicked() { onToggleWidget?() }
+    @objc private func pinClicked() { onTogglePinMonitor?() }
 
     @objc private func selectTab(_ sender: TabPillButton) {
         guard let tab = MonitorTab(rawValue: sender.tag) else { return }
@@ -799,6 +830,7 @@ final class MonitorPopupController: NSObject {
     }
 
     func applyLocalization() {
+        pinButton.toolTip = L10n.s(.pinMonitorTooltip)
         widgetButton.toolTip = L10n.s(.widgetTooltip)
         settingsButton.toolTip = L10n.s(.settingsTooltip)
         resetButton.toolTip = L10n.s(.resetTooltip)
@@ -953,39 +985,66 @@ final class MonitorPopupController: NSObject {
                 rightCardValue.stringValue = String(format: "%.1f%% CPU", snap.systemCPUPercent)
                 rightCardSub.stringValue = "\(L10n.s(.monitoring)) · \(elapsed)"
             } else if bat.isPluggedIn {
-                // Charging / Plugged-in state: show live charging wattage + wattage chart + battery % overlay + time to full
-                let wattStr = String(format: "%+.1f W", bat.powerWatts)
-                leftCardTitle.stringValue = L10n.s(.chargingPowerChart)
-                leftCardValue.stringValue = "⚡ \(bat.percent)% · \(wattStr)"
+                // Charging / Plugged-in: show real total USB-C input power (W + V · A), plus Into-Battery & System Load breakdown
+                let totalInW = bat.primaryPowerWatts
+                let wattStr = (bat.adapterInputWatts != nil && (bat.adapterInputWatts ?? 0) > 0.1)
+                    ? String(format: "%.1f W", totalInW)
+                    : String(format: "%+.1f W", bat.powerWatts)
+
                 if let aw = bat.adapterWatts {
-                    leftCardSub.stringValue = "\(L10n.s(.adapterWatts)) \(aw)W"
+                    leftCardTitle.stringValue = "\(L10n.s(.chargingPowerChart)) · \(L10n.s(.adapterWatts)) \(aw)W"
                 } else {
-                    leftCardSub.stringValue = bat.isFullyCharged ? L10n.s(.fullyCharged) : L10n.s(.chargingPowerChart)
+                    leftCardTitle.stringValue = L10n.s(.chargingPowerChart)
                 }
+                leftCardValue.stringValue = "⚡ \(bat.percent)% · \(wattStr)"
+
+                var vaParts: [String] = []
+                if let inV = bat.adapterInputVoltageV, let inA = bat.adapterInputAmps, inV > 0.5 {
+                    vaParts.append(String(format: "%.1fV · %.2fA", inV, inA))
+                } else if bat.batteryVoltageV > 0.5 {
+                    vaParts.append(String(format: "%.2fV · %+.2fA", bat.batteryVoltageV, bat.batteryAmps))
+                }
+                if let loadW = bat.systemLoadWatts, loadW > 0.1 {
+                    vaParts.append("\(L10n.s(.systemDraw)) \(String(format: "%.1fW", loadW))")
+                }
+                leftCardSub.stringValue = vaParts.isEmpty
+                    ? (bat.isFullyCharged ? L10n.s(.fullyCharged) : L10n.s(.chargingPowerChart))
+                    : vaParts.joined(separator: " · ")
+
                 sparkline.strokeColor = .systemGreen
-                sparkline.values = snap.batteryWattsHistory.count >= 2 ? snap.batteryWattsHistory : [abs(bat.powerWatts), abs(bat.powerWatts)]
+                sparkline.values = snap.batteryWattsHistory.count >= 2
+                    ? snap.batteryWattsHistory
+                    : [abs(totalInW), abs(totalInW)]
                 sparkline.secondaryColor = .systemTeal
                 sparkline.secondaryValues = snap.batteryPercentHistory
 
                 rightCardTitle.stringValue = L10n.s(.estChargeTime)
-                var metaParts: [String] = []
+                var line2Parts: [String] = []
                 if bat.isFullyCharged {
                     rightCardValue.stringValue = L10n.s(.fullyCharged)
                 } else if let mins = bat.minutesToFull {
                     rightCardValue.stringValue = SpeedFormatter.etaMinutes(mins)
-                    metaParts.append("\(L10n.s(.fullAtTime)) \(SpeedFormatter.clockAfterMinutes(mins))")
+                    line2Parts.append("\(L10n.s(.fullAtTime)) \(SpeedFormatter.clockAfterMinutes(mins))")
                 } else {
                     rightCardValue.stringValue = L10n.s(.calculating)
                 }
-                if let h = bat.healthPercent { metaParts.append("\(L10n.s(.batteryHealth)) \(h)%") }
-                if let t = bat.temperatureC { metaParts.append(String(format: "%.1f°C", t)) }
-                rightCardSub.stringValue = metaParts.joined(separator: " · ")
+
+                var line1 = "\(L10n.s(.intoBattery)) \(String(format: "%+.1fW", bat.powerWatts))"
+                if bat.batteryVoltageV > 0.5 {
+                    line1 += String(format: " (%.1fV·%.1fA)", bat.batteryVoltageV, abs(bat.batteryAmps))
+                }
+                if let h = bat.healthPercent { line2Parts.append("\(L10n.s(.batteryHealth)) \(h)%") }
+                if let t = bat.temperatureC { line2Parts.append(String(format: "%.1f°C", t)) }
+                rightCardSub.stringValue = line2Parts.isEmpty ? line1 : "\(line1)\n\(line2Parts.joined(separator: " · "))"
             } else {
-                // On Battery state: show battery % + discharge wattage + battery % chart + estimated remaining usage time
+                // On Battery: show battery % + discharge W + battery V · A + health/cycles + usage ETA
                 let wattStr = String(format: "%.1f W", bat.powerWatts)
                 leftCardTitle.stringValue = L10n.s(.batteryChart)
-                leftCardValue.stringValue = "\(bat.percent)%  \(wattStr)"
+                leftCardValue.stringValue = "\(bat.percent)% · \(wattStr)"
                 var leftMeta: [String] = []
+                if bat.batteryVoltageV > 0.5 {
+                    leftMeta.append(String(format: "%.2fV · %.2fA", bat.batteryVoltageV, bat.batteryAmps))
+                }
                 if let h = bat.healthPercent { leftMeta.append("\(L10n.s(.batteryHealth)) \(h)%") }
                 if let c = bat.cycleCount { leftMeta.append("\(c) \(L10n.s(.batteryCycles))") }
                 leftCardSub.stringValue = leftMeta.joined(separator: " · ")
@@ -1000,10 +1059,11 @@ final class MonitorPopupController: NSObject {
                 } else {
                     rightCardValue.stringValue = L10n.s(.calculating)
                 }
-                var rightMeta: [String] = []
-                if let t = bat.temperatureC { rightMeta.append(String(format: "%.1f°C", t)) }
-                rightMeta.append(String(format: "%.1f W", abs(bat.powerWatts)))
-                rightCardSub.stringValue = rightMeta.joined(separator: " · ")
+                var line1Parts: [String] = []
+                let drawW = bat.systemLoadWatts ?? abs(bat.powerWatts)
+                line1Parts.append("\(L10n.s(.systemDraw)) \(String(format: "%.1fW", drawW))")
+                if let t = bat.temperatureC { line1Parts.append(String(format: "%.1f°C", t)) }
+                rightCardSub.stringValue = line1Parts.joined(separator: " · ")
             }
 
             let maxEnergy = max(1.0, snap.energyApps.first?.energyImpact ?? 1.0)
@@ -1282,7 +1342,7 @@ final class DesktopWidgetController: NSObject, NSWindowDelegate {
         if !battery.hasBattery {
             batLabel.stringValue = "AC"
         } else if battery.isPluggedIn {
-            let w = abs(battery.powerWatts)
+            let w = abs(battery.primaryPowerWatts)
             batLabel.stringValue = w >= 1.0 ? String(format: "⚡%d%% %.0fW", battery.percent, w) : "⚡\(battery.percent)%"
         } else {
             batLabel.stringValue = String(format: "%d%% %.0fW", battery.percent, abs(battery.powerWatts))
@@ -1312,6 +1372,7 @@ final class SettingsWindowController: NSObject {
     var onSettingsChanged: (() -> Void)?
     var onSamplingIntervalChanged: (() -> Void)?
     var onTrackingModeChanged: (() -> Void)?
+    var onMonitorPinChanged: (() -> Void)?
     var onClearLogNow: (() -> Void)?
     var onWidgetSettingChanged: (() -> Void)?
     var onThemeChanged: (() -> Void)?
@@ -1520,6 +1581,7 @@ final class SettingsWindowController: NSObject {
         retentionContainer.addSubview(clearBtn)
 
         addCard(rows: [
+            (L10n.s(.pinMonitorOnTop), makeSwitch(isOn: s.pinMonitorOnTop, action: #selector(togglePinMonitor(_:)))),
             (L10n.s(.samplingInterval), intervalSeg),
             (L10n.s(.trackingScope), scopeSeg),
             (L10n.s(.logAutoClear), retentionContainer)
@@ -1610,6 +1672,11 @@ final class SettingsWindowController: NSObject {
     @objc private func toggleDesktopWidget(_ sender: NSSwitch) {
         Settings.shared.showDesktopWidget = (sender.state == .on)
         onWidgetSettingChanged?()
+    }
+
+    @objc private func togglePinMonitor(_ sender: NSSwitch) {
+        Settings.shared.pinMonitorOnTop = (sender.state == .on)
+        onMonitorPinChanged?()
     }
 
     @objc private func togglePinWidget(_ sender: NSSwitch) {

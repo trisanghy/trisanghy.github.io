@@ -22,7 +22,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          VERSION="1.3.0"
+          VERSION="1.3.1"
           APP_NAME="MacNetspeed"
           APP="$RUNNER_TEMP/${APP_NAME}.app"
           OUT="$RUNNER_TEMP/output"
@@ -128,7 +128,7 @@ jobs:
                   'CFBundleIconFile': 'AppIcon',
                   'CFBundlePackageType': 'APPL',
                   'CFBundleShortVersionString': sys.argv[2],
-                  'CFBundleVersion': '5',
+                  'CFBundleVersion': '6',
                   'LSMinimumSystemVersion': '13.0',
                   'LSUIElement': True,
                   'NSHighResolutionCapable': True,
@@ -159,7 +159,7 @@ jobs:
       - name: Upload Universal macOS Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: MacNetspeed-1.3.0-universal
+          name: MacNetspeed-1.3.1-universal
           path: ${{ runner.temp }}/output/
           if-no-files-found: error
           retention-days: 30
@@ -171,7 +171,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          VERSION="1.3.0"
+          VERSION="1.3.1"
           APP_NAME="MacNetspeed"
           TAG="macnetspeed-v${VERSION}"
           OUT="$RUNNER_TEMP/output"
@@ -192,14 +192,11 @@ jobs:
 
           ## Có gì mới ở bản ${VERSION}
 
-          - **Tab Pin (Battery) chuyên sâu qua \`IOKit AppleSmartBattery\`**:
-            - **Khi đang dùng pin**: hiện **% pin + công suất xả (\`-W\`)**, **biểu đồ pin**, **dự đoán thời gian sử dụng còn lại**, sức khoẻ pin, số chu kỳ sạc & nhiệt độ.
-            - **Khi đang cắm sạc**: hiện **công suất sạc thực tế (\`+W\`) + công suất củ sạc**, **biểu đồ công suất sạc** kèm đường \`%\` pin, và **dự đoán thời gian sạc đầy + giờ đạt 100%**.
-            - **Danh sách ứng dụng tiêu thụ pin** xếp từ cao xuống thấp ngay bên dưới kèm nút \`⊘\` chặn mạng và \`✕\` đóng nhanh.
-          - **Nút \`−\` (Ẩn popup) cạnh nút \`✕\`**: ẩn gọn cửa sổ xuống thanh menu nhưng vẫn giữ phiên theo dõi tiếp tục chạy ngầm.
-          - **9 Giao diện (Theme) trong Cài đặt**: Theo hệ thống, Sáng, Tối, **AMOLED** (đen tuyệt đối), **Trong suốt**, **Midnight Blue**, **Nord Frost**, **Emerald Night**, **Rose Quartz** — đổi trực tiếp cho cả Popup, Widget Desktop và Cài đặt, xử lý dứt điểm viền vuông mờ ở góc nhờ \`maskImage\`.
-          - **Widget Desktop** cập nhật thêm pill Pin / công suất sạc (\`⚡% W\`) cạnh CPU & RAM.
-          - Bao gồm toàn bộ nâng cấp quản lý ứng dụng: nút \`✕\` tắt triệt để tiến trình (bảo vệ tiến trình hệ thống quan trọng), nút \`⊘\` chặn mạng IP + Tab **Đã chặn**, hiện **CPU/RAM** trên thanh menu (ẩn icon / \`%\`), chọn **thời gian lấy mẫu**, **mốc tính thống kê**, **tự động xoá log** theo giờ/ngày/tuần, và **11 ngôn ngữ phổ biến**.
+          - **Đo công suất sạc chính xác theo đầu vào USB-C (\`PowerTelemetryData\`) + chi tiết Volt (V) / Ampe (A)**:
+            - Hiện **tổng công suất vào từ củ sạc** (\`SystemPowerIn\`, khớp sát dây sạc 50–60W) kèm điện áp & dòng trực tiếp (**\`V · A\`**).
+            - Tách rõ **\`Vào pin (+W, V·A)\`** và **\`Máy dùng (SystemLoad W)\`**.
+            - Biểu đồ công suất sạc và Widget Desktop cập nhật theo tổng công suất đầu vào thực tế.
+          - **Bật / tắt luôn nổi cho bảng theo dõi**: thêm nút ghim **\`📌\`** ngay trên tiêu đề popup và công tắc **\`Ghim bảng theo dõi luôn nổi\`** trong **Cài đặt**.
 
           ## Tệp phát hành & SHA-256
 

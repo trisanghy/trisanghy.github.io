@@ -77,6 +77,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         monitorPopup.onToggleWidget = { [weak self] in
             self?.toggleDesktopWidget()
         }
+        monitorPopup.onTogglePinMonitor = { [weak self] in
+            Settings.shared.pinMonitorOnTop.toggle()
+            self?.monitorPopup.applyWindowLevel()
+            self?.settingsWindow.rebuildControls()
+        }
         monitorPopup.onResetSession = { [weak self] in
             self?.resetAndClearLog()
         }
@@ -103,6 +108,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         settingsWindow.onTrackingModeChanged = { [weak self] in
             self?.applyTrackingModeChange()
+        }
+        settingsWindow.onMonitorPinChanged = { [weak self] in
+            self?.monitorPopup.applyWindowLevel()
         }
         settingsWindow.onClearLogNow = { [weak self] in
             self?.resetAndClearLog()
@@ -397,7 +405,8 @@ func runSelfTest() -> Int32 {
         .showMenuCPU, .showMenuRAM, .hideCpuRamIcons, .hideCpuRamPercent,
         .logAutoClear, .clearLogNow, .ret1h, .ret1d, .ret1w, .retNever,
         .themeLabel, .themeSystem, .themeLight, .themeDark, .themeTransparent,
-        .batteryChart, .chargingPowerChart, .estUsageTime, .estChargeTime, .hidePopupTooltip, .unblockButton
+        .batteryChart, .chargingPowerChart, .estUsageTime, .estChargeTime, .hidePopupTooltip,
+        .pinMonitorOnTop, .pinMonitorTooltip, .intoBattery, .systemDraw, .unblockButton
     ]
     for lang in AppLanguage.allCases {
         for key in requiredKeys {

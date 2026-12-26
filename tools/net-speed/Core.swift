@@ -185,6 +185,7 @@ final class Settings {
         static let logRetention = "logRetention"
         static let showDesktopWidget = "showDesktopWidget"
         static let pinDesktopWidgetOnTop = "pinDesktopWidgetOnTop"
+        static let pinMonitorOnTop = "pinMonitorOnTop"
         static let widgetOriginX = "widgetOriginX"
         static let widgetOriginY = "widgetOriginY"
         static let hasWidgetOrigin = "hasWidgetOrigin"
@@ -298,6 +299,11 @@ final class Settings {
         set { defaults.set(newValue, forKey: Keys.pinDesktopWidgetOnTop) }
     }
 
+    var pinMonitorOnTop: Bool {
+        get { defaults.object(forKey: Keys.pinMonitorOnTop) as? Bool ?? true }
+        set { defaults.set(newValue, forKey: Keys.pinMonitorOnTop) }
+    }
+
     var widgetOrigin: NSPoint? {
         get {
             guard defaults.bool(forKey: Keys.hasWidgetOrigin) else { return nil }
@@ -392,6 +398,10 @@ enum L10nKey: String {
     case acPowerDesktop
     case energyImpact
     case hidePopupTooltip
+    case pinMonitorOnTop
+    case pinMonitorTooltip
+    case intoBattery
+    case systemDraw
     case monitoring
     case appsCount
     case blockedCount
@@ -1348,13 +1358,29 @@ struct L10n {
         ]
     ]
 
+    private static let detailPowerTable: [AppLanguage: [L10nKey: String]] = [
+        .vi: [.pinMonitorOnTop: "Ghim bảng theo dõi luôn nổi", .pinMonitorTooltip: "Bật / tắt luôn nổi trên cùng", .intoBattery: "Vào pin", .systemDraw: "Máy dùng"],
+        .en: [.pinMonitorOnTop: "Keep Monitor Always on Top", .pinMonitorTooltip: "Toggle always on top", .intoBattery: "To battery", .systemDraw: "System"],
+        .zhHans: [.pinMonitorOnTop: "监控窗口始终置顶", .pinMonitorTooltip: "切换窗口置顶", .intoBattery: "充入电池", .systemDraw: "整机功耗"],
+        .zhHant: [.pinMonitorOnTop: "監控視窗永遠置頂", .pinMonitorTooltip: "切換視窗置頂", .intoBattery: "充入電池", .systemDraw: "系統功耗"],
+        .ja: [.pinMonitorOnTop: "モニターを常に最前面に表示", .pinMonitorTooltip: "最前面表示を切替", .intoBattery: "バッテリーへ", .systemDraw: "システム"],
+        .ko: [.pinMonitorOnTop: "모니터 창 항상 위에 고정", .pinMonitorTooltip: "항상 위 고정 켜기/끄기", .intoBattery: "배터리 충전", .systemDraw: "시스템 소비"],
+        .es: [.pinMonitorOnTop: "Mantener monitor siempre encima", .pinMonitorTooltip: "Alternar siempre encima", .intoBattery: "A batería", .systemDraw: "Sistema"],
+        .fr: [.pinMonitorOnTop: "Garder le moniteur au premier plan", .pinMonitorTooltip: "Activer/désactiver au premier plan", .intoBattery: "Vers batterie", .systemDraw: "Système"],
+        .de: [.pinMonitorOnTop: "Monitor immer im Vordergrund", .pinMonitorTooltip: "Immer im Vordergrund umschalten", .intoBattery: "In Akku", .systemDraw: "System"],
+        .ru: [.pinMonitorOnTop: "Окно монитора поверх всех окон", .pinMonitorTooltip: "Закрепить поверх окон", .intoBattery: "В батарею", .systemDraw: "Система"],
+        .pt: [.pinMonitorOnTop: "Manter monitor sempre no topo", .pinMonitorTooltip: "Alternar sempre no topo", .intoBattery: "P/ bateria", .systemDraw: "Sistema"]
+    ]
+
     static func s(_ key: L10nKey, lang: AppLanguage = Settings.shared.language) -> String {
         if let val = table[lang]?[key] { return val }
         if let val = extraTable[lang]?[key] { return val }
         if let val = batteryThemeTable[lang]?[key] { return val }
+        if let val = detailPowerTable[lang]?[key] { return val }
         if let val = table[.en]?[key] { return val }
         if let val = extraTable[.en]?[key] { return val }
-        return batteryThemeTable[.en]?[key] ?? key.rawValue
+        if let val = batteryThemeTable[.en]?[key] { return val }
+        return detailPowerTable[.en]?[key] ?? key.rawValue
     }
 
     static func appsCount(_ count: Int, lang: AppLanguage = Settings.shared.language) -> String {
@@ -1662,7 +1688,7 @@ final class SparklineView: NSView {
 
 final class HoverIconButton: NSButton {
     private var trackingArea: NSTrackingArea?
-    private let normalTint: NSColor
+    private var normalTint: NSColor
     private let hoverTint: NSColor
     private let hoverFill: NSColor
     private var isHovered = false { didSet { needsDisplay = true } }
@@ -1683,11 +1709,16 @@ final class HoverIconButton: NSButton {
         bezelStyle = .regularSquare
         imagePosition = .imageOnly
         title = ""
+        updateAppearance(symbolName: symbolName, pointSize: pointSize, normalTint: normalTint)
+    }
+
+    func updateAppearance(symbolName: String, pointSize: CGFloat = 11.5, normalTint: NSColor) {
+        self.normalTint = normalTint
         if let sym = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil) {
             let cfg = NSImage.SymbolConfiguration(pointSize: pointSize, weight: .semibold)
             image = sym.withSymbolConfiguration(cfg) ?? sym
         }
-        contentTintColor = normalTint
+        contentTintColor = isHovered ? hoverTint : normalTint
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
