@@ -333,6 +333,30 @@
           "date": "2026-12-18"
         }
       ]
+    },
+    {
+      "name": "stats",
+      "description": "macOS system monitor in your menu bar",
+      "branch": "master",
+      "stable": null,
+      "preview": null,
+      "commits": [
+        {
+          "sha": "623dbb9e71541cd00d06fa603776bc0616016a67",
+          "subject": "fix: fixed leaking pipe handles in process readers (#3827)",
+          "date": "2026-12-24"
+        },
+        {
+          "sha": "e10ebfc74dbef7f0a417921778a301f7bbaa84d8",
+          "subject": "fix: fixed missing time format setting for Battery details (#3826)",
+          "date": "2026-12-24"
+        },
+        {
+          "sha": "c7559f264705bb366383e9b971f72f7b0ef2ac95",
+          "subject": "fix: fixed missing top processes in the Battery popup (#3825)",
+          "date": "2026-12-23"
+        }
+      ]
     }
   ]
 }
