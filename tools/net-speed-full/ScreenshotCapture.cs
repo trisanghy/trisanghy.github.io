@@ -171,22 +171,35 @@ namespace Win11NetspeedFull
                 Margin = new Thickness(34, 20, 0, 32)
             };
             var cs = new StackPanel();
-            cs.Children.Add(new TextBlock { Text = "Điểm nổi bật bản Full v2.0.0", FontSize = 15, FontWeight = FontWeights.Bold, Foreground = ThemePalette.B(255, 56, 189, 248), Margin = new Thickness(0, 0, 0, 10) });
-            string[] bullets =
+            cs.Children.Add(new TextBlock { Text = "Điểm nổi bật bản Full v2.0.0 · 100% Vector SVG", FontSize = 15, FontWeight = FontWeights.Bold, Foreground = ThemePalette.B(255, 56, 189, 248), Margin = new Thickness(0, 0, 0, 12) });
+            (SvgIcon Icon, SolidColorBrush Color, string Text)[] bullets =
             {
-                "⚡ Taskbar Win 11 22H2–25H2 Pro: hiển thị đồng thời ↑/↓, CPU % + °C, GPU % + °C, RAM, FPS & Quạt RPM",
-                "📈 Biểu đồ Pro Spline (Catmull-Rom Bezier): mượt mà, đa đường, Min/Avg/Peak + Hover xem giá trị chính xác",
-                "📌 Ghim từng tab nổi độc lập (Pinned Tab HUD) + chế độ Gaming Xuyên Chuột (Ctrl+Shift+O)",
-                "🌡 Cảm biến phần cứng đầy đủ: nhiệt độ đa vùng, xung nhịp GHz, VRAM, SMART ổ cứng, tốc độ quạt",
-                "🎮 FPS & Frametime (ms) bằng Windows DXGI ETW — không inject DLL, 100% an toàn Anti-Cheat",
-                "🌐 Xem kết nối TCP/UDP trực tiếp, chặn mạng WFP từng app, chuyển Power Plan & xuất log CSV"
+                (SvgIcon.Bolt, ThemePalette.B(255, 56, 189, 248), "Taskbar Win 11 22H2–25H2 Pro: hiển thị đồng thời ↑/↓, CPU % + °C, GPU % + °C, RAM, FPS & Quạt RPM"),
+                (SvgIcon.ChartSpline, ThemePalette.B(255, 52, 211, 153), "Biểu đồ Pro Spline (Catmull-Rom Bezier): mượt mà, đa đường, Min/Avg/Peak + Hover xem giá trị chính xác"),
+                (SvgIcon.Pin, ThemePalette.B(255, 167, 139, 250), "Ghim từng tab nổi độc lập (Pinned Tab HUD) + chế độ Gaming Xuyên Chuột (Ctrl+Shift+O)"),
+                (SvgIcon.Thermometer, ThemePalette.B(255, 251, 146, 60), "Cảm biến phần cứng đầy đủ: nhiệt độ đa vùng, xung nhịp GHz, VRAM, SMART ổ cứng, tốc độ quạt"),
+                (SvgIcon.GpuGamepad, ThemePalette.B(255, 74, 222, 128), "FPS & Frametime (ms) bằng Windows DXGI ETW — không inject DLL, 100% an toàn Anti-Cheat"),
+                (SvgIcon.Connections, ThemePalette.B(255, 45, 212, 191), "Xem kết nối TCP/UDP trực tiếp, chặn mạng WFP từng app, chuyển Power Plan & xuất log CSV")
             };
             foreach (var b in bullets)
-                cs.Children.Add(new TextBlock { Text = b, FontSize = 12.2, Foreground = ThemePalette.B(240, 226, 232, 240), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8) });
+            {
+                var row = new Grid { Margin = new Thickness(0, 0, 0, 9) };
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(30) });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                var badge = UiFactory.TintedSvgBadge(b.Icon, b.Color, boxSize: 22, iconSize: 12.5);
+                badge.VerticalAlignment = VerticalAlignment.Top;
+                badge.HorizontalAlignment = HorizontalAlignment.Left;
+                Grid.SetColumn(badge, 0);
+                var tb = new TextBlock { Text = b.Text, FontSize = 12.0, Foreground = ThemePalette.B(240, 226, 232, 240), TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
+                Grid.SetColumn(tb, 1);
+                row.Children.Add(badge);
+                row.Children.Add(tb);
+                cs.Children.Add(row);
+            }
             calloutCard.Child = cs;
             root.Children.Add(calloutCard);
 
-            // Realistic Windows 11 24H2/25H2 Taskbar at bottom
+            // Realistic Windows 11 24H2/25H2 Taskbar at bottom (100% Vector SVG icons!)
             var taskbar = new Border
             {
                 Height = 52, VerticalAlignment = VerticalAlignment.Bottom,
@@ -194,21 +207,39 @@ namespace Win11NetspeedFull
                 BorderBrush = ThemePalette.B(50, 255, 255, 255), BorderThickness = new Thickness(0, 1, 0, 0)
             };
             var tbGrid = new Grid { Margin = new Thickness(18, 0, 18, 0) };
-            // Left-aligned Win 11 pinned icons so the full Pro hardware strip has full breathing room
             var startIcons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
-            foreach (var ico in new[] { "⊞", "🔍", "📁", "🌐", "💻", "🎮" })
+            (SvgIcon Icon, SolidColorBrush Tint)[] tbApps =
+            {
+                (SvgIcon.WinLogo, ThemePalette.B(255, 56, 189, 248)),
+                (SvgIcon.Search, ThemePalette.B(235, 226, 232, 240)),
+                (SvgIcon.Folder, ThemePalette.B(255, 251, 191, 36)),
+                (SvgIcon.Globe, ThemePalette.B(255, 96, 165, 250)),
+                (SvgIcon.Terminal, ThemePalette.B(235, 226, 232, 240)),
+                (SvgIcon.GpuGamepad, ThemePalette.B(255, 167, 139, 250))
+            };
+            foreach (var app in tbApps)
                 startIcons.Children.Add(new Border
                 {
                     Width = 34, Height = 34, Margin = new Thickness(3, 0, 3, 0), CornerRadius = new CornerRadius(7),
                     Background = ThemePalette.B(24, 255, 255, 255),
-                    Child = new TextBlock { Text = ico, FontSize = 14, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Foreground = Brushes.White }
+                    Child = SvgIcons.Create(app.Icon, app.Tint, 15.5, 1.9)
                 });
             tbGrid.Children.Add(startIcons);
 
             // Right tray + our Pro Strip
             var rightTray = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
             rightTray.Children.Add(new System.Windows.Controls.Image { Source = stripBmp, Height = 38, Stretch = Stretch.Uniform, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) });
-            rightTray.Children.Add(new TextBlock { Text = "▲  📶  🔊  🔋  22:15\n               26/12/2026", FontSize = 10.8, Foreground = ThemePalette.B(230, 238, 242, 248), VerticalAlignment = VerticalAlignment.Center });
+            var trayFg = ThemePalette.B(230, 238, 242, 248);
+            foreach (var tIco in new[] { SvgIcon.Wifi, SvgIcon.AppSpeaker, SvgIcon.Battery })
+            {
+                var el = SvgIcons.Create(tIco, trayFg, 13.5, 1.8);
+                if (el is FrameworkElement tfe) tfe.Margin = new Thickness(0, 0, 9, 0);
+                rightTray.Children.Add(el);
+            }
+            var clock = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 0, 0) };
+            clock.Children.Add(new TextBlock { Text = "22:15", FontSize = 10.8, Foreground = trayFg, HorizontalAlignment = HorizontalAlignment.Right });
+            clock.Children.Add(new TextBlock { Text = "26/12/2026", FontSize = 10.2, Foreground = ThemePalette.B(190, 203, 213, 225), HorizontalAlignment = HorizontalAlignment.Right });
+            rightTray.Children.Add(clock);
             tbGrid.Children.Add(rightTray);
 
             taskbar.Child = tbGrid;
@@ -253,7 +284,7 @@ namespace Win11NetspeedFull
 
             var title = new StackPanel { Margin = new Thickness(32, 22, 0, 0), VerticalAlignment = VerticalAlignment.Top };
             title.Children.Add(new TextBlock { Text = "Win11Netspeed Full — Ghim từng Tab nổi độc lập, Gaming Overlay & Firewall WFP", FontSize = 20, FontWeight = FontWeights.Bold, Foreground = Brushes.White });
-            title.Children.Add(new TextBlock { Text = "Nhấn 📌 ở bất kỳ tab nào (hoặc chọn trong Cài đặt) để ghim thẻ nổi · Ctrl+Shift+O bật/tắt Gaming Xuyên Chuột", FontSize = 12.5, Foreground = ThemePalette.B(220, 185, 206, 238), Margin = new Thickness(0, 4, 0, 0) });
+            title.Children.Add(new TextBlock { Text = "Nhấn Ghim tab ở bất kỳ tab nào (hoặc chọn trong Cài đặt) để tách thẻ HUD nổi · Ctrl+Shift+O bật/tắt Gaming Xuyên Chuột", FontSize = 12.5, Foreground = ThemePalette.B(220, 185, 206, 238), Margin = new Thickness(0, 4, 0, 0) });
             root.Children.Add(title);
 
             // Left: 3 Pinned Tab Mini HUDs (2 interactive + 1 Gaming Click-Through) + Desktop Widget
@@ -264,10 +295,10 @@ namespace Win11NetspeedFull
             leftGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             leftGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-            // Render 4 distinct Pinned Tab HUDs + Widget
+            // Render 5 distinct Pinned Tab HUDs + Widget
             (MonitorTab Tab, bool ClickThrough, string Label, int R, int C)[] cards =
             {
-                (MonitorTab.GpuFps, true, "Tab GPU/FPS (Chế độ 🎮 Gaming Xuyên Chuột)", 0, 0),
+                (MonitorTab.GpuFps, true, "Tab GPU/FPS (Chế độ Gaming Xuyên Chuột)", 0, 0),
                 (MonitorTab.ThermalFan, false, "Tab Nhiệt độ & Quạt nổi", 0, 1),
                 (MonitorTab.Network, false, "Tab Mạng (Đa đường Spline ↑/↓)", 1, 0),
                 (MonitorTab.Cpu, false, "Tab CPU (Tải % + Nhiệt độ °C + GHz)", 1, 1),

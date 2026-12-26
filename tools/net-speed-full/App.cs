@@ -155,10 +155,20 @@ namespace Win11NetspeedFull
                 var plan = WindowsPowerPlanController.GetActivePlan();
                 Log($"[OK] Live Win32 telemetry: CPU={cpuPct:F1}%, RAM={SpeedFormatter.DataSize(ramUsed)}/{SpeedFormatter.DataSize(ramTotal)}, Drives={hw.Partitions.Count}, Sockets={conns!.Count}, Plan={plan}, Battery={bat.Percent}%");
 
-                // 7. SessionMonitorEngine + CSV Export check
+                // 7. All 37 pure vector SVG icons parse & construct cleanly
+                foreach (var ico in Enum.GetValues<SvgIcon>())
+                {
+                    var el = SvgIcons.Create(ico, System.Windows.Media.Brushes.White, 14);
+                    Assert(el != null, $"SvgIcon {ico}");
+                }
+                Log($"[OK] All {Enum.GetValues<SvgIcon>().Length} vector SVG icons verified.");
+
+                // 8. SessionMonitorEngine + CSV Export check (wait cleanly for initial poll)
                 using var engine = new SessionMonitorEngine();
                 engine.StartOrResetSession(restorePersisted: false, clearDisk: false);
-                Thread.Sleep(350);
+                var sw = Stopwatch.StartNew();
+                while (!engine.GetSnapshot().HasInitialized && sw.ElapsedMilliseconds < 3500)
+                    Thread.Sleep(50);
                 string csvPath = engine.ExportCsvToDocuments();
                 Assert(File.Exists(csvPath), "CSV exported");
                 string csvHead = File.ReadLines(csvPath).FirstOrDefault() ?? "";
@@ -522,12 +532,12 @@ namespace Win11NetspeedFull
             var menu = new WinForms.ContextMenuStrip();
             var s = AppSettings.Shared.Data;
 
-            var openItem = new WinForms.ToolStripMenuItem($"📊 {L10n.S(L10nKey.OpenMonitor)}");
+            var openItem = new WinForms.ToolStripMenuItem(L10n.S(L10nKey.OpenMonitor));
             openItem.Click += (_, _) => Dispatcher.BeginInvoke(ToggleMonitorPopup);
             menu.Items.Add(openItem);
 
             // Submenu: Quick Pin / Unpin any of the 9 tabs
-            var pinMenu = new WinForms.ToolStripMenuItem($"📌 {L10n.S(L10nKey.PinnedTabsSection)}");
+            var pinMenu = new WinForms.ToolStripMenuItem(L10n.S(L10nKey.PinnedTabsSection));
             foreach (var tab in Enum.GetValues<MonitorTab>())
             {
                 var captured = tab;
@@ -565,11 +575,11 @@ namespace Win11NetspeedFull
             });
             menu.Items.Add(widgetItem);
 
-            var csvItem = new WinForms.ToolStripMenuItem($"⤓ {L10n.S(L10nKey.ExportCsv)}");
+            var csvItem = new WinForms.ToolStripMenuItem(L10n.S(L10nKey.ExportCsv));
             csvItem.Click += (_, _) => Dispatcher.BeginInvoke(ExportCsvAndNotify);
             menu.Items.Add(csvItem);
 
-            var settingsItem = new WinForms.ToolStripMenuItem($"⚙ {L10n.S(L10nKey.Settings)}");
+            var settingsItem = new WinForms.ToolStripMenuItem(L10n.S(L10nKey.Settings));
             settingsItem.Click += (_, _) => Dispatcher.BeginInvoke(ShowSettingsWindow);
             menu.Items.Add(settingsItem);
 

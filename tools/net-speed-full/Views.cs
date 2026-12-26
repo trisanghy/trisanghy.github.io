@@ -16,47 +16,93 @@ namespace Win11NetspeedFull
 {
     internal static class UiFactory
     {
-        public static Border IconButton(string glyph, string tooltip, ThemePalette pal, Action onClick,
-            Brush? activeFg = null, Brush? hoverFg = null, double size = 26, double fontSize = 12.5)
+        public static Border SvgIconButton(SvgIcon icon, string tooltip, ThemePalette pal, Action onClick,
+            Brush? activeFg = null, Brush? hoverFg = null, double size = 26, double iconSize = 13.5)
         {
-            var tb = new TextBlock
-            {
-                Text = glyph, FontSize = fontSize, FontWeight = FontWeights.SemiBold,
-                Foreground = activeFg ?? pal.TextSecondary,
-                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-                IsHitTestVisible = false
-            };
+            var baseBrush = activeFg ?? pal.TextSecondary;
+            var svg = SvgIcons.Create(icon, baseBrush, iconSize);
             var b = new Border
             {
                 Width = size, Height = size, CornerRadius = new CornerRadius(7),
-                Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = tooltip, Child = tb
+                Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = tooltip, Child = svg
             };
-            b.MouseEnter += (_, _) => { b.Background = pal.HoverBg; if (hoverFg != null) tb.Foreground = hoverFg; };
-            b.MouseLeave += (_, _) => { b.Background = Brushes.Transparent; tb.Foreground = activeFg ?? pal.TextSecondary; };
+            b.MouseEnter += (_, _) => { b.Background = pal.HoverBg; if (hoverFg != null) SvgIcons.SetColor(svg, hoverFg); };
+            b.MouseLeave += (_, _) => { b.Background = Brushes.Transparent; SvgIcons.SetColor(svg, baseBrush); };
             b.MouseLeftButtonUp += (_, e) => { e.Handled = true; onClick(); };
             return b;
         }
 
-        public static Border PillButton(string text, Brush accent, Action onClick, bool filled = false, double fontSize = 11.0, Thickness? pad = null)
+        public static Border PillButton(string text, Brush accent, Action onClick, bool filled = false, double fontSize = 11.0, Thickness? pad = null, SvgIcon? leadingIcon = null, SvgIcon? trailingIcon = null)
         {
             var c = (accent as SolidColorBrush)?.Color ?? Color.FromRgb(59, 130, 246);
             var normalBg = filled ? new SolidColorBrush(c) : new SolidColorBrush(Color.FromArgb(34, c.R, c.G, c.B));
             var hoverBg = filled ? new SolidColorBrush(Color.FromArgb(220, c.R, c.G, c.B)) : new SolidColorBrush(Color.FromArgb(62, c.R, c.G, c.B));
-            var tb = new TextBlock
+            Brush fg = filled ? Brushes.White : accent;
+
+            var sp = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            if (leadingIcon.HasValue)
+            {
+                var li = SvgIcons.Create(leadingIcon.Value, fg, fontSize + 1.0);
+                if (li is FrameworkElement lfe) lfe.Margin = new Thickness(0, 0, 4, 0);
+                sp.Children.Add(li);
+            }
+            sp.Children.Add(new TextBlock
             {
                 Text = text, FontSize = fontSize, FontWeight = FontWeights.SemiBold,
-                Foreground = filled ? Brushes.White : accent,
-                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
-            };
+                Foreground = fg, VerticalAlignment = VerticalAlignment.Center
+            });
+            if (trailingIcon.HasValue)
+            {
+                var ti = SvgIcons.Create(trailingIcon.Value, fg, fontSize);
+                if (ti is FrameworkElement tfe) tfe.Margin = new Thickness(4, 0, 0, 0);
+                sp.Children.Add(ti);
+            }
+
             var b = new Border
             {
                 Padding = pad ?? new Thickness(9, 4, 9, 4), CornerRadius = new CornerRadius(10),
-                Background = normalBg, Cursor = Cursors.Hand, Child = tb
+                Background = normalBg, Cursor = Cursors.Hand, Child = sp
             };
             b.MouseEnter += (_, _) => b.Background = hoverBg;
             b.MouseLeave += (_, _) => b.Background = normalBg;
             b.MouseLeftButtonUp += (_, e) => { e.Handled = true; onClick(); };
             return b;
+        }
+
+        public static Border AppFallbackBadge(string displayName, ThemePalette pal)
+        {
+            string letter = string.IsNullOrWhiteSpace(displayName) ? "A" : displayName.Trim()[0].ToString().ToUpperInvariant();
+            int hash = Math.Abs(displayName.GetHashCode());
+            SolidColorBrush[] tones = { pal.Accent, pal.Cyan, pal.Purple, pal.Green, pal.Orange, pal.Teal };
+            var tone = tones[hash % tones.Length];
+            var c = tone.Color;
+            return new Border
+            {
+                Width = 22, Height = 22, CornerRadius = new CornerRadius(6),
+                Background = new SolidColorBrush(Color.FromArgb(36, c.R, c.G, c.B)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(72, c.R, c.G, c.B)),
+                BorderThickness = new Thickness(1),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = new TextBlock
+                {
+                    Text = letter, FontSize = 10.8, FontWeight = FontWeights.Bold,
+                    Foreground = tone, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
+                }
+            };
+        }
+
+        public static Border TintedSvgBadge(SvgIcon icon, SolidColorBrush tone, double boxSize = 24, double iconSize = 13)
+        {
+            var c = tone.Color;
+            return new Border
+            {
+                Width = boxSize, Height = boxSize, CornerRadius = new CornerRadius(7),
+                Background = new SolidColorBrush(Color.FromArgb(34, c.R, c.G, c.B)),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = SvgIcons.Create(icon, tone, iconSize)
+            };
         }
 
         public static Border ToggleSwitch(bool isOn, ThemePalette pal, Action<bool> onChanged)
@@ -141,15 +187,8 @@ namespace Win11NetspeedFull
                 VerticalAlignment = VerticalAlignment.Center,
                 TextTrimming = TextTrimming.CharacterEllipsis
             };
-            var chevron = new TextBlock
-            {
-                Text = "⌄",
-                FontSize = 11.5,
-                FontWeight = FontWeights.SemiBold,
-                Foreground = pal.TextSecondary,
-                VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(6, -2, 0, 0)
-            };
+            var chevron = SvgIcons.Create(SvgIcon.ChevronDown, pal.TextSecondary, 12, 2.0);
+            if (chevron is FrameworkElement cfe) cfe.Margin = new Thickness(6, 0, 0, 0);
 
             var inner = new Grid();
             inner.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -200,19 +239,15 @@ namespace Win11NetspeedFull
                         VerticalAlignment = VerticalAlignment.Center,
                         TextTrimming = TextTrimming.CharacterEllipsis
                     };
-                    var chk = new TextBlock
-                    {
-                        Text = isSel ? "✓" : "",
-                        FontSize = 10.5,
-                        FontWeight = FontWeights.Bold,
-                        Foreground = pal.Accent,
-                        VerticalAlignment = VerticalAlignment.Center,
-                        Margin = new Thickness(6, 0, 0, 0)
-                    };
                     Grid.SetColumn(txt, 0);
-                    Grid.SetColumn(chk, 1);
                     itemGrid.Children.Add(txt);
-                    itemGrid.Children.Add(chk);
+                    if (isSel)
+                    {
+                        var chk = SvgIcons.Create(SvgIcon.Check, pal.Accent, 11.5, 2.2);
+                        if (chk is FrameworkElement chkFe) chkFe.Margin = new Thickness(6, 0, 0, 0);
+                        Grid.SetColumn(chk, 1);
+                        itemGrid.Children.Add(chk);
+                    }
 
                     var itemRow = new Border
                     {
@@ -280,7 +315,8 @@ namespace Win11NetspeedFull
     public sealed class TaskbarSpeedStripWindow : Window
     {
         private readonly Border _pillBorder;
-        private readonly StackPanel _rootStack, _netStack;
+        private readonly StackPanel _rootStack, _netStack, _fanGroup;
+        private readonly UIElement _fanIcon;
         private readonly TextBlock _upLabel, _downLabel, _cpuLabel, _gpuLabel, _ramLabel, _fpsLabel, _fanLabel;
         private readonly DispatcherTimer _guardTimer;
 
@@ -320,7 +356,11 @@ namespace Win11NetspeedFull
             _gpuLabel = MetricText(8);
             _ramLabel = MetricText(8);
             _fpsLabel = MetricText(8);
-            _fanLabel = MetricText(8);
+            _fanLabel = new TextBlock { FontFamily = font, FontSize = 11, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(3, 0, 0, 0) };
+            _fanIcon = SvgIcons.Create(SvgIcon.Fan, Brushes.DeepSkyBlue, 11.5, 2.0);
+            _fanGroup = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0), Visibility = Visibility.Collapsed };
+            _fanGroup.Children.Add(_fanIcon);
+            _fanGroup.Children.Add(_fanLabel);
 
             _rootStack = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             _rootStack.Children.Add(_netStack);
@@ -328,7 +368,7 @@ namespace Win11NetspeedFull
             _rootStack.Children.Add(_gpuLabel);
             _rootStack.Children.Add(_ramLabel);
             _rootStack.Children.Add(_fpsLabel);
-            _rootStack.Children.Add(_fanLabel);
+            _rootStack.Children.Add(_fanGroup);
 
             _pillBorder = new Border
             {
@@ -412,7 +452,9 @@ namespace Win11NetspeedFull
             _gpuLabel.Foreground = dark ? ThemePalette.B(245, 196, 181, 253) : ThemePalette.B(245, 109, 40, 217);
             _ramLabel.Foreground = fg;
             _fpsLabel.Foreground = dark ? ThemePalette.B(255, 74, 222, 128) : ThemePalette.B(255, 22, 163, 74);
-            _fanLabel.Foreground = dark ? ThemePalette.B(235, 125, 211, 252) : ThemePalette.B(240, 3, 105, 161);
+            var fanBrush = dark ? ThemePalette.B(235, 125, 211, 252) : ThemePalette.B(240, 3, 105, 161);
+            _fanLabel.Foreground = fanBrush;
+            SvgIcons.SetColor(_fanIcon, fanBrush);
 
             if (_isAlerting)
             {
@@ -493,10 +535,10 @@ namespace Win11NetspeedFull
             // Primary Fan RPM
             if (s.ShowMenuFan && hw.PrimaryFanRpm.HasValue && hw.PrimaryFanRpm.Value > 0)
             {
-                _fanLabel.Text = $"🌀 {hw.PrimaryFanRpm:F0}";
-                _fanLabel.Visibility = Visibility.Visible;
+                _fanLabel.Text = $"{hw.PrimaryFanRpm:F0}";
+                _fanGroup.Visibility = Visibility.Visible;
             }
-            else _fanLabel.Visibility = Visibility.Collapsed;
+            else _fanGroup.Visibility = Visibility.Collapsed;
 
             ApplyTaskbarColors();
         }
@@ -567,8 +609,9 @@ namespace Win11NetspeedFull
     public sealed class PinnedTabHudWindow : Window
     {
         public MonitorTab Tab { get; }
-        private readonly Border _card;
-        private readonly TextBlock _headerTitle, _badgeMode, _closeBtn, _bigVal, _subVal, _extraLine;
+        private readonly Border _card, _badgePill, _closeHost;
+        private readonly UIElement _tabIcon, _badgeIcon;
+        private readonly TextBlock _headerTitle, _badgeMode, _bigVal, _subVal, _extraLine;
         private readonly ProChartCanvas _chart;
         private ThemePalette _pal = ThemePalette.Resolve(AppTheme.System);
 
@@ -596,15 +639,25 @@ namespace Win11NetspeedFull
 
             var header = new Grid();
             var hLeft = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            _headerTitle = new TextBlock { FontSize = 11.2, FontWeight = FontWeights.Bold };
-            _badgeMode = new TextBlock { FontSize = 9.5, Margin = new Thickness(6, 1, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-            hLeft.Children.Add(_headerTitle);
-            hLeft.Children.Add(_badgeMode);
+            _tabIcon = SvgIcons.Create(SvgIcons.ForTab(tab), Brushes.DodgerBlue, 12.5, 2.0);
+            if (_tabIcon is FrameworkElement tfe) tfe.Margin = new Thickness(0, 0, 5, 0);
+            _headerTitle = new TextBlock { FontSize = 11.2, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center };
 
-            _closeBtn = new TextBlock { Text = "✕", FontSize = 11, HorizontalAlignment = HorizontalAlignment.Right, Cursor = Cursors.Hand, ToolTip = L10n.S(L10nKey.UnpinThisTab) };
-            _closeBtn.MouseLeftButtonUp += (_, e) => { e.Handled = true; UnpinRequested?.Invoke(Tab); };
+            _badgeIcon = SvgIcons.Create(SvgIcon.GpuGamepad, Brushes.LimeGreen, 10.5, 2.0);
+            if (_badgeIcon is FrameworkElement bfe) bfe.Margin = new Thickness(0, 0, 3, 0);
+            _badgeMode = new TextBlock { Text = "Xuyên chuột", FontSize = 9.2, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+            var badgeRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            badgeRow.Children.Add(_badgeIcon);
+            badgeRow.Children.Add(_badgeMode);
+            _badgePill = new Border { CornerRadius = new CornerRadius(6), Padding = new Thickness(5, 1.5, 5, 1.5), Margin = new Thickness(6, 0, 0, 0), Child = badgeRow, Visibility = Visibility.Collapsed };
+
+            hLeft.Children.Add(_tabIcon);
+            hLeft.Children.Add(_headerTitle);
+            hLeft.Children.Add(_badgePill);
+
+            _closeHost = new Border { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
             header.Children.Add(hLeft);
-            header.Children.Add(_closeBtn);
+            header.Children.Add(_closeHost);
             Grid.SetRow(header, 0);
             grid.Children.Add(header);
 
@@ -678,12 +731,19 @@ namespace Win11NetspeedFull
             Opacity = Math.Clamp(s.PinnedOverlayOpacity, 0.35, 1.0);
             _card.Background = _pal.WindowBg;
             _card.BorderBrush = _pal.BorderBrush;
-            _headerTitle.Text = $"📌 {L10n.S(L10n.TabKey(Tab))}";
+            _headerTitle.Text = L10n.S(L10n.TabKey(Tab));
             _headerTitle.Foreground = _pal.Accent;
-            _badgeMode.Text = s.PinnedOverlayClickThrough ? "🎮 Xuyên chuột" : "";
+            SvgIcons.SetColor(_tabIcon, _pal.Accent);
+
+            var gc = _pal.Green.Color;
+            _badgePill.Background = new SolidColorBrush(Color.FromArgb(36, gc.R, gc.G, gc.B));
             _badgeMode.Foreground = _pal.Green;
-            _closeBtn.Foreground = _pal.TextSecondary;
-            _closeBtn.Visibility = s.PinnedOverlayClickThrough ? Visibility.Collapsed : Visibility.Visible;
+            SvgIcons.SetColor(_badgeIcon, _pal.Green);
+            _badgePill.Visibility = s.PinnedOverlayClickThrough ? Visibility.Visible : Visibility.Collapsed;
+
+            _closeHost.Child = UiFactory.SvgIconButton(SvgIcon.Close, L10n.S(L10nKey.UnpinThisTab), _pal, () => UnpinRequested?.Invoke(Tab), hoverFg: _pal.Red, size: 20, iconSize: 10.5);
+            _closeHost.Visibility = s.PinnedOverlayClickThrough ? Visibility.Collapsed : Visibility.Visible;
+
             _bigVal.Foreground = _pal.TextPrimary;
             _subVal.Foreground = _pal.TextSecondary;
             _extraLine.Foreground = _pal.TextTertiary;
@@ -742,8 +802,8 @@ namespace Win11NetspeedFull
                     _bigVal.Text = hw.CpuPackageTempC.HasValue
                         ? $"CPU {hw.CpuPackageTempC:F0}°C{(hw.GpuCoreTempC.HasValue ? $" · GPU {hw.GpuCoreTempC:F0}°C" : "")}"
                         : L10n.S(L10nKey.ThermalZones);
-                    _subVal.Text = hw.PrimaryFanRpm.HasValue ? $"🌀 Fan {hw.PrimaryFanRpm:F0} RPM · {hw.Thermals.Count} sensors" : $"{hw.Thermals.Count} thermal sensors";
-                    _extraLine.Text = hw.HasOverheatAlert ? $"⚠ {hw.AlertSummary}" : "Thermal OK";
+                    _subVal.Text = hw.PrimaryFanRpm.HasValue ? $"Fan {hw.PrimaryFanRpm:F0} RPM · {hw.Thermals.Count} sensors" : $"{hw.Thermals.Count} thermal sensors";
+                    _extraLine.Text = hw.HasOverheatAlert ? hw.AlertSummary : "Thermal OK";
                     _extraLine.Foreground = hw.HasOverheatAlert ? _pal.Red : _pal.Green;
                     _chart.SetSeries(_pal.IsDark, 105,
                         new ChartSeries { Label = "CPU", Unit = "°C", Color = _pal.Orange.Color, Values = snap.CpuTempHistory },
@@ -789,7 +849,8 @@ namespace Win11NetspeedFull
         private readonly ProChartCanvas _leftChart, _rightChart;
         private readonly ScrollViewer _scrollViewer;
         private readonly StackPanel _rowsPanel;
-        private readonly TextBlock _emptyLabel, _footerLeft, _footerRight;
+        private readonly TextBlock _emptyLabel, _footerLeft;
+        private readonly StackPanel _footerRightHost;
 
         private MonitorTab _selectedTab = MonitorTab.Network;
         private SessionMonitorSnapshot _snapshot = new();
@@ -850,12 +911,17 @@ namespace Win11NetspeedFull
             rootGrid.Children.Add(header);
 
             // Row 1: Overheat Alert Banner (auto-visible only when threshold exceeded)
-            _alertBannerText = new TextBlock { FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center };
+            var alertRow = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            var alertIco = SvgIcons.Create(SvgIcon.AlertTriangle, Brushes.White, 13, 2.1);
+            if (alertIco is FrameworkElement aife) aife.Margin = new Thickness(0, 0, 5, 0);
+            _alertBannerText = new TextBlock { FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center };
+            alertRow.Children.Add(alertIco);
+            alertRow.Children.Add(_alertBannerText);
             _alertBanner = new Border
             {
                 Margin = new Thickness(12, 2, 12, 2), Padding = new Thickness(8, 4, 8, 4),
                 CornerRadius = new CornerRadius(8), Background = ThemePalette.B(215, 220, 38, 38),
-                Visibility = Visibility.Collapsed, Child = _alertBannerText
+                Visibility = Visibility.Collapsed, Child = alertRow
             };
             Grid.SetRow(_alertBanner, 1);
             rootGrid.Children.Add(_alertBanner);
@@ -891,12 +957,12 @@ namespace Win11NetspeedFull
             Grid.SetRow(listHost, 4);
             rootGrid.Children.Add(listHost);
 
-            // Row 5: Footer
+            // Row 5: Footer (with crisp inline SVG legend!)
             var footer = new Grid { Margin = new Thickness(14, 0, 14, 8) };
             _footerLeft = new TextBlock { FontSize = 10.8, VerticalAlignment = VerticalAlignment.Center };
-            _footerRight = new TextBlock { FontSize = 10.2, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+            _footerRightHost = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
             footer.Children.Add(_footerLeft);
-            footer.Children.Add(_footerRight);
+            footer.Children.Add(_footerRightHost);
             Grid.SetRow(footer, 5);
             rootGrid.Children.Add(footer);
 
@@ -965,7 +1031,8 @@ namespace Win11NetspeedFull
             _leftTitle.Foreground = _pal.TextSecondary; _leftValue.Foreground = _pal.TextPrimary; _leftSub.Foreground = _pal.TextSecondary;
             _rightTitle.Foreground = _pal.TextSecondary; _rightValue.Foreground = _pal.TextPrimary; _rightSub.Foreground = _pal.TextSecondary;
             _emptyLabel.Foreground = _pal.TextSecondary;
-            _footerLeft.Foreground = _pal.TextSecondary; _footerRight.Foreground = _pal.TextTertiary;
+            _footerLeft.Foreground = _pal.TextSecondary;
+            RebuildFooterLegend();
             UiFactory.ApplyModernScrollBarStyle(_scrollViewer, _pal);
 
             RebuildHeaderButtons();
@@ -973,30 +1040,52 @@ namespace Win11NetspeedFull
             RenderSnapshot();
         }
 
+        private void RebuildFooterLegend()
+        {
+            _footerRightHost.Children.Clear();
+            void AddLeg(SvgIcon ico, string label, bool sep = true)
+            {
+                var el = SvgIcons.Create(ico, _pal.TextTertiary, 10.2, 2.0);
+                if (el is FrameworkElement fe) fe.Margin = new Thickness(0, 0, 3, 0);
+                _footerRightHost.Children.Add(el);
+                _footerRightHost.Children.Add(new TextBlock
+                {
+                    Text = sep ? $"{label}  ·  " : label,
+                    FontSize = 10.0, Foreground = _pal.TextTertiary, VerticalAlignment = VerticalAlignment.Center
+                });
+            }
+            bool isVi = AppSettings.Shared.Language == AppLanguage.Vi;
+            AddLeg(SvgIcon.Pin, isVi ? "ghim tab" : "pin tab");
+            AddLeg(SvgIcon.Block, isVi ? "chặn mạng" : "block");
+            AddLeg(SvgIcon.Close, isVi ? "tắt hẳn" : "force close", sep: false);
+        }
+
         private void RebuildHeaderButtons()
         {
             _headerActions.Children.Clear();
             var s = AppSettings.Shared.Data;
             bool tabPinned = s.PinnedTabs.Contains(_selectedTab);
+            bool isVi = AppSettings.Shared.Language == AppLanguage.Vi;
 
             // Pop-out / Pin THIS specific tab as floating mini HUD!
             var pinTabBtn = UiFactory.PillButton(
-                tabPinned ? "📌 Đã ghim" : "📌 Ghim tab",
+                tabPinned ? (isVi ? "Đã ghim" : "Pinned") : (isVi ? "Ghim tab" : "Pin tab"),
                 tabPinned ? _pal.Green : _pal.Accent,
                 () => TogglePinTabRequested?.Invoke(_selectedTab),
                 filled: tabPinned,
                 fontSize: 10.2,
-                pad: new Thickness(7, 3, 7, 3));
+                pad: new Thickness(8, 3.5, 8, 3.5),
+                leadingIcon: tabPinned ? SvgIcon.PinFilled : SvgIcon.Pin);
             pinTabBtn.ToolTip = tabPinned ? L10n.S(L10nKey.UnpinThisTab) : L10n.S(L10nKey.PinThisTab);
-            pinTabBtn.Margin = new Thickness(0, 0, 4, 0);
+            pinTabBtn.Margin = new Thickness(0, 0, 5, 0);
             _headerActions.Children.Add(pinTabBtn);
 
-            _headerActions.Children.Add(UiFactory.IconButton("⤓", L10n.S(L10nKey.ExportCsv), _pal, () => ExportCsvRequested?.Invoke(), hoverFg: _pal.Teal, size: 24, fontSize: 12));
-            _headerActions.Children.Add(UiFactory.IconButton("▦", L10n.S(L10nKey.WidgetTooltip), _pal, () => ToggleWidgetRequested?.Invoke(), activeFg: s.ShowDesktopWidget ? _pal.Accent : _pal.TextSecondary, hoverFg: _pal.Accent, size: 24));
-            _headerActions.Children.Add(UiFactory.IconButton("⚙", L10n.S(L10nKey.SettingsTooltip), _pal, () => OpenSettingsRequested?.Invoke(), hoverFg: _pal.Accent, size: 24));
-            _headerActions.Children.Add(UiFactory.IconButton("↻", L10n.S(L10nKey.ResetTooltip), _pal, () => ResetSessionRequested?.Invoke(), hoverFg: _pal.Accent, size: 24));
-            _headerActions.Children.Add(UiFactory.IconButton("−", L10n.S(L10nKey.HidePopupTooltip), _pal, () => HideRequested?.Invoke(), hoverFg: _pal.TextPrimary, size: 24));
-            _headerActions.Children.Add(UiFactory.IconButton("✕", L10n.S(L10nKey.CloseWindowTooltip), _pal, () => HideRequested?.Invoke(), hoverFg: _pal.Red, size: 24));
+            _headerActions.Children.Add(UiFactory.SvgIconButton(SvgIcon.DownloadCsv, L10n.S(L10nKey.ExportCsv), _pal, () => ExportCsvRequested?.Invoke(), hoverFg: _pal.Teal, size: 24, iconSize: 13));
+            _headerActions.Children.Add(UiFactory.SvgIconButton(SvgIcon.Widget, L10n.S(L10nKey.WidgetTooltip), _pal, () => ToggleWidgetRequested?.Invoke(), activeFg: s.ShowDesktopWidget ? _pal.Accent : _pal.TextSecondary, hoverFg: _pal.Accent, size: 24, iconSize: 12.5));
+            _headerActions.Children.Add(UiFactory.SvgIconButton(SvgIcon.Settings, L10n.S(L10nKey.SettingsTooltip), _pal, () => OpenSettingsRequested?.Invoke(), hoverFg: _pal.Accent, size: 24, iconSize: 13));
+            _headerActions.Children.Add(UiFactory.SvgIconButton(SvgIcon.Refresh, L10n.S(L10nKey.ResetTooltip), _pal, () => ResetSessionRequested?.Invoke(), hoverFg: _pal.Accent, size: 24, iconSize: 12.5));
+            _headerActions.Children.Add(UiFactory.SvgIconButton(SvgIcon.Minimize, L10n.S(L10nKey.HidePopupTooltip), _pal, () => HideRequested?.Invoke(), hoverFg: _pal.TextPrimary, size: 24, iconSize: 12));
+            _headerActions.Children.Add(UiFactory.SvgIconButton(SvgIcon.Close, L10n.S(L10nKey.CloseWindowTooltip), _pal, () => HideRequested?.Invoke(), hoverFg: _pal.Red, size: 24, iconSize: 12));
         }
 
         private void RebuildTabs()
@@ -1022,19 +1111,30 @@ namespace Win11NetspeedFull
                 var tab = tabs[i];
                 bool selected = tab == _selectedTab;
                 bool isPinned = pinned.Contains(tab);
-                string label = isPinned ? $"📌 {L10n.S(L10n.TabKey(tab))}" : L10n.S(L10n.TabKey(tab));
-                var tb = new TextBlock
+                var fg = selected ? _pal.Accent : _pal.TextSecondary;
+
+                var content = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+                var ico = SvgIcons.Create(SvgIcons.ForTab(tab), fg, 11.0, 2.0);
+                if (ico is FrameworkElement ife) ife.Margin = new Thickness(0, 0, 4, 0);
+                content.Children.Add(ico);
+                content.Children.Add(new TextBlock
                 {
-                    Text = label, FontSize = 11.0,
+                    Text = L10n.S(L10n.TabKey(tab)), FontSize = 10.8,
                     FontWeight = selected ? FontWeights.SemiBold : FontWeights.Medium,
-                    Foreground = selected ? _pal.Accent : _pal.TextSecondary,
-                    HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
-                };
+                    Foreground = fg, VerticalAlignment = VerticalAlignment.Center
+                });
+                if (isPinned)
+                {
+                    var pinDot = SvgIcons.Create(SvgIcon.PinFilled, _pal.Green, 8.8, 1.5, filled: true);
+                    if (pinDot is FrameworkElement pfe) pfe.Margin = new Thickness(3, 0, 0, 0);
+                    content.Children.Add(pinDot);
+                }
+
                 var btn = new Border
                 {
                     CornerRadius = new CornerRadius(7),
                     Background = selected ? _pal.AccentSoft : Brushes.Transparent,
-                    Cursor = Cursors.Hand, Child = tb
+                    Cursor = Cursors.Hand, Child = content
                 };
                 btn.MouseLeftButtonUp += (_, _) => SelectTab(tab);
                 Grid.SetColumn(btn, i);
@@ -1050,12 +1150,11 @@ namespace Win11NetspeedFull
             string scope = AppSettings.Shared.Data.TrackingMode == TrackingMode.SinceAppLaunch ? L10n.S(L10nKey.SinceAppShort) : L10n.S(L10nKey.SincePopupShort);
             _durationPill.Text = SpeedFormatter.Duration(elapsed);
             _durationPill.ToolTip = $"{SpeedFormatter.Duration(elapsed)} · {scope}";
-            _footerRight.Text = L10n.S(L10nKey.FooterLegend);
 
             if (hw.HasOverheatAlert)
             {
                 _alertBanner.Visibility = Visibility.Visible;
-                _alertBannerText.Text = $"⚠ {L10n.S(L10nKey.OverheatWarning)}: {hw.AlertSummary}";
+                _alertBannerText.Text = $"{L10n.S(L10nKey.OverheatWarning)}: {hw.AlertSummary}";
             }
             else _alertBanner.Visibility = Visibility.Collapsed;
 
@@ -1203,15 +1302,15 @@ namespace Win11NetspeedFull
 
                     foreach (var f in hw.Fans)
                     {
-                        AddBarRow($"🌀 {f.Name} ({f.Source})",
+                        AddBarRow($"{f.Name} ({f.Source})",
                             f.DutyPercent.HasValue ? $"PWM {f.DutyPercent:F0}%" : "Tốc độ quạt thời gian thực",
-                            $"{f.Rpm:F0} RPM", Math.Clamp(f.Rpm / 3500.0, 0.08, 1.0), _pal.Cyan);
+                            $"{f.Rpm:F0} RPM", Math.Clamp(f.Rpm / 3500.0, 0.08, 1.0), _pal.Cyan, SvgIcon.Fan);
                     }
                     foreach (var t in hw.Thermals.Take(16))
                     {
                         var col = t.TempC >= AppSettings.Shared.Data.CpuGpuAlertTempC ? _pal.Red
                                 : t.TempC >= 70 ? _pal.Orange : _pal.Green;
-                        AddBarRow($"🌡 {t.Zone} · {t.Name}", $"Peak: {t.MaxTempC:F1}°C", $"{t.TempC:F1}°C", Math.Clamp(t.TempC / 100.0, 0.1, 1.0), col);
+                        AddBarRow($"{t.Zone} · {t.Name}", $"Peak: {t.MaxTempC:F1}°C", $"{t.TempC:F1}°C", Math.Clamp(t.TempC / 100.0, 0.1, 1.0), col, SvgIcon.Thermometer);
                     }
                     SetEmptyAndFooter(hw.Thermals.Count == 0 && hw.Fans.Count == 0, L10n.S(L10nKey.NoAppsYet), $"{hw.Thermals.Count} thermal · {hw.Fans.Count} fans");
                     break;
@@ -1292,25 +1391,45 @@ namespace Win11NetspeedFull
             _rowsPanel.Children.Add(new Border { CornerRadius = new CornerRadius(9), Background = _pal.CardBg, Margin = new Thickness(2, 2, 2, 2), Child = g });
         }
 
-        private void AddBarRow(string title, string sub, string value, double frac, SolidColorBrush accent)
+        private void AddBarRow(string title, string sub, string value, double frac, SolidColorBrush accent, SvgIcon? icon = null)
         {
-            var stack = new StackPanel { Margin = new Thickness(8, 5, 8, 5) };
+            var outer = new Grid { Margin = new Thickness(8, 5, 8, 5) };
+            if (icon.HasValue)
+            {
+                outer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(32) });
+                outer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                var badge = UiFactory.TintedSvgBadge(icon.Value, accent, boxSize: 24, iconSize: 13);
+                badge.HorizontalAlignment = HorizontalAlignment.Left;
+                Grid.SetColumn(badge, 0);
+                outer.Children.Add(badge);
+            }
+
+            var stack = new StackPanel();
             var top = new Grid();
-            top.Children.Add(new TextBlock { Text = title, FontSize = 11.8, FontWeight = FontWeights.SemiBold, Foreground = _pal.TextPrimary, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 0, 74, 0) });
-            top.Children.Add(new TextBlock { Text = value, FontSize = 11.8, FontWeight = FontWeights.Bold, Foreground = accent, HorizontalAlignment = HorizontalAlignment.Right });
+            top.Children.Add(new TextBlock { Text = title, FontSize = 11.6, FontWeight = FontWeights.SemiBold, Foreground = _pal.TextPrimary, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 0, 74, 0) });
+            top.Children.Add(new TextBlock { Text = value, FontSize = 11.6, FontWeight = FontWeights.Bold, Foreground = accent, HorizontalAlignment = HorizontalAlignment.Right });
             stack.Children.Add(top);
             stack.Children.Add(new TextBlock { Text = sub, FontSize = 10.0, Foreground = _pal.TextSecondary, TextTrimming = TextTrimming.CharacterEllipsis });
 
             var track = new Border { Height = 3.5, CornerRadius = new CornerRadius(2), Background = _pal.DividerBrush, Margin = new Thickness(0, 4, 0, 0) };
-            track.Child = new Border { Height = 3.5, CornerRadius = new CornerRadius(2), Background = accent, HorizontalAlignment = HorizontalAlignment.Left, Width = Math.Max(6, Math.Clamp(frac, 0.02, 1.0) * 410) };
+            track.Child = new Border { Height = 3.5, CornerRadius = new CornerRadius(2), Background = accent, HorizontalAlignment = HorizontalAlignment.Left, Width = Math.Max(6, Math.Clamp(frac, 0.02, 1.0) * (icon.HasValue ? 378 : 410)) };
             stack.Children.Add(track);
-            _rowsPanel.Children.Add(new Border { CornerRadius = new CornerRadius(9), Background = _pal.CardBg, Margin = new Thickness(2, 2, 2, 2), Child = stack });
+            if (icon.HasValue) Grid.SetColumn(stack, 1);
+            outer.Children.Add(stack);
+
+            _rowsPanel.Children.Add(new Border { CornerRadius = new CornerRadius(9), Background = _pal.CardBg, Margin = new Thickness(2, 2, 2, 2), Child = outer });
         }
 
         private Border BuildPowerPlanRow(PowerPlanKind active)
         {
             var g = new Grid { Margin = new Thickness(8, 6, 8, 6) };
-            g.Children.Add(new TextBlock { Text = $"⚡ {L10n.S(L10nKey.PowerPlanLabel)}", FontSize = 11.2, FontWeight = FontWeights.SemiBold, Foreground = _pal.TextPrimary, VerticalAlignment = VerticalAlignment.Center });
+            var lblRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            var bolt = SvgIcons.Create(SvgIcon.Bolt, _pal.Green, 13, 2.0);
+            if (bolt is FrameworkElement bfe) bfe.Margin = new Thickness(0, 0, 5, 0);
+            lblRow.Children.Add(bolt);
+            lblRow.Children.Add(new TextBlock { Text = L10n.S(L10nKey.PowerPlanLabel), FontSize = 11.2, FontWeight = FontWeights.SemiBold, Foreground = _pal.TextPrimary, VerticalAlignment = VerticalAlignment.Center });
+            g.Children.Add(lblRow);
+
             var btns = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
             foreach (var (kind, key) in new[] { (PowerPlanKind.PowerSaver, L10nKey.PlanSaver), (PowerPlanKind.Balanced, L10nKey.PlanBalanced), (PowerPlanKind.HighPerformance, L10nKey.PlanHighPerf) })
             {
@@ -1367,7 +1486,7 @@ namespace Win11NetspeedFull
             }
             else
             {
-                var fb = new TextBlock { Text = "▣", FontSize = 14, Foreground = _pal.TextTertiary, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+                var fb = UiFactory.AppFallbackBadge(target.DisplayName, _pal);
                 Grid.SetColumn(fb, 0); grid.Children.Add(fb);
             }
 
@@ -1387,14 +1506,15 @@ namespace Win11NetspeedFull
             var act = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
             if (target.IsProtectedSystem)
             {
-                act.Children.Add(new TextBlock { Text = "🛡", FontSize = 12, Foreground = _pal.TextTertiary, ToolTip = L10n.S(L10nKey.ProtectedAppTooltip), Margin = new Thickness(0, 0, 6, 0) });
+                var sh = new Border { Width = 23, Height = 23, ToolTip = L10n.S(L10nKey.ProtectedAppTooltip), Child = SvgIcons.Create(SvgIcon.Shield, _pal.TextTertiary, 12.5, 1.9) };
+                act.Children.Add(sh);
             }
             else
             {
                 if (target.CanBlock)
-                    act.Children.Add(UiFactory.IconButton("⊘", L10n.S(L10nKey.BlockAppTooltip), _pal, () => BlockAppRequested?.Invoke(target), activeFg: AppNetworkBlocker.Shared.IsBlocked(target.Key) ? _pal.Orange : _pal.TextTertiary, hoverFg: _pal.Orange, size: 23, fontSize: 12));
+                    act.Children.Add(UiFactory.SvgIconButton(SvgIcon.Block, L10n.S(L10nKey.BlockAppTooltip), _pal, () => BlockAppRequested?.Invoke(target), activeFg: AppNetworkBlocker.Shared.IsBlocked(target.Key) ? _pal.Orange : _pal.TextTertiary, hoverFg: _pal.Orange, size: 23, iconSize: 12.0));
                 if (target.CanClose)
-                    act.Children.Add(UiFactory.IconButton("✕", L10n.S(L10nKey.CloseAppTooltip), _pal, () => QuickCloseAppRequested?.Invoke(target), activeFg: _pal.TextTertiary, hoverFg: _pal.Red, size: 23, fontSize: 11));
+                    act.Children.Add(UiFactory.SvgIconButton(SvgIcon.Close, L10n.S(L10nKey.CloseAppTooltip), _pal, () => QuickCloseAppRequested?.Invoke(target), activeFg: _pal.TextTertiary, hoverFg: _pal.Red, size: 23, iconSize: 11.5));
             }
             Grid.SetColumn(act, 3); grid.Children.Add(act);
 
@@ -1413,6 +1533,7 @@ namespace Win11NetspeedFull
 
             var iconSrc = AppIconCache.GetIcon(rec.ExePath);
             if (iconSrc != null) { var img = new Image { Source = iconSrc, Width = 21, Height = 21 }; Grid.SetColumn(img, 0); g.Children.Add(img); }
+            else { var fb = UiFactory.TintedSvgBadge(SvgIcon.Block, _pal.Orange, boxSize: 22, iconSize: 12); Grid.SetColumn(fb, 0); g.Children.Add(fb); }
             var txt = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 8, 0) };
             txt.Children.Add(new TextBlock { Text = rec.DisplayName, FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = _pal.TextPrimary });
             txt.Children.Add(new TextBlock { Text = L10n.S(L10nKey.BlockedFirewallBadge), FontSize = 10, Foreground = _pal.Orange });
@@ -1432,8 +1553,10 @@ namespace Win11NetspeedFull
 
     public sealed class DesktopWidgetWindow : Window
     {
-        private readonly Border _card;
-        private readonly TextBlock _title, _closeBtn, _downText, _upText, _cpuText, _gpuText, _ramText, _batText;
+        private readonly Border _card, _closeHost;
+        private readonly UIElement _fanIcon;
+        private readonly StackPanel _fanRow;
+        private readonly TextBlock _title, _downText, _upText, _cpuText, _gpuText, _ramText, _fanText, _batText;
         private ThemePalette _pal = ThemePalette.Resolve(AppTheme.System);
 
         public event Action? OpenMonitorRequested;
@@ -1458,10 +1581,9 @@ namespace Win11NetspeedFull
             grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
             var header = new Grid();
-            _title = new TextBlock { Text = "Win11Netspeed Full", FontSize = 11.2, FontWeight = FontWeights.Bold };
-            _closeBtn = new TextBlock { Text = "✕", FontSize = 11, HorizontalAlignment = HorizontalAlignment.Right, Cursor = Cursors.Hand };
-            _closeBtn.MouseLeftButtonUp += (_, e) => { e.Handled = true; CloseWidgetRequested?.Invoke(); };
-            header.Children.Add(_title); header.Children.Add(_closeBtn);
+            _title = new TextBlock { Text = "Win11Netspeed Full", FontSize = 11.2, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center };
+            _closeHost = new Border { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+            header.Children.Add(_title); header.Children.Add(_closeHost);
             Grid.SetRow(header, 0); grid.Children.Add(header);
 
             var net = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
@@ -1477,9 +1599,20 @@ namespace Win11NetspeedFull
             Grid.SetRow(row1, 2); grid.Children.Add(row1);
 
             var row2 = new Grid();
-            _ramText = new TextBlock { Text = "RAM 0%", FontSize = 10.6, FontWeight = FontWeights.SemiBold };
-            _batText = new TextBlock { Text = "AC", FontSize = 10.6, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Right };
-            row2.Children.Add(_ramText); row2.Children.Add(_batText);
+            var ramFan = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            _ramText = new TextBlock { Text = "RAM 0%", FontSize = 10.6, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+            _fanIcon = SvgIcons.Create(SvgIcon.Fan, Brushes.DeepSkyBlue, 10.5, 2.0);
+            if (_fanIcon is FrameworkElement ffe) ffe.Margin = new Thickness(5, 0, 2, 0);
+            _fanText = new TextBlock { FontSize = 10.6, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+            _fanRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed };
+            _fanRow.Children.Add(new TextBlock { Text = " ·", FontSize = 10.6, Foreground = ThemePalette.B(140, 148, 163, 184), VerticalAlignment = VerticalAlignment.Center });
+            _fanRow.Children.Add(_fanIcon);
+            _fanRow.Children.Add(_fanText);
+            ramFan.Children.Add(_ramText);
+            ramFan.Children.Add(_fanRow);
+
+            _batText = new TextBlock { Text = "AC", FontSize = 10.6, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+            row2.Children.Add(ramFan); row2.Children.Add(_batText);
             Grid.SetRow(row2, 3); grid.Children.Add(row2);
 
             _card = new Border
@@ -1512,10 +1645,13 @@ namespace Win11NetspeedFull
             _pal = ThemePalette.Resolve(AppSettings.Shared.Data.Theme);
             Topmost = AppSettings.Shared.Data.PinDesktopWidgetOnTop;
             _card.Background = _pal.WindowBg; _card.BorderBrush = _pal.BorderBrush;
-            _title.Foreground = _pal.TextSecondary; _closeBtn.Foreground = _pal.TextSecondary;
+            _title.Foreground = _pal.TextSecondary;
+            _closeHost.Child = UiFactory.SvgIconButton(SvgIcon.Close, L10n.S(L10nKey.CloseWindowTooltip), _pal, () => CloseWidgetRequested?.Invoke(), hoverFg: _pal.Red, size: 20, iconSize: 10.5);
             _downText.Foreground = _pal.TextPrimary; _upText.Foreground = _pal.Cyan;
             _cpuText.Foreground = _pal.Orange; _gpuText.Foreground = _pal.Purple;
-            _ramText.Foreground = _pal.Accent; _batText.Foreground = _pal.Green;
+            _ramText.Foreground = _pal.Accent; _fanText.Foreground = _pal.Cyan;
+            SvgIcons.SetColor(_fanIcon, _pal.Cyan);
+            _batText.Foreground = _pal.Green;
         }
 
         public void UpdateMetrics(SessionMonitorSnapshot snap)
@@ -1526,7 +1662,13 @@ namespace Win11NetspeedFull
             _cpuText.Text = $"CPU {snap.SystemCpuPercent:F0}%{(hw.CpuPackageTempC.HasValue ? $" · {hw.CpuPackageTempC:F0}°C" : "")}";
             _gpuText.Text = hw.Fps.IsActive ? $"GPU {hw.GpuLoadPercent:F0}% · {hw.Fps.CurrentFps:F0} FPS" : $"GPU {hw.GpuLoadPercent:F0}%{(hw.GpuCoreTempC.HasValue ? $" · {hw.GpuCoreTempC:F0}°C" : "")}";
             double ramPct = snap.SystemRamUsedBytes * 100.0 / Math.Max(1UL, snap.SystemRamTotalBytes);
-            _ramText.Text = $"RAM {ramPct:F0}%{(hw.PrimaryFanRpm.HasValue ? $" · 🌀{hw.PrimaryFanRpm:F0}" : "")}";
+            _ramText.Text = $"RAM {ramPct:F0}%";
+            if (hw.PrimaryFanRpm.HasValue && hw.PrimaryFanRpm.Value > 0)
+            {
+                _fanText.Text = $"{hw.PrimaryFanRpm:F0}";
+                _fanRow.Visibility = Visibility.Visible;
+            }
+            else _fanRow.Visibility = Visibility.Collapsed;
             var b = snap.Battery;
             _batText.Text = b.HasBattery ? $"{b.Percent}% · {Math.Abs(b.PowerWatts):F0}W" : "AC";
         }
@@ -1590,7 +1732,7 @@ namespace Win11NetspeedFull
             SourceInitialized += (_, _) => Win11ShellHelper.ApplyWin11Dwm(this, _pal.IsDark, toolWindow: false);
             Closing += (_, e) => { e.Cancel = true; Hide(); };
 
-            closeHost.Child = UiFactory.IconButton("✕", L10n.S(L10nKey.CloseWindowTooltip), _pal, () => Hide(), hoverFg: _pal.Red);
+            closeHost.Child = UiFactory.SvgIconButton(SvgIcon.Close, L10n.S(L10nKey.CloseWindowTooltip), _pal, () => Hide(), hoverFg: _pal.Red, size: 26, iconSize: 12);
             RebuildControls();
         }
 
@@ -1607,24 +1749,24 @@ namespace Win11NetspeedFull
 
             _contentStack.Children.Clear();
 
-            // Section 1: Pinned Tabs & Gaming Overlay (User's Top Request!)
+            // Section 1: Pinned Tabs & Gaming Overlay (each tab has its own crisp vector SVG!)
             AddSectionHeader(L10n.S(L10nKey.PinnedTabsSection));
             var pinRows = new List<UIElement>();
             foreach (var tab in Enum.GetValues<MonitorTab>())
             {
                 bool pinned = s.PinnedTabs.Contains(tab);
-                pinRows.Add(ToggleRow($"📌 {L10n.S(L10n.TabKey(tab))}", pinned, v =>
+                pinRows.Add(ToggleRow(L10n.S(L10n.TabKey(tab)), pinned, v =>
                 {
                     if (v && !s.PinnedTabs.Contains(tab)) s.PinnedTabs.Add(tab);
                     else if (!v) s.PinnedTabs.Remove(tab);
                     AppSettings.Shared.Save();
                     PinnedTabsChanged?.Invoke();
-                }));
+                }, icon: SvgIcons.ForTab(tab), iconBrush: pinned ? _pal.Accent : _pal.TextSecondary));
             }
             pinRows.Add(ToggleRow(L10n.S(L10nKey.ClickThroughOverlay), s.PinnedOverlayClickThrough, v =>
             {
                 s.PinnedOverlayClickThrough = v; AppSettings.Shared.Save(); PinnedTabsChanged?.Invoke();
-            }));
+            }, icon: SvgIcon.GpuGamepad, iconBrush: s.PinnedOverlayClickThrough ? _pal.Green : _pal.TextSecondary));
             pinRows.Add(ComboRow(L10n.S(L10nKey.OverlayOpacity), new[] { "60%", "75%", "85%", "94%", "100%" },
                 s.PinnedOverlayOpacity <= 0.65 ? 0 : s.PinnedOverlayOpacity <= 0.8 ? 1 : s.PinnedOverlayOpacity <= 0.9 ? 2 : s.PinnedOverlayOpacity <= 0.97 ? 3 : 4,
                 idx => { double[] ops = { 0.60, 0.75, 0.85, 0.94, 1.0 }; s.PinnedOverlayOpacity = ops[idx]; AppSettings.Shared.Save(); PinnedTabsChanged?.Invoke(); }));
@@ -1714,10 +1856,22 @@ namespace Win11NetspeedFull
             _contentStack.Children.Add(new Border { CornerRadius = new CornerRadius(12), Background = _pal.CardBg, Padding = new Thickness(0, 2, 0, 2), Child = stack });
         }
 
-        private UIElement ToggleRow(string label, bool isOn, Action<bool> onChanged)
+        private UIElement ToggleRow(string label, bool isOn, Action<bool> onChanged, SvgIcon? icon = null, Brush? iconBrush = null)
         {
             var g = new Grid { Height = 35, Margin = new Thickness(12, 0, 12, 0) };
-            g.Children.Add(new TextBlock { Text = label, FontSize = 11.8, Foreground = _pal.TextPrimary, VerticalAlignment = VerticalAlignment.Center });
+            if (icon.HasValue)
+            {
+                var left = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+                var el = SvgIcons.Create(icon.Value, iconBrush ?? _pal.TextSecondary, 13, 1.9);
+                if (el is FrameworkElement fe) fe.Margin = new Thickness(0, 0, 8, 0);
+                left.Children.Add(el);
+                left.Children.Add(new TextBlock { Text = label, FontSize = 11.8, Foreground = _pal.TextPrimary, VerticalAlignment = VerticalAlignment.Center });
+                g.Children.Add(left);
+            }
+            else
+            {
+                g.Children.Add(new TextBlock { Text = label, FontSize = 11.8, Foreground = _pal.TextPrimary, VerticalAlignment = VerticalAlignment.Center });
+            }
             var sw = UiFactory.ToggleSwitch(isOn, _pal, onChanged);
             sw.HorizontalAlignment = HorizontalAlignment.Right; sw.VerticalAlignment = VerticalAlignment.Center;
             g.Children.Add(sw);
@@ -1778,10 +1932,10 @@ namespace Win11NetspeedFull
             var g = new Grid { Height = 38, Margin = new Thickness(12, 0, 12, 0) };
             g.Children.Add(new TextBlock { Text = L10n.S(L10nKey.DevelopedBy), FontSize = 11.8, FontWeight = FontWeights.Medium, Foreground = _pal.TextSecondary, VerticalAlignment = VerticalAlignment.Center });
             var btns = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
-            var site = UiFactory.PillButton("Website", _pal.Accent, () => UiFactory.OpenUrl("https://trisanghy.github.io"));
+            var site = UiFactory.PillButton("Website", _pal.Accent, () => UiFactory.OpenUrl("https://trisanghy.github.io"), trailingIcon: SvgIcon.ExternalLink);
             site.Margin = new Thickness(0, 0, 6, 0);
             btns.Children.Add(site);
-            btns.Children.Add(UiFactory.PillButton("GitHub", _pal.TextSecondary, () => UiFactory.OpenUrl("https://github.com/trisanghy")));
+            btns.Children.Add(UiFactory.PillButton("GitHub", _pal.TextSecondary, () => UiFactory.OpenUrl("https://github.com/trisanghy"), trailingIcon: SvgIcon.ExternalLink));
             g.Children.Add(btns);
             return g;
         }
@@ -1789,17 +1943,19 @@ namespace Win11NetspeedFull
         private UIElement BuildShowcaseRow(ShowcaseApp item)
         {
             var g = new Grid { Height = 46, Margin = new Thickness(10, 0, 12, 0) };
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(34) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(36) });
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-            var iconBox = new Border { Width = 26, Height = 26, CornerRadius = new CornerRadius(7), Background = _pal.HoverBg, Child = new TextBlock { Text = item.Glyph, FontSize = 13, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
+            var accent = UiFactory.BrushFromHex(item.AccentHex);
+            var iconBox = UiFactory.TintedSvgBadge(item.Icon, accent, boxSize: 28, iconSize: 14.5);
             Grid.SetColumn(iconBox, 0); g.Children.Add(iconBox);
-            var txt = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 8, 0) };
+            var txt = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 8, 0) };
             txt.Children.Add(new TextBlock { Text = item.Name, FontSize = 11.8, FontWeight = FontWeights.SemiBold, Foreground = _pal.TextPrimary });
             txt.Children.Add(new TextBlock { Text = item.Subtitle(), FontSize = 10.0, Foreground = _pal.TextSecondary, TextTrimming = TextTrimming.CharacterEllipsis });
             Grid.SetColumn(txt, 1); g.Children.Add(txt);
-            var open = UiFactory.PillButton(L10n.S(L10nKey.OpenLinkBtn), UiFactory.BrushFromHex(item.AccentHex), () => UiFactory.OpenUrl(item.Url));
+            string openLabel = L10n.S(L10nKey.OpenLinkBtn).Replace("↗", "").Trim();
+            var open = UiFactory.PillButton(openLabel, accent, () => UiFactory.OpenUrl(item.Url), trailingIcon: SvgIcon.ExternalLink);
             open.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(open, 2); g.Children.Add(open);
             return g;
         }

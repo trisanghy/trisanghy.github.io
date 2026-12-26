@@ -739,6 +739,9 @@ namespace Win11NetspeedFull
         private List<AppEnergyEntry> _latestEnergyApps = new();
         private List<ActiveConnectionEntry> _latestConnections = new();
 
+        private volatile bool _disposed;
+        private Task? _inflightTask;
+
         public bool IsActive { get { lock (_lock) return _isActive; } }
 
         public SessionMonitorEngine()
@@ -748,8 +751,10 @@ namespace Win11NetspeedFull
 
         public void StartOrResetSession(bool restorePersisted = false, bool clearDisk = false, Action? onUpdate = null)
         {
-            Task.Run(() =>
+            if (_disposed) return;
+            _inflightTask = Task.Run(() =>
             {
+                if (_disposed) return;
                 if (clearDisk) { try { File.Delete(LogPath); } catch { } }
                 PersistedLog? restored = null;
                 if (restorePersisted && !clearDisk && File.Exists(LogPath))
@@ -795,6 +800,7 @@ namespace Win11NetspeedFull
                     }
                 }
 
+                if (_disposed) return;
                 _netSampler.Reset(); _resSampler.Reset();
                 _ = _netSampler.Sample(); _ = _resSampler.SampleCpuPercent();
                 PollNowInternal(onUpdate);
@@ -807,11 +813,11 @@ namespace Win11NetspeedFull
 
         public void PollIfActive(Action? onUpdate)
         {
-            if (!IsActive) return;
+            if (_disposed || !IsActive) return;
             if (Interlocked.CompareExchange(ref _isPolling, 1, 0) != 0) return;
-            Task.Run(() =>
+            _inflightTask = Task.Run(() =>
             {
-                try { PollNowInternal(onUpdate); }
+                try { if (!_disposed) PollNowInternal(onUpdate); }
                 finally { Interlocked.Exchange(ref _isPolling, 0); }
             });
         }
@@ -1102,6 +1108,9 @@ namespace Win11NetspeedFull
 
         public void Dispose()
         {
+            _disposed = true;
+            lock (_lock) _isActive = false;
+            try { _inflightTask?.Wait(3000); } catch { }
             _etwEngine.Dispose();
             _hwMonitor.Dispose();
         }
@@ -1240,7 +1249,7 @@ namespace Win11NetspeedFull
     public sealed class ShowcaseApp
     {
         public string Name { get; init; } = "";
-        public string Glyph { get; init; } = "";
+        public SvgIcon Icon { get; init; } = SvgIcon.AppWindow;
         public string AccentHex { get; init; } = "#3B82F6";
         public string SubtitleVi { get; init; } = "";
         public string SubtitleEn { get; init; } = "";
@@ -1249,11 +1258,11 @@ namespace Win11NetspeedFull
 
         public static readonly ShowcaseApp[] Catalog =
         {
-            new() { Name = "Open Clipboard Pro", Glyph = "📋", AccentHex = "#3B82F6", SubtitleVi = "Quản lý lịch sử clipboard, ghim & ghi chú nổi (macOS / Win)", SubtitleEn = "Native clipboard manager, pinned items & floating notes", Url = "https://github.com/trisanghy/open-clipboard-pro" },
-            new() { Name = "Keep Screen On & Schedule", Glyph = "☀", AccentHex = "#F97316", SubtitleVi = "Giữ sáng màn hình & hẹn giờ tắt/mở app, nguồn (macOS / Win)", SubtitleEn = "Screen awake & app/power task scheduler (macOS / Win)", Url = "https://github.com/trisanghy/keep-screen-on-apps-schedule" },
-            new() { Name = "Open Media Player", Glyph = "▶", AccentHex = "#A855F7", SubtitleVi = "Trình phát nhạc, video, ảnh và IPTV đa năng", SubtitleEn = "All-in-one music, video, photos & IPTV player", Url = "https://github.com/trisanghy/open-media-player" },
-            new() { Name = "Open IPTV Pro", Glyph = "📺", AccentHex = "#14B8A6", SubtitleVi = "Xem IPTV chuyên nghiệp: EPG, Timeshift, DVR, MultiView", SubtitleEn = "Pro IPTV player with EPG, Timeshift, DVR & MultiView", Url = "https://github.com/trisanghy/open-iptv-pro" },
-            new() { Name = "UE BOOM Control", Glyph = "🔊", AccentHex = "#22C55E", SubtitleVi = "Điều khiển loa Ultimate Ears BOOM 3 native trên macOS", SubtitleEn = "Native macOS controller for Ultimate Ears BOOM 3", Url = "https://github.com/trisanghy/ue-boom-control" }
+            new() { Name = "Open Clipboard Pro", Icon = SvgIcon.AppClipboard, AccentHex = "#3B82F6", SubtitleVi = "Quản lý lịch sử clipboard, ghim & ghi chú nổi (macOS / Win)", SubtitleEn = "Native clipboard manager, pinned items & floating notes", Url = "https://github.com/trisanghy/open-clipboard-pro" },
+            new() { Name = "Keep Screen On & Schedule", Icon = SvgIcon.AppSun, AccentHex = "#F97316", SubtitleVi = "Giữ sáng màn hình & hẹn giờ tắt/mở app, nguồn (macOS / Win)", SubtitleEn = "Screen awake & app/power task scheduler (macOS / Win)", Url = "https://github.com/trisanghy/keep-screen-on-apps-schedule" },
+            new() { Name = "Open Media Player", Icon = SvgIcon.AppPlay, AccentHex = "#A855F7", SubtitleVi = "Trình phát nhạc, video, ảnh và IPTV đa năng", SubtitleEn = "All-in-one music, video, photos & IPTV player", Url = "https://github.com/trisanghy/open-media-player" },
+            new() { Name = "Open IPTV Pro", Icon = SvgIcon.AppTv, AccentHex = "#14B8A6", SubtitleVi = "Xem IPTV chuyên nghiệp: EPG, Timeshift, DVR, MultiView", SubtitleEn = "Pro IPTV player with EPG, Timeshift, DVR & MultiView", Url = "https://github.com/trisanghy/open-iptv-pro" },
+            new() { Name = "UE BOOM Control", Icon = SvgIcon.AppSpeaker, AccentHex = "#22C55E", SubtitleVi = "Điều khiển loa Ultimate Ears BOOM 3 native trên macOS", SubtitleEn = "Native macOS controller for Ultimate Ears BOOM 3", Url = "https://github.com/trisanghy/ue-boom-control" }
         };
     }
 }
