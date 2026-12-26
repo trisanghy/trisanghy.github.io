@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -72,6 +73,213 @@ namespace Win11NetspeedFull
                 onChanged(state);
             };
             return track;
+        }
+
+        public static void ApplyModernScrollBarStyle(ScrollViewer sv, ThemePalette pal)
+        {
+            var thumbBrush = pal.IsDark ? ThemePalette.B(78, 255, 255, 255) : ThemePalette.B(72, 15, 23, 42);
+            var thumbHover = pal.IsDark ? ThemePalette.B(132, 255, 255, 255) : ThemePalette.B(120, 15, 23, 42);
+
+            var thumbTemplate = new ControlTemplate(typeof(Thumb));
+            var pill = new FrameworkElementFactory(typeof(Border), "ThumbPill");
+            pill.SetValue(Border.CornerRadiusProperty, new CornerRadius(3));
+            pill.SetValue(Border.WidthProperty, 5.0);
+            pill.SetValue(Border.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+            pill.SetValue(Border.BackgroundProperty, thumbBrush);
+            thumbTemplate.VisualTree = pill;
+
+            var hoverTrigger = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
+            hoverTrigger.Setters.Add(new Setter(Border.BackgroundProperty, thumbHover, "ThumbPill"));
+            thumbTemplate.Triggers.Add(hoverTrigger);
+
+            var thumbStyle = new Style(typeof(Thumb));
+            thumbStyle.Setters.Add(new Setter(Control.TemplateProperty, thumbTemplate));
+            thumbStyle.Setters.Add(new Setter(FrameworkElement.OverridesDefaultStyleProperty, true));
+
+            var repeatTemplate = new ControlTemplate(typeof(RepeatButton));
+            var repeatBg = new FrameworkElementFactory(typeof(Border));
+            repeatBg.SetValue(Border.BackgroundProperty, Brushes.Transparent);
+            repeatTemplate.VisualTree = repeatBg;
+
+            var repeatStyle = new Style(typeof(RepeatButton));
+            repeatStyle.Setters.Add(new Setter(Control.TemplateProperty, repeatTemplate));
+            repeatStyle.Setters.Add(new Setter(UIElement.FocusableProperty, false));
+            repeatStyle.Setters.Add(new Setter(FrameworkElement.OverridesDefaultStyleProperty, true));
+
+            var sbTemplate = new ControlTemplate(typeof(ScrollBar));
+            var rootGrid = new FrameworkElementFactory(typeof(Grid));
+            rootGrid.SetValue(Panel.BackgroundProperty, Brushes.Transparent);
+
+            var track = new FrameworkElementFactory(typeof(Track), "PART_Track");
+            track.SetValue(Track.IsDirectionReversedProperty, true);
+
+            var decBtn = new FrameworkElementFactory(typeof(RepeatButton));
+            decBtn.SetValue(FrameworkElement.StyleProperty, repeatStyle);
+            decBtn.SetValue(ButtonBase.CommandProperty, ScrollBar.PageUpCommand);
+
+            var incBtn = new FrameworkElementFactory(typeof(RepeatButton));
+            incBtn.SetValue(FrameworkElement.StyleProperty, repeatStyle);
+            incBtn.SetValue(ButtonBase.CommandProperty, ScrollBar.PageDownCommand);
+
+            var thumb = new FrameworkElementFactory(typeof(Thumb));
+            thumb.SetValue(FrameworkElement.StyleProperty, thumbStyle);
+
+            track.AppendChild(decBtn);
+            track.AppendChild(thumb);
+            track.AppendChild(incBtn);
+            rootGrid.AppendChild(track);
+            sbTemplate.VisualTree = rootGrid;
+
+            var sbStyle = new Style(typeof(ScrollBar));
+            sbStyle.Setters.Add(new Setter(FrameworkElement.OverridesDefaultStyleProperty, true));
+            sbStyle.Setters.Add(new Setter(Control.BackgroundProperty, Brushes.Transparent));
+            sbStyle.Setters.Add(new Setter(FrameworkElement.WidthProperty, 8.0));
+            sbStyle.Setters.Add(new Setter(FrameworkElement.MinWidthProperty, 8.0));
+            sbStyle.Setters.Add(new Setter(FrameworkElement.MarginProperty, new Thickness(2, 4, 2, 4)));
+            sbStyle.Setters.Add(new Setter(Control.TemplateProperty, sbTemplate));
+
+            if (sv.Resources.Contains(typeof(ScrollBar))) sv.Resources.Remove(typeof(ScrollBar));
+            sv.Resources.Add(typeof(ScrollBar), sbStyle);
+        }
+
+        public static Border ModernDropdown(string[] options, int selectedIdx, ThemePalette pal, Action<int> onChanged, double width = 166)
+        {
+            int cur = Math.Clamp(selectedIdx, 0, Math.Max(0, options.Length - 1));
+            var normalBg = pal.IsDark ? ThemePalette.B(24, 255, 255, 255) : ThemePalette.B(14, 15, 23, 42);
+            var hoverBg = pal.IsDark ? ThemePalette.B(40, 255, 255, 255) : ThemePalette.B(24, 15, 23, 42);
+
+            var label = new TextBlock
+            {
+                Text = options.Length > 0 ? options[cur] : "",
+                FontSize = 11.2,
+                FontWeight = FontWeights.Medium,
+                Foreground = pal.TextPrimary,
+                VerticalAlignment = VerticalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            };
+            var chevron = new TextBlock
+            {
+                Text = "⌄",
+                FontSize = 11.5,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = pal.TextSecondary,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(6, -2, 0, 0)
+            };
+
+            var inner = new Grid();
+            inner.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            inner.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            Grid.SetColumn(label, 0);
+            Grid.SetColumn(chevron, 1);
+            inner.Children.Add(label);
+            inner.Children.Add(chevron);
+
+            var trigger = new Border
+            {
+                Width = width,
+                Height = 26,
+                CornerRadius = new CornerRadius(8),
+                Background = normalBg,
+                BorderBrush = pal.BorderBrush,
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(9, 0, 8, 0),
+                Cursor = Cursors.Hand,
+                Child = inner
+            };
+
+            var popup = new Popup
+            {
+                PlacementTarget = trigger,
+                Placement = PlacementMode.Bottom,
+                VerticalOffset = 3,
+                AllowsTransparency = true,
+                StaysOpen = false
+            };
+
+            void OpenMenu()
+            {
+                var stack = new StackPanel { Orientation = Orientation.Vertical };
+                for (int i = 0; i < options.Length; i++)
+                {
+                    int idx = i;
+                    bool isSel = idx == cur;
+                    var itemGrid = new Grid();
+                    itemGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                    itemGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                    var txt = new TextBlock
+                    {
+                        Text = options[idx],
+                        FontSize = 11.2,
+                        FontWeight = isSel ? FontWeights.SemiBold : FontWeights.Normal,
+                        Foreground = isSel ? pal.Accent : pal.TextPrimary,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        TextTrimming = TextTrimming.CharacterEllipsis
+                    };
+                    var chk = new TextBlock
+                    {
+                        Text = isSel ? "✓" : "",
+                        FontSize = 10.5,
+                        FontWeight = FontWeights.Bold,
+                        Foreground = pal.Accent,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Margin = new Thickness(6, 0, 0, 0)
+                    };
+                    Grid.SetColumn(txt, 0);
+                    Grid.SetColumn(chk, 1);
+                    itemGrid.Children.Add(txt);
+                    itemGrid.Children.Add(chk);
+
+                    var itemRow = new Border
+                    {
+                        CornerRadius = new CornerRadius(6),
+                        Padding = new Thickness(8, 5, 8, 5),
+                        Margin = new Thickness(2, 1, 2, 1),
+                        Background = isSel ? pal.AccentSoft : Brushes.Transparent,
+                        Cursor = Cursors.Hand,
+                        Child = itemGrid
+                    };
+                    itemRow.MouseEnter += (_, _) => { if (!isSel) itemRow.Background = pal.HoverBg; };
+                    itemRow.MouseLeave += (_, _) => { itemRow.Background = isSel ? pal.AccentSoft : Brushes.Transparent; };
+                    itemRow.MouseLeftButtonUp += (_, e) =>
+                    {
+                        e.Handled = true;
+                        cur = idx;
+                        label.Text = options[cur];
+                        popup.IsOpen = false;
+                        onChanged(cur);
+                    };
+                    stack.Children.Add(itemRow);
+                }
+
+                var sv = new ScrollViewer
+                {
+                    MaxHeight = 220,
+                    VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                    HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                    Content = stack
+                };
+                ApplyModernScrollBarStyle(sv, pal);
+
+                popup.Child = new Border
+                {
+                    MinWidth = width,
+                    CornerRadius = new CornerRadius(10),
+                    Background = pal.WindowBg,
+                    BorderBrush = pal.BorderBrush,
+                    BorderThickness = new Thickness(1),
+                    Padding = new Thickness(3),
+                    Margin = new Thickness(4, 2, 8, 8),
+                    Effect = new DropShadowEffect { BlurRadius = 14, ShadowDepth = 3, Opacity = 0.38, Color = Colors.Black },
+                    Child = sv
+                };
+                popup.IsOpen = true;
+            }
+
+            trigger.MouseEnter += (_, _) => { trigger.Background = hoverBg; trigger.BorderBrush = pal.Accent; };
+            trigger.MouseLeave += (_, _) => { trigger.Background = normalBg; trigger.BorderBrush = pal.BorderBrush; };
+            trigger.MouseLeftButtonUp += (_, e) => { e.Handled = true; if (popup.IsOpen) popup.IsOpen = false; else OpenMenu(); };
+            return trigger;
         }
 
         public static SolidColorBrush BrushFromHex(string hex)
@@ -770,6 +978,7 @@ namespace Win11NetspeedFull
             _rightTitle.Foreground = _pal.TextSecondary; _rightValue.Foreground = _pal.TextPrimary; _rightSub.Foreground = _pal.TextSecondary;
             _emptyLabel.Foreground = _pal.TextSecondary;
             _footerLeft.Foreground = _pal.TextSecondary; _footerRight.Foreground = _pal.TextTertiary;
+            UiFactory.ApplyModernScrollBarStyle(_scrollViewer, _pal);
 
             RebuildHeaderButtons();
             RebuildTabs();
@@ -1377,8 +1586,8 @@ namespace Win11NetspeedFull
             header.Children.Add(_headerTitle); header.Children.Add(closeHost);
             Grid.SetRow(header, 0); grid.Children.Add(header);
 
-            _contentStack = new StackPanel { Orientation = Orientation.Vertical, Margin = new Thickness(14, 2, 14, 14) };
-            _scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = _contentStack };
+            _contentStack = new StackPanel { Orientation = Orientation.Vertical, Margin = new Thickness(14, 2, 8, 14) };
+            _scroll = new ScrollViewer { Margin = new Thickness(0, 0, 5, 6), VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = _contentStack };
             Grid.SetRow(_scroll, 1); grid.Children.Add(_scroll);
 
             _outerCard = new Border
@@ -1405,6 +1614,7 @@ namespace Win11NetspeedFull
             _outerCard.BorderBrush = _pal.BorderBrush;
             _headerTitle.Text = $"{L10n.S(L10nKey.Settings)} · Full";
             _headerTitle.Foreground = _pal.TextPrimary;
+            UiFactory.ApplyModernScrollBarStyle(_scroll, _pal);
 
             _contentStack.Children.Clear();
 
@@ -1529,9 +1739,9 @@ namespace Win11NetspeedFull
         {
             var g = new Grid { Height = 36, Margin = new Thickness(12, 0, 12, 0) };
             g.Children.Add(new TextBlock { Text = label, FontSize = 11.8, Foreground = _pal.TextPrimary, VerticalAlignment = VerticalAlignment.Center });
-            var cb = new ComboBox { Width = 160, Height = 25, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, FontSize = 11.2, ItemsSource = options, SelectedIndex = Math.Clamp(selectedIdx, 0, Math.Max(0, options.Length - 1)) };
-            cb.SelectionChanged += (_, _) => { if (cb.SelectedIndex >= 0) onChanged(cb.SelectedIndex); };
-            g.Children.Add(cb);
+            var dd = UiFactory.ModernDropdown(options, selectedIdx, _pal, onChanged, width: 168);
+            dd.HorizontalAlignment = HorizontalAlignment.Right; dd.VerticalAlignment = VerticalAlignment.Center;
+            g.Children.Add(dd);
             return g;
         }
 

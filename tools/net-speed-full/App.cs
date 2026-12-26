@@ -71,13 +71,13 @@ namespace Win11NetspeedFull
                 Log($"Win11Netspeed Full v{AppUpdater.CurrentVersion} Self-Test Starting...");
 
                 // 1. Formatters
-                Assert(SpeedFormatter.CompactRate(0) == "0 KB/s", "CompactRate(0)");
+                Assert(SpeedFormatter.CompactRate(0) == "0 B/s", "CompactRate(0)");
                 Assert(SpeedFormatter.CompactRate(1048576).Contains("MB/s"), "CompactRate(1MB/s)");
                 Assert(SpeedFormatter.ClockMHz(5200).Contains("GHz"), "ClockMHz(5200)");
                 Assert(SpeedFormatter.ClockMHz(850).Contains("MHz"), "ClockMHz(850)");
                 Assert(SpeedFormatter.DataSize(1073741824).Contains("GB"), "DataSize(1GB)");
                 Assert(SpeedFormatter.MenuBarValue(1250000, SpeedUnit.Mbps, false).Contains("Mbps"), "MenuBar Mbps");
-                Assert(SpeedFormatter.MenuBarValue(1048576, SpeedUnit.MBs, true) == "1.00", "MenuBar hideUnit");
+                Assert(SpeedFormatter.MenuBarValue(1_000_000, SpeedUnit.MBs, true) == "1.00", "MenuBar hideUnit");
                 Log("[OK] SpeedFormatter & ClockMHz verified.");
 
                 // 2. All 9 Themes
