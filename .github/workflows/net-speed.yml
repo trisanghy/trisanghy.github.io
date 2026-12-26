@@ -22,7 +22,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          VERSION="1.4.0"
+          VERSION="1.4.1"
           APP_NAME="MacNetspeed"
           APP="$RUNNER_TEMP/${APP_NAME}.app"
           OUT="$RUNNER_TEMP/output"
@@ -159,7 +159,7 @@ jobs:
       - name: Upload Universal macOS Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: MacNetspeed-1.4.0-universal
+          name: MacNetspeed-1.4.1-universal
           path: ${{ runner.temp }}/output/
           if-no-files-found: error
           retention-days: 30
@@ -171,7 +171,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          VERSION="1.4.0"
+          VERSION="1.4.1"
           APP_NAME="MacNetspeed"
           TAG="macnetspeed-v${VERSION}"
           OUT="$RUNNER_TEMP/output"
@@ -192,6 +192,8 @@ jobs:
 
           ## Có gì mới ở bản ${VERSION}
 
+          - **Sửa triệt để lỗi chặn mạng làm crash / không mở được app (\`quit unexpectedly\`)**: sửa race condition khi khởi chạy lại app trong sandbox cách ly IP, cho phép IPC nội bộ \`localhost\` trong khi vẫn chặn 100% lưu lượng LAN/Internet bên ngoài.
+          - **Không bao giờ kill lặp ứng dụng GUI**: tự động nhận diện app có Apple App Sandbox (\`com.apple.security.app-sandbox\`) để tránh lỗi sandbox lồng nhau, tự phục hồi các app bị kẹt ở chế độ \`Chặn tiến trình\` từ bản 1.4.0, và thêm nút **Mở ngoại tuyến** (\`↗\`) ngay trong tab **Đã chặn**.
           - **Cập nhật trực tiếp trong Cài đặt**: kiểm tra phiên bản mới từ GitHub Releases, tự tải \`.dmg\`, xác minh **SHA-256** + chữ ký & Bundle ID, tự cài đè và khởi động lại app chỉ với 1 bấm.
           - **Credit & giới thiệu các ứng dụng khác của trisanghy** ngay trong Cài đặt: Open Clipboard Pro, Keep Screen On & Schedule, Open Media Player, Open IPTV Pro, UE BOOM Control cùng liên kết Website & GitHub.
           - **Đo công suất sạc chuẩn theo đầu vào USB-C (\`PowerTelemetryData\`) + chi tiết Volt (V) / Ampe (A)**: hiện tổng công suất từ củ sạc (\`SystemPowerIn\`), tách rõ \`Vào pin (+W, V·A)\` và \`Máy dùng (SystemLoad W)\`.

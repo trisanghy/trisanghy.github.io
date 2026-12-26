@@ -430,7 +430,9 @@ enum L10nKey: String {
     case widgetTooltip
     case unblockButton
     case blockedSandboxBadge
+    case blockedRestrictedBadge
     case blockedStrictBadge
+    case openOfflineTooltip
     case totalPrefix
     case sinceAppShort
     case sincePopupShort
@@ -485,7 +487,9 @@ struct L10n {
             .widgetTooltip: "Bật / tắt Widget Desktop",
             .unblockButton: "Bỏ chặn",
             .blockedSandboxBadge: "Đã chặn mạng (Cách ly IP)",
-            .blockedStrictBadge: "Đã chặn mạng (Chặn tiến trình)",
+            .blockedRestrictedBadge: "Hạn chế mạng (App Sandbox)",
+            .blockedStrictBadge: "Đã chặn nền (Tiến trình ngầm)",
+            .openOfflineTooltip: "Mở ứng dụng ngoại tuyến (đã cách ly mạng)",
             .totalPrefix: "Tổng",
             .sinceAppShort: "Từ lúc mở app",
             .sincePopupShort: "Từ lúc mở popup"
@@ -537,7 +541,9 @@ struct L10n {
             .widgetTooltip: "Toggle Desktop Widget",
             .unblockButton: "Unblock",
             .blockedSandboxBadge: "Network Blocked (IP Sandbox)",
-            .blockedStrictBadge: "Network Blocked (Strict)",
+            .blockedRestrictedBadge: "Network Restricted (App Sandbox)",
+            .blockedStrictBadge: "Background Blocked (Daemon)",
+            .openOfflineTooltip: "Open app offline (network blocked)",
             .totalPrefix: "Total",
             .sinceAppShort: "Since app launch",
             .sincePopupShort: "Since popup open"
@@ -589,7 +595,9 @@ struct L10n {
             .widgetTooltip: "切换桌面小组件",
             .unblockButton: "解除拦截",
             .blockedSandboxBadge: "已断网（IP 沙盒隔离）",
-            .blockedStrictBadge: "已断网（严格拦截）",
+            .blockedRestrictedBadge: "网络受限（App 沙盒）",
+            .blockedStrictBadge: "已拦截后台进程",
+            .openOfflineTooltip: "离线打开应用（已隔离网络）",
             .totalPrefix: "总计",
             .sinceAppShort: "自应用启动",
             .sincePopupShort: "自打开弹窗"
@@ -641,7 +649,9 @@ struct L10n {
             .widgetTooltip: "切換桌面小工具",
             .unblockButton: "解除封鎖",
             .blockedSandboxBadge: "已封鎖網路（IP 隔離）",
-            .blockedStrictBadge: "已封鎖網路（嚴格封鎖）",
+            .blockedRestrictedBadge: "網路受限（App 沙盒）",
+            .blockedStrictBadge: "已封鎖背景行程",
+            .openOfflineTooltip: "離線開啟應用程式（已隔離網路）",
             .totalPrefix: "總計",
             .sinceAppShort: "自啟動 App",
             .sincePopupShort: "自開啟視窗"
@@ -693,7 +703,9 @@ struct L10n {
             .widgetTooltip: "デスクトップウィジェット切替",
             .unblockButton: "解除",
             .blockedSandboxBadge: "通信遮断中 (IP隔離)",
-            .blockedStrictBadge: "通信遮断中 (厳格)",
+            .blockedRestrictedBadge: "通信制限中 (App Sandbox)",
+            .blockedStrictBadge: "バックグラウンド遮断中",
+            .openOfflineTooltip: "オフラインでアプリを開く（通信遮断）",
             .totalPrefix: "合計",
             .sinceAppShort: "起動時から",
             .sincePopupShort: "表示時から"
@@ -745,7 +757,9 @@ struct L10n {
             .widgetTooltip: "데스크톱 위젯 켜기/끄기",
             .unblockButton: "차단 해제",
             .blockedSandboxBadge: "네트워크 차단됨 (IP 격리)",
-            .blockedStrictBadge: "네트워크 차단됨 (엄격)",
+            .blockedRestrictedBadge: "네트워크 제한됨 (App Sandbox)",
+            .blockedStrictBadge: "백그라운드 프로세스 차단됨",
+            .openOfflineTooltip: "오프라인으로 앱 열기 (네트워크 차단)",
             .totalPrefix: "누적",
             .sinceAppShort: "앱 시작부터",
             .sincePopupShort: "팝업부터"
@@ -797,7 +811,9 @@ struct L10n {
             .widgetTooltip: "Mostrar/ocultar widget",
             .unblockButton: "Desbloquear",
             .blockedSandboxBadge: "Red bloqueada (Aislamiento IP)",
-            .blockedStrictBadge: "Red bloqueada (Estricto)",
+            .blockedRestrictedBadge: "Red restringida (App Sandbox)",
+            .blockedStrictBadge: "Proceso en segundo plano bloqueado",
+            .openOfflineTooltip: "Abrir app sin conexión (red bloqueada)",
             .totalPrefix: "Total",
             .sinceAppShort: "Desde inicio app",
             .sincePopupShort: "Desde apertura"
@@ -849,7 +865,9 @@ struct L10n {
             .widgetTooltip: "Afficher/masquer le widget",
             .unblockButton: "Débloquer",
             .blockedSandboxBadge: "Réseau bloqué (Bac à sable IP)",
-            .blockedStrictBadge: "Réseau bloqué (Strict)",
+            .blockedRestrictedBadge: "Réseau restreint (App Sandbox)",
+            .blockedStrictBadge: "Processus d’arrière-plan bloqué",
+            .openOfflineTooltip: "Ouvrir l’app hors ligne (réseau bloqué)",
             .totalPrefix: "Total",
             .sinceAppShort: "Depuis lancement",
             .sincePopupShort: "Depuis ouverture"
@@ -901,7 +919,9 @@ struct L10n {
             .widgetTooltip: "Desktop-Widget umschalten",
             .unblockButton: "Freigeben",
             .blockedSandboxBadge: "Netzwerk gesperrt (IP-Sandbox)",
-            .blockedStrictBadge: "Netzwerk gesperrt (Strikt)",
+            .blockedRestrictedBadge: "Netzwerk eingeschränkt (App Sandbox)",
+            .blockedStrictBadge: "Hintergrundprozess gesperrt",
+            .openOfflineTooltip: "App offline öffnen (Netzwerk gesperrt)",
             .totalPrefix: "Gesamt",
             .sinceAppShort: "Seit App-Start",
             .sincePopupShort: "Seit Popup"
@@ -953,7 +973,9 @@ struct L10n {
             .widgetTooltip: "Вкл/выкл виджет",
             .unblockButton: "Разблок.",
             .blockedSandboxBadge: "Сеть заблокирована (IP-песочница)",
-            .blockedStrictBadge: "Сеть заблокирована (Строго)",
+            .blockedRestrictedBadge: "Сеть ограничена (App Sandbox)",
+            .blockedStrictBadge: "Фоновый процесс заблокирован",
+            .openOfflineTooltip: "Открыть офлайн (сеть заблокирована)",
             .totalPrefix: "Всего",
             .sinceAppShort: "С запуска app",
             .sincePopupShort: "С открытия окна"
@@ -1005,7 +1027,9 @@ struct L10n {
             .widgetTooltip: "Alternar widget na mesa",
             .unblockButton: "Desbloquear",
             .blockedSandboxBadge: "Rede bloqueada (Isolamento IP)",
-            .blockedStrictBadge: "Rede bloqueada (Estrito)",
+            .blockedRestrictedBadge: "Rede restrita (App Sandbox)",
+            .blockedStrictBadge: "Processo em segundo plano bloqueado",
+            .openOfflineTooltip: "Abrir app offline (rede bloqueada)",
             .totalPrefix: "Total",
             .sinceAppShort: "Desde início",
             .sincePopupShort: "Desde popup"

@@ -399,9 +399,10 @@ func runSelfTest() -> Int32 {
           LogRetention.oneHour.seconds == 3600,
           LogRetention.oneWeek.seconds == 604_800,
           AppTheme.allCases.count == 9,
-          AppUpdater.compareVersions("1.4.0", "1.3.1") == 1,
-          AppUpdater.compareVersions("1.4.0", "1.4.0") == 0,
-          AppUpdater.compareVersions("1.3.9", "1.4.0") == -1,
+          AppUpdater.compareVersions("1.4.1", "1.4.0") == 1,
+          AppUpdater.compareVersions("1.4.1", "1.4.1") == 0,
+          AppUpdater.compareVersions("1.4.0", "1.4.1") == -1,
+          AppNetworkBlocker.blackholeProxyEnv["http_proxy"] != nil,
           ShowcaseApp.catalog.count == 5 else {
         fputs("FAIL: Formatters / LogRetention / AppTheme / Updater check failed\n", stderr)
         return 1
@@ -415,7 +416,8 @@ func runSelfTest() -> Int32 {
         .themeLabel, .themeSystem, .themeLight, .themeDark, .themeTransparent,
         .batteryChart, .chargingPowerChart, .estUsageTime, .estChargeTime, .hidePopupTooltip,
         .pinMonitorOnTop, .pinMonitorTooltip, .intoBattery, .systemDraw,
-        .sectionUpdateAbout, .sectionMoreApps, .checkUpdateBtn, .updateNowBtn, .developedBy, .openLinkBtn, .unblockButton
+        .sectionUpdateAbout, .sectionMoreApps, .checkUpdateBtn, .updateNowBtn, .developedBy, .openLinkBtn, .unblockButton,
+        .blockedSandboxBadge, .blockedRestrictedBadge, .blockedStrictBadge, .openOfflineTooltip
     ]
     for lang in AppLanguage.allCases {
         for key in requiredKeys {

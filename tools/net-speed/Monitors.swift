@@ -686,10 +686,11 @@ enum AppTerminator {
     }
 }
 
-// MARK: - Thorough App Network Blocker (IP-Denying Seatbelt Sandbox + Guard)
+// MARK: - Thorough App Network Blocker (Offline-Safe Seatbelt IP Isolation + Apple Sandbox Fallback)
 
 enum BlockEnforcementMode: String, Codable {
     case sandboxIPDeny = "sandbox"
+    case proxyFirewallFallback = "restricted"
     case strictProcessBlock = "strict"
 }
 
@@ -705,18 +706,35 @@ struct BlockedAppRecord: Codable, Equatable {
 final class AppNetworkBlocker {
     static let shared = AppNetworkBlocker()
 
-    /// Allows local Unix/XPC IPC so macOS GUI apps run smoothly offline, while blocking 100% of IPv4/IPv6 TCP/UDP/DNS traffic.
+    /// Blocks 100% of external LAN/WAN IPv4/IPv6 TCP/UDP/DNS traffic while keeping Unix/XPC and
+    /// loopback (`localhost:*`) IPC working so macOS GUI apps run smoothly offline without crashing.
     static let ipDenySandboxProfile = """
     (version 1)
     (allow default)
     (deny network-outbound (remote ip))
     (deny network-inbound (local ip))
     (deny network-bind (local ip))
+    (allow network-outbound (remote ip "localhost:*"))
+    (allow network-inbound (local ip "localhost:*"))
+    (allow network-bind (local ip "localhost:*"))
     """
+
+    /// Blackhole proxy environment so proxy-aware HTTP/HTTPS/Electron/Go/Python clients fail fast offline.
+    static let blackholeProxyEnv: [String: String] = [
+        "http_proxy": "http://127.0.0.1:9",
+        "https_proxy": "http://127.0.0.1:9",
+        "HTTP_PROXY": "http://127.0.0.1:9",
+        "HTTPS_PROXY": "http://127.0.0.1:9",
+        "ALL_PROXY": "socks5://127.0.0.1:9",
+        "all_proxy": "socks5://127.0.0.1:9",
+        "NO_PROXY": "localhost,127.0.0.1,::1",
+        "no_proxy": "localhost,127.0.0.1,::1"
+    ]
 
     private let lock = NSLock()
     private var records: [String: BlockedAppRecord] = [:]
     private var sandboxedPids: Set<Int32> = []
+    private var launchingBundles: [String: Date] = [:]
     private var launchObserver: NSObjectProtocol?
     var onBlockedListChanged: (() -> Void)?
 
@@ -751,13 +769,57 @@ final class AppNetworkBlocker {
         return records[key] != nil
     }
 
+    /// Detects apps signed with `com.apple.security.app-sandbox = true` (e.g. Mac App Store apps).
+    /// macOS forbids nested Seatbelt sandboxes (`sandbox-exec` crashes them with EXC_BAD_INSTRUCTION),
+    /// so we detect them ahead of time and launch them safely in restricted offline mode instead.
+    static func hasAppleAppSandbox(bundlePath: String) -> Bool {
+        let proc = Process()
+        let outPipe = Pipe()
+        proc.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
+        proc.arguments = ["-d", "--entitlements", "-", "--xml", bundlePath]
+        proc.standardOutput = outPipe
+        proc.standardError = FileHandle.nullDevice
+        do {
+            try proc.run()
+            let data = outPipe.fileHandleForReading.readDataToEndOfFile()
+            proc.waitUntilExit()
+            guard let xml = String(data: data, encoding: .utf8),
+                  let range = xml.range(of: "com.apple.security.app-sandbox") else {
+                return false
+            }
+            let tail = xml[range.upperBound...].prefix(96)
+            return tail.contains("<true/>") || tail.contains("<true />")
+        } catch {
+            return false
+        }
+    }
+
+    private static func parentPid(of pid: Int32) -> Int32 {
+        var info = proc_bsdinfo()
+        let size = Int32(MemoryLayout<proc_bsdinfo>.stride)
+        let res = proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size)
+        return res == size ? Int32(info.pbi_ppid) : 0
+    }
+
+    private static func mergedBlackholeEnvironment() -> [String: String] {
+        var env = ProcessInfo.processInfo.environment
+        for (k, v) in blackholeProxyEnv { env[k] = v }
+        return env
+    }
+
     func block(target: AppTarget, completion: (() -> Void)? = nil) {
         guard !target.isProtectedSystem else {
             completion?()
             return
         }
 
-        let initialMode: BlockEnforcementMode = (target.bundlePath != nil) ? .sandboxIPDeny : .strictProcessBlock
+        let initialMode: BlockEnforcementMode
+        if let bp = target.bundlePath {
+            initialMode = Self.hasAppleAppSandbox(bundlePath: bp) ? .proxyFirewallFallback : .sandboxIPDeny
+        } else {
+            initialMode = .strictProcessBlock
+        }
+
         let record = BlockedAppRecord(
             key: target.key,
             displayName: target.displayName,
@@ -773,7 +835,7 @@ final class AppNetworkBlocker {
         saveToSettings()
         notifyChanged()
 
-        // Kill all unrestricted running processes of this app, then relaunch inside IP-blocked sandbox if it's a GUI .app
+        // Gracefully close unrestricted instances, then relaunch GUI apps cleanly offline (never kill-loop GUI apps).
         AppTerminator.terminateAll(
             bundlePath: target.bundlePath,
             execPath: target.execPath,
@@ -782,12 +844,41 @@ final class AppNetworkBlocker {
         ) { [weak self] in
             guard let self = self else { return }
             if let bp = target.bundlePath {
-                self.launchAppInNetworkDeniedSandbox(bundlePath: bp, key: target.key) {
-                    completion?()
+                if initialMode == .proxyFirewallFallback {
+                    self.launchAppWithRestrictedFallback(bundlePath: bp, key: target.key, activate: false, completion: completion)
+                } else {
+                    self.launchAppInNetworkDeniedSandbox(bundlePath: bp, key: target.key, activate: false, completion: completion)
                 }
             } else {
                 completion?()
             }
+        }
+    }
+
+    /// Explicitly opens a blocked GUI app in offline mode (keeps network block active).
+    func openOffline(key: String, completion: (() -> Void)? = nil) {
+        lock.lock()
+        let rec = records[key]
+        let knownSandboxed = sandboxedPids
+        lock.unlock()
+        guard let rec = rec, let bp = rec.bundlePath else {
+            completion?()
+            return
+        }
+        // If already running in offline/restricted mode, just bring it to front instead of spawning a duplicate.
+        if let running = NSWorkspace.shared.runningApplications.first(where: {
+            $0.bundleURL?.path == bp && (knownSandboxed.contains($0.processIdentifier) || rec.mode == .proxyFirewallFallback)
+        }) {
+            DispatchQueue.main.async {
+                running.activate(options: [.activateIgnoringOtherApps])
+                completion?()
+            }
+            return
+        }
+        if rec.mode == .proxyFirewallFallback {
+            launchAppWithRestrictedFallback(bundlePath: bp, key: rec.key, activate: true, completion: completion)
+        } else {
+            launchAppInNetworkDeniedSandbox(bundlePath: bp, key: rec.key, activate: true, completion: completion)
         }
     }
 
@@ -797,6 +888,9 @@ final class AppNetworkBlocker {
             lock.unlock()
             completion?()
             return
+        }
+        if let bp = removed.bundlePath {
+            launchingBundles.removeValue(forKey: bp)
         }
         lock.unlock()
         saveToSettings()
@@ -822,20 +916,21 @@ final class AppNetworkBlocker {
         }
     }
 
-    /// Periodic guard for non-GUI background processes that are blocked in strict mode.
+    /// Periodic guard strictly for headless non-GUI background processes (`bundlePath == nil`).
+    /// Never kill-loops GUI `.app` bundles so blocked desktop apps always stay usable offline.
     func enforceStrictBlocksIfNeeded() {
-        let strictRecords = blockedRecords().filter { $0.mode == .strictProcessBlock }
+        let strictRecords = blockedRecords().filter { $0.mode == .strictProcessBlock && $0.bundlePath == nil }
         guard !strictRecords.isEmpty else { return }
 
         for rec in strictRecords {
             let pids = AppTerminator.collectAllMatchingPIDs(
-                bundlePath: rec.bundlePath,
+                bundlePath: nil,
                 execPath: rec.execPath,
                 displayName: rec.displayName,
                 seedPids: []
             )
             for pid in pids {
-                _ = Darwin.kill(pid, SIGKILL)
+                _ = Darwin.kill(pid, SIGTERM)
             }
         }
     }
@@ -843,59 +938,97 @@ final class AppNetworkBlocker {
     private func handleLaunchedApp(_ app: NSRunningApplication) {
         guard let bundlePath = app.bundleURL?.path else { return }
         let pid = app.processIdentifier
+        let ppid = Self.parentPid(of: pid)
 
         lock.lock()
+        // Prune stale PIDs & launch windows
+        let now = Date()
+        launchingBundles = launchingBundles.filter { now.timeIntervalSince($0.value) < 4.0 }
         let rec = records[bundlePath]
-        let alreadySandboxed = sandboxedPids.contains(pid)
+        let isLaunching = (launchingBundles[bundlePath] != nil)
+        let alreadySandboxed = sandboxedPids.contains(pid) || (ppid > 1 && sandboxedPids.contains(ppid))
+        if isLaunching || alreadySandboxed {
+            sandboxedPids.insert(pid)
+            lock.unlock()
+            return
+        }
+        guard let blockedRecord = rec else {
+            lock.unlock()
+            return
+        }
+        // Never kill an Apple-sandboxed GUI app when the user opens it; keep it usable offline.
+        guard blockedRecord.mode == .sandboxIPDeny else {
+            lock.unlock()
+            return
+        }
+        launchingBundles[bundlePath] = now
         lock.unlock()
 
-        guard let blockedRecord = rec, !alreadySandboxed else { return }
-
-        // User reopened a blocked app normally — re-apply thorough IP block!
-        AppTerminator.terminateAll(
-            bundlePath: blockedRecord.bundlePath,
-            execPath: blockedRecord.execPath,
-            displayName: blockedRecord.displayName,
-            seedPids: [pid]
-        ) { [weak self] in
+        // User reopened an IP-sandboxed app normally from Finder/Dock/Spotlight — gracefully swap it
+        // into the IP-denied sandbox without harsh SIGKILL crash dialogs.
+        app.terminate()
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self = self else { return }
-            if blockedRecord.mode == .sandboxIPDeny {
-                self.launchAppInNetworkDeniedSandbox(bundlePath: bundlePath, key: blockedRecord.key, completion: nil)
+            usleep(450_000)
+            if Darwin.kill(pid, 0) == 0 {
+                app.forceTerminate()
+                usleep(180_000)
             }
+            self.launchAppInNetworkDeniedSandbox(bundlePath: bundlePath, key: blockedRecord.key, activate: true, completion: nil)
         }
     }
 
-    private func launchAppInNetworkDeniedSandbox(bundlePath: String, key: String, completion: (() -> Void)?) {
+    private func launchAppInNetworkDeniedSandbox(bundlePath: String, key: String, activate: Bool, completion: (() -> Void)?) {
         guard let bundle = Bundle(path: bundlePath),
               let execURL = bundle.executableURL else {
-            markStrictMode(forKey: key)
+            markMode(.proxyFirewallFallback, forKey: key)
             completion?()
             return
         }
+
+        // Mark launching BEFORE spawning so didLaunchApplicationNotification can NEVER race and kill our own launch!
+        lock.lock()
+        launchingBundles[bundlePath] = Date()
+        lock.unlock()
 
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self = self else { return }
             let proc = Process()
             proc.executableURL = URL(fileURLWithPath: "/usr/bin/sandbox-exec")
             proc.arguments = ["-p", Self.ipDenySandboxProfile, execURL.path]
+            proc.environment = Self.mergedBlackholeEnvironment()
             proc.standardInput = FileHandle.nullDevice
             proc.standardOutput = FileHandle.nullDevice
             proc.standardError = FileHandle.nullDevice
 
+            var launchedOK = false
             do {
                 try proc.run()
                 let pid = proc.processIdentifier
                 self.lock.lock()
                 self.sandboxedPids.insert(pid)
+                self.launchingBundles[bundlePath] = Date()
                 self.lock.unlock()
 
-                // Verify the sandboxed process didn't immediately reject nested sandbox (e.g. App Store sandboxed app)
-                usleep(700_000)
-                if !proc.isRunning && proc.terminationStatus != 0 {
-                    self.markStrictMode(forKey: key)
+                // Verify the sandboxed process didn't immediately crash due to nested sandbox or hardening
+                usleep(600_000)
+                if proc.isRunning || proc.terminationStatus == 0 {
+                    launchedOK = true
+                    if activate {
+                        DispatchQueue.main.async {
+                            NSRunningApplication(processIdentifier: pid)?.activate(options: [.activateIgnoringOtherApps])
+                        }
+                    }
                 }
             } catch {
-                self.markStrictMode(forKey: key)
+                launchedOK = false
+            }
+
+            if !launchedOK {
+                // Fall back to offline-safe restricted launch (NEVER a SIGKILL loop on GUI apps!)
+                self.markMode(.proxyFirewallFallback, forKey: key)
+                self.launchAppWithRestrictedFallback(bundlePath: bundlePath, key: key, activate: activate, completion: completion)
+                return
             }
 
             if let completion = completion {
@@ -904,10 +1037,31 @@ final class AppNetworkBlocker {
         }
     }
 
-    private func markStrictMode(forKey key: String) {
+    private func launchAppWithRestrictedFallback(bundlePath: String, key: String, activate: Bool, completion: (() -> Void)?) {
+        lock.lock()
+        launchingBundles[bundlePath] = Date()
+        lock.unlock()
+
+        let url = URL(fileURLWithPath: bundlePath)
+        let cfg = NSWorkspace.OpenConfiguration()
+        cfg.activates = activate
+        cfg.environment = Self.blackholeProxyEnv
+        NSWorkspace.shared.openApplication(at: url, configuration: cfg) { [weak self] app, _ in
+            if let self = self, let pid = app?.processIdentifier {
+                self.lock.lock()
+                self.sandboxedPids.insert(pid)
+                self.lock.unlock()
+            }
+            if let completion = completion {
+                DispatchQueue.main.async(execute: completion)
+            }
+        }
+    }
+
+    private func markMode(_ mode: BlockEnforcementMode, forKey key: String) {
         lock.lock()
         if var rec = records[key] {
-            rec.mode = .strictProcessBlock
+            rec.mode = mode
             records[key] = rec
         }
         lock.unlock()
@@ -926,8 +1080,17 @@ final class AppNetworkBlocker {
               let list = try? JSONDecoder().decode([BlockedAppRecord].self, from: data) else {
             return
         }
-        for item in list {
+        var migrated = false
+        for var item in list {
+            // Auto-heal GUI apps previously stuck in strict SIGKILL loop from v1.4.0
+            if item.bundlePath != nil && item.mode == .strictProcessBlock {
+                item.mode = .sandboxIPDeny
+                migrated = true
+            }
             records[item.key] = item
+        }
+        if migrated {
+            saveToSettings()
         }
     }
 
@@ -1681,7 +1844,7 @@ final class AppUpdater {
     static let shared = AppUpdater()
 
     static var currentVersion: String {
-        (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "1.4.0"
+        (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "1.4.1"
     }
 
     private(set) var state: UpdateState = .idle

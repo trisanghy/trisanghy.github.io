@@ -350,10 +350,12 @@ final class BlockedAppRowView: NSView {
     private var trackingArea: NSTrackingArea?
     private var isHovered = false { didSet { needsDisplay = true } }
     private let record: BlockedAppRecord
+    private let onOpenOffline: ((String) -> Void)?
     private let onUnblock: (String) -> Void
 
-    init(width: CGFloat, record: BlockedAppRecord, onUnblock: @escaping (String) -> Void) {
+    init(width: CGFloat, record: BlockedAppRecord, onOpenOffline: ((String) -> Void)? = nil, onUnblock: @escaping (String) -> Void) {
         self.record = record
+        self.onOpenOffline = onOpenOffline
         self.onUnblock = onUnblock
         super.init(frame: NSRect(x: 0, y: 0, width: width, height: 48))
 
@@ -363,8 +365,9 @@ final class BlockedAppRowView: NSView {
         addSubview(iconView)
 
         let btnW: CGFloat = 86
+        let unblockX = width - btnW - 10
         let unblockBtn = PillActionButton(
-            frame: NSRect(x: width - btnW - 10, y: 12, width: btnW, height: 24),
+            frame: NSRect(x: unblockX, y: 12, width: btnW, height: 24),
             title: L10n.s(.unblockButton),
             accent: .systemGreen
         )
@@ -372,8 +375,26 @@ final class BlockedAppRowView: NSView {
         unblockBtn.action = #selector(handleUnblock)
         addSubview(unblockBtn)
 
+        var rightEdge = unblockX - 8
+        if record.bundlePath != nil, onOpenOffline != nil {
+            let openBtnSize: CGFloat = 24
+            let openBtn = HoverIconButton(
+                frame: NSRect(x: unblockX - openBtnSize - 6, y: 12, width: openBtnSize, height: openBtnSize),
+                symbolName: "arrow.up.forward.app",
+                pointSize: 12.5,
+                normalTint: .secondaryLabelColor,
+                hoverTint: .controlAccentColor,
+                hoverFill: NSColor.controlAccentColor.withAlphaComponent(0.14)
+            )
+            openBtn.toolTip = L10n.s(.openOfflineTooltip)
+            openBtn.target = self
+            openBtn.action = #selector(handleOpenOffline)
+            addSubview(openBtn)
+            rightEdge = openBtn.frame.minX - 6
+        }
+
         let textX: CGFloat = 42
-        let textW = max(90, width - btnW - textX - 18)
+        let textW = max(90, rightEdge - textX)
 
         let nameLabel = NSTextField(labelWithString: record.displayName)
         nameLabel.font = NSFont.systemFont(ofSize: 12.5, weight: .semibold)
@@ -382,9 +403,12 @@ final class BlockedAppRowView: NSView {
         nameLabel.frame = NSRect(x: textX, y: 24, width: textW, height: 16)
         addSubview(nameLabel)
 
-        let badgeText = (record.mode == .sandboxIPDeny)
-            ? L10n.s(.blockedSandboxBadge)
-            : L10n.s(.blockedStrictBadge)
+        let badgeText: String
+        switch record.mode {
+        case .sandboxIPDeny: badgeText = L10n.s(.blockedSandboxBadge)
+        case .proxyFirewallFallback: badgeText = L10n.s(.blockedRestrictedBadge)
+        case .strictProcessBlock: badgeText = L10n.s(.blockedStrictBadge)
+        }
         let subLabel = NSTextField(labelWithString: badgeText)
         subLabel.font = NSFont.systemFont(ofSize: 10.5, weight: .medium)
         subLabel.textColor = .systemOrange
@@ -426,6 +450,7 @@ final class BlockedAppRowView: NSView {
         isHovered = false
     }
 
+    @objc private func handleOpenOffline() { onOpenOffline?(record.key) }
     @objc private func handleUnblock() { onUnblock(record.key) }
 }
 
@@ -1097,9 +1122,16 @@ final class MonitorPopupController: NSObject {
             rightCardSub.stringValue = scopeText
 
             for rec in blocked {
-                rowViews.append(BlockedAppRowView(width: rowWidth, record: rec) { [weak self] key in
-                    self?.handleUnblock(key)
-                })
+                rowViews.append(BlockedAppRowView(
+                    width: rowWidth,
+                    record: rec,
+                    onOpenOffline: { key in
+                        AppNetworkBlocker.shared.openOffline(key: key)
+                    },
+                    onUnblock: { [weak self] key in
+                        self?.handleUnblock(key)
+                    }
+                ))
             }
             emptyLabel.stringValue = L10n.s(.noBlockedApps)
             statusLeftLabel.stringValue = L10n.blockedCount(blocked.count)
