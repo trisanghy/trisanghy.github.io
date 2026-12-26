@@ -399,9 +399,9 @@ func runSelfTest() -> Int32 {
           LogRetention.oneHour.seconds == 3600,
           LogRetention.oneWeek.seconds == 604_800,
           AppTheme.allCases.count == 9,
-          AppUpdater.compareVersions("1.4.1", "1.4.0") == 1,
-          AppUpdater.compareVersions("1.4.1", "1.4.1") == 0,
-          AppUpdater.compareVersions("1.4.0", "1.4.1") == -1,
+          AppUpdater.compareVersions("1.4.2", "1.4.1") == 1,
+          AppUpdater.compareVersions("1.4.2", "1.4.2") == 0,
+          AppUpdater.compareVersions("1.4.1", "1.4.2") == -1,
           AppNetworkBlocker.blackholeProxyEnv["http_proxy"] != nil,
           ShowcaseApp.catalog.count == 5 else {
         fputs("FAIL: Formatters / LogRetention / AppTheme / Updater check failed\n", stderr)
@@ -439,14 +439,30 @@ func runSelfTest() -> Int32 {
         testSurface.applyTheme(th, to: nil)
     }
 
-    // 4. Critical macOS system protection guard
+    // 4. Critical macOS system protection guard & idle user-app blockability
+    let idleUserApp = AppTarget(
+        key: "/Applications/UE Boom Control.app",
+        displayName: "UE Boom Control",
+        bundlePath: "/Applications/UE Boom Control.app",
+        execPath: "/Applications/UE Boom Control.app/Contents/MacOS/UEBoomControl",
+        pids: []
+    )
+    let protectedDaemon = AppTarget(
+        key: "proc:/System/Library/PrivateFrameworks/ApplePushService.framework/apsd",
+        displayName: "apsd",
+        bundlePath: nil,
+        execPath: "/System/Library/PrivateFrameworks/ApplePushService.framework/apsd",
+        pids: [202]
+    )
     guard SystemSafetyGuard.isProtectedSystemTarget(displayName: "WindowServer", bundlePath: nil, execPath: "/System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer", pids: [120]),
           SystemSafetyGuard.isProtectedSystemTarget(displayName: "syspolicyd", bundlePath: nil, execPath: "/usr/libexec/syspolicyd", pids: [200]),
           SystemSafetyGuard.isProtectedSystemTarget(displayName: "usbmuxd", bundlePath: nil, execPath: "/System/Library/PrivateFrameworks/MobileDevice.framework/Resources/usbmuxd", pids: [201]),
           SystemSafetyGuard.isProtectedSystemTarget(displayName: "apsd", bundlePath: nil, execPath: "/System/Library/PrivateFrameworks/ApplePushService.framework/apsd", pids: [202]),
           SystemSafetyGuard.isProtectedSystemTarget(displayName: "MacNetspeed", bundlePath: "/Applications/MacNetspeed.app", execPath: nil, pids: [ProcessInfo.processInfo.processIdentifier]),
-          !SystemSafetyGuard.isProtectedSystemTarget(displayName: "Zalo", bundlePath: "/Applications/Zalo.app", execPath: "/Applications/Zalo.app/Contents/MacOS/Zalo", pids: [55555]) else {
-        fputs("FAIL: SystemSafetyGuard classification failed\n", stderr)
+          !SystemSafetyGuard.isProtectedSystemTarget(displayName: "Zalo", bundlePath: "/Applications/Zalo.app", execPath: "/Applications/Zalo.app/Contents/MacOS/Zalo", pids: [55555]),
+          !idleUserApp.isProtectedSystem && idleUserApp.canBlock && !idleUserApp.canClose,
+          protectedDaemon.isProtectedSystem && !protectedDaemon.canBlock && !protectedDaemon.canClose else {
+        fputs("FAIL: SystemSafetyGuard / AppTarget classification failed\n", stderr)
         return 1
     }
 
@@ -492,19 +508,55 @@ func runSelfTest() -> Int32 {
         return 1
     }
 
-    // 7. Verify IP-denying Seatbelt sandbox works on macOS
-    let sbLocal = Process()
-    sbLocal.executableURL = URL(fileURLWithPath: "/usr/bin/sandbox-exec")
-    sbLocal.arguments = ["-p", AppNetworkBlocker.ipDenySandboxProfile, "/usr/bin/true"]
+    // 7. Verify IP/DNS-denying Seatbelt sandbox at the kernel level (EPERM on WAN TCP/UDP + loopback IPC allowed)
+    let pyKernelVerify = """
+    import errno, socket, sys
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    s.settimeout(2)
+    try:
+        s.connect(("1.1.1.1", 443))
+        sys.exit("TCP_NOT_BLOCKED")
+    except OSError as e:
+        if e.errno != errno.EPERM:
+            sys.exit(f"TCP_WRONG_ERRNO:{e.errno}")
+    finally:
+        s.close()
+
+    u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        u.sendto(b"ping", ("1.1.1.1", 53))
+        sys.exit("UDP_NOT_BLOCKED")
+    except OSError as e:
+        if e.errno != errno.EPERM:
+            sys.exit(f"UDP_WRONG_ERRNO:{e.errno}")
+    finally:
+        u.close()
+
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(1)
+    port = srv.getsockname()[1]
+    cli = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    cli.connect(("127.0.0.1", port))
+    conn, _ = srv.accept()
+    cli.close(); conn.close(); srv.close()
+    print("KERNEL_SEATBELT_OK")
+    """
+    let sbPy = Process()
+    let sbErr = Pipe()
+    sbPy.executableURL = URL(fileURLWithPath: "/usr/bin/sandbox-exec")
+    sbPy.arguments = ["-p", AppNetworkBlocker.ipDenySandboxProfile, "/usr/bin/python3", "-c", pyKernelVerify]
+    sbPy.standardError = sbErr
     do {
-        try sbLocal.run()
-        sbLocal.waitUntilExit()
-        guard sbLocal.terminationStatus == 0 else {
-            fputs("FAIL: sandbox-exec local command failed\n", stderr)
+        try sbPy.run()
+        sbPy.waitUntilExit()
+        guard sbPy.terminationStatus == 0 else {
+            let errMsg = String(data: sbErr.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+            fputs("FAIL: kernel Seatbelt TCP/UDP/loopback test failed (exit=\(sbPy.terminationStatus)): \(errMsg)\n", stderr)
             return 1
         }
     } catch {
-        fputs("FAIL: sandbox-exec failed: \(error)\n", stderr)
+        fputs("FAIL: sandbox-exec python3 test failed: \(error)\n", stderr)
         return 1
     }
 
@@ -520,7 +572,7 @@ func runSelfTest() -> Int32 {
             fputs("FAIL: sandbox-exec did NOT block outbound IP connection!\n", stderr)
             return 1
         }
-        print("SELFTEST: sandbox-exec IP deny verified (curl exit=\(sbNet.terminationStatus))")
+        print("SELFTEST: sandbox-exec IP/DNS deny verified (curl exit=\(sbNet.terminationStatus))")
     } catch {
         fputs("FAIL: sandbox-exec curl test failed: \(error)\n", stderr)
         return 1

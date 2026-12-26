@@ -196,34 +196,7 @@ final class MonitorAppRowView: NSView {
         let closeX = width - btnSize - 8
         let blockX = closeX - btnSize - 4
 
-        if target.canControl {
-            let closeBtn = HoverIconButton(
-                frame: NSRect(x: closeX, y: 14, width: btnSize, height: btnSize),
-                symbolName: "xmark.circle.fill",
-                pointSize: 13.5,
-                normalTint: .tertiaryLabelColor,
-                hoverTint: .systemRed,
-                hoverFill: NSColor.systemRed.withAlphaComponent(0.14)
-            )
-            closeBtn.toolTip = L10n.s(.closeAppTooltip)
-            closeBtn.target = self
-            closeBtn.action = #selector(handleClose)
-            addSubview(closeBtn)
-
-            let alreadyBlocked = AppNetworkBlocker.shared.isBlocked(key: target.key)
-            let blockBtn = HoverIconButton(
-                frame: NSRect(x: blockX, y: 14, width: btnSize, height: btnSize),
-                symbolName: "nosign",
-                pointSize: 12.5,
-                normalTint: alreadyBlocked ? .systemOrange : .tertiaryLabelColor,
-                hoverTint: .systemOrange,
-                hoverFill: NSColor.systemOrange.withAlphaComponent(0.15)
-            )
-            blockBtn.toolTip = L10n.s(.blockAppTooltip)
-            blockBtn.target = self
-            blockBtn.action = #selector(handleBlock)
-            addSubview(blockBtn)
-        } else {
+        if target.isProtectedSystem {
             let shield = NSImageView(frame: NSRect(x: closeX + 2, y: 16, width: 17, height: 17))
             if let sym = NSImage(systemSymbolName: "lock.shield", accessibilityDescription: nil) {
                 let cfg = NSImage.SymbolConfiguration(pointSize: 12, weight: .medium)
@@ -232,6 +205,38 @@ final class MonitorAppRowView: NSView {
             }
             shield.toolTip = L10n.s(.protectedAppTooltip)
             addSubview(shield)
+        } else {
+            if target.canClose {
+                let closeBtn = HoverIconButton(
+                    frame: NSRect(x: closeX, y: 14, width: btnSize, height: btnSize),
+                    symbolName: "xmark.circle.fill",
+                    pointSize: 13.5,
+                    normalTint: .tertiaryLabelColor,
+                    hoverTint: .systemRed,
+                    hoverFill: NSColor.systemRed.withAlphaComponent(0.14)
+                )
+                closeBtn.toolTip = L10n.s(.closeAppTooltip)
+                closeBtn.target = self
+                closeBtn.action = #selector(handleClose)
+                addSubview(closeBtn)
+            }
+
+            if target.canBlock {
+                let alreadyBlocked = AppNetworkBlocker.shared.isBlocked(key: target.key)
+                let bx = target.canClose ? blockX : closeX
+                let blockBtn = HoverIconButton(
+                    frame: NSRect(x: bx, y: 14, width: btnSize, height: btnSize),
+                    symbolName: "nosign",
+                    pointSize: 12.5,
+                    normalTint: alreadyBlocked ? .systemOrange : .tertiaryLabelColor,
+                    hoverTint: .systemOrange,
+                    hoverFill: NSColor.systemOrange.withAlphaComponent(0.15)
+                )
+                blockBtn.toolTip = L10n.s(.blockAppTooltip)
+                blockBtn.target = self
+                blockBtn.action = #selector(handleBlock)
+                addSubview(blockBtn)
+            }
         }
 
         let metricWidth: CGFloat = 102
@@ -376,7 +381,7 @@ final class BlockedAppRowView: NSView {
         addSubview(unblockBtn)
 
         var rightEdge = unblockX - 8
-        if record.bundlePath != nil, onOpenOffline != nil {
+        if record.bundlePath != nil, record.mode == .sandboxIPDeny, onOpenOffline != nil {
             let openBtnSize: CGFloat = 24
             let openBtn = HoverIconButton(
                 frame: NSRect(x: unblockX - openBtnSize - 6, y: 12, width: openBtnSize, height: openBtnSize),

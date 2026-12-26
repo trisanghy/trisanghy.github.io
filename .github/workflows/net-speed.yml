@@ -22,7 +22,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          VERSION="1.4.1"
+          VERSION="1.4.2"
           APP_NAME="MacNetspeed"
           APP="$RUNNER_TEMP/${APP_NAME}.app"
           OUT="$RUNNER_TEMP/output"
@@ -128,7 +128,7 @@ jobs:
                   'CFBundleIconFile': 'AppIcon',
                   'CFBundlePackageType': 'APPL',
                   'CFBundleShortVersionString': sys.argv[2],
-                  'CFBundleVersion': '7',
+                  'CFBundleVersion': '9',
                   'LSMinimumSystemVersion': '13.0',
                   'LSUIElement': True,
                   'NSHighResolutionCapable': True,
@@ -159,7 +159,7 @@ jobs:
       - name: Upload Universal macOS Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: MacNetspeed-1.4.1-universal
+          name: MacNetspeed-1.4.2-universal
           path: ${{ runner.temp }}/output/
           if-no-files-found: error
           retention-days: 30
@@ -171,7 +171,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          VERSION="1.4.1"
+          VERSION="1.4.2"
           APP_NAME="MacNetspeed"
           TAG="macnetspeed-v${VERSION}"
           OUT="$RUNNER_TEMP/output"
@@ -192,12 +192,11 @@ jobs:
 
           ## Có gì mới ở bản ${VERSION}
 
-          - **Sửa triệt để lỗi chặn mạng làm crash / không mở được app (\`quit unexpectedly\`)**: sửa race condition khi khởi chạy lại app trong sandbox cách ly IP, cho phép IPC nội bộ \`localhost\` trong khi vẫn chặn 100% lưu lượng LAN/Internet bên ngoài.
-          - **Không bao giờ kill lặp ứng dụng GUI**: tự động nhận diện app có Apple App Sandbox (\`com.apple.security.app-sandbox\`) để tránh lỗi sandbox lồng nhau, tự phục hồi các app bị kẹt ở chế độ \`Chặn tiến trình\` từ bản 1.4.0, và thêm nút **Mở ngoại tuyến** (\`↗\`) ngay trong tab **Đã chặn**.
-          - **Cập nhật trực tiếp trong Cài đặt**: kiểm tra phiên bản mới từ GitHub Releases, tự tải \`.dmg\`, xác minh **SHA-256** + chữ ký & Bundle ID, tự cài đè và khởi động lại app chỉ với 1 bấm.
-          - **Credit & giới thiệu các ứng dụng khác của trisanghy** ngay trong Cài đặt: Open Clipboard Pro, Keep Screen On & Schedule, Open Media Player, Open IPTV Pro, UE BOOM Control cùng liên kết Website & GitHub.
-          - **Đo công suất sạc chuẩn theo đầu vào USB-C (\`PowerTelemetryData\`) + chi tiết Volt (V) / Ampe (A)**: hiện tổng công suất từ củ sạc (\`SystemPowerIn\`), tách rõ \`Vào pin (+W, V·A)\` và \`Máy dùng (SystemLoad W)\`.
-          - **Bật / tắt luôn nổi cho bảng theo dõi**: nút ghim \`📌\` ngay trên header popup và công tắc \`Ghim bảng theo dõi luôn nổi\` trong Cài đặt.
+          - **Sửa triệt để lỗi không hiện nút chặn (\`⊘\`) trên app người dùng (như UE Boom Control)**: đồng bộ PID sống từ \`ps\` & \`NSWorkspace\` cho mọi app đang rảnh/khôi phục từ log, không bao giờ gắn nhầm biểu tượng khiên hệ thống lên app thường.
+          - **Sửa triệt để lỗi chặn mạng không ăn ở bản 1.4.1**: loại bỏ hoàn toàn fallback \`http_proxy\` vô hiệu trên macOS; chặn thật ở tầng kernel bằng **Seatbelt IP + DNS (\`mDNSResponder\`)** kèm tự thêm \`--no-sandbox\` cho app Electron/Chromium (Zalo, Chrome, VS Code, Discord...) để không crash sandbox lồng nhau.
+          - **Fail-closed thật sự 0 B/s & giám sát liên tục**: app có Apple App Sandbox hoặc bị hệ thống từ chối sandbox lồng nhau sẽ tự động chặn triệt để bằng cách dừng tiến trình cho tới khi bạn bấm **Bỏ chặn**; mọi tiến trình/helper rò rỉ hoặc mở lại ngoài sandbox đều bị chặn ngay lập tức.
+          - **Kiểm chứng trực tiếp tại tầng kernel macOS trong CI**: xác minh socket TCP/UDP ra \`1.1.1.1\` trả về \`EPERM\` trong khi \`127.0.0.1\` loopback IPC vẫn thông suốt.
+          - **Cập nhật trực tiếp trong Cài đặt + Credit 5 app của trisanghy + đo công suất sạc USB-C (\`SystemPowerIn\`, V/A) + nút ghim luôn nổi**.
 
           ## Tệp phát hành & SHA-256
 
