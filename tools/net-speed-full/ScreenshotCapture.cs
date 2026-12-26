@@ -129,15 +129,15 @@ namespace Win11NetspeedFull
 
         private static void CaptureTaskbarAndNetwork(SessionMonitorSnapshot snap, List<BlockedAppRecord> blocked, string path)
         {
-            const double W = 1120, H = 760;
+            const double W = 1260, H = 760;
             var popBmp = RenderPopupForTab(snap, blocked, MonitorTab.Network, AppTheme.Dark);
 
             var stripWin = new TaskbarSpeedStripWindow();
             stripWin.UpdateMetrics(snap);
-            stripWin.ApplyTaskbarColors();
+            stripWin.ApplyTaskbarColors(forceDark: true);
             var stripEl = (FrameworkElement)stripWin.Content;
             stripWin.Content = null;
-            stripEl.Measure(new Size(800, 48));
+            stripEl.Measure(new Size(900, 48));
             var stripBmp = RenderVisual(stripEl, Math.Ceiling(stripEl.DesiredSize.Width) + 12, 38);
 
             var root = new Grid { Width = W, Height = H };
@@ -158,14 +158,14 @@ namespace Win11NetspeedFull
             {
                 Source = popBmp, Width = 508, Height = 592,
                 HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
-                Margin = new Thickness(0, 0, 32, 66)
+                Margin = new Thickness(0, 0, 34, 66)
             };
             root.Children.Add(popImg);
 
             // Feature callouts on the left side
             var calloutCard = new Border
             {
-                Width = 480, CornerRadius = new CornerRadius(16), Padding = new Thickness(22, 18, 22, 18),
+                Width = 540, CornerRadius = new CornerRadius(16), Padding = new Thickness(24, 20, 24, 20),
                 Background = ThemePalette.B(188, 17, 24, 39), BorderBrush = ThemePalette.B(60, 148, 163, 184), BorderThickness = new Thickness(1),
                 HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(34, 20, 0, 32)
@@ -182,7 +182,7 @@ namespace Win11NetspeedFull
                 "🌐 Xem kết nối TCP/UDP trực tiếp, chặn mạng WFP từng app, chuyển Power Plan & xuất log CSV"
             };
             foreach (var b in bullets)
-                cs.Children.Add(new TextBlock { Text = b, FontSize = 12, Foreground = ThemePalette.B(240, 226, 232, 240), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8) });
+                cs.Children.Add(new TextBlock { Text = b, FontSize = 12.2, Foreground = ThemePalette.B(240, 226, 232, 240), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8) });
             calloutCard.Child = cs;
             root.Children.Add(calloutCard);
 
@@ -190,24 +190,24 @@ namespace Win11NetspeedFull
             var taskbar = new Border
             {
                 Height = 52, VerticalAlignment = VerticalAlignment.Bottom,
-                Background = ThemePalette.B(236, 18, 22, 32),
+                Background = ThemePalette.B(238, 18, 22, 32),
                 BorderBrush = ThemePalette.B(50, 255, 255, 255), BorderThickness = new Thickness(0, 1, 0, 0)
             };
             var tbGrid = new Grid { Margin = new Thickness(18, 0, 18, 0) };
-            // Center Win 11 icons
-            var centerIcons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            // Left-aligned Win 11 pinned icons so the full Pro hardware strip has full breathing room
+            var startIcons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
             foreach (var ico in new[] { "⊞", "🔍", "📁", "🌐", "💻", "🎮" })
-                centerIcons.Children.Add(new Border
+                startIcons.Children.Add(new Border
                 {
                     Width = 34, Height = 34, Margin = new Thickness(3, 0, 3, 0), CornerRadius = new CornerRadius(7),
                     Background = ThemePalette.B(24, 255, 255, 255),
                     Child = new TextBlock { Text = ico, FontSize = 14, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Foreground = Brushes.White }
                 });
-            tbGrid.Children.Add(centerIcons);
+            tbGrid.Children.Add(startIcons);
 
             // Right tray + our Pro Strip
             var rightTray = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
-            rightTray.Children.Add(new System.Windows.Controls.Image { Source = stripBmp, Height = 38, Stretch = Stretch.Uniform, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) });
+            rightTray.Children.Add(new System.Windows.Controls.Image { Source = stripBmp, Height = 38, Stretch = Stretch.Uniform, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) });
             rightTray.Children.Add(new TextBlock { Text = "▲  📶  🔊  🔋  22:15\n               26/12/2026", FontSize = 10.8, Foreground = ThemePalette.B(230, 238, 242, 248), VerticalAlignment = VerticalAlignment.Center });
             tbGrid.Children.Add(rightTray);
 

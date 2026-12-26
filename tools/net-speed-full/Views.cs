@@ -399,11 +399,11 @@ namespace Win11NetspeedFull
             ApplyTaskbarColors();
         }
 
-        public void ApplyTaskbarColors()
+        public void ApplyTaskbarColors(bool? forceDark = null)
         {
-            bool dark = AppSettings.Shared.Data.TaskbarMatchWinTheme
+            bool dark = forceDark ?? (AppSettings.Shared.Data.TaskbarMatchWinTheme
                 ? ThemePalette.IsWindowsTaskbarDarkMode()
-                : ThemePalette.Resolve(AppSettings.Shared.Data.Theme).IsDark;
+                : ThemePalette.Resolve(AppSettings.Shared.Data.Theme).IsDark);
 
             var fg = dark ? ThemePalette.B(248, 250, 252, 255) : ThemePalette.B(248, 20, 24, 32);
             _upLabel.Foreground = dark ? ThemePalette.B(245, 147, 197, 253) : ThemePalette.B(245, 29, 78, 216);
@@ -829,18 +829,22 @@ namespace Win11NetspeedFull
             rootGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) }); // Detail List
             rootGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(30) });  // Footer
 
-            // Row 0: Header
+            // Row 0: Header (2 columns so title/timer never collide with action buttons)
             var header = new Grid { Margin = new Thickness(14, 10, 12, 2), Background = Brushes.Transparent };
+            header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             header.MouseLeftButtonDown += (_, e) => { if (e.ButtonState == MouseButtonState.Pressed) DragMove(); };
 
-            var titleRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            _titleText = new TextBlock { Text = "Win11Netspeed Full", FontSize = 13.8, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center };
-            _durationPill = new TextBlock { Text = "00:00", FontSize = 10.5, Margin = new Thickness(7, 2, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+            var titleRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
+            _titleText = new TextBlock { Text = "Win11Netspeed Full", FontSize = 13.5, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center };
+            _durationPill = new TextBlock { Text = "00:00", FontSize = 10.5, Margin = new Thickness(7, 2, 0, 0), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
             titleRow.Children.Add(_titleText);
             titleRow.Children.Add(_durationPill);
+            Grid.SetColumn(titleRow, 0);
             header.Children.Add(titleRow);
 
             _headerActions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(_headerActions, 1);
             header.Children.Add(_headerActions);
             Grid.SetRow(header, 0);
             rootGrid.Children.Add(header);
@@ -1044,7 +1048,8 @@ namespace Win11NetspeedFull
             var hw = _snapshot.Hardware;
             double elapsed = (DateTime.UtcNow - _snapshot.StartTime).TotalSeconds;
             string scope = AppSettings.Shared.Data.TrackingMode == TrackingMode.SinceAppLaunch ? L10n.S(L10nKey.SinceAppShort) : L10n.S(L10nKey.SincePopupShort);
-            _durationPill.Text = $"{SpeedFormatter.Duration(elapsed)} · {scope}";
+            _durationPill.Text = SpeedFormatter.Duration(elapsed);
+            _durationPill.ToolTip = $"{SpeedFormatter.Duration(elapsed)} · {scope}";
             _footerRight.Text = L10n.S(L10nKey.FooterLegend);
 
             if (hw.HasOverheatAlert)
