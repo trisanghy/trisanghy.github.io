@@ -67,6 +67,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        FanControlEngine.shared.restoreSystemAutoOnQuit()
         KeepAwakeManager.shared.deactivate()
         sessionEngine.persistNowIfNeeded(force: true)
     }
@@ -622,11 +623,16 @@ func runSelfTest() -> Int32 {
         }
     }
 
+    guard SmcHelperDaemon.handleDaemonCommand("PING") == "PONG" else { fputs("FAIL: SmcHelperDaemon PING\n", stderr); return 1 }
     print("SELFTEST_OK")
     return 0
 }
 
 // MARK: - Entry Point
+
+if CommandLine.arguments.contains("--smc-daemon") {
+    exit(SmcHelperDaemon.runDaemon())
+}
 
 if CommandLine.arguments.contains("--smc-set") {
     exit(FanControlEngine.runPrivilegedSmcCLI(arguments: CommandLine.arguments))

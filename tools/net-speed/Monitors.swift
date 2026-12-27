@@ -228,7 +228,8 @@ final class SystemNetworkMonitor {
     private var lastSampleTime: CFAbsoluteTime?
 
     private static let excludedPrefixes = [
-        "lo", "utun", "awdl", "llw", "ap", "gif", "stf",
+        "lo", "utun", "tun", "tap", "ppp", "ipsec", "wg",
+        "awdl", "llw", "ap", "gif", "stf", "bridge", "anpi",
         "XHC", "iptap", "pktap", "feth", "vmenet"
     ]
 
@@ -2161,7 +2162,7 @@ final class AppUpdater {
     static let shared = AppUpdater()
 
     static var currentVersion: String {
-        (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "1.5.0"
+        (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "1.5.1"
     }
 
     private(set) var state: UpdateState = .idle

@@ -1660,7 +1660,7 @@ struct L10n {
             .fanCurveMaxLabel: "Quạt tối đa (°C)",
             .fanSensorsTitle: "QUẠT & CẢM BIẾN APPLE SMC",
             .fanPassiveNote: "Không phát hiện quạt vật lý (Mac tản nhiệt thụ động hoặc máy ảo)",
-            .fanAdminApplyBtn: "Áp dụng SMC (Admin)",
+            .fanAdminApplyBtn: "Cài Helper Quạt (1 lần)",
             .keepScreenAwake: "Giữ sáng màn hình"
         ],
         .en: [
@@ -1683,7 +1683,7 @@ struct L10n {
             .fanCurveMaxLabel: "Max Fan (°C)",
             .fanSensorsTitle: "FANS & APPLE SMC SENSORS",
             .fanPassiveNote: "No physical fan detected (fanless Mac or virtual machine)",
-            .fanAdminApplyBtn: "Apply SMC (Admin)",
+            .fanAdminApplyBtn: "Enable Helper (1-Time)",
             .keepScreenAwake: "Keep Screen Awake"
         ],
         .zhHans: [.tabFan: "风扇", .keepScreenAwake: "保持屏幕常亮"],
