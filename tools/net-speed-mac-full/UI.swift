@@ -85,17 +85,18 @@ struct StatusBarRenderer {
         func makeSymbolLine(symbolName: String, text: String, fontSize: CGFloat) -> NSAttributedString {
             let result = NSMutableAttributedString()
             if let sym = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil) {
-                let cfg = NSImage.SymbolConfiguration(pointSize: fontSize - 0.5, weight: .semibold)
+                let symPt = fontSize <= 10.0 ? max(7.5, fontSize - 1.6) : (fontSize - 0.8)
+                let cfg = NSImage.SymbolConfiguration(pointSize: symPt, weight: .semibold)
                 let configured = sym.withSymbolConfiguration(cfg) ?? sym
                 let attach = NSTextAttachment()
                 attach.image = configured
                 let symSize = configured.size
-                let yOffset = (fontSize - symSize.height) / 2.0 - 1.0
+                let yOffset = (fontSize - symSize.height) / 2.0 - 0.8
                 attach.bounds = NSRect(x: 0, y: yOffset, width: symSize.width, height: symSize.height)
                 result.append(NSAttributedString(attachment: attach))
                 result.append(NSAttributedString(
                     string: " ",
-                    attributes: [.font: NSFont.systemFont(ofSize: fontSize * 0.6)]
+                    attributes: [.font: NSFont.systemFont(ofSize: fontSize * 0.55)]
                 ))
             }
             result.append(NSAttributedString(
@@ -1065,25 +1066,25 @@ final class MonitorPopupController: NSObject, NSTextFieldDelegate {
         updateBadgeIcon()
         surfaceView.addSubview(badgeView)
 
-        titleLabel.font = NSFont.systemFont(ofSize: 13.5, weight: .semibold)
+        titleLabel.font = NSFont.systemFont(ofSize: 13.0, weight: .semibold)
         titleLabel.textColor = .labelColor
-        titleLabel.frame = NSRect(x: pad + 26, y: headerY + 6, width: 126, height: 18)
+        titleLabel.frame = NSRect(x: pad + 25, y: headerY + 6, width: 118, height: 18)
         surfaceView.addSubview(titleLabel)
 
-        liveDot.frame = NSRect(x: pad + 153, y: headerY + 12, width: 6, height: 6)
+        liveDot.frame = NSRect(x: pad + 145, y: headerY + 12, width: 6, height: 6)
         liveDot.wantsLayer = true
         liveDot.layer?.cornerRadius = 3
         liveDot.layer?.backgroundColor = NSColor.systemGreen.cgColor
         surfaceView.addSubview(liveDot)
 
-        timerPill.font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+        timerPill.font = NSFont.monospacedDigitSystemFont(ofSize: 10.8, weight: .medium)
         timerPill.textColor = .secondaryLabelColor
-        timerPill.frame = NSRect(x: pad + 163, y: headerY + 7, width: 48, height: 15)
+        timerPill.frame = NSRect(x: pad + 154, y: headerY + 7, width: 58, height: 15)
         surfaceView.addSubview(timerPill)
 
         pinTabButton = PillActionButton(
-            frame: NSRect(x: pad + 213, y: headerY + 4, width: 74, height: 22),
-            title: "📌 Ghim tab",
+            frame: NSRect(x: pad + 215, y: headerY + 4, width: 72, height: 22),
+            title: "Ghim tab",
             accent: .controlAccentColor
         )
         pinTabButton.target = self
@@ -1400,7 +1401,7 @@ final class MonitorPopupController: NSObject, NSTextFieldDelegate {
     private func updatePinTabButton() {
         let isPinned = Settings.shared.pinnedTabs.contains(activeTab)
         let isVi = Settings.shared.language == .vi
-        let title = isPinned ? (isVi ? "✓ Đã ghim" : "✓ Pinned") : (isVi ? "📌 Ghim tab" : "📌 Pin tab")
+        let title = isPinned ? (isVi ? "✓ Đã ghim" : "✓ Pinned") : (isVi ? "+ Ghim tab" : "+ Pin tab")
         pinTabButton?.setPillTitle(title, accent: isPinned ? .systemGreen : .controlAccentColor)
         pinTabButton?.isHidden = (activeTab == .connections || activeTab == .blocked)
     }
@@ -2130,6 +2131,7 @@ final class DesktopWidgetController: NSObject, NSWindowDelegate {
         surfaceView.addSubview(totalLabel)
 
         sparkline.strokeColor = .controlAccentColor
+        sparkline.unitLabel = "B/s"
         sparkline.frame = NSRect(x: pad, y: 42, width: widgetW - pad * 2, height: 26)
         surfaceView.addSubview(sparkline)
 

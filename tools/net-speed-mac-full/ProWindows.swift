@@ -1104,7 +1104,7 @@ final class SettingsWindowController: NSObject {
             let half = (w - 20) / 2.0
             let bCards = PillActionButton(
                 frame: NSRect(x: 8, y: 8, width: half - 4, height: 26),
-                title: isVi ? "Thẻ vuông riêng (📌)" : "Separate Tab Cards",
+                title: isVi ? "Thẻ vuông riêng" : "Separate Tab Cards",
                 accent: s.overlayStyle == .separateCards ? .controlAccentColor : .secondaryLabelColor
             )
             bCards.tag = 0; bCards.target = self; bCards.action = #selector(overlayStyleClicked(_:))
