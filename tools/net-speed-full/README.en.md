@@ -26,22 +26,22 @@ irm https://raw.githubusercontent.com/trisanghy/trisanghy.github.io/tools/net-sp
 ## Ảnh chụp màn hình thực tế (Windows 11 HiDPI)
 
 ### 1. Thanh Taskbar Pro & Tab Mạng (Ping · Wi-Fi · Biểu đồ 7 ngày)
-![Taskbar Pro & Network](./screenshots/01_taskbar_pro_and_network.png)
+![Taskbar Pro & Network](./screenshots/full_01_taskbar_pro_and_network.png)
 
 ### 2. CPU · GPU · FPS · Ổ đĩa (NVMe SMART & Read/Write)
-![CPU, GPU, FPS & Disk](./screenshots/02_cpu_gpu_fps_disk.png)
+![CPU, GPU, FPS & Disk](./screenshots/full_02_cpu_gpu_fps_disk.png)
 
 ### 3. Nhiệt độ · Quạt (SVG Gauge) · Pin & Kết nối TCP/UDP
-![Thermal, Fan, Battery & Connections](./screenshots/03_thermal_fan_battery_sockets.png)
+![Thermal, Fan, Battery & Connections](./screenshots/full_03_thermal_fan_battery_sockets.png)
 
 ### 4. Ghim từng Tab nổi & Gaming Overlay 1 dòng (Xuyên chuột)
-![Pinned Tabs & Gaming Overlay](./screenshots/04_pinned_tabs_gaming_overlay.png)
+![Pinned Tabs & Gaming Overlay](./screenshots/full_04_pinned_tabs_gaming_overlay.png)
 
 ### 5. Cài đặt Pro · Cảnh báo & Tự cập nhật
-![Pro Settings & Alerts](./screenshots/05_settings_full_pinned_alerts.png)
+![Pro Settings & Alerts](./screenshots/full_05_settings_full_pinned_alerts.png)
 
 ### 6. Bộ Giao diện (Dark · Light · Midnight · Nord · Rose)
-![Themes Showcase](./screenshots/06_themes_full_showcase.png)
+![Themes Showcase](./screenshots/full_06_themes_full_showcase.png)
 
 
 ### 2. Lite-Runtime Edition (~2.2 MB — Requires [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/en-us/download/dotnet/8.0))

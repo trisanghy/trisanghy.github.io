@@ -16,33 +16,12 @@
 
 ## ⚡ Cài đặt & cập nhật bản mới nhất (1 dòng PowerShell)
 
-> Mở **PowerShell** trên Windows 11 và dán 1 trong 2 lệnh dưới đây — tự động tải đúng bản mới nhất (`x64` hoặc `ARM64`), xác thực **SHA-256**, tự thoát bản cũ, ghi đè bản mới, tạo shortcut Start Menu và mở ngay ứng dụng.
+> Mở **PowerShell** trên Windows 11 và dán 1 trong 2 lệnh ngắn gọn dưới đây — tự động tải đúng bản mới nhất (`x64` hoặc `ARM64`), xác thực **SHA-256**, tự thoát bản cũ, ghi đè bản mới, tạo shortcut Start Menu và mở ngay ứng dụng.
 
-### 1. Bản Độc lập (Standalone — ~69 MB, chạy ngay không cần cài thêm gì)
+### 1. Bản Độc lập (Standalone — ~69.5 MB, chạy ngay không cần cài thêm gì)
 ```powershell
 irm https://raw.githubusercontent.com/trisanghy/trisanghy.github.io/tools/net-speed-full/tools/net-speed-full/install.ps1 | iex
 ```
-
-## Ảnh chụp màn hình thực tế (Windows 11 HiDPI)
-
-### 1. Thanh Taskbar Pro & Tab Mạng (Ping · Wi-Fi · Biểu đồ 7 ngày)
-![Taskbar Pro & Network](./screenshots/01_taskbar_pro_and_network.png)
-
-### 2. CPU · GPU · FPS · Ổ đĩa (NVMe SMART & Read/Write)
-![CPU, GPU, FPS & Disk](./screenshots/02_cpu_gpu_fps_disk.png)
-
-### 3. Nhiệt độ · Quạt (SVG Gauge) · Pin & Kết nối TCP/UDP
-![Thermal, Fan, Battery & Connections](./screenshots/03_thermal_fan_battery_sockets.png)
-
-### 4. Ghim từng Tab nổi & Gaming Overlay 1 dòng (Xuyên chuột)
-![Pinned Tabs & Gaming Overlay](./screenshots/04_pinned_tabs_gaming_overlay.png)
-
-### 5. Cài đặt Pro · Cảnh báo & Tự cập nhật
-![Pro Settings & Alerts](./screenshots/05_settings_full_pinned_alerts.png)
-
-### 6. Bộ Giao diện (Dark · Light · Midnight · Nord · Rose)
-![Themes Showcase](./screenshots/06_themes_full_showcase.png)
-
 
 ### 2. Bản Siêu nhẹ (Lite-Runtime — chỉ ~2.2 MB, cho máy đã có sẵn .NET 8 Desktop Runtime)
 ```powershell
@@ -51,15 +30,15 @@ $env:NETSPEED_LITE="1"; irm https://raw.githubusercontent.com/trisanghy/trisangh
 
 | Gói phát hành | Kiến trúc | Dung lượng | Phù hợp cho |
 |---|---|---:|---|
-| `Win11Netspeed-Full-*-win-x64.exe` / `arm64.exe` | x64 / ARM64 | ~69.5 MB / ~65.3 MB | Mọi máy Windows 11 (nhúng sẵn .NET 8, tải về chạy ngay) |
-| `Win11Netspeed-Full-*-win-x64-lite-runtime.exe` / `arm64` | x64 / ARM64 | **~2.2 MB / ~2.0 MB** | Máy đã cài sẵn [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/en-us/download/dotnet/8.0) |
+| `Win11Netspeed-Full-2.2.1-win-x64.exe` / `arm64.exe` | x64 / ARM64 | **69.5 MB / 65.3 MB** | Mọi máy Windows 11 (nhúng sẵn .NET 8, tải về chạy ngay) |
+| `Win11Netspeed-Full-2.2.1-win-x64-lite-runtime.exe` / `arm64` | x64 / ARM64 | **2.19 MB / 1.99 MB** | Máy đã cài sẵn [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/en-us/download/dotnet/8.0) |
 
-👉 Xem tất cả phiên bản & mã kiểm tra SHA-256 tại [GitHub Releases](https://github.com/trisanghy/trisanghy.github.io/releases).  
-👉 Cần bản gọn nhẹ 6 tab? Xem [Win11Netspeed Lite](https://github.com/trisanghy/trisanghy.github.io/tree/tools/net-speed/tools/net-speed) · Dùng máy Mac? Xem [MacNetspeed Full](https://github.com/trisanghy/trisanghy.github.io/tree/tools/net-speed-mac-full/tools/net-speed-mac-full).
+👉 Tất cả phiên bản & `SHA256SUMS`: [GitHub Releases](https://github.com/trisanghy/trisanghy.github.io/releases)  
+👉 Phiên bản khác: [Win11Netspeed Lite (`v1.5.1`)](https://github.com/trisanghy/trisanghy.github.io/tree/tools/net-speed) · [MacNetspeed Full (`v2.2.1`)](https://github.com/trisanghy/trisanghy.github.io/tree/tools/net-speed-mac-full) · [MacNetspeed Lite (`v1.5.1`)](https://github.com/trisanghy/trisanghy.github.io/tree/tools/net-speed)
 
 ---
 
-## 📸 Ảnh chụp màn hình thực tế (Build CI HiDPI)
+## 📸 Ảnh chụp màn hình thực tế (`v2.2.1` Windows 11 HiDPI CI)
 
 ### 1. Thanh Taskbar Windows 11 (Bỏ viền · Tùy màu · Tùy cỡ chữ) & Tab Mạng + Ping + Biểu đồ 7 ngày
 ![Taskbar Pro và Tab Mạng](./screenshots/full_01_taskbar_pro_and_network.png)
@@ -79,28 +58,24 @@ $env:NETSPEED_LITE="1"; irm https://raw.githubusercontent.com/trisanghy/trisangh
 
 ---
 
-## ✨ Các chức năng nổi bật
+## ✨ Các chức năng nổi bật (`v2.2.1`)
 
 - **Thanh tốc độ trên Taskbar Windows 11 thế hệ mới:**
   - Hiển thị tốc độ `↑↓`, **Ping (ms)**, **CPU % / °C**, **GPU % / °C**, **RAM %**, **FPS**, **Quạt RPM**.
   - Tùy chỉnh **Bỏ viền & khung nền hoàn toàn** (loại bỏ triệt để viền xám DWM của Windows 11), **Cỡ chữ (`9–14 pt`)** và **Màu sắc chữ** (Auto + 7 màu chọn nhanh).
   - Hỗ trợ 3 vị trí (`Cạnh khay phải`, `Góc trái`, `Kéo tự do`), tự ẩn khi chơi game / xem phim toàn màn hình, tự phục hồi sau khi restart `explorer.exe`.
-- **9 Tab giám sát chuyên sâu:**
-  1. **`Mạng`**: Lưu lượng theo từng ứng dụng (ETW Kernel), biểu đồ Pro Spline mượt, **Ping & % mất gói**, biểu đồ lịch sử **7 ngày gần nhất (T2–CN)** và hạn mức Data tháng.
-  2. **`CPU`**: Tải từng nhân, xung nhịp, nhiệt độ + **Giữ sáng màn hình (`Keep Screen Awake`)** với 6 preset (`15p`, `30p`, `1g`, `2g`, `4g`, `∞`) kèm đếm ngược trực tiếp.
-  3. **`GPU / FPS`**: Tải GPU, VRAM, nhiệt độ + **FPS & 1% Low Frametime** đo bằng Windows ETW DXGI (không tiêm DLL nên **an toàn tuyệt đối với Anti-Cheat**).
-  4. **`RAM`**: Theo dõi chi tiết từng tiến trình + nút **Dọn RAM 1 chạm** an toàn (`EmptyWorkingSet`).
+- **9 Tab giám sát & điều khiển chuyên sâu:**
+  1. **`Mạng`**: Lưu lượng từng app (ETW Kernel), biểu đồ Pro Spline mượt, **Ping & % mất gói**, biểu đồ **7 ngày gần nhất (T2–CN)** và hạn mức Data tháng.
+  2. **`CPU`**: Tải từng nhân, xung nhịp, nhiệt độ + **Giữ sáng màn hình (`Keep Screen Awake`)** 6 preset (`15p`, `30p`, `1g`, `2g`, `4g`, `∞`) kèm đếm ngược trực tiếp.
+  3. **`GPU / FPS`**: Tải GPU, VRAM, nhiệt độ + **FPS & 1% Low Frametime** đo bằng Windows ETW DXGI (không tiêm DLL — **an toàn tuyệt đối với Anti-Cheat**).
+  4. **`RAM`**: Theo dõi chi tiết tiến trình + nút **Dọn RAM 1 chạm** an toàn (`EmptyWorkingSet`).
   5. **`Ổ cứng`**: Tốc độ Đọc/Ghi MB/s, nhiệt độ & sức khoẻ NVMe/SSD SMART, dung lượng từng phân vùng.
   6. **`Nhiệt/Quạt`**: Đồng hồ vòng cung SVG + **Điều khiển Quạt PWM** trực tiếp qua `LibreHardwareMonitorLib` với **5 Preset** (`Hệ thống`, `Yên tĩnh`, `Cân bằng`, `Hiệu năng`, `Mát tối đa`), thanh trượt **Thủ công** và **Đường cong tự động theo nhiệt độ** (tự lưu & tự trả mặc định BIOS khi thoát).
-  7. **`Pin`**: Công suất sạc/xả thực tế (W/V/A), độ chai pin, số chu kỳ, thời gian ước tính + chuyển nhanh **Power Plan** Windows.
+  7. **`Pin`**: Công suất sạc/xả thực tế (W/V/A), độ chai pin, số chu kỳ, ETA + chuyển nhanh **Power Plan** Windows.
   8. **`Kết nối`**: Danh sách socket TCP/UDP thời gian thực, tìm kiếm theo App/PID/IP, **Ngắt kết nối** hoặc **Chặn Firewall 1 chạm** ngay trên từng dòng.
   9. **`Đã chặn`**: Chặn mạng từng ứng dụng cấp kernel bằng **Windows Firewall (WFP)** không làm crash app; bỏ chặn tức thì.
-- **Gaming Overlay & Ghim Tab độc lập:**
-  - Nút **`Ghim tab`** trên tiêu đề để tách bất kỳ tab nào thành cửa sổ mini nổi độc lập, hoặc bật **Thanh Gaming Bar 1 dòng** có **Edge Snap** (hít cạnh màn hình) và chế độ **Xuyên chuột (`Ctrl + Shift + O`)**.
-- **Tự động hoá thông minh & Tiện ích:**
-  - **Khởi động cùng Windows quyền Admin không hiện bảng UAC** (qua Windows Task Scheduler).
-  - **Auto-Game Profile** (tự bật Gaming Bar & Hiệu năng cao khi chơi game Fullscreen) & **Auto-Battery Profile** (tự chuyển Tiết kiệm pin khi rút sạc).
-  - **Tìm kiếm nhanh** (`Tìm ứng dụng, PID, IP...`), **Xuất log CSV 1 chạm**, **9 Giao diện** (kèm kính mờ Acrylic Windows 11), **11 Ngôn ngữ**, **Tự cập nhật xác thực SHA-256**.
+- **Gaming Overlay & Ghim Tab độc lập:** Nút **`Ghim tab`** tách bất kỳ tab nào thành cửa sổ mini nổi độc lập, hoặc bật **Thanh Gaming Bar 1 dòng** có **Edge Snap** và **Xuyên chuột (`Ctrl + Shift + O`)**.
+- **Tự động hoá thông minh & Tiện ích:** **Khởi động cùng Windows quyền Admin không hiện UAC** (Task Scheduler), *Auto-Game Profile*, *Auto-Battery Profile*, **Tìm kiếm nhanh**, **Xuất log CSV 1 chạm**, **9 Giao diện** (kính mờ Acrylic Windows 11), **11 Ngôn ngữ**, **Tự cập nhật SHA-256**.
 
 ---
 
@@ -113,33 +88,30 @@ $env:NETSPEED_LITE="1"; irm https://raw.githubusercontent.com/trisanghy/trisangh
 | Đo FPS & Frametime an toàn Anti-Cheat | ✅ **ETW DXGI (không inject DLL)** | ❌ Không có | ❌ Không có | ⚠️ Inject DLL (một số game chặn) |
 | Điều khiển Quạt PWM + Giữ sáng màn hình | ✅ **5 Preset · Đường cong nhiệt · 6 Preset giữ sáng** | ❌ Không có | ❌ Không có | ⚠️ Chỉ quạt GPU |
 | 100% Vector SVG · 9 Theme · 11 Ngôn ngữ | ✅ **Sắc nét mọi DPI, không Electron** | ⚠️ Giao diện Win32 cũ | ⚠️ Chỉ 2 theme | ⚠️ Giao diện cổ điển |
-| Gói siêu nhẹ & Mã nguồn mở | ✅ **2.2 MB (Lite-Runtime) / 69 MB (Standalone)** | ✅ ~5 MB | — | ❌ Đóng nguồn |
+| Gói siêu nhẹ & Mã nguồn mở | ✅ **2.19 MB (Lite-Runtime) / 69.5 MB (Standalone)** | ✅ ~5 MB | — | ❌ Đóng nguồn |
 
 ---
 
 ## 📖 Hướng dẫn sử dụng nhanh
 
-1. **Mở bảng giám sát:** Nhấp chuột trái vào thanh tốc độ trên **Taskbar** (hoặc biểu tượng khay hệ thống). Nhấn **`Esc`**, nút **`−`** hoặc **`×`** để ẩn gọn xuống khay (giám sát nền vẫn chạy).
+1. **Mở / Ẩn bảng giám sát:** Nhấp chuột trái vào thanh tốc độ trên **Taskbar** (hoặc biểu tượng khay hệ thống). Nhấn **`Esc`**, **`−`** hoặc **`×`** để ẩn gọn xuống khay (giám sát nền vẫn chạy).
 2. **Tùy biến giao diện thanh Taskbar:** Bấm **`⚙ Cài đặt` → `Taskbar Win 11`**:
    - Bật/tắt **`Bỏ viền & khung nền trên Taskbar`** để ẩn viền hoàn toàn.
    - Chọn **`Cỡ chữ trên Taskbar`** (`9–14 pt`) và bấm trực tiếp các chấm tròn **`Màu sắc chữ Taskbar`**.
 3. **Điều khiển Quạt & Giữ sáng màn hình:**
-   - Vào tab **`CPU`** → bật công tắc **`Giữ sáng màn hình`** và chọn mốc `15p / 30p / 1g / 2g / 4g / ∞`.
+   - Vào tab **`CPU`** → bật công tắc **`Giữ sáng màn hình`** và chọn `15p / 30p / 1g / 2g / 4g / ∞`.
    - Vào tab **`Nhiệt/Quạt`** → chọn nhanh 1 trong 5 Preset hoặc chuyển sang **`Thủ công`** / **`Theo nhiệt độ`** (cài đặt tự động lưu).
-4. **Gaming Bar & Ghim thẻ nổi:**
-   - Bấm **`Ghim tab`** trên góc phải tiêu đề hoặc vào **`Cài đặt` → `Ghim & Gaming Bar`**.
-   - Dùng phím tắt toàn cục **`Ctrl + Shift + O`** để bật/tắt nhanh chế độ **Xuyên chuột** khi đang chơi game.
-5. **Chặn mạng ứng dụng:** Bấm biểu tượng **`⊘`** cạnh ứng dụng ở tab `Mạng` / `CPU` / `RAM` / `Kết nối`; quản lý & bỏ chặn tại tab **`Đã chặn`**.
-6. **Gỡ cài đặt:** Nhấp chuột phải vào biểu tượng khay → **Thoát**, sau đó xoá thư mục `%LocalAppData%\Programs\Win11NetspeedFull` (cấu hình nằm tại `%AppData%\Win11NetspeedFull`).
+4. **Gaming Bar & Ghim thẻ nổi:** Bấm **`Ghim tab`** trên tiêu đề hoặc vào **`Cài đặt` → `Ghim & Gaming Bar`**; nhấn **`Ctrl + Shift + O`** để bật/tắt nhanh chế độ **Xuyên chuột** khi chơi game.
+5. **Chặn mạng ứng dụng:** Bấm **`⊘`** cạnh ứng dụng ở tab `Mạng` / `CPU` / `RAM` / `Kết nối`; quản lý & bỏ chặn tại tab **`Đã chặn`**.
+6. **Gỡ cài đặt:** Nhấp chuột phải vào biểu tượng khay → **Thoát**, sau đó xoá `%LocalAppData%\Programs\Win11NetspeedFull` (cấu hình lưu tại `%AppData%\Win11NetspeedFull`).
 
 ---
 
 ## 📜 Giấy phép — Mã nguồn mở không thương mại
 
-Dự án này được phát hành dưới giấy phép **Mã nguồn mở không thương mại — [CC BY-NC-SA 4.0](./LICENSE)** bởi **trisanghy**:
-
+Dự án được phát hành dưới giấy phép **Mã nguồn mở không thương mại — [CC BY-NC-SA 4.0](./LICENSE)** bởi **trisanghy**:
 - ✅ **Được phép:** Tải về, sử dụng miễn phí, xem mã nguồn, học tập, nghiên cứu, tự biên dịch và chỉnh sửa cho mục đích **cá nhân / học tập / cộng đồng phi thương mại** (có ghi nguồn `trisanghy`).
-- ❌ **Không được phép:** Bán lại, đóng gói vào phần mềm trả phí, gắn quảng cáo thu tiền, đưa lên cửa hàng ứng dụng thương mại hoặc sử dụng cho mục đích thương mại khi chưa có sự đồng ý bằng văn bản của tác giả.
+- ❌ **Không được phép:** Bán lại, đóng gói vào phần mềm trả phí, gắn quảng cáo thu tiền, đưa lên cửa hàng ứng dụng thương mại hoặc phân phối thương mại khi chưa có sự đồng ý bằng văn bản của tác giả.
 
 ---
 
