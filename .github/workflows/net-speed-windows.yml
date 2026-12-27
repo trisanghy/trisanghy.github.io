@@ -127,7 +127,8 @@ jobs:
             dotnet publish tools/net-speed/windows/Win11Netspeed.csproj `
               -c Release -r $rid --self-contained false `
               -p:PublishSingleFile=true `
-              -p:EnableCompressionInSingleFile=true `
+              -p:EnableCompressionInSingleFile=false `
+              -p:IncludeNativeLibrariesForSelfExtract=false `
               -o $pubFdDir
 
             $builtFdExe = Join-Path $pubFdDir "$APP_NAME.exe"
