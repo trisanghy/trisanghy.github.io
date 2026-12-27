@@ -299,7 +299,9 @@ func runScreenshotCapture(outputDir: String) -> Int32 {
         showFan: true,
         showPower: true,
         notchAwareCompact: false,
-        thermalAlertTempC: 85
+        thermalAlertTempC: 85,
+        showSparkline: true,
+        sparklinePoints: sampleSnap.netSparkline
     )
     let rightColW: CGFloat = max(imgWidget.size.width + 20, min(520, imgFloatBar.size.width))
     let rightColH: CGFloat = 626
@@ -344,18 +346,18 @@ func runScreenshotCapture(outputDir: String) -> Int32 {
     var ok = true
     ok = ok && saveShowcaseCanvas(
         filename: "01_network_cpu_widget_dark.png",
-        title: "MacNetspeed Full v2.1.0 — Mạng (Ping · 7 ngày) · CPU (P/E-Core · Giữ sáng) · Thanh nổi 1 dòng & Ghim Tab",
-        subtitle: "Native Swift / AppKit / IOKit / CoreWLAN · macOS Universal (Apple Silicon M1–M4 & Intel)",
+        title: "MacNetspeed Full v2.2.0 — Mạng (ICMP · VPN · Wi-Fi 6E) · CPU (IOReport W & GHz) · Menu Bar Sparkline",
+        subtitle: "Native Swift / AppKit / IOReport (Zero-Root) / Apple SMC M1–M6 · macOS Universal (arm64 + x86_64)",
         canvasBgTop: NSColor(calibratedRed: 0.08, green: 0.11, blue: 0.19, alpha: 1.0),
         canvasBgBottom: NSColor(calibratedRed: 0.04, green: 0.05, blue: 0.09, alpha: 1.0),
         cards: [
-            ("Tab Mạng (Ping · Wi-Fi 6GHz · Biểu đồ 7 ngày · Tìm nhanh)", imgNet, 18),
-            ("Tab CPU (Giữ sáng 1g · P-Core/E-Core Apple Silicon)", imgCpu, 18),
-            ("Menu Bar Pro · Thanh nổi ⌘⇧O · Thẻ Ghim Tab · Widget", rightCol, 18)
+            ("Tab Mạng (ICMP · VPN ON · Wi-Fi 6E 160MHz · 7 ngày)", imgNet, 18),
+            ("Tab CPU (P/E-Core · Xung GHz & Công suất SoC IOReport)", imgCpu, 18),
+            ("Menu Bar Sparkline · Thanh nổi ⌘⇧O · Thẻ Ghim · Widget", rightCol, 18)
         ]
     )
 
-    // 2. GPU + RAM (Pressure & Trim) + Disk (NVMe SMART)
+    // 2. GPU + RAM (Pressure & Trim) + Disk (NVMe SMART COM + Top Disk I/O Apps)
     popup.selectTabForCapture(.gpu)
     let imgGpu = renderViewBitmap(popup.captureSurfaceView, theme: .dark)
     popup.selectTabForCapture(.ram)
@@ -365,18 +367,18 @@ func runScreenshotCapture(outputDir: String) -> Int32 {
 
     ok = ok && saveShowcaseCanvas(
         filename: "02_gpu_ram_disk_pro.png",
-        title: "MacNetspeed Full v2.1.0 — GPU (IOAccelerator) · RAM (Áp lực & Dọn RAM 1 chạm) · Ổ đĩa (NVMe SMART)",
-        subtitle: "Biểu đồ Pro Spline (Hover xem giá trị) · Áp lực bộ nhớ macOS + Swap · Tuổi thọ SSD NVMe SMART",
+        title: "MacNetspeed Full v2.2.0 — GPU (IOAccelerator) · RAM (Áp lực & Dọn RAM) · Ổ đĩa (NVMe SMART & Top I/O)",
+        subtitle: "NVMe SMART COM thật (TBW · Đọc TB · °C · Giờ chạy) + Top App đọc/ghi Ổ đĩa qua proc_pid_rusage không gọi CLI",
         canvasBgTop: NSColor(calibratedRed: 0.10, green: 0.09, blue: 0.20, alpha: 1.0),
         canvasBgBottom: NSColor(calibratedRed: 0.04, green: 0.05, blue: 0.10, alpha: 1.0),
         cards: [
             ("Tab GPU (Renderer · Tiler · VRAM)", imgGpu, 18),
             ("Tab RAM (Áp lực RAM · Swap · ⚡ Dọn RAM)", imgRam, 18),
-            ("Tab Ổ đĩa (NVMe SMART 99% · TBW · APFS)", imgDisk, 18)
+            ("Tab Ổ đĩa (NVMe SMART COM · Top App đọc/ghi)", imgDisk, 18)
         ]
     )
 
-    // 3. Thermal/Fan (Vector Radial Gauges + SMC) + Battery (Charge Limiter 80% + Low Power Mode)
+    // 3. Thermal/Fan (Vector Radial Gauges + SMC M1-M6) + Battery (Charge Limiter 80% + Bluetooth Batteries)
     popup.selectTabForCapture(.fan)
     let imgFan = renderViewBitmap(popup.captureSurfaceView, theme: .dark)
     popup.selectTabForCapture(.battery)
@@ -384,13 +386,13 @@ func runScreenshotCapture(outputDir: String) -> Int32 {
 
     ok = ok && saveShowcaseCanvas(
         filename: "03_fan_thermal_battery.png",
-        title: "MacNetspeed Full v2.1.0 — Đồng hồ vòng cung SVG & Quạt SMC · Giới hạn sạc Pin 80% & Low Power",
-        subtitle: "3 Đồng hồ vòng cung Vector (CPU °C · GPU °C · RPM) · Apple SMC 5 Preset · Bảo vệ Pin 75–90% + Sạc 100% 1 lần",
+        title: "MacNetspeed Full v2.2.0 — Quạt Apple SMC (Ftst M1–M6) · Pin Sạc 80% & Pin Thiết bị Bluetooth",
+        subtitle: "3 Đồng hồ vòng cung SVG · Mở khóa SMC Ftst=1 Apple Silicon · Pin AirPods L/R/Case, UE BOOM & Magic Mouse",
         canvasBgTop: NSColor(calibratedRed: 0.07, green: 0.14, blue: 0.16, alpha: 1.0),
         canvasBgBottom: NSColor(calibratedRed: 0.04, green: 0.06, blue: 0.09, alpha: 1.0),
         cards: [
-            ("Tab Nhiệt/Quạt (SVG Gauge + Apple SMC 5 Preset)", imgFan, 18),
-            ("Tab Pin (USB-C 56W · Giới hạn sạc 80% · Nguồn thấp)", imgBat, 18)
+            ("Tab Nhiệt/Quạt (SVG Gauge + Apple SMC M1–M6)", imgFan, 18),
+            ("Tab Pin (Sạc 56W · Giới hạn 80% · Pin Bluetooth)", imgBat, 18)
         ]
     )
 
@@ -402,7 +404,7 @@ func runScreenshotCapture(outputDir: String) -> Int32 {
 
     ok = ok && saveShowcaseCanvas(
         filename: "04_connections_and_blocked.png",
-        title: "MacNetspeed Full v2.1.0 — Kết nối (Tìm nhanh · Copy IP · Chặn trực tiếp) · Đã chặn Seatbelt",
+        title: "MacNetspeed Full v2.2.0 — Kết nối (Tìm nhanh · Copy IP · Chặn trực tiếp) · Đã chặn Seatbelt",
         subtitle: "Lọc tức thì PID/IP · Bấm Chặn mạng tầng kernel ngay trên từng dòng socket TCP/UDP",
         canvasBgTop: NSColor(calibratedRed: 0.14, green: 0.08, blue: 0.12, alpha: 1.0),
         canvasBgBottom: NSColor(calibratedRed: 0.05, green: 0.04, blue: 0.07, alpha: 1.0),
@@ -412,31 +414,31 @@ func runScreenshotCapture(outputDir: String) -> Int32 {
         ]
     )
 
-    // 5. NEW 5-Section macOS System Settings Sidebar (Section 1 + Section 4)
-    settingsWin.selectSectionForCapture(0)
-    let imgSet1 = renderViewBitmap(settingsWin.captureSurfaceView, theme: .dark)
+    // 5. 5-Section macOS System Settings Sidebar (Section 2 Menu Bar Sparkline + Section 4 Alerts/SMC)
+    settingsWin.selectSectionForCapture(1)
+    let imgSet2 = renderViewBitmap(settingsWin.captureSurfaceView, theme: .dark)
     settingsWin.selectSectionForCapture(3)
     let imgSet4 = renderViewBitmap(settingsWin.captureSurfaceView, theme: .dark)
 
     ok = ok && saveShowcaseCanvas(
         filename: "05_settings_updater_credits.png",
-        title: "MacNetspeed Full v2.1.0 — Cài đặt Sidebar 5 mục chuẩn macOS System Settings (Vibrancy)",
-        subtitle: "Ghim & Thanh nổi · Menu Bar chống Tai thỏ · Mạng/Ping/Data · Giới hạn Pin 80% & Ngữ cảnh · Giao diện & 5 App",
+        title: "MacNetspeed Full v2.2.0 — Cài đặt Sidebar 5 mục (Menu Bar Mini-Sparkline · Thông báo macOS)",
+        subtitle: "Ghim & Thanh nổi · Menu Bar Sparkline & Tai thỏ · Mạng/Ping/Data · Pin 80% & Cảnh báo macOS · 5 App",
         canvasBgTop: NSColor(calibratedRed: 0.09, green: 0.10, blue: 0.16, alpha: 1.0),
         canvasBgBottom: NSColor(calibratedRed: 0.04, green: 0.05, blue: 0.08, alpha: 1.0),
         cards: [
-            ("Mục 1: Ghim & Thanh nổi (Edge Snap · ⌘⇧O · Chọn Tab Ghim)", imgSet1, 18),
-            ("Mục 4: Pin 80% (Apple SMC) · Auto-Pin · Auto-Fullscreen · SMAppService", imgSet4, 18)
+            ("Mục 2: Menu Bar chống Tai thỏ · Biểu đồ Mini Sparkline", imgSet2, 18),
+            ("Mục 4: Pin 80% (Apple SMC) · Thông báo macOS · SMAppService", imgSet4, 18)
         ]
     )
 
     // 6. Themes Showcase (Light, Midnight, Nord, Rose)
     var themeCards: [(String, NSImage, CGFloat)] = []
     let showcaseThemes: [(AppTheme, String, MonitorTab)] = [
-        (.light, "Light · Mạng & 7 ngày", .network),
-        (.midnight, "Midnight · SVG Gauge & SMC", .fan),
-        (.nord, "Nord · Pin 80% SMC", .battery),
-        (.rose, "Rose · RAM & Dọn RAM", .ram)
+        (.light, "Light · Mạng & VPN/Wi-Fi 6E", .network),
+        (.midnight, "Midnight · CPU IOReport W/GHz", .cpu),
+        (.nord, "Nord · Pin & Bluetooth", .battery),
+        (.rose, "Rose · NVMe SMART & Top I/O", .disk)
     ]
     for (th, lbl, tab) in showcaseThemes {
         applyThemeAll(th)
@@ -446,8 +448,8 @@ func runScreenshotCapture(outputDir: String) -> Int32 {
 
     ok = ok && saveShowcaseCanvas(
         filename: "06_themes_showcase.png",
-        title: "MacNetspeed Full v2.1.0 — Bộ 9 Giao diện (Light · Midnight · Nord · Rose)",
-        subtitle: "Kính mờ native NSVisualEffectView không viền vuông góc · Hỗ trợ trọn vẹn SVG Gauge & Biểu đồ 7 ngày",
+        title: "MacNetspeed Full v2.2.0 — Bộ 9 Giao diện (Light · Midnight · Nord · Rose)",
+        subtitle: "Kính mờ native NSVisualEffectView không viền vuông góc · Hỗ trợ trọn vẹn IOReport, NVMe SMART & Bluetooth",
         canvasBgTop: NSColor(calibratedRed: 0.11, green: 0.12, blue: 0.18, alpha: 1.0),
         canvasBgBottom: NSColor(calibratedRed: 0.05, green: 0.06, blue: 0.10, alpha: 1.0),
         cards: themeCards
@@ -515,7 +517,7 @@ private func makeShowcaseSnapshot() -> SessionMonitorSnapshot {
         targetPercent: 55,
         hasSMC: true,
         needsAdminForWrite: false,
-        sensorSource: "Apple SMC (Apple Silicon)"
+        sensorSource: "Apple SMC M1–M6 (Ftst Unlocked)"
     )
 
     let gpu = MacGpuSnapshot(
@@ -552,17 +554,24 @@ private func makeShowcaseSnapshot() -> SessionMonitorSnapshot {
         MacConnectionEntry(pid: 2040, appName: "Spotify", proto: "TCP", endpoint: "192.168.1.18:52310->35.186.224.25:4070", remoteIp: "35.186.224.25", state: "ESTABLISHED")
     ]
 
-    let ping = PingSnapshot(host: "1.1.1.1", currentMs: 16.0, avgMs: 17.4, jitterMs: 1.2, lossPercent: 0.0, isOnline: true)
+    let ping = PingSnapshot(host: "1.1.1.1", currentMs: 14.0, avgMs: 15.2, jitterMs: 0.9, lossPercent: 0.0, isOnline: true)
     let wifi = MacWifiSnapshot(
         interfaceName: "en0",
         isWifiConnected: true,
         rssiDbm: -52,
         noiseDbm: -91,
-        transmitRateMbps: 1200,
+        transmitRateMbps: 2400,
         channelNumber: 149,
         bandLabel: "6 GHz",
         localIP: "192.168.1.18",
         isPersonalHotspot: false
+    )
+    let vpnWifi = VpnAndWifiExtras(
+        isVpnActive: true,
+        wifiPhyLabel: "Wi-Fi 6E",
+        channelWidthMHz: "160 MHz",
+        securityLabel: "WPA3",
+        publicIP: "113.161.74.205"
     )
     let daily: [DailyUsagePoint] = [
         DailyUsagePoint(dayKey: "2026-12-21", shortLabel: "T2", downBytes: 8_200_000_000, upBytes: 1_400_000_000, isToday: false),
@@ -586,6 +595,36 @@ private func makeShowcaseSnapshot() -> SessionMonitorSnapshot {
         ssdSmartHealthPercent: 99,
         ssdTotalWrittenTB: 18.4
     )
+    let ioRep = IOReportPowerAndFreq(
+        cpuPowerW: 9.4,
+        gpuPowerW: 6.2,
+        anePowerW: 0.8,
+        ramPowerW: 1.6,
+        pciPowerW: 0.4,
+        pCoreFreqMHz: 3680,
+        eCoreFreqMHz: 2420,
+        overallFreqMHz: 3050,
+        available: true
+    )
+    let nvme = NvmeSmartDetails(
+        healthPercent: 99,
+        temperatureC: 42,
+        totalReadTB: 31.6,
+        totalWrittenTB: 18.4,
+        powerOnHours: 1420,
+        powerCycles: 286,
+        availableSparePercent: 100
+    )
+    let diskApps: [AppDiskEntry] = [
+        AppDiskEntry(pid: 819, appName: "Xcode", readBytesPerSec: 265_000_000, writeBytesPerSec: 124_000_000),
+        AppDiskEntry(pid: 1024, appName: "Google Chrome", readBytesPerSec: 84_000_000, writeBytesPerSec: 36_000_000),
+        AppDiskEntry(pid: 412, appName: "Safari", readBytesPerSec: 42_000_000, writeBytesPerSec: 18_500_000)
+    ]
+    let btBats: [BluetoothBatteryItem] = [
+        BluetoothBatteryItem(name: "AirPods Pro 2", detail: "L 92% · R 88% · Case 100%", primaryPercent: 88, symbolName: "airpodspro"),
+        BluetoothBatteryItem(name: "UE BOOM 3", detail: "74%", primaryPercent: 74, symbolName: "hifispeaker.fill"),
+        BluetoothBatteryItem(name: "Magic Mouse", detail: "62%", primaryPercent: 62, symbolName: "magicmouse.fill")
+    ]
 
     return SessionMonitorSnapshot(
         startTime: Date().addingTimeInterval(-3825),
@@ -645,6 +684,12 @@ private func makeShowcaseSnapshot() -> SessionMonitorSnapshot {
         wifi: wifi,
         dailyUsage: daily,
         monthlyUsedBytes: 73_444_000_000,
-        appleSilicon: appleSi
+        appleSilicon: appleSi,
+        ioReport: ioRep,
+        nvmeSmart: nvme,
+        diskApps: diskApps,
+        vpnWifi: vpnWifi,
+        bluetoothBatteries: btBats,
+        thermalThrottle: .normal
     )
 }

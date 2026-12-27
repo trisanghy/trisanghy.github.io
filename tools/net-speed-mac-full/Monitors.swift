@@ -228,7 +228,8 @@ final class SystemNetworkMonitor {
     private var lastSampleTime: CFAbsoluteTime?
 
     private static let excludedPrefixes = [
-        "lo", "utun", "awdl", "llw", "ap", "gif", "stf",
+        "lo", "utun", "tun", "tap", "ppp", "ipsec", "wg",
+        "awdl", "llw", "ap", "gif", "stf", "bridge", "anpi",
         "XHC", "iptap", "pktap", "feth", "vmenet"
     ]
 
@@ -1472,6 +1473,12 @@ struct SessionMonitorSnapshot {
     let dailyUsage: [DailyUsagePoint]
     let monthlyUsedBytes: UInt64
     let appleSilicon: AppleSiliconTelemetry
+    let ioReport: IOReportPowerAndFreq
+    let nvmeSmart: NvmeSmartDetails?
+    let diskApps: [AppDiskEntry]
+    let vpnWifi: VpnAndWifiExtras
+    let bluetoothBatteries: [BluetoothBatteryItem]
+    let thermalThrottle: ThermalThrottleStatus
 }
 
 final class SessionMonitorEngine {
@@ -1537,6 +1544,12 @@ final class SessionMonitorEngine {
     private var lastConnectionsPoll: CFAbsoluteTime = 0
     private var latestWifi: MacWifiSnapshot = .empty
     private var latestAppleSilicon: AppleSiliconTelemetry = .empty
+    private var latestIOReport: IOReportPowerAndFreq = .empty
+    private var latestNvmeSmart: NvmeSmartDetails? = nil
+    private var lastNvmePoll: CFAbsoluteTime = 0
+    private var latestDiskApps: [AppDiskEntry] = []
+    private var latestVpnWifi: VpnAndWifiExtras = .empty
+    private var latestThermalThrottle: ThermalThrottleStatus = .normal
     private var lastWifiPoll: CFAbsoluteTime = 0
 
     private var latestNetworkApps: [AppNetworkEntry] = []
@@ -1793,7 +1806,13 @@ final class SessionMonitorEngine {
             wifi: latestWifi,
             dailyUsage: DailyDataUsageStore.shared.last7Days(),
             monthlyUsedBytes: DailyDataUsageStore.shared.monthlyTotalBytes(),
-            appleSilicon: latestAppleSilicon
+            appleSilicon: latestAppleSilicon,
+            ioReport: latestIOReport,
+            nvmeSmart: latestNvmeSmart,
+            diskApps: latestDiskApps,
+            vpnWifi: latestVpnWifi,
+            bluetoothBatteries: BluetoothBatteryMonitor.shared.snapshot(),
+            thermalThrottle: latestThermalThrottle
         )
     }
 
@@ -2007,10 +2026,21 @@ final class SessionMonitorEngine {
         let diskSnap = MacDiskMonitor.shared.sample()
         let thermalList = MacThermalAggregator.shared.sample(batteryTempC: batStatus.temperatureC)
         let appleSiSnap = AppleSiliconTelemetrySampler.shared.sample()
+        let ioRepSnap = IOReportTelemetryEngine.shared.sample()
+        let diskAppList = DiskProcessMonitor.shared.sampleTopApps(limit: 6)
+        BluetoothBatteryMonitor.shared.pollIfNeeded()
+        let throttleSnap = ThermalThrottleMonitor.shared.sampleIfNeeded()
+        var nvmeSnap: NvmeSmartDetails? = nil
+        if lastNvmePoll == 0 || (now - lastNvmePoll) >= 60.0 {
+            lastNvmePoll = now
+            nvmeSnap = MacNvmeSmartReader.readPrimary()
+        }
         var wifiSnap: MacWifiSnapshot? = nil
+        var vpnWifiSnap: VpnAndWifiExtras? = nil
         if now - lastWifiPoll >= 5.0 {
             lastWifiPoll = now
             wifiSnap = MacWifiMonitor.shared.sample()
+            vpnWifiSnap = VpnAndWifiProMonitor.shared.sample()
         }
         var connList: [MacConnectionEntry]? = nil
         if now - lastConnectionsPoll >= 4.0 {
@@ -2065,7 +2095,12 @@ final class SessionMonitorEngine {
         peakSysRam = max(peakSysRam, sysRam.usedBytes)
         latestBattery = batStatus
         latestAppleSilicon = appleSiSnap
+        latestIOReport = ioRepSnap
+        if let nv = nvmeSnap { latestNvmeSmart = nv }
+        latestDiskApps = diskAppList
+        latestThermalThrottle = throttleSnap
         if let w = wifiSnap { latestWifi = w }
+        if let vw = vpnWifiSnap { latestVpnWifi = vw }
 
         netHistory.append(sysNet.downloadBytesPerSec + sysNet.uploadBytesPerSec)
         if netHistory.count > maxSparklinePoints { netHistory.removeFirst() }
@@ -2239,7 +2274,7 @@ final class AppUpdater {
     static let shared = AppUpdater()
 
     static var currentVersion: String {
-        (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "2.1.0"
+        (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "2.2.0"
     }
 
     private(set) var state: UpdateState = .idle

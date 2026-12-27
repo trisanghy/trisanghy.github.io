@@ -30,7 +30,9 @@ struct StatusBarRenderer {
         showFan: Bool = false,
         showPower: Bool = false,
         notchAwareCompact: Bool = true,
-        thermalAlertTempC: Int = 85
+        thermalAlertTempC: Int = 85,
+        showSparkline: Bool = false,
+        sparklinePoints: [Double] = []
     ) -> NSImage {
         let barHeight: CGFloat = 22.0
         let hasNet = showUpload || showDownload
@@ -44,15 +46,17 @@ struct StatusBarRenderer {
         var allowGpu = showGpu && gpuPercent != nil
         var allowFan = showFan && fanRpm != nil
         var allowPower = showPower && powerWatts != nil
+        var allowSparkline = showSparkline && sparklinePoints.count >= 2
 
         if notchAwareCompact, let auxRight = NSScreen.main?.auxiliaryTopRightArea, auxRight.width > 0 && auxRight.width < 320 {
             // Compact lowest-priority extras first so speed & CPU stay visible next to the Notch
+            if auxRight.width < 305 { allowSparkline = false }
             if auxRight.width < 290 { allowPower = false }
             if auxRight.width < 260 { allowFan = false; allowGpu = false }
             if auxRight.width < 220 { allowTemp = false }
         }
 
-        let hasExtra = allowPing || allowTemp || allowGpu || allowFan || allowPower
+        let hasExtra = allowPing || allowTemp || allowGpu || allowFan || allowPower || allowSparkline
 
         if !hasNet && !hasRes && !hasExtra {
             if let symbol = NSImage(systemSymbolName: "arrow.up.arrow.down", accessibilityDescription: "MacNetspeed") {
@@ -187,8 +191,10 @@ struct StatusBarRenderer {
 
         let gap: CGFloat = 7.0
         let padX: CGFloat = isOverheat ? 6.0 : 2.0
+        let sparkW: CGFloat = allowSparkline ? 28.0 : 0.0
+        let sparkGap: CGFloat = (allowSparkline && !columns.isEmpty) ? gap : 0.0
         let colsWidth = columns.reduce(CGFloat(0)) { $0 + $1.width } + gap * CGFloat(max(0, columns.count - 1))
-        let totalWidth = max(18.0, padX * 2 + colsWidth)
+        let totalWidth = max(18.0, padX * 2 + colsWidth + sparkGap + sparkW)
 
         let image = NSImage(size: NSSize(width: totalWidth, height: barHeight), flipped: false) { rect in
             if isOverheat {
@@ -212,6 +218,42 @@ struct StatusBarRenderer {
                 if idx > 0 { cursorX += gap }
                 drawColumn(col.lines, x: cursorX)
                 cursorX += col.width
+            }
+
+            if allowSparkline {
+                if !columns.isEmpty { cursorX += gap }
+                let chartRect = NSRect(x: cursorX, y: 4.0, width: sparkW, height: 14.0)
+                fgColor.withAlphaComponent(0.22).setStroke()
+                let border = NSBezierPath(roundedRect: chartRect, xRadius: 2.5, yRadius: 2.5)
+                border.lineWidth = 0.7
+                border.stroke()
+
+                let pts = Array(sparklinePoints.suffix(14))
+                let maxV = max(1.0, pts.max() ?? 1.0)
+                let inner = chartRect.insetBy(dx: 1.5, dy: 1.5)
+                let stepX = pts.count > 1 ? inner.width / CGFloat(pts.count - 1) : inner.width
+                let line = NSBezierPath()
+                let fill = NSBezierPath()
+                for (i, v) in pts.enumerated() {
+                    let px = inner.minX + CGFloat(i) * stepX
+                    let py = inner.minY + CGFloat(max(0.0, min(1.0, v / maxV))) * inner.height
+                    if i == 0 {
+                        line.move(to: NSPoint(x: px, y: py))
+                        fill.move(to: NSPoint(x: px, y: inner.minY))
+                        fill.line(to: NSPoint(x: px, y: py))
+                    } else {
+                        line.line(to: NSPoint(x: px, y: py))
+                        fill.line(to: NSPoint(x: px, y: py))
+                    }
+                }
+                fill.line(to: NSPoint(x: inner.maxX, y: inner.minY))
+                fill.close()
+                fgColor.withAlphaComponent(0.20).setFill()
+                fill.fill()
+                fgColor.withAlphaComponent(0.95).setStroke()
+                line.lineWidth = 1.15
+                line.lineJoinStyle = .round
+                line.stroke()
             }
             return true
         }
@@ -1511,8 +1553,8 @@ final class MonitorPopupController: NSObject, NSTextFieldDelegate {
             rightCardValue.stringValue = SpeedFormatter.dataSize(bytes: totalBytes)
             rightCardSub.stringValue = "↓ \(SpeedFormatter.dataSize(bytes: snap.sessionTotalDownBytes))\n↑ \(SpeedFormatter.dataSize(bytes: snap.sessionTotalUpBytes))"
 
-            // B2: Live Ping & Wi-Fi CoreWLAN / Hotspot Guard strip
-            rowViews.append(PingWifiStripView(width: rowWidth, ping: snap.ping, wifi: snap.wifi))
+            // B2 + P0 #4: Live Ping (Native ICMP) & Wi-Fi CoreWLAN + VPN/Wi-Fi 6E/7/Public IP strip
+            rowViews.append(PingWifiStripView(width: rowWidth, ping: snap.ping, wifi: snap.wifi, vpnWifi: snap.vpnWifi))
             // B3: 7-Day Daily Data Usage Bar Chart + Monthly Quota
             rowViews.append(DailyUsageBarChartView(width: rowWidth, days: snap.dailyUsage, monthlyBytes: snap.monthlyUsedBytes, quotaGB: Settings.shared.monthlyDataQuotaGB))
 
@@ -1557,6 +1599,9 @@ final class MonitorPopupController: NSObject, NSTextFieldDelegate {
             })
             if snap.appleSilicon.hasHybridCores {
                 rowViews.append(CpuCoreSplitCardView(width: rowWidth, telemetry: snap.appleSilicon))
+            }
+            if snap.ioReport.available || snap.thermalThrottle.isThrottling {
+                rowViews.append(PowerAndFreqCardView(width: rowWidth, ioReport: snap.ioReport, throttle: snap.thermalThrottle))
             }
 
             let filteredCpu = snap.cpuApps.filter { matchesSearch($0.target.displayName, $0.target.execPath ?? "") }
@@ -1628,7 +1673,10 @@ final class MonitorPopupController: NSObject, NSTextFieldDelegate {
             leftCardSub.stringValue = String(format: "W %.1f MB/s · IOBlockStorageDriver", disk.writeMBps)
 
             rightCardTitle.stringValue = L10n.s(.volumesTitle)
-            if let smartPct = snap.appleSilicon.ssdSmartHealthPercent {
+            if let nv = snap.nvmeSmart {
+                rightCardValue.stringValue = "SMART \(nv.healthPercent)%"
+                rightCardSub.stringValue = String(format: "TBW %.1f TB · %d°C · %dh", nv.totalWrittenTB, nv.temperatureC, nv.powerOnHours)
+            } else if let smartPct = snap.appleSilicon.ssdSmartHealthPercent {
                 rightCardValue.stringValue = "SMART \(smartPct)%"
                 let tbwTxt = snap.appleSilicon.ssdTotalWrittenTB.map { String(format: "TBW %.1f TB\n", $0) } ?? ""
                 rightCardSub.stringValue = "\(tbwTxt)\(disk.volumes.first?.name ?? "Apple NVMe SSD")"
@@ -1640,7 +1688,17 @@ final class MonitorPopupController: NSObject, NSTextFieldDelegate {
                 rightCardSub.stringValue = "APFS / macOS"
             }
 
-            if let smartPct = snap.appleSilicon.ssdSmartHealthPercent {
+            if let nv = snap.nvmeSmart {
+                let sub = String(format: "NVMe SMART COM · TBW %.1f TB · Đọc %.1f TB · %d°C · %d giờ", nv.totalWrittenTB, nv.totalReadTB, nv.temperatureC, nv.powerOnHours)
+                rowViews.append(ProMetricBarRowView(
+                    width: rowWidth,
+                    title: "Apple Internal NVMe SSD",
+                    subtitle: sub,
+                    valueText: "SMART \(nv.healthPercent)%",
+                    fraction: Double(nv.healthPercent) / 100.0,
+                    accent: nv.healthPercent < 70 ? .systemOrange : .systemGreen
+                ))
+            } else if let smartPct = snap.appleSilicon.ssdSmartHealthPercent {
                 let tbwSub = snap.appleSilicon.ssdTotalWrittenTB.map { String(format: "Apple NVMe SMART · TBW %.1f TB", $0) } ?? "Apple NVMe SMART Health"
                 rowViews.append(ProMetricBarRowView(
                     width: rowWidth,
@@ -1663,9 +1721,27 @@ final class MonitorPopupController: NSObject, NSTextFieldDelegate {
                     accent: vol.usedPercent > 88 ? .systemRed : .systemCyan
                 ))
             }
+
+            if !snap.diskApps.isEmpty {
+                let maxIo = max(1.0, snap.diskApps.first?.totalBytesPerSec ?? 1.0)
+                for app in snap.diskApps {
+                    let rMB = app.readBytesPerSec / 1_048_576.0
+                    let wMB = app.writeBytesPerSec / 1_048_576.0
+                    let valStr = String(format: "%.1f MB/s", app.totalBytesPerSec / 1_048_576.0)
+                    let subStr = String(format: "PID %d · R %.1f MB/s · W %.1f MB/s", app.pid, rMB, wMB)
+                    rowViews.append(ProMetricBarRowView(
+                        width: rowWidth,
+                        title: app.appName,
+                        subtitle: subStr,
+                        valueText: valStr,
+                        fraction: app.totalBytesPerSec / maxIo,
+                        accent: .systemGreen
+                    ))
+                }
+            }
             emptyLabel.stringValue = ""
-            statusLeftLabel.stringValue = "\(disk.volumes.count) volumes"
-            statusRightLabel.stringValue = "IOBlockStorageDriver"
+            statusLeftLabel.stringValue = "\(disk.volumes.count) volumes · \(snap.diskApps.count) active I/O"
+            statusRightLabel.stringValue = "NVMe SMART + rusage"
 
         case .connections:
             let filteredConns = snap.connections.filter {
@@ -1838,6 +1914,9 @@ final class MonitorPopupController: NSObject, NSTextFieldDelegate {
                 rowViews.append(BatteryChargeLimitCardView(width: rowWidth, telemetry: snap.appleSilicon) { [weak self] in
                     self?.renderSnapshot()
                 })
+            }
+            if !snap.bluetoothBatteries.isEmpty {
+                rowViews.append(BluetoothBatteriesCardView(width: rowWidth, devices: snap.bluetoothBatteries))
             }
 
             let maxEnergy = max(1.0, snap.energyApps.first?.energyImpact ?? 1.0)

@@ -229,6 +229,8 @@ final class Settings {
         static let chargeTopUpOnce = "chargeTopUpOnceV21"
         static let autoBatteryProfile = "autoBatteryProfileV21"
         static let autoFullscreenProfile = "autoFullscreenProfileV21"
+        static let showMenuSparkline = "showMenuSparklineV22"
+        static let enableNotifications = "enableNotificationsV22"
     }
 
     var showUpload: Bool {
@@ -534,6 +536,16 @@ final class Settings {
     var autoFullscreenProfile: Bool {
         get { defaults.object(forKey: Keys.autoFullscreenProfile) as? Bool ?? true }
         set { defaults.set(newValue, forKey: Keys.autoFullscreenProfile) }
+    }
+
+    var showMenuSparkline: Bool {
+        get { defaults.object(forKey: Keys.showMenuSparkline) as? Bool ?? false }
+        set { defaults.set(newValue, forKey: Keys.showMenuSparkline) }
+    }
+
+    var enableNotifications: Bool {
+        get { defaults.object(forKey: Keys.enableNotifications) as? Bool ?? true }
+        set { defaults.set(newValue, forKey: Keys.enableNotifications) }
     }
 }
 

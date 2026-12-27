@@ -302,6 +302,8 @@ final class AppleSMCClient {
     private let lock = NSLock()
     private var conn: io_connect_t = 0
     private var isOpen = false
+    private var keyInfoCache: [UInt32: SMCKeyData_keyInfo_t] = [:]
+    private var fanModeKeyLower: Bool? = nil
 
     private let kSMCHandleYPCEvent: UInt32 = 2
     private let kSMCReadKey: UInt8 = 5
@@ -369,14 +371,33 @@ final class AppleSMCClient {
         return (kr, output)
     }
 
+    /// Cached SMC keyInfo lookup (cuts kernel SMC calls by ~50%, adapted from exelban/Stats)
     private func readKeyInfoLocked(_ keyStr: String) -> SMCKeyData_keyInfo_t? {
         guard isOpen else { return nil }
+        let code = Self.fourCC(keyStr)
+        if let cached = keyInfoCache[code] {
+            return cached
+        }
         var input = SMCKeyData_t()
-        input.key = Self.fourCC(keyStr)
+        input.key = code
         input.data8 = kSMCGetKeyInfo
         let (kr, out) = callSMCLocked(&input)
         guard kr == kIOReturnSuccess, out.result == 0, out.keyInfo.dataSize > 0 else { return nil }
+        keyInfoCache[code] = out.keyInfo
         return out.keyInfo
+    }
+
+    /// Auto-detects lowercase `F0md` vs uppercase `F0Md` on Apple Silicon M1–M6
+    func fanModeKey(_ index: Int) -> String {
+        if let isLower = fanModeKeyLower {
+            return isLower ? "F\(index)md" : "F\(index)Md"
+        }
+        if readNumeric("F\(index)md") != nil {
+            fanModeKeyLower = true
+            return "F\(index)md"
+        }
+        fanModeKeyLower = false
+        return "F\(index)Md"
     }
 
     func readNumeric(_ keyStr: String) -> Double? {
@@ -404,17 +425,42 @@ final class AppleSMCClient {
             let f = withUnsafeBytes(of: &raw) { $0.load(as: Float.self) }
             return f.isFinite ? Double(f) : nil
         case "fpe2":
-            let v = (UInt16(b0) << 8) | UInt16(b1)
-            return Double(v) / 4.0
+            return Double((UInt16(b0) << 8) | UInt16(b1)) / 4.0
+        case "fp2e":
+            return Double((UInt16(b0) << 8) | UInt16(b1)) / 16384.0
+        case "sp1e":
+            return Double((UInt16(b0) << 8) | UInt16(b1)) / 16384.0
+        case "sp3c":
+            return Double((UInt16(b0) << 8) | UInt16(b1)) / 4096.0
+        case "sp4b":
+            return Double((UInt16(b0) << 8) | UInt16(b1)) / 2048.0
+        case "sp5a":
+            return Double((UInt16(b0) << 8) | UInt16(b1)) / 1024.0
+        case "sp69":
+            return Double((UInt16(b0) << 8) | UInt16(b1)) / 512.0
         case "sp78":
             let v = Int16(bitPattern: (UInt16(b0) << 8) | UInt16(b1))
             return Double(v) / 256.0
-        case "ui8 ":
+        case "sp87":
+            let v = Int16(bitPattern: (UInt16(b0) << 8) | UInt16(b1))
+            return Double(v) / 128.0
+        case "sp96":
+            let v = Int16(bitPattern: (UInt16(b0) << 8) | UInt16(b1))
+            return Double(v) / 64.0
+        case "spa5":
+            return Double((UInt16(b0) << 8) | UInt16(b1)) / 32.0
+        case "spb4":
+            let v = Int16(bitPattern: (UInt16(b0) << 8) | UInt16(b1))
+            return Double(v) / 16.0
+        case "spf0":
+            let v = Int16(bitPattern: (UInt16(b0) << 8) | UInt16(b1))
+            return Double(v)
+        case "ui8 ", "hex_":
             return Double(b0)
         case "ui16":
             return Double((UInt16(b0) << 8) | UInt16(b1))
-        case "hex_":
-            return Double(b0)
+        case "ui32":
+            return Double((UInt32(b0) << 24) | (UInt32(b1) << 16) | (UInt32(b2) << 8) | UInt32(b3))
         default:
             if info.dataSize == 1 { return Double(b0) }
             if info.dataSize == 2 { return Double((UInt16(b0) << 8) | UInt16(b1)) }
@@ -461,6 +507,14 @@ final class AppleSMCClient {
         return out.result == 0 ? kIOReturnSuccess : kIOReturnNotPrivileged
     }
 
+    private func writeWithRetry(_ keyStr: String, value: Double, attempts: Int = 8, delayMicros: UInt32 = 40_000) -> Bool {
+        for i in 0..<attempts {
+            if writeNumeric(keyStr, value: value) == kIOReturnSuccess { return true }
+            if i < attempts - 1 { usleep(delayMicros) }
+        }
+        return false
+    }
+
     func readFans() -> [FanUnitReading] {
         guard let countVal = readNumeric("FNum") else { return [] }
         let count = max(0, min(8, Int(countVal)))
@@ -469,45 +523,67 @@ final class AppleSMCClient {
             let cur = Int(readNumeric("F\(i)Ac") ?? 0)
             let minR = Int(readNumeric("F\(i)Mn") ?? 1200)
             let maxR = max(minR + 500, Int(readNumeric("F\(i)Mx") ?? 5400))
-            let mode = Int(readNumeric("F\(i)Md") ?? 0)
+            let mode = Int(readNumeric(fanModeKey(i)) ?? 0)
             let label = count == 1 ? "System Fan" : (i == 0 ? "Left Fan (Fan 1)" : (i == 1 ? "Right Fan (Fan 2)" : "Fan \(i + 1)"))
-            result.append(FanUnitReading(index: i, name: label, currentRpm: max(0, cur), minRpm: max(0, minR), maxRpm: maxR, isManual: mode != 0))
+            result.append(FanUnitReading(index: i, name: label, currentRpm: max(0, cur), minRpm: max(0, minR), maxRpm: maxR, isManual: mode == 1))
         }
         return result
     }
 
+    /// Reads averaged CPU die temperature across Intel and Apple Silicon M1/M2/M3/M4/M5/M6 keys (adapted from exelban/Stats)
     func readCpuTempC() -> Double? {
-        // Apple Silicon SoC die sensors first, then Intel CPU package/proximity sensors
-        let keys = ["Tp09", "Tp01", "Tp05", "Tp0D", "Tp0H", "Tp0L", "TC0P", "TC0C", "TC0E", "TC0F"]
-        for k in keys {
-            if let t = readNumeric(k), t > 15.0 && t < 120.0 {
-                return t
+        // Intel direct die/proximity sensors first
+        for k in ["TC0D", "TC0E", "TC0F", "TC0P", "TC0C"] {
+            if let t = readNumeric(k), t >= 15.0 && t <= 115.0 { return t }
+        }
+        // Apple Silicon M1–M6 cluster die sensors (average valid cores)
+        let appleKeys = [
+            // M1 / M2 / M4 / M5 / M6 P/E-core die sensors
+            "Tp09", "Tp0T", "Tp01", "Tp05", "Tp0D", "Tp0H", "Tp0L", "Tp0P", "Tp0X", "Tp0b",
+            "Tp1h", "Tp1t", "Tp1p", "Tp1l", "Tp0f", "Tp0j", "Tp0V", "Tp0Y", "Tp0e", "Tp00", "Tp04",
+            // M3 / M4 Te/Tf sensors
+            "Te05", "Te09", "Te0H", "Te0L", "Te0P", "Te0S", "Tf04", "Tf09", "Tf0A", "Tf0B", "Tf0D", "Tf0E"
+        ]
+        var sum = 0.0
+        var count = 0
+        for k in appleKeys {
+            if let t = readNumeric(k), t >= 15.0 && t <= 115.0 {
+                sum += t
+                count += 1
             }
         }
-        return nil
+        return count > 0 ? (sum / Double(count)) : nil
     }
 
     func readGpuTempC() -> Double? {
-        let keys = ["Tg05", "Tg0D", "Tg0L", "Tg0P", "TG0P", "TG0D"]
+        let keys = ["Tg05", "Tg0D", "Tg0L", "Tg0T", "Tg0P", "Tg0f", "Tg0j", "Tg1b", "TG0P", "TG0D"]
+        var sum = 0.0
+        var count = 0
         for k in keys {
-            if let t = readNumeric(k), t > 15.0 && t < 120.0 {
-                return t
+            if let t = readNumeric(k), t >= 15.0 && t <= 115.0 {
+                sum += t
+                count += 1
             }
         }
-        return nil
+        return count > 0 ? (sum / Double(count)) : nil
     }
 
     /// Applies system-auto or manual percentage across all detected SMC fans.
-    /// Returns true if write succeeded directly, false if administrator privilege is needed.
+    /// Includes Apple Silicon M1–M4 `Ftst` thermalmonitord unlock + retry and M5+ direct mode writes.
     func applyFanTarget(autoSystem: Bool, targetPercent: Double) -> Bool {
         let fans = readFans()
         guard !fans.isEmpty else { return true }
 
         if autoSystem {
+            // Release Ftst lock on Apple Silicon M1–M4 if present
+            if let ftst = readNumeric("Ftst"), ftst != 0 {
+                _ = writeWithRetry("Ftst", value: 0, attempts: 6, delayMicros: 30_000)
+            }
             _ = writeNumeric("FS! ", value: 0)
             var ok = true
             for f in fans {
-                let kr = writeNumeric("F\(f.index)Md", value: 0)
+                let mk = fanModeKey(f.index)
+                let kr = writeNumeric(mk, value: 0)
                 if kr != kIOReturnSuccess && kr != kIOReturnNotFound { ok = false }
             }
             return ok
@@ -516,12 +592,28 @@ final class AppleSMCClient {
             var mask: Double = 0
             for f in fans { mask += Double(1 << f.index) }
             _ = writeNumeric("FS! ", value: mask)
+
             var ok = true
             for f in fans {
                 let targetRpm = Double(f.minRpm) + frac * Double(max(100, f.maxRpm - f.minRpm))
-                let kr1 = writeNumeric("F\(f.index)Md", value: 1)
-                let kr2 = writeNumeric("F\(f.index)Tg", value: targetRpm)
-                if kr2 != kIOReturnSuccess || (kr1 != kIOReturnSuccess && kr1 != kIOReturnNotFound) {
+                let mk = fanModeKey(f.index)
+                var modeOk = (writeNumeric(mk, value: 1) == kIOReturnSuccess)
+                #if arch(arm64)
+                if !modeOk {
+                    // M1–M4 unlock sequence: assert Ftst = 1, wait briefly for thermalmonitord yield, then retry F0Md
+                    if let ftst = readNumeric("Ftst") {
+                        if ftst == 0 {
+                            _ = writeWithRetry("Ftst", value: 1, attempts: 12, delayMicros: 40_000)
+                            usleep(350_000)
+                        }
+                        modeOk = writeWithRetry(mk, value: 1, attempts: 16, delayMicros: 50_000)
+                    }
+                }
+                let tgtOk = writeWithRetry("F\(f.index)Tg", value: targetRpm, attempts: 8, delayMicros: 40_000)
+                #else
+                let tgtOk = (writeNumeric("F\(f.index)Tg", value: targetRpm) == kIOReturnSuccess)
+                #endif
+                if !tgtOk || (!modeOk && readNumeric(mk) != nil) {
                     ok = false
                 }
             }

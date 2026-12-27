@@ -273,22 +273,11 @@ final class PingMonitor {
     private static func runSinglePing(host: String) -> Double? {
         let cleanHost = host.trimmingCharacters(in: .whitespacesAndNewlines)
         let target = cleanHost.isEmpty ? "1.1.1.1" : cleanHost
-        let proc = Process()
-        let pipe = Pipe()
-        proc.executableURL = URL(fileURLWithPath: "/sbin/ping")
-        proc.arguments = ["-c", "1", "-t", "2", target]
-        proc.standardOutput = pipe
-        proc.standardError = FileHandle.nullDevice
-        do {
-            try proc.run()
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
-            proc.waitUntilExit()
-            guard proc.terminationStatus == 0,
-                  let text = String(data: data, encoding: .utf8) else { return nil }
-            return parsePingMs(text)
-        } catch {
-            return nil
+        // P0 #4: Pure BSD unprivileged ICMP socket (zero process fork!), with HTTP HEAD fallback
+        if let ms = NativeIcmpProber.pingIcmp(host: target, timeoutSec: 1.8) {
+            return ms
         }
+        return NativeIcmpProber.pingHttpFallback(host: target, timeoutSec: 2.0)
     }
 }
 

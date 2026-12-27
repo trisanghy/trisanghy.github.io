@@ -507,9 +507,11 @@ final class PinnedTabOverlayManager {
 // MARK: - B1 / B2 / B4 Inline Pro Cards for MonitorPopupController
 
 final class PingWifiStripView: NSView {
-    init(width: CGFloat, ping: PingSnapshot, wifi: MacWifiSnapshot) {
+    init(width: CGFloat, ping: PingSnapshot, wifi: MacWifiSnapshot, vpnWifi: VpnAndWifiExtras = .empty) {
         let showHotspot = wifi.isPersonalHotspot && Settings.shared.hotspotAlertEnabled
-        super.init(frame: NSRect(x: 0, y: 0, width: width, height: showHotspot ? 52 : 32))
+        let hasProSubline = !showHotspot && (vpnWifi.isVpnActive || !vpnWifi.wifiPhyLabel.isEmpty || vpnWifi.publicIP != nil)
+        let totalH: CGFloat = (showHotspot || hasProSubline) ? 50 : 32
+        super.init(frame: NSRect(x: 0, y: 0, width: width, height: totalH))
 
         let isVi = Settings.shared.language == .vi
         let isGood = (ping.currentMs ?? 999) < 80 && ping.lossPercent < 5
@@ -523,7 +525,7 @@ final class PingWifiStripView: NSView {
         bg.layer?.borderColor = tint.withAlphaComponent(0.28).cgColor
         addSubview(bg)
 
-        let topY: CGFloat = showHotspot ? 29 : 8
+        let topY: CGFloat = (showHotspot || hasProSubline) ? 28 : 8
         if let sym = NSImage(systemSymbolName: showHotspot ? "personalhotspot" : "wifi", accessibilityDescription: nil) {
             let iv = NSImageView(frame: NSRect(x: 9, y: topY, width: 15, height: 15))
             iv.image = sym.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 11, weight: .semibold)) ?? sym
@@ -561,6 +563,26 @@ final class PingWifiStripView: NSView {
             warnLbl.textColor = .systemOrange
             warnLbl.frame = NSRect(x: 10, y: 7, width: width - 20, height: 14)
             bg.addSubview(warnLbl)
+        } else if hasProSubline {
+            var subParts: [String] = []
+            if vpnWifi.isVpnActive { subParts.append("🔒 VPN ON") }
+            if !vpnWifi.wifiPhyLabel.isEmpty { subParts.append(vpnWifi.wifiPhyLabel) }
+            if !vpnWifi.channelWidthMHz.isEmpty { subParts.append(vpnWifi.channelWidthMHz) }
+            if !vpnWifi.securityLabel.isEmpty { subParts.append(vpnWifi.securityLabel) }
+            let leftSub = NSTextField(labelWithString: subParts.joined(separator: " · "))
+            leftSub.font = NSFont.systemFont(ofSize: 9.8, weight: .semibold)
+            leftSub.textColor = vpnWifi.isVpnActive ? .systemCyan : .secondaryLabelColor
+            leftSub.frame = NSRect(x: 10, y: 7, width: width * 0.56, height: 14)
+            bg.addSubview(leftSub)
+
+            if let pub = vpnWifi.publicIP, !pub.isEmpty {
+                let pubLbl = NSTextField(labelWithString: "WAN \(pub)")
+                pubLbl.font = NSFont.monospacedDigitSystemFont(ofSize: 9.8, weight: .medium)
+                pubLbl.textColor = .tertiaryLabelColor
+                pubLbl.alignment = .right
+                pubLbl.frame = NSRect(x: width * 0.56 + 6, y: 7, width: width * 0.44 - 16, height: 14)
+                bg.addSubview(pubLbl)
+            }
         }
     }
 
@@ -1150,6 +1172,7 @@ final class SettingsWindowController: NSObject {
             addToggleRow(L10n.s(.hideUnit), on: s.hideUnit, action: #selector(toggleHideUnit(_:)))
             addPopupRow(L10n.s(.unitLabel), items: ["Mbps", "MB/s"], selectedIndex: s.unit == .mbps ? 0 : 1, action: #selector(unitChanged(_:)))
             addToggleRow(isVi ? "Hiện Ping (ms) trên Menu Bar" : "Show Ping (ms) in Menu Bar", on: s.showMenuPing, action: #selector(toggleMenuPing(_:)))
+            addToggleRow(isVi ? "Hiện biểu đồ Mini Sparkline trên Menu Bar" : "Show Mini Sparkline Chart in Menu Bar", subtitle: isVi ? "Vẽ đường sóng lưu lượng mạng siêu gọn ngay cạnh tốc độ" : "Draws a compact live network waveform directly on the Menu Bar", badge: "NEW", on: s.showMenuSparkline, action: #selector(toggleMenuSparkline(_:)))
 
             addGroupTitle(isVi ? "Chỉ số Phần cứng Pro trên Menu Bar" : "Pro Hardware Metrics in Menu Bar")
             addToggleRow(L10n.s(.showMenuCPU), on: s.showMenuCPU, action: #selector(toggleMenuCPU(_:)))
@@ -1196,6 +1219,7 @@ final class SettingsWindowController: NSObject {
             addGroupTitle(isVi ? "Tự động theo Ngữ cảnh & Cảnh báo" : "Smart Auto-Context & Alerts")
             addToggleRow(isVi ? "Tự tiết kiệm pin khi rút sạc (Auto-Battery)" : "Auto-Battery Power Saver", subtitle: isVi ? "Giãn chu kỳ lấy mẫu lên 2s & chuyển quạt sang Yên tĩnh" : "Stretches sampling to 2s and switches fan to Silent on battery", on: s.autoBatteryProfile, action: #selector(toggleAutoBattery(_:)))
             addToggleRow(isVi ? "Tự bật Thanh nổi khi Fullscreen / Game" : "Auto-Fullscreen Floating Bar", subtitle: isVi ? "Tự hiển thị thanh ngang 1 dòng xuyên chuột khi vào toàn màn hình" : "Shows click-through single-line HUD in fullscreen apps/games", on: s.autoFullscreenProfile, action: #selector(toggleAutoFullscreen(_:)))
+            addToggleRow(isVi ? "Thông báo cảnh báo macOS (Nhiệt · Pin · Quota)" : "macOS Alert Notifications (Temp · Battery · Quota)", subtitle: isVi ? "Bắn thông báo nhẹ tối đa 1 lần / 5 phút khi quá nhiệt, pin <20% hoặc vượt data" : "Rate-limited macOS alerts for overheat, low battery, and quota", badge: "NEW", on: s.enableNotifications, action: #selector(toggleNotifications(_:)))
             let temps = [75, 80, 85, 90, 95]
             let tIdx = temps.firstIndex(of: s.thermalAlertTempC) ?? 2
             addPopupRow(isVi ? "Ngưỡng cảnh báo quá nhiệt (°C)" : "Thermal Warning Threshold (°C)", items: temps.map { "\($0)°C" }, selectedIndex: tIdx, action: #selector(thermalThresholdChanged(_:)))
@@ -1313,6 +1337,7 @@ final class SettingsWindowController: NSObject {
     @objc private func toggleHideUnit(_ sender: NSSwitch) { Settings.shared.hideUnit = (sender.state == .on); onSettingsChanged?() }
     @objc private func unitChanged(_ sender: NSPopUpButton) { Settings.shared.unit = (sender.indexOfSelectedItem == 0) ? .mbps : .mbs; onSettingsChanged?() }
     @objc private func toggleMenuPing(_ sender: NSSwitch) { Settings.shared.showMenuPing = (sender.state == .on); onSettingsChanged?() }
+    @objc private func toggleMenuSparkline(_ sender: NSSwitch) { Settings.shared.showMenuSparkline = (sender.state == .on); onSettingsChanged?() }
     @objc private func toggleMenuCPU(_ sender: NSSwitch) { Settings.shared.showMenuCPU = (sender.state == .on); onSettingsChanged?() }
     @objc private func toggleMenuCpuTemp(_ sender: NSSwitch) { Settings.shared.showMenuCpuTemp = (sender.state == .on); onSettingsChanged?() }
     @objc private func toggleMenuGpu(_ sender: NSSwitch) { Settings.shared.showMenuGpu = (sender.state == .on); onSettingsChanged?() }
@@ -1357,6 +1382,7 @@ final class SettingsWindowController: NSObject {
     }
     @objc private func toggleAutoBattery(_ sender: NSSwitch) { Settings.shared.autoBatteryProfile = (sender.state == .on) }
     @objc private func toggleAutoFullscreen(_ sender: NSSwitch) { Settings.shared.autoFullscreenProfile = (sender.state == .on) }
+    @objc private func toggleNotifications(_ sender: NSSwitch) { Settings.shared.enableNotifications = (sender.state == .on) }
     @objc private func thermalThresholdChanged(_ sender: NSPopUpButton) {
         let temps = [75, 80, 85, 90, 95]
         Settings.shared.thermalAlertTempC = temps[max(0, min(temps.count - 1, sender.indexOfSelectedItem))]

@@ -400,6 +400,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func refreshAllViews() {
         let snap = sessionEngine.snapshot()
+        SmartNotificationManager.shared.evaluate(snapshot: snap)
         if monitorPopup.isVisible {
             monitorPopup.renderSnapshot()
         }
@@ -458,7 +459,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             showFan: s.showMenuFan,
             showPower: s.showMenuPower,
             notchAwareCompact: s.notchAwareCompact,
-            thermalAlertTempC: s.thermalAlertTempC
+            thermalAlertTempC: s.thermalAlertTempC,
+            showSparkline: s.showMenuSparkline,
+            sparklinePoints: sessionEngine.active ? snap.netSparkline : widgetNetSparkline
         )
     }
 
@@ -744,11 +747,13 @@ func runSelfTest() -> Int32 {
         }
     }
 
-    // 9. v2.1.0 Pro Engines & UI Self-Test (A1-A5, B1-B5)
-    guard AppUpdater.compareVersions("2.1.0", "2.0.0") == 1,
+    // 9. v2.2.0 P0+P1 Engines & UI Self-Test
+    guard AppUpdater.compareVersions("2.2.0", "2.1.0") == 1,
           PingMonitor.parsePingMs("64 bytes from 1.1.1.1: icmp_seq=0 ttl=57 time=14.823 ms") == 14.823,
-          DailyDataUsageStore.shared.last7Days().count == 7 else {
-        fputs("FAIL: v2.1.0 PingMonitor / DailyDataUsageStore / Updater check failed\n", stderr)
+          DailyDataUsageStore.shared.last7Days().count == 7,
+          ThermalThrottleMonitor.parsePmsetTherm("CPU_Speed_Limit = 80\nCPU_Scheduler_Limit = 100").cpuSpeedLimit == 80,
+          BluetoothBatteryMonitor.symbolForDevice("AirPods Pro") == "airpodspro" else {
+        fputs("FAIL: v2.2.0 core engine self-test failed\n", stderr)
         return 1
     }
     let proBarImg = StatusBarRenderer.makeImage(
@@ -758,18 +763,22 @@ func runSelfTest() -> Int32 {
         showCPU: true, showRAM: true, hideCpuRamIcons: false, hideCpuRamPercent: false,
         pingMs: 16.0, cpuTempC: 61.0, gpuPercent: 48.0, fanRpm: 2150, powerWatts: 42.0,
         showPing: true, showCpuTemp: true, showGpu: true, showFan: true, showPower: true,
-        notchAwareCompact: true, thermalAlertTempC: 85
+        notchAwareCompact: true, thermalAlertTempC: 85,
+        showSparkline: true, sparklinePoints: [10, 22, 18, 45, 38, 60, 52, 74]
     )
     let gaugeRow = RadialGaugeRowView(width: 460, cpuTempC: 62, cpuLoadPct: 36, gpuTempC: 58, gpuLoadPct: 44, fanRpm: 2100, fanPct: 48)
     let appleSi = AppleSiliconTelemetrySampler.shared.sample()
     let wifiSnap = MacWifiMonitor.shared.sample()
     let gpuSample = MacGpuMonitor.shared.sample()
     let diskSample = MacDiskMonitor.shared.sample()
+    let ioRep = IOReportTelemetryEngine.shared.sample()
+    let diskApps = DiskProcessMonitor.shared.sampleTopApps(limit: 4)
+    let vpnWifi = VpnAndWifiProMonitor.shared.sample()
     guard proBarImg.size.width > 0 && gaugeRow.bounds.width == 460 else {
-        fputs("FAIL: v2.1.0 StatusBarRenderer / RadialGaugeRowView check failed\n", stderr)
+        fputs("FAIL: v2.2.0 StatusBarRenderer / RadialGaugeRowView check failed\n", stderr)
         return 1
     }
-    print("SELFTEST: MacNetspeedFull 2.1.0 GPU=\(gpuSample.modelName) util=\(gpuSample.utilizationPercent)% Volumes=\(diskSample.volumes.count) HybridCores=\(appleSi.hasHybridCores) Pressure=\(appleSi.memoryPressure.label()) LocalIP=\(wifiSnap.localIP)")
+    print("SELFTEST: MacNetspeedFull 2.2.0 GPU=\(gpuSample.modelName) util=\(gpuSample.utilizationPercent)% Volumes=\(diskSample.volumes.count) DiskApps=\(diskApps.count) IOReport=\(ioRep.available) VPN=\(vpnWifi.isVpnActive) HybridCores=\(appleSi.hasHybridCores) LocalIP=\(wifiSnap.localIP)")
     print("SELFTEST_OK")
     return 0
 }
