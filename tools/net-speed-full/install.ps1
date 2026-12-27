@@ -1,12 +1,28 @@
+param(
+    [switch]$LiteRuntime
+)
+
 $ErrorActionPreference = "Stop"
-Write-Host "Fetching latest Win11Netspeed Full release..." -ForegroundColor Cyan
-$releases = Invoke-RestMethod -Uri "https://api.github.com/repos/trisanghy/trisanghy.github.io/releases?per_page=30" -Headers @{ "User-Agent" = "Win11NetspeedFull-Installer" }
+if ($env:NETSPEED_LITE -eq "1") { $LiteRuntime = $true }
+
+$modeLabel = if ($LiteRuntime) { "Lite-Runtime (~2 MB, requires .NET 8 Desktop Runtime)" } else { "Standalone (~69 MB, all-in-one)" }
+Write-Host "Fetching latest Win11Netspeed Full release [$modeLabel]..." -ForegroundColor Cyan
+
+$releases = Invoke-RestMethod -Uri "https://api.github.com/repos/trisanghy/trisanghy.github.io/releases?per_page=100" -Headers @{ "User-Agent" = "Win11NetspeedFull-Installer" }
 $rel = $releases | Where-Object { $_.tag_name -like "win11netspeed-full-v*" -and -not $_.draft } | Select-Object -First 1
 if (-not $rel) { throw "No Win11Netspeed Full release found." }
 
-$arch = if ($env:PROCESSOR_ARCHITECTURE -eq "ARM64") { "win-arm64.exe" } else { "win-x64.exe" }
-$asset = $rel.assets | Where-Object { $_.name -like "*$arch" } | Select-Object -First 1
-if (-not $asset) { $asset = $rel.assets | Where-Object { $_.name -like "*win-x64.exe" } | Select-Object -First 1 }
+$rid = if ($env:PROCESSOR_ARCHITECTURE -eq "ARM64") { "win-arm64" } else { "win-x64" }
+$suffix = if ($LiteRuntime) { "$rid-lite-runtime.exe" } else { "$rid.exe" }
+
+$asset = $rel.assets | Where-Object { $_.name -like "*-$suffix" } | Select-Object -First 1
+if (-not $asset -and $LiteRuntime) {
+    Write-Host "Lite-runtime asset not found in $($rel.tag_name), falling back to standalone..." -ForegroundColor Yellow
+    $asset = $rel.assets | Where-Object { $_.name -like "*-$rid.exe" } | Select-Object -First 1
+}
+if (-not $asset) { $asset = $rel.assets | Where-Object { $_.name -like "*-win-x64.exe" } | Select-Object -First 1 }
+if (-not $asset) { throw "No compatible Windows binary found in $($rel.tag_name)." }
+
 $shaAsset = $rel.assets | Where-Object { $_.name -eq "SHA256SUMS" } | Select-Object -First 1
 
 $installDir = Join-Path $env:LOCALAPPDATA "Programs\Win11NetspeedFull"
