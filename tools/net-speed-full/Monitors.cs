@@ -1154,7 +1154,7 @@ namespace Win11NetspeedFull
     public sealed class AppUpdater
     {
         public static readonly AppUpdater Shared = new();
-        public const string CurrentVersion = "2.2.0";
+        public const string CurrentVersion = "2.2.1";
         private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(25) };
 
         public UpdatePhase Phase { get; private set; } = UpdatePhase.Idle;

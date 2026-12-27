@@ -16,6 +16,39 @@ namespace Win11NetspeedFull
 {
     internal static class UiFactory
     {
+        public static void AttachClick(FrameworkElement el, Action onClick)
+        {
+            bool pressed = false;
+            el.MouseLeftButtonDown += (_, e) =>
+            {
+                e.Handled = true;
+                pressed = true;
+            };
+            el.MouseLeave += (_, _) => pressed = false;
+            el.MouseLeftButtonUp += (_, e) =>
+            {
+                e.Handled = true;
+                if (!pressed) return;
+                pressed = false;
+                onClick();
+            };
+        }
+
+        public static bool SafeDragMove(Window win, MouseButtonEventArgs e)
+        {
+            if (e.Handled || e.ChangedButton != MouseButton.Left || e.ButtonState != MouseButtonState.Pressed || e.ClickCount != 1)
+                return false;
+            try
+            {
+                win.DragMove();
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         public static Border SvgIconButton(SvgIcon icon, string tooltip, ThemePalette pal, Action onClick,
             Brush? activeFg = null, Brush? hoverFg = null, double size = 26, double iconSize = 13.5)
         {
@@ -28,7 +61,7 @@ namespace Win11NetspeedFull
             };
             b.MouseEnter += (_, _) => { b.Background = pal.HoverBg; if (hoverFg != null) SvgIcons.SetColor(svg, hoverFg); };
             b.MouseLeave += (_, _) => { b.Background = Brushes.Transparent; SvgIcons.SetColor(svg, baseBrush); };
-            b.MouseLeftButtonUp += (_, e) => { e.Handled = true; onClick(); };
+            AttachClick(b, onClick);
             return b;
         }
 
@@ -65,7 +98,7 @@ namespace Win11NetspeedFull
             };
             b.MouseEnter += (_, _) => b.Background = hoverBg;
             b.MouseLeave += (_, _) => b.Background = normalBg;
-            b.MouseLeftButtonUp += (_, e) => { e.Handled = true; onClick(); };
+            AttachClick(b, onClick);
             return b;
         }
 
@@ -110,14 +143,13 @@ namespace Win11NetspeedFull
             bool state = isOn;
             var knob = new Ellipse { Width = 14, Height = 14, Fill = Brushes.White, HorizontalAlignment = state ? HorizontalAlignment.Right : HorizontalAlignment.Left, Margin = new Thickness(2) };
             var track = new Border { Width = 34, Height = 18, CornerRadius = new CornerRadius(9), Background = state ? pal.Accent : pal.BorderBrush, Cursor = Cursors.Hand, Child = knob };
-            track.MouseLeftButtonUp += (_, e) =>
+            AttachClick(track, () =>
             {
-                e.Handled = true;
                 state = !state;
                 track.Background = state ? pal.Accent : pal.BorderBrush;
                 knob.HorizontalAlignment = state ? HorizontalAlignment.Right : HorizontalAlignment.Left;
                 onChanged(state);
-            };
+            });
             return track;
         }
 
@@ -260,14 +292,13 @@ namespace Win11NetspeedFull
                     };
                     itemRow.MouseEnter += (_, _) => { if (!isSel) itemRow.Background = pal.HoverBg; };
                     itemRow.MouseLeave += (_, _) => { itemRow.Background = isSel ? pal.AccentSoft : Brushes.Transparent; };
-                    itemRow.MouseLeftButtonUp += (_, e) =>
+                    UiFactory.AttachClick(itemRow, () =>
                     {
-                        e.Handled = true;
                         cur = idx;
                         label.Text = options[cur];
                         popup.IsOpen = false;
                         onChanged(cur);
-                    };
+                    });
                     stack.Children.Add(itemRow);
                 }
 
@@ -297,7 +328,7 @@ namespace Win11NetspeedFull
 
             trigger.MouseEnter += (_, _) => { trigger.Background = hoverBg; trigger.BorderBrush = pal.Accent; };
             trigger.MouseLeave += (_, _) => { trigger.Background = normalBg; trigger.BorderBrush = pal.BorderBrush; };
-            trigger.MouseLeftButtonUp += (_, e) => { e.Handled = true; if (popup.IsOpen) popup.IsOpen = false; else OpenMenu(); };
+            AttachClick(trigger, () => { if (popup.IsOpen) popup.IsOpen = false; else OpenMenu(); });
             return trigger;
         }
 
@@ -376,7 +407,7 @@ namespace Win11NetspeedFull
             {
                 CornerRadius = new CornerRadius(6),
                 Padding = new Thickness(8, 3, 8, 3),
-                BorderThickness = new Thickness(1),
+                BorderThickness = new Thickness(0),
                 BorderBrush = Brushes.Transparent,
                 Background = ThemePalette.B(1, 0, 0, 0),
                 Cursor = Cursors.Hand,
@@ -441,42 +472,74 @@ namespace Win11NetspeedFull
             ApplyTaskbarColors();
         }
 
+        private static SolidColorBrush? ResolveTaskbarCustomBrush(string preset) => (preset ?? "auto").ToLowerInvariant() switch
+        {
+            "white"  => ThemePalette.B(250, 248, 250, 252),
+            "black"  => ThemePalette.B(250, 15, 23, 42),
+            "cyan"   => ThemePalette.B(250, 56, 189, 248),
+            "green"  => ThemePalette.B(250, 74, 222, 128),
+            "amber"  => ThemePalette.B(250, 251, 191, 36),
+            "violet" => ThemePalette.B(250, 192, 132, 252),
+            "rose"   => ThemePalette.B(250, 251, 113, 133),
+            _        => null
+        };
+
         public void ApplyTaskbarColors(bool? forceDark = null)
         {
-            bool dark = forceDark ?? (AppSettings.Shared.Data.TaskbarMatchWinTheme
+            var s = AppSettings.Shared.Data;
+            bool dark = forceDark ?? (s.TaskbarMatchWinTheme
                 ? ThemePalette.IsWindowsTaskbarDarkMode()
-                : ThemePalette.Resolve(AppSettings.Shared.Data.Theme).IsDark);
+                : ThemePalette.Resolve(s.Theme).IsDark);
 
-            var fg = dark ? ThemePalette.B(248, 250, 252, 255) : ThemePalette.B(248, 20, 24, 32);
-            _upLabel.Foreground = dark ? ThemePalette.B(245, 147, 197, 253) : ThemePalette.B(245, 29, 78, 216);
-            _downLabel.Foreground = dark ? ThemePalette.B(245, 110, 231, 183) : ThemePalette.B(245, 21, 128, 61);
+            // Dynamic font size
+            double fs = Math.Clamp(s.TaskbarFontSize, 8.5, 16.0);
+            double lh = Math.Round(fs + 2.5, 1);
+            _upLabel.FontSize = fs; _upLabel.LineHeight = lh;
+            _downLabel.FontSize = fs; _downLabel.LineHeight = lh;
+            _pingLabel.FontSize = fs;
+            _cpuLabel.FontSize = fs;
+            _gpuLabel.FontSize = fs;
+            _ramLabel.FontSize = fs;
+            _fpsLabel.FontSize = fs;
+            _fanLabel.FontSize = fs;
+
+            var custom = ResolveTaskbarCustomBrush(s.TaskbarColorPreset);
+            var fg = custom ?? (dark ? ThemePalette.B(248, 250, 252, 255) : ThemePalette.B(248, 20, 24, 32));
+            _upLabel.Foreground = custom ?? (dark ? ThemePalette.B(245, 147, 197, 253) : ThemePalette.B(245, 29, 78, 216));
+            _downLabel.Foreground = custom ?? (dark ? ThemePalette.B(245, 110, 231, 183) : ThemePalette.B(245, 21, 128, 61));
             _cpuLabel.Foreground = _isAlerting ? ThemePalette.B(255, 251, 146, 60) : fg;
-            _gpuLabel.Foreground = dark ? ThemePalette.B(245, 196, 181, 253) : ThemePalette.B(245, 109, 40, 217);
+            _gpuLabel.Foreground = custom ?? (dark ? ThemePalette.B(245, 196, 181, 253) : ThemePalette.B(245, 109, 40, 217));
             _ramLabel.Foreground = fg;
-            _fpsLabel.Foreground = dark ? ThemePalette.B(255, 74, 222, 128) : ThemePalette.B(255, 22, 163, 74);
-            var fanBrush = dark ? ThemePalette.B(235, 125, 211, 252) : ThemePalette.B(240, 3, 105, 161);
+            _fpsLabel.Foreground = custom ?? (dark ? ThemePalette.B(255, 74, 222, 128) : ThemePalette.B(255, 22, 163, 74));
+            var fanBrush = custom ?? (dark ? ThemePalette.B(235, 125, 211, 252) : ThemePalette.B(240, 3, 105, 161));
             _fanLabel.Foreground = fanBrush;
             SvgIcons.SetColor(_fanIcon, fanBrush);
 
             if (_isAlerting)
             {
+                _pillBorder.BorderThickness = new Thickness(1);
                 _pillBorder.Background = ThemePalette.B(64, 239, 68, 68);
                 _pillBorder.BorderBrush = ThemePalette.B(170, 248, 113, 113);
             }
+            else if (s.TaskbarHideBorder)
+            {
+                _pillBorder.BorderThickness = new Thickness(0);
+                _pillBorder.BorderBrush = Brushes.Transparent;
+                _pillBorder.Background = _isHovered
+                    ? (dark ? ThemePalette.B(28, 255, 255, 255) : ThemePalette.B(20, 0, 0, 0))
+                    : ThemePalette.B(1, 0, 0, 0);
+            }
             else if (_isHovered)
             {
-                _pillBorder.Background = dark ? ThemePalette.B(34, 255, 255, 255) : ThemePalette.B(24, 0, 0, 0);
-                _pillBorder.BorderBrush = Brushes.Transparent;
-            }
-            else if (AppSettings.Shared.Data.TaskbarAnchor == TaskbarAnchor.FreeDrag)
-            {
-                _pillBorder.Background = dark ? ThemePalette.B(218, 24, 28, 38) : ThemePalette.B(226, 244, 246, 250);
-                _pillBorder.BorderBrush = dark ? ThemePalette.B(54, 255, 255, 255) : ThemePalette.B(40, 0, 0, 0);
+                _pillBorder.BorderThickness = new Thickness(1);
+                _pillBorder.Background = dark ? ThemePalette.B(44, 255, 255, 255) : ThemePalette.B(28, 0, 0, 0);
+                _pillBorder.BorderBrush = dark ? ThemePalette.B(68, 255, 255, 255) : ThemePalette.B(48, 0, 0, 0);
             }
             else
             {
-                _pillBorder.Background = ThemePalette.B(1, 0, 0, 0);
-                _pillBorder.BorderBrush = Brushes.Transparent;
+                _pillBorder.BorderThickness = new Thickness(1);
+                _pillBorder.Background = dark ? ThemePalette.B(195, 24, 28, 38) : ThemePalette.B(218, 244, 246, 250);
+                _pillBorder.BorderBrush = dark ? ThemePalette.B(54, 255, 255, 255) : ThemePalette.B(40, 0, 0, 0);
             }
         }
 
@@ -506,9 +569,10 @@ namespace Win11NetspeedFull
                 else if (snap.Ping.CurrentMs > 0)
                 {
                     _pingLabel.Text = $"{snap.Ping.CurrentMs:F0}ms";
-                    _pingLabel.Foreground = snap.Ping.CurrentMs < 40 ? ThemePalette.B(255, 74, 222, 128)
+                    var customPing = ResolveTaskbarCustomBrush(s.TaskbarColorPreset);
+                    _pingLabel.Foreground = customPing ?? (snap.Ping.CurrentMs < 40 ? ThemePalette.B(255, 74, 222, 128)
                         : snap.Ping.CurrentMs < 90 ? ThemePalette.B(255, 251, 146, 60)
-                        : ThemePalette.B(255, 248, 113, 113);
+                        : ThemePalette.B(255, 248, 113, 113));
                 }
                 _pingLabel.Visibility = snap.Ping.CurrentMs > 0 || !snap.Ping.IsOnline ? Visibility.Visible : Visibility.Collapsed;
             }
@@ -710,10 +774,10 @@ namespace Win11NetspeedFull
 
             MouseLeftButtonDown += (_, e) =>
             {
+                if (e.Handled) return;
                 if (e.ClickCount == 2) { OpenMainTabRequested?.Invoke(Tab); return; }
-                if (e.ButtonState == MouseButtonState.Pressed)
+                if (UiFactory.SafeDragMove(this, e))
                 {
-                    DragMove();
                     AppSettings.Shared.Data.PinnedTabPositions[Tab.ToString()] = new SavedPoint { X = Left, Y = Top };
                     AppSettings.Shared.Save();
                 }
@@ -923,7 +987,7 @@ namespace Win11NetspeedFull
             var header = new Grid { Margin = new Thickness(14, 10, 12, 2), Background = Brushes.Transparent };
             header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            header.MouseLeftButtonDown += (_, e) => { if (e.ButtonState == MouseButtonState.Pressed) DragMove(); };
+            header.MouseLeftButtonDown += (_, e) => UiFactory.SafeDragMove(this, e);
 
             var titleRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
             _titleText = new TextBlock { Text = "Win11Netspeed Full", FontSize = 13.5, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center };
@@ -1048,6 +1112,8 @@ namespace Win11NetspeedFull
             Content = _outerCard;
 
             SourceInitialized += (_, _) => Win11ShellHelper.ApplyWin11Dwm(this, _pal.IsDark, toolWindow: true);
+            KeyDown += (_, e) => { if (e.Key == Key.Escape) { e.Handled = true; HideRequested?.Invoke(); } };
+            Closing += (_, e) => { e.Cancel = true; HideRequested?.Invoke(); };
             ApplyThemeAndChrome();
         }
 
@@ -1214,7 +1280,7 @@ namespace Win11NetspeedFull
                     Background = selected ? _pal.AccentSoft : Brushes.Transparent,
                     Cursor = Cursors.Hand, Child = content
                 };
-                btn.MouseLeftButtonUp += (_, _) => SelectTab(tab);
+                UiFactory.AttachClick(btn, () => SelectTab(tab));
                 Grid.SetColumn(btn, i);
                 g.Children.Add(btn);
             }
@@ -1692,7 +1758,7 @@ namespace Win11NetspeedFull
                         HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
                     }
                 };
-                chip.MouseLeftButtonUp += (_, e) => { e.Handled = true; mgr.SelectPresetAndActivate(p); RenderSnapshot(); };
+                UiFactory.AttachClick(chip, () => { mgr.SelectPresetAndActivate(p); RenderSnapshot(); });
                 Grid.SetColumn(chip, i);
                 presetGrid.Children.Add(chip);
             }
@@ -1735,7 +1801,7 @@ namespace Win11NetspeedFull
                         HorizontalAlignment = HorizontalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis
                     }
                 };
-                chip.MouseLeftButtonUp += (_, e) => { e.Handled = true; FanControlEngine.Shared.ApplyPreset(spec.Preset); RenderSnapshot(); };
+                UiFactory.AttachClick(chip, () => { FanControlEngine.Shared.ApplyPreset(spec.Preset); RenderSnapshot(); });
                 Grid.SetColumn(chip, i);
                 presetGrid.Children.Add(chip);
             }
@@ -1770,7 +1836,7 @@ namespace Win11NetspeedFull
                         HorizontalAlignment = HorizontalAlignment.Center
                     }
                 };
-                segBtn.MouseLeftButtonUp += (_, e) => { e.Handled = true; FanControlEngine.Shared.SetMode(m.Mode); RenderSnapshot(); };
+                UiFactory.AttachClick(segBtn, () => { FanControlEngine.Shared.SetMode(m.Mode); RenderSnapshot(); });
                 Grid.SetColumn(segBtn, i);
                 modeSeg.Children.Add(segBtn);
             }
@@ -1800,6 +1866,7 @@ namespace Win11NetspeedFull
                 trackHost.Children.Add(new Border { Height = 6, CornerRadius = new CornerRadius(3), Background = _pal.Cyan, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, Width = Math.Max(6, 3.1 * pct) });
                 trackHost.MouseLeftButtonDown += (_, e) =>
                 {
+                    e.Handled = true;
                     double w = Math.Max(1, trackHost.ActualWidth);
                     int next = (int)Math.Round(Math.Clamp(e.GetPosition(trackHost).X / w, 0, 1) * 20) * 5;
                     FanControlEngine.Shared.SetManualPercent(next);
@@ -1841,7 +1908,7 @@ namespace Win11NetspeedFull
             };
             b.MouseEnter += (_, _) => b.Background = _pal.AccentSoft;
             b.MouseLeave += (_, _) => b.Background = _pal.HoverBg;
-            b.MouseLeftButtonUp += (_, e) => { e.Handled = true; onClick(); };
+            UiFactory.AttachClick(b, onClick);
             return b;
         }
 
@@ -2071,8 +2138,9 @@ namespace Win11NetspeedFull
 
             MouseLeftButtonDown += (_, e) =>
             {
+                if (e.Handled) return;
                 if (e.ClickCount == 2) { OpenMonitorRequested?.Invoke(); return; }
-                if (e.ButtonState == MouseButtonState.Pressed) { DragMove(); AppSettings.Shared.Data.WidgetX = Left; AppSettings.Shared.Data.WidgetY = Top; AppSettings.Shared.Save(); }
+                if (UiFactory.SafeDragMove(this, e)) { AppSettings.Shared.Data.WidgetX = Left; AppSettings.Shared.Data.WidgetY = Top; AppSettings.Shared.Save(); }
             };
             SourceInitialized += (_, _) => Win11ShellHelper.ApplyWin11Dwm(this, _pal.IsDark, toolWindow: true);
             RestorePosition();

@@ -69,10 +69,10 @@ namespace Win11NetspeedFull
 
             MouseLeftButtonDown += (_, e) =>
             {
+                if (e.Handled) return;
                 if (e.ClickCount == 2) { OpenMainMonitorRequested?.Invoke(); return; }
-                if (e.ButtonState == MouseButtonState.Pressed)
+                if (UiFactory.SafeDragMove(this, e))
                 {
-                    DragMove();
                     SnapToScreenEdgesIfEnabled();
                     AppSettings.Shared.Data.GamingBarX = Left;
                     AppSettings.Shared.Data.GamingBarY = Top;
@@ -226,7 +226,7 @@ namespace Win11NetspeedFull
             sideGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
             var brandStack = new StackPanel { Margin = new Thickness(6, 0, 0, 14), Background = Brushes.Transparent };
-            brandStack.MouseLeftButtonDown += (_, e) => { if (e.ButtonState == MouseButtonState.Pressed) DragMove(); };
+            brandStack.MouseLeftButtonDown += (_, e) => UiFactory.SafeDragMove(this, e);
             _brandTitle = new TextBlock { Text = "Cài đặt · Full", FontSize = 15, FontWeight = FontWeights.Bold };
             brandStack.Children.Add(_brandTitle);
             Grid.SetRow(brandStack, 0);
@@ -255,7 +255,7 @@ namespace Win11NetspeedFull
             rightGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
             var topBar = new Grid { Margin = new Thickness(18, 14, 14, 10), Background = Brushes.Transparent };
-            topBar.MouseLeftButtonDown += (_, e) => { if (e.ButtonState == MouseButtonState.Pressed) DragMove(); };
+            topBar.MouseLeftButtonDown += (_, e) => UiFactory.SafeDragMove(this, e);
             var hdrTitles = new StackPanel();
             _pageTitle = new TextBlock { FontSize = 17.5, FontWeight = FontWeights.Bold };
             _pageSub = new TextBlock { FontSize = 11.0, Margin = new Thickness(0, 2, 0, 0) };
@@ -286,6 +286,7 @@ namespace Win11NetspeedFull
             Content = _outerCard;
 
             SourceInitialized += (_, _) => Win11ShellHelper.ApplyWin11Dwm(this, _pal.IsDark, toolWindow: false);
+            KeyDown += (_, e) => { if (e.Key == Key.Escape) { e.Handled = true; Hide(); } };
             Closing += (_, e) => { e.Cancel = true; Hide(); };
 
             RebuildControls();
@@ -371,7 +372,7 @@ namespace Win11NetspeedFull
                 };
                 item.MouseEnter += (_, _) => { if (!active) item.Background = _pal.HoverBg; };
                 item.MouseLeave += (_, _) => { item.Background = active ? _pal.AccentSoft : Brushes.Transparent; };
-                item.MouseLeftButtonUp += (_, _) => SelectSection(idx);
+                UiFactory.AttachClick(item, () => SelectSection(idx));
                 _navStack.Children.Add(item);
             }
 
@@ -416,7 +417,7 @@ namespace Win11NetspeedFull
                         HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
                     }
                 };
-                b.MouseLeftButtonUp += (_, _) => onClick();
+                UiFactory.AttachClick(b, onClick);
                 return b;
             }
 
@@ -459,8 +460,87 @@ namespace Win11NetspeedFull
             AddCard(pinRows.ToArray());
         }
 
+        private UIElement BuildTaskbarColorRow(AppSettingsData s, bool isVi)
+        {
+            var g = new Grid { Margin = new Thickness(12, 8, 12, 8) };
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var lbl = new TextBlock
+            {
+                Text = isVi ? "Màu sắc chữ Taskbar" : "Taskbar Text Color",
+                FontSize = 11.8, Foreground = _pal.TextPrimary, VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetColumn(lbl, 0);
+            g.Children.Add(lbl);
+
+            var swatches = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            (string Id, string Tip, Color? Swatch)[] presets =
+            {
+                ("auto",   isVi ? "Tự động theo giao diện" : "Auto (Theme)", null),
+                ("white",  isVi ? "Trắng tinh" : "White", Color.FromRgb(248, 250, 252)),
+                ("black",  isVi ? "Đen đậm" : "Dark Ink", Color.FromRgb(15, 23, 42)),
+                ("cyan",   "Cyan", Color.FromRgb(56, 189, 248)),
+                ("green",  isVi ? "Xanh lá" : "Green", Color.FromRgb(74, 222, 128)),
+                ("amber",  isVi ? "Vàng cam" : "Amber", Color.FromRgb(251, 191, 36)),
+                ("violet", isVi ? "Tím" : "Violet", Color.FromRgb(192, 132, 252)),
+                ("rose",   isVi ? "Hồng" : "Rose", Color.FromRgb(251, 113, 133))
+            };
+            string cur = (s.TaskbarColorPreset ?? "auto").ToLowerInvariant();
+            foreach (var p in presets)
+            {
+                bool active = cur == p.Id;
+                Border chip;
+                if (p.Swatch == null)
+                {
+                    chip = new Border
+                    {
+                        Height = 20, Padding = new Thickness(7, 0, 7, 0), Margin = new Thickness(0, 0, 5, 0),
+                        CornerRadius = new CornerRadius(10), Cursor = Cursors.Hand, ToolTip = p.Tip,
+                        Background = active ? _pal.Accent : _pal.HoverBg,
+                        BorderBrush = active ? _pal.Accent : _pal.BorderBrush, BorderThickness = new Thickness(1),
+                        Child = new TextBlock { Text = "Auto", FontSize = 10.2, FontWeight = FontWeights.SemiBold, Foreground = active ? Brushes.White : _pal.TextPrimary, VerticalAlignment = VerticalAlignment.Center }
+                    };
+                }
+                else
+                {
+                    chip = new Border
+                    {
+                        Width = 18, Height = 18, Margin = new Thickness(0, 0, 5, 0),
+                        CornerRadius = new CornerRadius(9), Cursor = Cursors.Hand, ToolTip = p.Tip,
+                        Background = new SolidColorBrush(p.Swatch.Value),
+                        BorderBrush = active ? _pal.Accent : ThemePalette.B(90, 148, 163, 184),
+                        BorderThickness = new Thickness(active ? 2.2 : 1)
+                    };
+                }
+                string id = p.Id;
+                UiFactory.AttachClick(chip, () =>
+                {
+                    s.TaskbarColorPreset = id;
+                    AppSettings.Shared.Save();
+                    SettingsChanged?.Invoke();
+                    RebuildControls();
+                });
+                swatches.Children.Add(chip);
+            }
+            Grid.SetColumn(swatches, 1);
+            g.Children.Add(swatches);
+            return g;
+        }
+
         private void BuildTaskbarSection(AppSettingsData s, bool isVi)
         {
+            double[] fontSizes = { 9.0, 10.0, 11.0, 12.0, 13.0, 14.0 };
+            int fsIdx = Math.Max(0, Array.FindIndex(fontSizes, x => Math.Abs(x - s.TaskbarFontSize) < 0.4));
+
+            AddSectionHeader(isVi ? "GIAO DIỆN THANH TASKBAR (MÀU SẮC · CỠ CHỮ · VIỀN)" : "TASKBAR APPEARANCE (COLOR · FONT SIZE · BORDER)");
+            AddCard(new UIElement[]
+            {
+                ToggleRow(isVi ? "Bỏ viền & khung nền trên Taskbar" : "Borderless Taskbar Strip (Hide Frame)", s.TaskbarHideBorder, v => { s.TaskbarHideBorder = v; AppSettings.Shared.Save(); SettingsChanged?.Invoke(); }),
+                ComboRow(isVi ? "Cỡ chữ trên Taskbar" : "Taskbar Font Size", fontSizes.Select(x => $"{x:0} pt").ToArray(), fsIdx, idx => { s.TaskbarFontSize = fontSizes[idx]; AppSettings.Shared.Save(); SettingsChanged?.Invoke(); }),
+                BuildTaskbarColorRow(s, isVi)
+            });
+
             AddSectionHeader(L10n.S(L10nKey.SectionStatusBar));
             AddCard(new UIElement[]
             {

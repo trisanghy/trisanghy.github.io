@@ -88,6 +88,9 @@ namespace Win11NetspeedFull
         public TaskbarAnchor TaskbarAnchor { get; set; } = TaskbarAnchor.NextToTray;
         public bool HideTaskbarInFullscreen { get; set; } = true;
         public bool TaskbarMatchWinTheme { get; set; } = true;
+        public bool TaskbarHideBorder { get; set; } = true;
+        public double TaskbarFontSize { get; set; } = 11.0;
+        public string TaskbarColorPreset { get; set; } = "auto";
         public double? TaskbarFreeX { get; set; }
         public double? TaskbarFreeY { get; set; }
 
@@ -574,9 +577,19 @@ namespace Win11NetspeedFull
                 if (hwnd == IntPtr.Zero) return;
                 int darkVal = dark ? 1 : 0;
                 DwmSetWindowAttribute(hwnd, 20, ref darkVal, sizeof(int));
-                int corner = 2; // DWMWCP_ROUND
-                DwmSetWindowAttribute(hwnd, 33, ref corner, sizeof(int));
-                if (AppSettings.Shared.Data.EnableWin11Acrylic && AppSettings.Shared.Data.Theme == AppTheme.Transparent)
+                if (window.AllowsTransparency)
+                {
+                    int noRound = 1; // DWMWCP_DONOTROUND (prevents Win11 DWM outer gray frame on transparent layered windows)
+                    DwmSetWindowAttribute(hwnd, 33, ref noRound, sizeof(int));
+                    int noBorder = unchecked((int)0xFFFFFFFE); // DWMWA_COLOR_NONE
+                    DwmSetWindowAttribute(hwnd, 34, ref noBorder, sizeof(int));
+                }
+                else
+                {
+                    int corner = 2; // DWMWCP_ROUND
+                    DwmSetWindowAttribute(hwnd, 33, ref corner, sizeof(int));
+                }
+                if (AppSettings.Shared.Data.EnableWin11Acrylic && AppSettings.Shared.Data.Theme == AppTheme.Transparent && !noActivate)
                 {
                     int backdrop = 3; // DWMSBT_TRANSIENTWINDOW (Win11 Acrylic)
                     DwmSetWindowAttribute(hwnd, 38, ref backdrop, sizeof(int));
