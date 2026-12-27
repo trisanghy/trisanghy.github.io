@@ -17,8 +17,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  APP_VERSION: 2.2.1
-  RELEASE_TAG: win11netspeed-full-v2.2.1
+  APP_VERSION: 2.2.2
+  RELEASE_TAG: win11netspeed-full-v2.2.2
 
 jobs:
   build-windows-full:

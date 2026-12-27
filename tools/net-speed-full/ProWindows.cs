@@ -637,6 +637,29 @@ namespace Win11NetspeedFull
                 ToggleRow(L10n.S(L10nKey.PinWidgetOnTop), s.PinDesktopWidgetOnTop, v => { s.PinDesktopWidgetOnTop = v; AppSettings.Shared.Save(); WidgetChanged?.Invoke(); })
             });
 
+            AddSectionHeader(isVi ? "PHÍM TẮT TOÀN CỤC (GHI ĐÈ HỆ THỐNG · BACKSPACE ĐỂ TẮT)" : "GLOBAL HOTKEYS (SYSTEM OVERRIDE · BACKSPACE TO DISABLE)");
+            AddCard(new UIElement[]
+            {
+                GlobalSystemHotkeyManager.BuildRecorderRow(
+                    isVi ? "Mở / Ẩn Popup giám sát" : "Toggle Monitor Popup",
+                    s.HotkeyTogglePopup ?? HotkeyBinding.DefaultTogglePopup,
+                    HotkeyBinding.DefaultTogglePopup,
+                    _pal,
+                    next => { s.HotkeyTogglePopup = next; AppSettings.Shared.Save(); }),
+                GlobalSystemHotkeyManager.BuildRecorderRow(
+                    isVi ? "Dọn RAM nhanh (⚡ Trim Working Set)" : "Quick Trim RAM",
+                    s.HotkeyTrimRam ?? HotkeyBinding.DefaultTrimRam,
+                    HotkeyBinding.DefaultTrimRam,
+                    _pal,
+                    next => { s.HotkeyTrimRam = next; AppSettings.Shared.Save(); }),
+                GlobalSystemHotkeyManager.BuildRecorderRow(
+                    isVi ? "Bật / Tắt Xuyên chuột Gaming Overlay" : "Toggle Click-Through Gaming Overlay",
+                    s.HotkeyToggleOverlay ?? HotkeyBinding.DefaultToggleOverlay,
+                    HotkeyBinding.DefaultToggleOverlay,
+                    _pal,
+                    next => { s.HotkeyToggleOverlay = next; AppSettings.Shared.Save(); })
+            });
+
             AddSectionHeader(L10n.S(L10nKey.SectionUpdateAbout));
             AddCard(new UIElement[] { BuildUpdaterRow(), BuildCreditsRow() });
 

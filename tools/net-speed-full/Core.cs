@@ -161,6 +161,11 @@ namespace Win11NetspeedFull
 
         // Keep Screen Awake preferred preset (persisted)
         public KeepAwakePreset KeepAwakePreset { get; set; } = KeepAwakePreset.Hour1;
+
+        // Global System-Override Hotkeys (persisted)
+        public HotkeyBinding HotkeyTogglePopup { get; set; } = HotkeyBinding.DefaultTogglePopup;
+        public HotkeyBinding HotkeyTrimRam { get; set; } = HotkeyBinding.DefaultTrimRam;
+        public HotkeyBinding HotkeyToggleOverlay { get; set; } = HotkeyBinding.DefaultToggleOverlay;
     }
 
     public sealed class AppSettings

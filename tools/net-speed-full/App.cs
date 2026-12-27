@@ -323,6 +323,18 @@ namespace Win11NetspeedFull
                     _engine.PollIfActive(OnSnapshotUpdated);
             };
 
+            GlobalSystemHotkeyManager.Shared.TogglePopupTriggered += ToggleMonitorPopup;
+            GlobalSystemHotkeyManager.Shared.TrimRamTriggered += GlobalSystemHotkeyManager.TrimWorkingSetsBackground;
+            GlobalSystemHotkeyManager.Shared.ToggleOverlayTriggered += () =>
+            {
+                AppSettings.Shared.Data.PinnedOverlayClickThrough = !AppSettings.Shared.Data.PinnedOverlayClickThrough;
+                AppSettings.Shared.Save();
+                SyncPinnedTabs();
+                SyncGamingBar();
+                _settings.RebuildControls();
+            };
+            GlobalSystemHotkeyManager.Shared.Start();
+
             _gamingBar.OpenMainMonitorRequested += ToggleMonitorPopup;
             _gamingBar.CloseRequested += () =>
             {
@@ -694,6 +706,7 @@ namespace Win11NetspeedFull
                 }
             }
             catch { }
+            try { GlobalSystemHotkeyManager.Shared.Stop(); } catch { }
             try { KeepAwakeManager.Shared.Deactivate(); } catch { }
             try { _engine.PersistIfNeeded(force: true); _engine.Dispose(); } catch { }
             try { if (_trayIcon != null) { _trayIcon.Visible = false; _trayIcon.Dispose(); } } catch { }
