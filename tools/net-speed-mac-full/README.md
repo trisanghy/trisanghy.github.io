@@ -1,4 +1,18 @@
+<div align="center">
+
 # MacNetspeed Full (`v2.2.1`)
+
+**Ứng dụng giám sát tốc độ mạng, phần cứng Apple Silicon/Intel (IOReport · NVMe SMART · Pin Bluetooth), Điều khiển Quạt SMC 1 lần & Thanh nổi HUD siêu mượt cho macOS (`arm64` & `x86_64`)**
+
+[![License: CC BY-NC-SA 4.0](https://img.shields.io/badge/License-Non--Commercial%20Open%20Source%20(CC%20BY--NC--SA%204.0)-orange.svg)](./LICENSE)
+[![Platform: macOS 13+](https://img.shields.io/badge/macOS%2013%2B-Apple%20Silicon%20%7C%20Intel-000000.svg)](https://github.com/trisanghy/trisanghy.github.io/releases)
+[![Size](https://img.shields.io/badge/Universal%20DMG-1.85%20MB-10B981.svg)](https://github.com/trisanghy/trisanghy.github.io/releases/tag/macnetspeed-full-v2.2.1)
+
+**🌐 Ngôn ngữ / Languages:** **Tiếng Việt** · [English](./README.en.md) · [简体中文](./README.zh.md) · [日本語](./README.ja.md) · [한국어](./README.ko.md)
+
+</div>
+
+---
 
 Phiên bản **Full (9 Tab Pro)** dành riêng cho **macOS (`arm64` Apple Silicon & `x86_64` Intel, macOS 13.0+)** — chạy native 100% bằng Swift / AppKit / IOKit / CoreWLAN / Carbon:
 
