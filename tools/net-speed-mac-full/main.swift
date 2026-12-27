@@ -102,6 +102,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.floatingBar.update(snapshot: self?.sessionEngine.snapshot() ?? SessionMonitorEngine().snapshot())
             self?.settingsWindow.rebuildControls()
         }
+        GlobalHotkeyManager.shared.onTogglePopup = { [weak self] in
+            guard let self = self else { return }
+            if self.monitorPopup.isVisible {
+                self.monitorPopup.close()
+            } else {
+                self.openMonitorPopup()
+            }
+        }
+        GlobalHotkeyManager.shared.onTrimRamNow = { [weak self] in
+            MacPowerAndRamActions.trimRamNow { _ in
+                self?.monitorPopup.renderSnapshot()
+            }
+        }
         AutoContextProfileController.shared.onRequestIntervalChange = { [weak self] in
             self?.rescheduleTimers()
         }
@@ -754,7 +767,8 @@ func runSelfTest() -> Int32 {
           DailyDataUsageStore.shared.last7Days().count == 7,
           ThermalThrottleMonitor.parsePmsetTherm("CPU_Speed_Limit = 80\nCPU_Scheduler_Limit = 100").cpuSpeedLimit == 80,
           BluetoothBatteryMonitor.symbolForDevice("AirPods Pro") == "airpodspro",
-          SmcHelperDaemon.handleDaemonCommand("PING") == "PONG" else {
+          SmcHelperDaemon.handleDaemonCommand("PING") == "PONG",
+          HotkeyBinding.defaultTogglePopup.displayString == "⇧⌘M" else {
         fputs("FAIL: v2.2.0 core engine self-test failed\n", stderr)
         return 1
     }
@@ -780,7 +794,7 @@ func runSelfTest() -> Int32 {
         fputs("FAIL: v2.2.0 StatusBarRenderer / RadialGaugeRowView check failed\n", stderr)
         return 1
     }
-    print("SELFTEST: MacNetspeedFull 2.2.1 GPU=\(gpuSample.modelName) util=\(gpuSample.utilizationPercent)% Volumes=\(diskSample.volumes.count) DiskApps=\(diskApps.count) IOReport=\(ioRep.available) VPN=\(vpnWifi.isVpnActive) HybridCores=\(appleSi.hasHybridCores) LocalIP=\(wifiSnap.localIP)")
+    print("SELFTEST: MacNetspeedFull 2.2.2 GPU=\(gpuSample.modelName) util=\(gpuSample.utilizationPercent)% Volumes=\(diskSample.volumes.count) DiskApps=\(diskApps.count) IOReport=\(ioRep.available) VPN=\(vpnWifi.isVpnActive) HybridCores=\(appleSi.hasHybridCores) LocalIP=\(wifiSnap.localIP)")
     print("SELFTEST_OK")
     return 0
 }

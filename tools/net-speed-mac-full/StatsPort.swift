@@ -854,14 +854,14 @@ final class BluetoothBatteriesCardView: NSView {
             nLbl.font = NSFont.systemFont(ofSize: 11.0, weight: .semibold)
             nLbl.textColor = .labelColor
             nLbl.lineBreakMode = .byTruncatingTail
-            nLbl.frame = NSRect(x: 30, y: cy + 2, width: width - 170, height: 15)
+            nLbl.frame = NSRect(x: 30, y: cy + 2, width: width - 204, height: 15)
             card.addSubview(nLbl)
 
             let dLbl = NSTextField(labelWithString: dev.detail)
             dLbl.font = NSFont.monospacedDigitSystemFont(ofSize: 10.6, weight: .bold)
             dLbl.textColor = col
             dLbl.alignment = .right
-            dLbl.frame = NSRect(x: width - 138, y: cy + 2, width: 128, height: 15)
+            dLbl.frame = NSRect(x: width - 172, y: cy + 2, width: 162, height: 15)
             card.addSubview(dLbl)
 
             cy -= 24

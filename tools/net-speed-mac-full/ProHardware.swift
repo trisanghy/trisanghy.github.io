@@ -264,6 +264,23 @@ final class MacThermalAggregator {
                 items.append(MacThermalZoneItem(zone: c.zone, name: c.name, tempC: t, peakTempC: pk))
             }
         }
+        if items.count < 3 {
+            for s in AppleSiliconHIDTempReader.shared.readAllSensors() {
+                let low = s.name.lowercased()
+                let zone: String
+                if low.contains("gpu") { zone = "GPU" }
+                else if low.contains("nand") || low.contains("ssd") { zone = "SSD" }
+                else if low.contains("tdie") || low.contains("pacc") || low.contains("eacc") || low.contains("soc") || low.contains("cpu") { zone = "SoC" }
+                else { continue }
+                let id = "\(zone):\(s.name)"
+                if seenZones.contains(id) { continue }
+                seenZones.insert(id)
+                let pk = max(peakByKey[id] ?? s.tempC, s.tempC)
+                peakByKey[id] = pk
+                items.append(MacThermalZoneItem(zone: zone, name: s.name, tempC: s.tempC, peakTempC: pk))
+                if items.count >= 10 { break }
+            }
+        }
         if let bt = batteryTempC, bt > 5.0 && bt < 90.0 {
             let id = "Battery:SmartBattery"
             let pk = max(peakByKey[id] ?? bt, bt)

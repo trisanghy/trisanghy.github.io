@@ -8,27 +8,59 @@ import ServiceManagement
 final class GlobalHotkeyManager {
     static let shared = GlobalHotkeyManager()
 
-    private var hotKeyRef: EventHotKeyRef?
+    private var hotKeyRefs: [UInt32: EventHotKeyRef] = [:]
     private var eventHandlerRef: EventHandlerRef?
+
     var onToggleOverlayClickThrough: (() -> Void)?
+    var onTogglePopup: (() -> Void)?
+    var onTrimRamNow: (() -> Void)?
 
     private init() {}
 
     func registerDefaultHotKey() {
-        guard hotKeyRef == nil else { return }
+        reloadHotKeys()
+    }
 
+    func reloadHotKeys() {
+        unregisterHotKeysOnly()
+        installHandlerIfNeeded()
+        let s = Settings.shared
+        registerSingle(id: 1, binding: s.hotkeyToggleOverlay)
+        registerSingle(id: 2, binding: s.hotkeyTogglePopup)
+        registerSingle(id: 3, binding: s.hotkeyTrimRam)
+    }
+
+    private func installHandlerIfNeeded() {
+        guard eventHandlerRef == nil else { return }
         var eventSpec = EventTypeSpec(
             eventClass: OSType(kEventClassKeyboard),
             eventKind: UInt32(kEventHotKeyPressed)
         )
         let selfPtr = Unmanaged.passUnretained(self).toOpaque()
-        let status = InstallEventHandler(
+        InstallEventHandler(
             GetApplicationEventTarget(),
-            { _, _, userData -> OSStatus in
-                guard let userData = userData else { return noErr }
+            { _, eventRef, userData -> OSStatus in
+                guard let userData = userData, let eventRef = eventRef else { return noErr }
+                var hkID = EventHotKeyID()
+                let err = GetEventParameter(
+                    eventRef,
+                    EventParamName(kEventParamDirectObject),
+                    EventParamType(typeEventHotKeyID),
+                    nil,
+                    MemoryLayout<EventHotKeyID>.size,
+                    nil,
+                    &hkID
+                )
+                guard err == noErr else { return noErr }
                 let mgr = Unmanaged<GlobalHotkeyManager>.fromOpaque(userData).takeUnretainedValue()
+                let triggeredId = hkID.id
                 DispatchQueue.main.async {
-                    mgr.onToggleOverlayClickThrough?()
+                    switch triggeredId {
+                    case 1: mgr.onToggleOverlayClickThrough?()
+                    case 2: mgr.onTogglePopup?()
+                    case 3: mgr.onTrimRamNow?()
+                    default: break
+                    }
                 }
                 return noErr
             },
@@ -37,29 +69,124 @@ final class GlobalHotkeyManager {
             selfPtr,
             &eventHandlerRef
         )
-        guard status == noErr else { return }
+    }
 
-        let hotKeyID = EventHotKeyID(signature: OSType(0x4D4E5346), id: 1) // 'MNSF'
-        // kVK_ANSI_O = 0x1F, cmdKey | shiftKey
-        RegisterEventHotKey(
-            UInt32(kVK_ANSI_O),
-            UInt32(cmdKey | shiftKey),
+    private func registerSingle(id: UInt32, binding: HotkeyBinding) {
+        guard binding.enabled else { return }
+        let hotKeyID = EventHotKeyID(signature: OSType(0x4D4E5346), id: id) // 'MNSF'
+        var ref: EventHotKeyRef?
+        let st = RegisterEventHotKey(
+            binding.keyCode,
+            binding.carbonMods,
             hotKeyID,
             GetApplicationEventTarget(),
             0,
-            &hotKeyRef
+            &ref
         )
+        if st == noErr, let r = ref {
+            hotKeyRefs[id] = r
+        }
+    }
+
+    private func unregisterHotKeysOnly() {
+        for (_, hk) in hotKeyRefs {
+            UnregisterEventHotKey(hk)
+        }
+        hotKeyRefs.removeAll()
     }
 
     func unregister() {
-        if let hk = hotKeyRef {
-            UnregisterEventHotKey(hk)
-            hotKeyRef = nil
-        }
+        unregisterHotKeysOnly()
         if let eh = eventHandlerRef {
             RemoveEventHandler(eh)
             eventHandlerRef = nil
         }
+    }
+}
+
+final class HotkeyRecorderRowView: NSView {
+    private let recordBtn: PillActionButton
+    private let resetBtn: PillActionButton
+    private var localMonitor: Any?
+    private var isRecording = false
+    private let defaultBinding: HotkeyBinding
+    private let onChanged: (HotkeyBinding) -> Void
+
+    init(width: CGFloat, title: String, binding: HotkeyBinding, defaultBinding: HotkeyBinding, onChanged: @escaping (HotkeyBinding) -> Void) {
+        self.defaultBinding = defaultBinding
+        self.onChanged = onChanged
+        self.recordBtn = PillActionButton(frame: NSRect(x: width - 166, y: 6, width: 120, height: 24), title: binding.displayString, accent: binding.enabled ? .controlAccentColor : .secondaryLabelColor)
+        self.resetBtn = PillActionButton(frame: NSRect(x: width - 40, y: 6, width: 30, height: 24), title: "↺", accent: .secondaryLabelColor)
+        super.init(frame: NSRect(x: 0, y: 0, width: width, height: 36))
+
+        let card = TintedCardView(frame: bounds, cornerRadius: 9, alpha: 0.05)
+        addSubview(card)
+
+        let lbl = NSTextField(labelWithString: title)
+        lbl.font = NSFont.systemFont(ofSize: 11.8, weight: .medium)
+        lbl.textColor = .labelColor
+        lbl.frame = NSRect(x: 12, y: 10, width: width - 186, height: 16)
+        card.addSubview(lbl)
+
+        recordBtn.target = self
+        recordBtn.action = #selector(startRecording)
+        card.addSubview(recordBtn)
+
+        resetBtn.target = self
+        resetBtn.action = #selector(resetClicked)
+        card.addSubview(resetBtn)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) not supported") }
+
+    deinit { stopMonitor() }
+
+    private func stopMonitor() {
+        if let m = localMonitor {
+            NSEvent.removeMonitor(m)
+            localMonitor = nil
+        }
+        isRecording = false
+    }
+
+    @objc private func startRecording() {
+        if isRecording {
+            stopMonitor()
+            return
+        }
+        isRecording = true
+        let isVi = Settings.shared.language == .vi
+        recordBtn.setPillTitle(isVi ? "Nhấn phím..." : "Press keys...", accent: .systemOrange)
+        localMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] ev in
+            guard let self = self else { return ev }
+            if ev.keyCode == 53 { // ESC cancels
+                self.stopMonitor()
+                self.onChanged(self.defaultBinding)
+                return nil
+            }
+            if ev.keyCode == 51 && ev.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty {
+                // Backspace disables hotkey
+                let off = HotkeyBinding(keyCode: 0, carbonMods: 0, enabled: false)
+                self.stopMonitor()
+                self.recordBtn.setPillTitle(off.displayString, accent: .secondaryLabelColor)
+                self.onChanged(off)
+                return nil
+            }
+            let mods = HotkeyBinding.carbonMods(from: ev.modifierFlags)
+            let isFnKey = (ev.keyCode >= 96 && ev.keyCode <= 122)
+            guard mods != 0 || isFnKey else { return nil }
+            let next = HotkeyBinding(keyCode: UInt32(ev.keyCode), carbonMods: mods, enabled: true)
+            self.stopMonitor()
+            self.recordBtn.setPillTitle(next.displayString, accent: .controlAccentColor)
+            self.onChanged(next)
+            return nil
+        }
+    }
+
+    @objc private func resetClicked() {
+        stopMonitor()
+        recordBtn.setPillTitle(defaultBinding.displayString, accent: .controlAccentColor)
+        onChanged(defaultBinding)
     }
 }
 
@@ -1223,6 +1350,40 @@ final class SettingsWindowController: NSObject {
             let temps = [75, 80, 85, 90, 95]
             let tIdx = temps.firstIndex(of: s.thermalAlertTempC) ?? 2
             addPopupRow(isVi ? "Ngưỡng cảnh báo quá nhiệt (°C)" : "Thermal Warning Threshold (°C)", items: temps.map { "\($0)°C" }, selectedIndex: tIdx, action: #selector(thermalThresholdChanged(_:)))
+
+            addGroupTitle(isVi ? "Phím tắt toàn cục (Ghi đè hệ thống · Nhấn Backspace để tắt)" : "Global Hotkeys (System Override · Backspace to disable)")
+            let hkPopup = HotkeyRecorderRowView(
+                width: w - 4,
+                title: isVi ? "Mở / Ẩn Popup giám sát" : "Toggle Monitor Popup",
+                binding: s.hotkeyTogglePopup,
+                defaultBinding: .defaultTogglePopup
+            ) { next in
+                Settings.shared.hotkeyTogglePopup = next
+                GlobalHotkeyManager.shared.reloadHotKeys()
+            }
+            hkPopup.frame.origin = NSPoint(x: 2, y: y); contentDoc.addSubview(hkPopup); y += 42
+
+            let hkRam = HotkeyRecorderRowView(
+                width: w - 4,
+                title: isVi ? "Dọn RAM nhanh (⚡ Trim / Purge)" : "Quick Trim / Purge RAM",
+                binding: s.hotkeyTrimRam,
+                defaultBinding: .defaultTrimRam
+            ) { next in
+                Settings.shared.hotkeyTrimRam = next
+                GlobalHotkeyManager.shared.reloadHotKeys()
+            }
+            hkRam.frame.origin = NSPoint(x: 2, y: y); contentDoc.addSubview(hkRam); y += 42
+
+            let hkOverlay = HotkeyRecorderRowView(
+                width: w - 4,
+                title: isVi ? "Bật / Tắt Xuyên chuột Thanh nổi" : "Toggle Click-Through Overlay",
+                binding: s.hotkeyToggleOverlay,
+                defaultBinding: .defaultToggleOverlay
+            ) { next in
+                Settings.shared.hotkeyToggleOverlay = next
+                GlobalHotkeyManager.shared.reloadHotKeys()
+            }
+            hkOverlay.frame.origin = NSPoint(x: 2, y: y); contentDoc.addSubview(hkOverlay); y += 42
 
             addGroupTitle(isVi ? "Hệ thống macOS" : "macOS System")
             let loginOn = (SMAppService.mainApp.status == .enabled)

@@ -23,7 +23,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          VERSION="2.2.1"
+          VERSION="2.2.2"
           APP_NAME="MacNetspeedFull"
           APP="$RUNNER_TEMP/${APP_NAME}.app"
           OUT="$RUNNER_TEMP/output"
@@ -139,7 +139,7 @@ jobs:
                   'CFBundleIconFile': 'AppIcon',
                   'CFBundlePackageType': 'APPL',
                   'CFBundleShortVersionString': sys.argv[2],
-                  'CFBundleVersion': '13',
+                  'CFBundleVersion': '14',
                   'LSMinimumSystemVersion': '13.0',
                   'LSUIElement': True,
                   'NSHighResolutionCapable': True,
@@ -176,7 +176,7 @@ jobs:
       - name: Upload Universal macOS Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: MacNetspeedFull-2.2.1-universal
+          name: MacNetspeedFull-2.2.2-universal
           path: ${{ runner.temp }}/output/
           if-no-files-found: error
           retention-days: 30
@@ -184,7 +184,7 @@ jobs:
       - name: Upload MacNetspeed Full Screenshots
         uses: actions/upload-artifact@v4
         with:
-          name: MacNetspeedFull-2.2.1-screenshots
+          name: MacNetspeedFull-2.2.2-screenshots
           path: ${{ runner.temp }}/screenshots/
           if-no-files-found: error
           retention-days: 30
@@ -196,7 +196,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          VERSION="2.2.1"
+          VERSION="2.2.2"
           APP_NAME="MacNetspeedFull"
           TAG="macnetspeed-full-v${VERSION}"
           OUT="$RUNNER_TEMP/output"

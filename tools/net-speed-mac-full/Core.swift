@@ -547,6 +547,75 @@ final class Settings {
         get { defaults.object(forKey: Keys.enableNotifications) as? Bool ?? true }
         set { defaults.set(newValue, forKey: Keys.enableNotifications) }
     }
+
+    var hotkeyTogglePopup: HotkeyBinding {
+        get { HotkeyBinding.load(defaults, key: "hotkeyTogglePopupV22", fallback: .defaultTogglePopup) }
+        set { newValue.save(defaults, key: "hotkeyTogglePopupV22") }
+    }
+
+    var hotkeyTrimRam: HotkeyBinding {
+        get { HotkeyBinding.load(defaults, key: "hotkeyTrimRamV22", fallback: .defaultTrimRam) }
+        set { newValue.save(defaults, key: "hotkeyTrimRamV22") }
+    }
+
+    var hotkeyToggleOverlay: HotkeyBinding {
+        get { HotkeyBinding.load(defaults, key: "hotkeyToggleOverlayV22", fallback: .defaultToggleOverlay) }
+        set { newValue.save(defaults, key: "hotkeyToggleOverlayV22") }
+    }
+}
+
+struct HotkeyBinding: Equatable {
+    let keyCode: UInt32       // Carbon virtual key code (e.g. 46 = M, 15 = R, 31 = O)
+    let carbonMods: UInt32    // Carbon modifier mask (cmdKey=256, shiftKey=512, optionKey=2048, controlKey=4096)
+    let enabled: Bool
+
+    static let defaultTogglePopup   = HotkeyBinding(keyCode: 46, carbonMods: 256 | 512, enabled: true) // ⌘⇧M
+    static let defaultTrimRam       = HotkeyBinding(keyCode: 15, carbonMods: 256 | 512, enabled: true) // ⌘⇧R
+    static let defaultToggleOverlay = HotkeyBinding(keyCode: 31, carbonMods: 256 | 512, enabled: true) // ⌘⇧O
+
+    static func load(_ d: UserDefaults, key: String, fallback: HotkeyBinding) -> HotkeyBinding {
+        guard let dict = d.dictionary(forKey: key),
+              let kc = dict["kc"] as? Int,
+              let mods = dict["mods"] as? Int else { return fallback }
+        let en = (dict["en"] as? Bool) ?? true
+        return HotkeyBinding(keyCode: UInt32(kc), carbonMods: UInt32(mods), enabled: en)
+    }
+
+    func save(_ d: UserDefaults, key: String) {
+        d.set(["kc": Int(keyCode), "mods": Int(carbonMods), "en": enabled], forKey: key)
+    }
+
+    static func carbonMods(from flags: NSEvent.ModifierFlags) -> UInt32 {
+        var m: UInt32 = 0
+        if flags.contains(.command) { m |= 256 }
+        if flags.contains(.shift)   { m |= 512 }
+        if flags.contains(.option)  { m |= 2048 }
+        if flags.contains(.control) { m |= 4096 }
+        return m
+    }
+
+    var displayString: String {
+        guard enabled else { return "Tắt" }
+        var out = ""
+        if (carbonMods & 4096) != 0 { out += "⌃" }
+        if (carbonMods & 2048) != 0 { out += "⌥" }
+        if (carbonMods & 512)  != 0 { out += "⇧" }
+        if (carbonMods & 256)  != 0 { out += "⌘" }
+        out += Self.keyName(for: keyCode)
+        return out
+    }
+
+    static func keyName(for code: UInt32) -> String {
+        let map: [UInt32: String] = [
+            0:"A", 1:"S", 2:"D", 3:"F", 4:"H", 5:"G", 6:"Z", 7:"X", 8:"C", 9:"V",
+            11:"B", 12:"Q", 13:"W", 14:"E", 15:"R", 16:"Y", 17:"T",
+            18:"1", 19:"2", 20:"3", 21:"4", 22:"6", 23:"5", 24:"=", 25:"9", 26:"7", 27:"-", 28:"8", 29:"0",
+            30:"]", 31:"O", 32:"U", 33:"[", 34:"I", 35:"P", 37:"L", 38:"J", 40:"K", 45:"N", 46:"M",
+            49:"Space", 36:"↩", 48:"⇥", 51:"⌫",
+            122:"F1", 120:"F2", 99:"F3", 118:"F4", 96:"F5", 97:"F6", 98:"F7", 100:"F8", 101:"F9", 109:"F10", 103:"F11", 111:"F12"
+        ]
+        return map[code] ?? "Key\(code)"
+    }
 }
 
 // MARK: - 11-Language Localization
