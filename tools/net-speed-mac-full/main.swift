@@ -78,6 +78,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         GlobalHotkeyManager.shared.unregister()
+        FanControlEngine.shared.restoreSystemAutoOnQuit()
         KeepAwakeManager.shared.deactivate()
         DailyDataUsageStore.shared.persistNow()
         sessionEngine.persistNowIfNeeded(force: true)
@@ -752,7 +753,8 @@ func runSelfTest() -> Int32 {
           PingMonitor.parsePingMs("64 bytes from 1.1.1.1: icmp_seq=0 ttl=57 time=14.823 ms") == 14.823,
           DailyDataUsageStore.shared.last7Days().count == 7,
           ThermalThrottleMonitor.parsePmsetTherm("CPU_Speed_Limit = 80\nCPU_Scheduler_Limit = 100").cpuSpeedLimit == 80,
-          BluetoothBatteryMonitor.symbolForDevice("AirPods Pro") == "airpodspro" else {
+          BluetoothBatteryMonitor.symbolForDevice("AirPods Pro") == "airpodspro",
+          SmcHelperDaemon.handleDaemonCommand("PING") == "PONG" else {
         fputs("FAIL: v2.2.0 core engine self-test failed\n", stderr)
         return 1
     }
@@ -778,12 +780,16 @@ func runSelfTest() -> Int32 {
         fputs("FAIL: v2.2.0 StatusBarRenderer / RadialGaugeRowView check failed\n", stderr)
         return 1
     }
-    print("SELFTEST: MacNetspeedFull 2.2.0 GPU=\(gpuSample.modelName) util=\(gpuSample.utilizationPercent)% Volumes=\(diskSample.volumes.count) DiskApps=\(diskApps.count) IOReport=\(ioRep.available) VPN=\(vpnWifi.isVpnActive) HybridCores=\(appleSi.hasHybridCores) LocalIP=\(wifiSnap.localIP)")
+    print("SELFTEST: MacNetspeedFull 2.2.1 GPU=\(gpuSample.modelName) util=\(gpuSample.utilizationPercent)% Volumes=\(diskSample.volumes.count) DiskApps=\(diskApps.count) IOReport=\(ioRep.available) VPN=\(vpnWifi.isVpnActive) HybridCores=\(appleSi.hasHybridCores) LocalIP=\(wifiSnap.localIP)")
     print("SELFTEST_OK")
     return 0
 }
 
 // MARK: - Entry Point
+
+if CommandLine.arguments.contains("--smc-daemon") {
+    exit(SmcHelperDaemon.runDaemon())
+}
 
 if CommandLine.arguments.contains("--smc-set") {
     exit(FanControlEngine.runPrivilegedSmcCLI(arguments: CommandLine.arguments))

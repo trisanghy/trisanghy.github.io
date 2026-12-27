@@ -120,6 +120,10 @@ final class BatteryChargeLimiter {
 
     /// Writes Apple Silicon `CH0B`/`CH0C` (0x02 = inhibit, 0x00 = allow) and Intel `BCLM` (limit %) via AppleSMC.
     static func writeSmcChargeState(inhibit: Bool, limitPercent: Int) -> Bool {
+        if geteuid() != 0 {
+            let cmd = "CHARGE \(inhibit ? "inhibit" : "allow") \(max(50, min(100, limitPercent)))"
+            if SmcHelperDaemon.send(cmd) { return true }
+        }
         let smc = AppleSMCClient.shared
         guard smc.available else { return false }
         var anySuccess = false
@@ -142,25 +146,14 @@ final class BatteryChargeLimiter {
         let inhibit = s.chargeLimitEnabled && !s.chargeTopUpOnce && bat.percent >= s.chargeLimitPercent
         let modeArg = inhibit ? "inhibit" : "allow"
         let pctArg = s.chargeLimitEnabled ? s.chargeLimitPercent : 100
-        let exePath = Bundle.main.executablePath ?? CommandLine.arguments[0]
+        let cmd = "CHARGE \(modeArg) \(pctArg)"
 
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let escapedExe = exePath.replacingOccurrences(of: "'", with: "'\\''")
-            let shellCmd = "'\(escapedExe)' --smc-charge-limit \(modeArg) \(pctArg)"
-            let escapedForAS = shellCmd
-                .replacingOccurrences(of: "\\", with: "\\\\")
-                .replacingOccurrences(of: "\"", with: "\\\"")
-            let appleScript = "do shell script \"\(escapedForAS)\" with administrator privileges"
-
-            let proc = Process()
-            proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-            proc.arguments = ["-e", appleScript]
-            proc.standardOutput = FileHandle.nullDevice
-            proc.standardError = FileHandle.nullDevice
-            try? proc.run()
-            proc.waitUntilExit()
-
-            if proc.terminationStatus == 0 {
+            var ok = SmcHelperDaemon.send(cmd)
+            if !ok {
+                ok = SmcHelperDaemon.installOnceAndSend(cmd)
+            }
+            if ok {
                 self?.lock.lock()
                 self?.needsAdmin = false
                 self?.isInhibiting = inhibit
@@ -712,30 +705,20 @@ enum MacPowerAndRamActions {
         let exePath = Bundle.main.executablePath ?? CommandLine.arguments[0]
         let flag = enable ? "1" : "0"
         DispatchQueue.global(qos: .userInitiated).async {
-            // Try direct pmset first (succeeds if already root); otherwise use macOS admin prompt
-            let direct = Process()
-            direct.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
-            direct.arguments = ["-a", "lowpowermode", flag]
-            direct.standardOutput = FileHandle.nullDevice
-            direct.standardError = FileHandle.nullDevice
-            try? direct.run()
-            direct.waitUntilExit()
-
-            var ok = (direct.terminationStatus == 0)
+            var ok = SmcHelperDaemon.send("LOWPOWER \(flag)")
             if !ok {
-                let escapedExe = exePath.replacingOccurrences(of: "'", with: "'\\''")
-                let shellCmd = "'\(escapedExe)' --set-lowpower \(flag)"
-                let escapedForAS = shellCmd
-                    .replacingOccurrences(of: "\\", with: "\\\\")
-                    .replacingOccurrences(of: "\"", with: "\\\"")
-                let proc = Process()
-                proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-                proc.arguments = ["-e", "do shell script \"\(escapedForAS)\" with administrator privileges"]
-                proc.standardOutput = FileHandle.nullDevice
-                proc.standardError = FileHandle.nullDevice
-                try? proc.run()
-                proc.waitUntilExit()
-                ok = (proc.terminationStatus == 0)
+                // Try direct pmset first (succeeds if already root); otherwise install persistent helper once
+                let direct = Process()
+                direct.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
+                direct.arguments = ["-a", "lowpowermode", flag]
+                direct.standardOutput = FileHandle.nullDevice
+                direct.standardError = FileHandle.nullDevice
+                try? direct.run()
+                direct.waitUntilExit()
+                ok = (direct.terminationStatus == 0)
+            }
+            if !ok {
+                ok = SmcHelperDaemon.installOnceAndSend("LOWPOWER \(flag)")
             }
             DispatchQueue.main.async { completion(ok) }
         }
@@ -759,8 +742,8 @@ enum MacPowerAndRamActions {
         DispatchQueue.global(qos: .userInitiated).async {
             // 1. User-space malloc zone pressure relief
             _ = malloc_zone_pressure_relief(nil, 0)
-            // 2. Non-prompting purge check (works silently if root/entitled, otherwise instant no-op)
-            if geteuid() == 0 {
+            // 2. Non-prompting kernel purge via persistent helper or root
+            if !SmcHelperDaemon.send("PURGE"), geteuid() == 0 {
                 let p = Process()
                 p.executableURL = URL(fileURLWithPath: "/usr/sbin/purge")
                 p.standardOutput = FileHandle.nullDevice

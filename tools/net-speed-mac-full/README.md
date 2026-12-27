@@ -1,4 +1,4 @@
-# MacNetspeed Full (`v2.2.0`)
+# MacNetspeed Full (`v2.2.1`)
 
 Phiên bản **Full (9 Tab Pro)** dành riêng cho **macOS (`arm64` Apple Silicon & `x86_64` Intel, macOS 13.0+)** — chạy native 100% bằng Swift / AppKit / IOKit / CoreWLAN / Carbon:
 
@@ -23,7 +23,7 @@ Phiên bản **Full (9 Tab Pro)** dành riêng cho **macOS (`arm64` Apple Silico
 bash -c 'set -e; URL=$(curl -fsSL "https://api.github.com/repos/trisanghy/trisanghy.github.io/releases?per_page=100" | grep -oE "https://github\.com/trisanghy/trisanghy\.github\.io/releases/download/macnetspeed-full-[^\" ]+universal\.dmg" | head -n1); [ -n "$URL" ] || { echo "Khong tim thay ban MacNetspeed Full moi nhat"; exit 1; }; TMP=$(mktemp -d); trap "hdiutil detach \"$TMP/mnt\" -quiet 2>/dev/null || true; rm -rf \"$TMP\"" EXIT; curl -fsSL "$URL" -o "$TMP/MacNetspeedFull.dmg"; hdiutil attach "$TMP/MacNetspeedFull.dmg" -nobrowse -quiet -mountpoint "$TMP/mnt"; DEST="/Applications"; [ -w "$DEST" ] || { DEST="$HOME/Applications"; mkdir -p "$DEST"; }; pkill -x MacNetspeedFull 2>/dev/null || true; rm -rf "$DEST/MacNetspeedFull.app"; ditto "$TMP/mnt/MacNetspeedFull.app" "$DEST/MacNetspeedFull.app"; xattr -dr com.apple.quarantine "$DEST/MacNetspeedFull.app" 2>/dev/null || true; open "$DEST/MacNetspeedFull.app"'
 ```
 
-### Mới ở v2.2.0 (P0 + P1 Hardware & Telemetry Engine)
+### Mới ở v2.2.1 (P0 + P1 Hardware & Telemetry Engine)
 - **Apple SMC Pro (M1–M6)**: Cache `keyInfoCache` giảm 50% syscall, tự phát hiện `F0md`/`F0Md`, mở khóa `Ftst = 1` + retry an toàn cho quạt Apple Silicon & tính trung bình cảm biến nhiệt CPU/GPU M1–M6.
 - **Apple IOReport (Không cần Root)**: Tách công suất thực **CPU / GPU / ANE / RAM / PCI (W)** và xung nhịp thực **P-Core / E-Core (GHz)** từ `pmgr voltage-states`.
 - **NVMe SMART COM & Top App Ổ đĩa**: Đọc trực tiếp `IONVMeSMARTInterface` (Sức khỏe %, °C, TBW, Đọc TB, Giờ chạy) + Top App đọc/ghi ổ đĩa bằng `proc_pid_rusage(RUSAGE_INFO_V4)` không gọi CLI.

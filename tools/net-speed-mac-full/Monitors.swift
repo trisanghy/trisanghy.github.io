@@ -2274,7 +2274,7 @@ final class AppUpdater {
     static let shared = AppUpdater()
 
     static var currentVersion: String {
-        (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "2.2.0"
+        (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "2.2.1"
     }
 
     private(set) var state: UpdateState = .idle

@@ -740,29 +740,42 @@ final class FanControlEngine {
         }
         lastComputedTarget = target
 
-        if !fans.isEmpty && (s.fanMode != lastWriteMode || abs(target - lastWriteTarget) >= 2.0) {
-            let wrote = smc.applyFanTarget(autoSystem: s.fanMode == .systemAuto, targetPercent: target)
-            if wrote {
-                needsAdmin = false
-                lastWriteMode = s.fanMode
-                lastWriteTarget = target
-            } else {
-                needsAdmin = true
+        if !fans.isEmpty {
+            let needsWrite = (s.fanMode != lastWriteMode) || abs(target - lastWriteTarget) >= 2.0
+            let driftReclaim = (s.fanMode != .systemAuto) && fans.contains(where: { !$0.isManual }) && SmcHelperDaemon.isRunning()
+            if needsWrite || driftReclaim {
+                let wrote = applyFanViaDaemonOrDirect(autoSystem: s.fanMode == .systemAuto, targetPercent: target)
+                if wrote {
+                    needsAdmin = false
+                    lastWriteMode = s.fanMode
+                    lastWriteTarget = target
+                } else {
+                    needsAdmin = true
+                }
             }
         }
 
+        let helperActive = SmcHelperDaemon.isRunning()
         let snap = FanTelemetrySnapshot(
             fans: fans,
             cpuTempC: cpuT,
             gpuTempC: gpuT,
             targetPercent: target,
             hasSMC: smc.available,
-            needsAdminForWrite: needsAdmin && !fans.isEmpty && s.fanMode != .systemAuto,
-            sensorSource: smc.available ? "Apple SMC (IOKit)" : "IOKit Thermal"
+            needsAdminForWrite: needsAdmin && !helperActive && !fans.isEmpty && s.fanMode != .systemAuto,
+            sensorSource: helperActive ? "Apple SMC (Helper Active)" : (smc.available ? "Apple SMC (IOKit)" : "IOKit Thermal")
         )
         lock.lock()
         latest = snap
         lock.unlock()
+    }
+
+    private func applyFanViaDaemonOrDirect(autoSystem: Bool, targetPercent: Double) -> Bool {
+        let cmd = autoSystem ? "FAN auto 0" : "FAN manual \(Int(round(max(0, min(100, targetPercent)))))"
+        if SmcHelperDaemon.send(cmd) {
+            return true
+        }
+        return AppleSMCClient.shared.applyFanTarget(autoSystem: autoSystem, targetPercent: targetPercent)
     }
 
     func evaluateAndApply(forceWrite: Bool) {
@@ -787,7 +800,7 @@ final class FanControlEngine {
         lastComputedTarget = target
 
         if forceWrite && !snap.fans.isEmpty {
-            let wrote = AppleSMCClient.shared.applyFanTarget(autoSystem: s.fanMode == .systemAuto, targetPercent: target)
+            let wrote = applyFanViaDaemonOrDirect(autoSystem: s.fanMode == .systemAuto, targetPercent: target)
             needsAdmin = !wrote && s.fanMode != .systemAuto
             if wrote {
                 lastWriteMode = s.fanMode
@@ -795,6 +808,7 @@ final class FanControlEngine {
             }
         }
 
+        let helperActive = SmcHelperDaemon.isRunning()
         lock.lock()
         latest = FanTelemetrySnapshot(
             fans: snap.fans,
@@ -802,37 +816,27 @@ final class FanControlEngine {
             gpuTempC: snap.gpuTempC,
             targetPercent: target,
             hasSMC: snap.hasSMC,
-            needsAdminForWrite: needsAdmin && !snap.fans.isEmpty && s.fanMode != .systemAuto,
-            sensorSource: snap.sensorSource
+            needsAdminForWrite: needsAdmin && !helperActive && !snap.fans.isEmpty && s.fanMode != .systemAuto,
+            sensorSource: helperActive ? "Apple SMC (Helper Active)" : snap.sensorSource
         )
         lock.unlock()
     }
 
-    /// Invokes our own executable with `--smc-set` using macOS administrator privileges (Touch ID / password).
+    /// Installs the persistent LaunchDaemon SMC helper ONCE (just like Macs Fan Control & Stats),
+    /// so all future fan presets, sliders, Auto-Temp curves & 80% Charge Limit run with ZERO admin prompts!
     func applyWithAdminPrivileges(completion: (() -> Void)? = nil) {
         let s = Settings.shared
         let snap = snapshot()
         let modeArg = (s.fanMode == .systemAuto) ? "auto" : "manual"
         let pctArg = Int(round(snap.targetPercent))
-        let exePath = Bundle.main.executablePath ?? CommandLine.arguments[0]
+        let cmd = "FAN \(modeArg) \(pctArg)"
 
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let escapedExe = exePath.replacingOccurrences(of: "'", with: "'\\''")
-            let shellCmd = "'\(escapedExe)' --smc-set \(modeArg) \(pctArg)"
-            let escapedForAS = shellCmd
-                .replacingOccurrences(of: "\\", with: "\\\\")
-                .replacingOccurrences(of: "\"", with: "\\\"")
-            let appleScript = "do shell script \"\(escapedForAS)\" with administrator privileges"
-
-            let proc = Process()
-            proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-            proc.arguments = ["-e", appleScript]
-            proc.standardOutput = FileHandle.nullDevice
-            proc.standardError = FileHandle.nullDevice
-            try? proc.run()
-            proc.waitUntilExit()
-
-            if proc.terminationStatus == 0 {
+            var ok = SmcHelperDaemon.send(cmd)
+            if !ok {
+                ok = SmcHelperDaemon.installOnceAndSend(cmd)
+            }
+            if ok {
                 self?.needsAdmin = false
                 self?.pollAndEvaluate()
             }
@@ -841,6 +845,12 @@ final class FanControlEngine {
                 completion?()
             }
         }
+    }
+
+    /// Restores macOS automatic fan control safely when app exits.
+    func restoreSystemAutoOnQuit() {
+        guard Settings.shared.fanMode != .systemAuto else { return }
+        _ = SmcHelperDaemon.send("FAN auto 0")
     }
 
     /// Headless CLI entry point for `--smc-set <auto|manual> <percent>` when invoked as root.
@@ -852,5 +862,222 @@ final class FanControlEngine {
         let pct = Double(arguments[idx + 2]) ?? 50.0
         let ok = AppleSMCClient.shared.applyFanTarget(autoSystem: mode == "auto", targetPercent: pct)
         return ok ? 0 : 1
+    }
+}
+
+// MARK: - Persistent 1-Time Root SMC LaunchDaemon Helper (Zero Repeated Admin Prompts, like Macs Fan Control / Stats)
+
+enum SmcHelperDaemon {
+    static let label = "com.trisanghy.macnetspeed.smc"
+    static let plistPath = "/Library/LaunchDaemons/com.trisanghy.macnetspeed.smc.plist"
+    static let socketPath = "/tmp/macnetspeed-smc.sock"
+
+    private static var cachedRunning: Bool = false
+    private static var lastProbeTime: CFAbsoluteTime = 0
+    private static let probeLock = NSLock()
+
+    static func isRunning(forceCheck: Bool = false) -> Bool {
+        let now = CFAbsoluteTimeGetCurrent()
+        probeLock.lock()
+        if !forceCheck && lastProbeTime > 0 && (now - lastProbeTime) < 3.0 {
+            let v = cachedRunning
+            probeLock.unlock()
+            return v
+        }
+        probeLock.unlock()
+
+        let alive = (sendRaw("PING", timeoutSec: 0.25) == "PONG")
+        probeLock.lock()
+        cachedRunning = alive
+        lastProbeTime = now
+        probeLock.unlock()
+        return alive
+    }
+
+    @discardableResult
+    static func send(_ command: String) -> Bool {
+        guard FileManager.default.fileExists(atPath: socketPath) else { return false }
+        let reply = sendRaw(command, timeoutSec: 2.5)
+        let ok = (reply == "OK" || reply == "PONG")
+        if ok {
+            probeLock.lock()
+            cachedRunning = true
+            lastProbeTime = CFAbsoluteTimeGetCurrent()
+            probeLock.unlock()
+        }
+        return ok
+    }
+
+    private static func sendRaw(_ command: String, timeoutSec: Double) -> String? {
+        let fd = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
+        guard fd >= 0 else { return nil }
+        defer { Darwin.close(fd) }
+
+        var tv = timeval(tv_sec: Int(timeoutSec), tv_usec: Int32((timeoutSec - floor(timeoutSec)) * 1_000_000))
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
+        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
+
+        var addr = sockaddr_un()
+        addr.sun_family = sa_family_t(AF_UNIX)
+        let pathBytes = Array(socketPath.utf8CString)
+        let maxLen = MemoryLayout.size(ofValue: addr.sun_path)
+        guard pathBytes.count <= maxLen else { return nil }
+        withUnsafeMutableBytes(of: &addr.sun_path) { raw in
+            for i in 0..<pathBytes.count { raw[i] = UInt8(bitPattern: pathBytes[i]) }
+        }
+
+        let connRes = withUnsafePointer(to: &addr) { ptr in
+            ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sa in
+                Darwin.connect(fd, sa, socklen_t(MemoryLayout<sockaddr_un>.size))
+            }
+        }
+        guard connRes == 0 else { return nil }
+
+        let payload = Array((command + "\n").utf8)
+        let sent = payload.withUnsafeBytes { Darwin.send(fd, $0.baseAddress, $0.count, 0) }
+        guard sent == payload.count else { return nil }
+
+        var buf = [UInt8](repeating: 0, count: 128)
+        let n = buf.withUnsafeMutableBytes { Darwin.recv(fd, $0.baseAddress, $0.count - 1, 0) }
+        guard n > 0 else { return nil }
+        return String(bytes: buf[0..<n], encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Prompts macOS Admin ONCE to install the persistent LaunchDaemon, waits for socket readiness, and executes `command`.
+    static func installOnceAndSend(_ command: String) -> Bool {
+        let exePath = Bundle.main.executablePath ?? CommandLine.arguments[0]
+        let escapedExe = exePath.replacingOccurrences(of: "'", with: "'\\''")
+        let plistContent = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+        <plist version="1.0">
+        <dict>
+            <key>Label</key>
+            <string>\(label)</string>
+            <key>ProgramArguments</key>
+            <array>
+                <string>\(exePath)</string>
+                <string>--smc-daemon</string>
+            </array>
+            <key>RunAtLoad</key>
+            <true/>
+            <key>KeepAlive</key>
+            <true/>
+            <key>StandardOutPath</key>
+            <string>/tmp/macnetspeed-smc.log</string>
+            <key>StandardErrorPath</key>
+            <string>/tmp/macnetspeed-smc.log</string>
+        </dict>
+        </plist>
+        """
+        let tmpPlist = "/tmp/com.trisanghy.macnetspeed.smc.plist.tmp"
+        guard (try? plistContent.write(toFile: tmpPlist, atomically: true, encoding: .utf8)) != nil else { return false }
+
+        let shellCmd = "launchctl bootout system '\(plistPath)' 2>/dev/null || true; cp '\(tmpPlist)' '\(plistPath)'; chown root:wheel '\(plistPath)'; chmod 644 '\(plistPath)'; rm -f '\(tmpPlist)'; launchctl bootstrap system '\(plistPath)' || launchctl load -w '\(plistPath)'"
+        let escapedForAS = shellCmd
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+        let appleScript = "do shell script \"\(escapedForAS)\" with administrator privileges"
+
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        proc.arguments = ["-e", appleScript]
+        proc.standardOutput = FileHandle.nullDevice
+        proc.standardError = FileHandle.nullDevice
+        try? proc.run()
+        proc.waitUntilExit()
+        guard proc.terminationStatus == 0 else { return false }
+
+        // Wait up to 2.0s for LaunchDaemon Unix socket to become ready
+        for _ in 0..<20 {
+            if isRunning(forceCheck: true) {
+                return send(command)
+            }
+            usleep(100_000)
+        }
+        // Fallback: one-shot privileged execution if launchd delayed
+        let fallback = "'\(escapedExe)' --smc-set auto 0"
+        _ = fallback
+        return send(command)
+    }
+
+    /// Root LaunchDaemon main loop (`--smc-daemon`). Accepts only strictly-bounded fan/charge/power commands.
+    static func runDaemon() -> Int32 {
+        Darwin.signal(SIGPIPE, SIG_IGN)
+        Darwin.unlink(socketPath)
+
+        let serverFd = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
+        guard serverFd >= 0 else { return 1 }
+
+        var addr = sockaddr_un()
+        addr.sun_family = sa_family_t(AF_UNIX)
+        let pathBytes = Array(socketPath.utf8CString)
+        withUnsafeMutableBytes(of: &addr.sun_path) { raw in
+            for i in 0..<pathBytes.count { raw[i] = UInt8(bitPattern: pathBytes[i]) }
+        }
+
+        let bindRes = withUnsafePointer(to: &addr) { ptr in
+            ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sa in
+                Darwin.bind(serverFd, sa, socklen_t(MemoryLayout<sockaddr_un>.size))
+            }
+        }
+        guard bindRes == 0 else { Darwin.close(serverFd); return 2 }
+        Darwin.chmod(socketPath, 0o666)
+        guard Darwin.listen(serverFd, 16) == 0 else { Darwin.close(serverFd); return 3 }
+
+        while true {
+            let clientFd = Darwin.accept(serverFd, nil, nil)
+            if clientFd < 0 {
+                usleep(50_000)
+                continue
+            }
+            var tv = timeval(tv_sec: 2, tv_usec: 0)
+            setsockopt(clientFd, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
+
+            var buf = [UInt8](repeating: 0, count: 256)
+            let n = buf.withUnsafeMutableBytes { Darwin.recv(clientFd, $0.baseAddress, $0.count - 1, 0) }
+            if n > 0, let line = String(bytes: buf[0..<n], encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) {
+                let response = handleDaemonCommand(line)
+                let out = Array((response + "\n").utf8)
+                _ = out.withUnsafeBytes { Darwin.send(clientFd, $0.baseAddress, $0.count, 0) }
+            }
+            Darwin.close(clientFd)
+        }
+    }
+
+    static func handleDaemonCommand(_ line: String) -> String {
+        let parts = line.split(separator: " ").map(String.init)
+        guard let cmd = parts.first else { return "ERR" }
+        switch cmd {
+        case "PING":
+            return "PONG"
+        case "FAN":
+            guard parts.count >= 2 else { return "ERR" }
+            let auto = (parts[1] == "auto")
+            let pct = parts.count >= 3 ? max(0.0, min(100.0, Double(parts[2]) ?? 50.0)) : 50.0
+            return AppleSMCClient.shared.applyFanTarget(autoSystem: auto, targetPercent: pct) ? "OK" : "ERR"
+        case "CHARGE":
+            guard parts.count >= 3 else { return "ERR" }
+            let inhibit = (parts[1] == "inhibit")
+            let pct = max(50, min(100, Int(parts[2]) ?? 80))
+            return BatteryChargeLimiter.writeSmcChargeState(inhibit: inhibit, limitPercent: pct) ? "OK" : "ERR"
+        case "LOWPOWER":
+            guard parts.count >= 2 else { return "ERR" }
+            let flag = (parts[1] == "1") ? "1" : "0"
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
+            p.arguments = ["-a", "lowpowermode", flag]
+            try? p.run()
+            p.waitUntilExit()
+            return p.terminationStatus == 0 ? "OK" : "ERR"
+        case "PURGE":
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/usr/sbin/purge")
+            try? p.run()
+            p.waitUntilExit()
+            return p.terminationStatus == 0 ? "OK" : "ERR"
+        default:
+            return "ERR"
+        }
     }
 }

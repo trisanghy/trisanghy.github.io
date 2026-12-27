@@ -23,7 +23,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          VERSION="2.2.0"
+          VERSION="2.2.1"
           APP_NAME="MacNetspeedFull"
           APP="$RUNNER_TEMP/${APP_NAME}.app"
           OUT="$RUNNER_TEMP/output"
@@ -139,7 +139,7 @@ jobs:
                   'CFBundleIconFile': 'AppIcon',
                   'CFBundlePackageType': 'APPL',
                   'CFBundleShortVersionString': sys.argv[2],
-                  'CFBundleVersion': '12',
+                  'CFBundleVersion': '13',
                   'LSMinimumSystemVersion': '13.0',
                   'LSUIElement': True,
                   'NSHighResolutionCapable': True,
@@ -176,7 +176,7 @@ jobs:
       - name: Upload Universal macOS Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: MacNetspeedFull-2.2.0-universal
+          name: MacNetspeedFull-2.2.1-universal
           path: ${{ runner.temp }}/output/
           if-no-files-found: error
           retention-days: 30
@@ -184,7 +184,7 @@ jobs:
       - name: Upload MacNetspeed Full Screenshots
         uses: actions/upload-artifact@v4
         with:
-          name: MacNetspeedFull-2.2.0-screenshots
+          name: MacNetspeedFull-2.2.1-screenshots
           path: ${{ runner.temp }}/screenshots/
           if-no-files-found: error
           retention-days: 30
@@ -196,7 +196,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          VERSION="2.2.0"
+          VERSION="2.2.1"
           APP_NAME="MacNetspeedFull"
           TAG="macnetspeed-full-v${VERSION}"
           OUT="$RUNNER_TEMP/output"
@@ -217,6 +217,7 @@ jobs:
 
           ## Có gì mới ở bản ${VERSION} (P0 + P1 Hardware & Telemetry Upgrade)
 
+          - **Helper Quạt & Pin 1 lần duy nhất (`LaunchDaemon` + Unix Socket, giống Macs Fan Control / Stats)**: chỉ xác nhận Admin **1 lần đầu tiên**, từ đó về sau kéo thanh quạt, đổi 5 preset, Auto-Temp, Giới hạn sạc 80%, Low Power Mode & Dọn RAM chạy tức thì `<2ms` **không bao giờ hỏi mật khẩu Admin nữa**; tự giữ chế độ quạt chống macOS `thermalmonitord` kéo về Auto & tự trả về Auto khi thoát app.
           - **Apple SMC Engine Pro (M1–M6)**: Cache \`keyInfoCache\` giảm 50% syscall, tự động phát hiện \`F0md\`/\`F0Md\`, mở khóa \`Ftst=1\` + retry chuẩn Apple Silicon cho điều khiển quạt & đặt lại \`Ftst=0\` an toàn, giải mã đủ định dạng \`sp1e..spf0\`/\`fp2e\` và tính trung bình đa cảm biến CPU/GPU M1–M6.
           - **IOReport Power & Core Clock (KHÔNG CẦN ROOT)**: Đọc trực tiếp \`libIOReport.dylib\` để tách công suất thực **CPU / GPU / ANE / RAM / PCI (W)** và xung nhịp thực **P-Core / E-Core (GHz)** từ bảng \`pmgr voltage-states\`.
           - **Apple Silicon NVMe SMART thật & Top App đọc/ghi Ổ đĩa**: Đọc trực tiếp COM \`IONVMeSMARTInterface\` (Sức khỏe %, Nhiệt độ °C, TBW, Tổng đọc TB, Giờ chạy, Chu kỳ bật) + đo Top ứng dụng đọc/ghi ổ đĩa bằng \`proc_pid_rusage(RUSAGE_INFO_V4)\` không gọi tiến trình CLI.
