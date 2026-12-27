@@ -82,6 +82,39 @@ namespace Win11Netspeed
 
     internal static class UiFactory
     {
+        public static void AttachClick(FrameworkElement el, Action onClick)
+        {
+            bool pressed = false;
+            el.MouseLeftButtonDown += (_, e) =>
+            {
+                e.Handled = true;
+                pressed = true;
+            };
+            el.MouseLeave += (_, _) => pressed = false;
+            el.MouseLeftButtonUp += (_, e) =>
+            {
+                e.Handled = true;
+                if (!pressed) return;
+                pressed = false;
+                onClick();
+            };
+        }
+
+        public static bool SafeDragMove(Window win, MouseButtonEventArgs e)
+        {
+            if (e.Handled || e.ChangedButton != MouseButton.Left || e.ButtonState != MouseButtonState.Pressed || e.ClickCount != 1)
+                return false;
+            try
+            {
+                win.DragMove();
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         public static Border IconButton(string glyph, string tooltip, ThemePalette pal, Action onClick,
             Brush? activeFg = null, Brush? hoverFg = null, double size = 26, double fontSize = 12.5)
         {
@@ -117,11 +150,7 @@ namespace Win11Netspeed
                 b.Background = Brushes.Transparent;
                 tb.Foreground = activeFg ?? pal.TextSecondary;
             };
-            b.MouseLeftButtonUp += (_, e) =>
-            {
-                e.Handled = true;
-                onClick();
-            };
+            AttachClick(b, onClick);
             return b;
         }
 
@@ -204,11 +233,7 @@ namespace Win11Netspeed
                 b.Background = Brushes.Transparent;
                 if (fill) path.Fill = normalBrush; else path.Stroke = normalBrush;
             };
-            b.MouseLeftButtonUp += (_, e) =>
-            {
-                e.Handled = true;
-                onClick();
-            };
+            AttachClick(b, onClick);
             return b;
         }
 
@@ -333,7 +358,7 @@ namespace Win11Netspeed
             };
             b.MouseEnter += (_, _) => b.Background = hoverBg;
             b.MouseLeave += (_, _) => b.Background = normalBg;
-            b.MouseLeftButtonUp += (_, e) => { e.Handled = true; onClick(); };
+            AttachClick(b, onClick);
             return b;
         }
 
@@ -357,14 +382,13 @@ namespace Win11Netspeed
                 Cursor = Cursors.Hand,
                 Child = knob
             };
-            track.MouseLeftButtonUp += (_, e) =>
+            AttachClick(track, () =>
             {
-                e.Handled = true;
                 state = !state;
                 track.Background = state ? pal.Accent : pal.BorderBrush;
                 knob.HorizontalAlignment = state ? HorizontalAlignment.Right : HorizontalAlignment.Left;
                 onChanged(state);
-            };
+            });
             return track;
         }
 
@@ -871,37 +895,61 @@ namespace Win11Netspeed
             ApplyTaskbarColors();
         }
 
+        private static SolidColorBrush? ResolveTaskbarCustomBrush(string preset) => (preset ?? "auto").ToLowerInvariant() switch
+        {
+            "white"  => ThemePalette.B(250, 248, 250, 252),
+            "black"  => ThemePalette.B(250, 15, 23, 42),
+            "cyan"   => ThemePalette.B(250, 56, 189, 248),
+            "green"  => ThemePalette.B(250, 74, 222, 128),
+            "amber"  => ThemePalette.B(250, 251, 191, 36),
+            "violet" => ThemePalette.B(250, 192, 132, 252),
+            "rose"   => ThemePalette.B(250, 251, 113, 133),
+            _        => null
+        };
+
         public void ApplyTaskbarColors()
         {
-            bool darkTaskbar = AppSettings.Shared.Data.TaskbarMatchWinTheme
+            var s = AppSettings.Shared.Data;
+            bool darkTaskbar = s.TaskbarMatchWinTheme
                 ? ThemePalette.IsWindowsTaskbarDarkMode()
-                : ThemePalette.Resolve(AppSettings.Shared.Data.Theme).IsDark;
+                : ThemePalette.Resolve(s.Theme).IsDark;
 
-            var fg = darkTaskbar ? ThemePalette.B(248, 250, 252, 255) : ThemePalette.B(248, 20, 24, 32);
-            var upColor = darkTaskbar ? ThemePalette.B(240, 147, 197, 253) : ThemePalette.B(245, 29, 78, 216);
-            var downColor = darkTaskbar ? ThemePalette.B(245, 110, 231, 183) : ThemePalette.B(245, 21, 128, 61);
+            double fs = Math.Clamp(s.TaskbarFontSize, 8.5, 16.0);
+            double lh = Math.Round(fs + 2.5, 1);
+            _upLabel.FontSize = fs; _upLabel.LineHeight = lh;
+            _downLabel.FontSize = fs; _downLabel.LineHeight = lh;
+            _cpuLabel.FontSize = fs;
+            _ramLabel.FontSize = fs;
+
+            var custom = ResolveTaskbarCustomBrush(s.TaskbarColorPreset);
+            var fg = custom ?? (darkTaskbar ? ThemePalette.B(248, 250, 252, 255) : ThemePalette.B(248, 20, 24, 32));
+            var upColor = custom ?? (darkTaskbar ? ThemePalette.B(240, 147, 197, 253) : ThemePalette.B(245, 29, 78, 216));
+            var downColor = custom ?? (darkTaskbar ? ThemePalette.B(245, 110, 231, 183) : ThemePalette.B(245, 21, 128, 61));
 
             _upLabel.Foreground = upColor;
             _downLabel.Foreground = downColor;
             _cpuLabel.Foreground = fg;
             _ramLabel.Foreground = fg;
 
-            if (_isHovered)
+            if (s.TaskbarHideBorder)
             {
-                _pillBorder.Background = darkTaskbar
-                    ? ThemePalette.B(34, 255, 255, 255)
-                    : ThemePalette.B(24, 0, 0, 0);
+                _pillBorder.BorderThickness = new Thickness(0);
+                _pillBorder.BorderBrush = Brushes.Transparent;
+                _pillBorder.Background = _isHovered
+                    ? (darkTaskbar ? ThemePalette.B(28, 255, 255, 255) : ThemePalette.B(20, 0, 0, 0))
+                    : ThemePalette.B(1, 0, 0, 0);
             }
-            else if (AppSettings.Shared.Data.TaskbarAnchor == TaskbarAnchor.FreeDrag)
+            else if (_isHovered)
             {
-                _pillBorder.Background = darkTaskbar
-                    ? ThemePalette.B(210, 28, 32, 40)
-                    : ThemePalette.B(220, 244, 246, 250);
+                _pillBorder.BorderThickness = new Thickness(1);
+                _pillBorder.Background = darkTaskbar ? ThemePalette.B(44, 255, 255, 255) : ThemePalette.B(28, 0, 0, 0);
+                _pillBorder.BorderBrush = darkTaskbar ? ThemePalette.B(68, 255, 255, 255) : ThemePalette.B(48, 0, 0, 0);
             }
             else
             {
-                // Seamless Win 11 taskbar integration (alpha 1 preserves hit-testing with zero box seam!)
-                _pillBorder.Background = ThemePalette.B(1, 0, 0, 0);
+                _pillBorder.BorderThickness = new Thickness(1);
+                _pillBorder.Background = darkTaskbar ? ThemePalette.B(195, 24, 28, 38) : ThemePalette.B(218, 244, 246, 250);
+                _pillBorder.BorderBrush = darkTaskbar ? ThemePalette.B(54, 255, 255, 255) : ThemePalette.B(40, 0, 0, 0);
             }
         }
 
@@ -1100,7 +1148,7 @@ namespace Win11Netspeed
 
             // Row 0: Header (draggable)
             var header = new Grid { Margin = new Thickness(14, 10, 12, 4), Background = Brushes.Transparent };
-            header.MouseLeftButtonDown += (_, e) => { if (e.ButtonState == MouseButtonState.Pressed) DragMove(); };
+            header.MouseLeftButtonDown += (_, e) => UiFactory.SafeDragMove(this, e);
 
             var titleRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             _titleText = new TextBlock { Text = "Win11Netspeed", FontSize = 14, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center };
@@ -1184,6 +1232,8 @@ namespace Win11Netspeed
             Content = _outerCard;
 
             SourceInitialized += (_, _) => Win11ShellHelper.ApplyWin11Dwm(this, _pal.IsDark, toolWindow: true);
+            KeyDown += (_, e) => { if (e.Key == Key.Escape) { e.Handled = true; HideRequested?.Invoke(); } };
+            Closing += (_, e) => { e.Cancel = true; HideRequested?.Invoke(); };
             ApplyThemeAndChrome();
         }
 
@@ -2141,7 +2191,7 @@ namespace Win11Netspeed
             var header = new Grid();
             _title = new TextBlock { Text = "Win11Netspeed", FontSize = 11.5, FontWeight = FontWeights.Bold };
             _closeBtn = new TextBlock { Text = "✕", FontSize = 11, HorizontalAlignment = HorizontalAlignment.Right, Cursor = Cursors.Hand };
-            _closeBtn.MouseLeftButtonUp += (_, e) => { e.Handled = true; CloseWidgetRequested?.Invoke(); };
+            UiFactory.AttachClick(_closeBtn, () => CloseWidgetRequested?.Invoke());
             header.Children.Add(_title);
             header.Children.Add(_closeBtn);
             Grid.SetRow(header, 0);
@@ -2175,10 +2225,10 @@ namespace Win11Netspeed
 
             MouseLeftButtonDown += (_, e) =>
             {
+                if (e.Handled) return;
                 if (e.ClickCount == 2) { OpenMonitorRequested?.Invoke(); return; }
-                if (e.ButtonState == MouseButtonState.Pressed)
+                if (UiFactory.SafeDragMove(this, e))
                 {
-                    DragMove();
                     AppSettings.Shared.Data.WidgetX = Left;
                     AppSettings.Shared.Data.WidgetY = Top;
                     AppSettings.Shared.Save();
@@ -2275,7 +2325,7 @@ namespace Win11Netspeed
             grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
             var header = new Grid { Margin = new Thickness(16, 10, 12, 4), Background = Brushes.Transparent };
-            header.MouseLeftButtonDown += (_, e) => { if (e.ButtonState == MouseButtonState.Pressed) DragMove(); };
+            header.MouseLeftButtonDown += (_, e) => UiFactory.SafeDragMove(this, e);
             _headerTitle = new TextBlock { Text = L10n.S(L10nKey.Settings), FontSize = 14.5, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center };
             _closeBtnHost = new Border { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
             header.Children.Add(_headerTitle);
@@ -2304,15 +2354,85 @@ namespace Win11Netspeed
             Content = _outerCard;
 
             SourceInitialized += (_, _) => Win11ShellHelper.ApplyWin11Dwm(this, _pal.IsDark, toolWindow: false);
+            KeyDown += (_, e) => { if (e.Key == Key.Escape) { e.Handled = true; Hide(); } };
             Closing += (_, e) => { e.Cancel = true; Hide(); };
 
             RebuildControls();
+        }
+
+        private UIElement BuildTaskbarColorRow(AppSettingsData s, bool isVi)
+        {
+            var g = new Grid { Margin = new Thickness(12, 7, 12, 7) };
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var lbl = new TextBlock
+            {
+                Text = isVi ? "Màu sắc chữ Taskbar" : "Taskbar Text Color",
+                FontSize = 11.8, Foreground = _pal.TextPrimary, VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetColumn(lbl, 0);
+            g.Children.Add(lbl);
+
+            var swatches = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            (string Id, string Tip, Color? Swatch)[] presets =
+            {
+                ("auto",   isVi ? "Tự động theo giao diện" : "Auto (Theme)", null),
+                ("white",  isVi ? "Trắng tinh" : "White", Color.FromRgb(248, 250, 252)),
+                ("black",  isVi ? "Đen đậm" : "Dark Ink", Color.FromRgb(15, 23, 42)),
+                ("cyan",   "Cyan", Color.FromRgb(56, 189, 248)),
+                ("green",  isVi ? "Xanh lá" : "Green", Color.FromRgb(74, 222, 128)),
+                ("amber",  isVi ? "Vàng cam" : "Amber", Color.FromRgb(251, 191, 36)),
+                ("violet", isVi ? "Tím" : "Violet", Color.FromRgb(192, 132, 252)),
+                ("rose",   isVi ? "Hồng" : "Rose", Color.FromRgb(251, 113, 133))
+            };
+            string cur = (s.TaskbarColorPreset ?? "auto").ToLowerInvariant();
+            foreach (var p in presets)
+            {
+                bool active = cur == p.Id;
+                Border chip;
+                if (p.Swatch == null)
+                {
+                    chip = new Border
+                    {
+                        Height = 20, Padding = new Thickness(6, 0, 6, 0), Margin = new Thickness(0, 0, 4, 0),
+                        CornerRadius = new CornerRadius(10), Cursor = Cursors.Hand, ToolTip = p.Tip,
+                        Background = active ? _pal.Accent : _pal.HoverBg,
+                        BorderBrush = active ? _pal.Accent : _pal.BorderBrush, BorderThickness = new Thickness(1),
+                        Child = new TextBlock { Text = "Auto", FontSize = 10.0, FontWeight = FontWeights.SemiBold, Foreground = active ? Brushes.White : _pal.TextPrimary, VerticalAlignment = VerticalAlignment.Center }
+                    };
+                }
+                else
+                {
+                    chip = new Border
+                    {
+                        Width = 17, Height = 17, Margin = new Thickness(0, 0, 4, 0),
+                        CornerRadius = new CornerRadius(8.5), Cursor = Cursors.Hand, ToolTip = p.Tip,
+                        Background = new SolidColorBrush(p.Swatch.Value),
+                        BorderBrush = active ? _pal.Accent : ThemePalette.B(90, 148, 163, 184),
+                        BorderThickness = new Thickness(active ? 2.2 : 1)
+                    };
+                }
+                string id = p.Id;
+                UiFactory.AttachClick(chip, () =>
+                {
+                    s.TaskbarColorPreset = id;
+                    AppSettings.Shared.Save();
+                    SettingsChanged?.Invoke();
+                    RebuildControls();
+                });
+                swatches.Children.Add(chip);
+            }
+            Grid.SetColumn(swatches, 1);
+            g.Children.Add(swatches);
+            return g;
         }
 
         public void RebuildControls()
         {
             double savedOffset = _scroll.VerticalOffset;
             var s = AppSettings.Shared.Data;
+            bool isVi = AppSettings.Shared.Language == AppLanguage.Vi;
             _pal = ThemePalette.Resolve(s.Theme);
             _outerCard.Background = _pal.WindowBg;
             _outerCard.BorderBrush = _pal.BorderBrush;
@@ -2324,10 +2444,16 @@ namespace Win11Netspeed
             _contentStack.Children.Clear();
 
             // Section 1: Windows 11 Taskbar & Speed Bar
+            double[] fontSizes = { 9.0, 10.0, 11.0, 12.0, 13.0, 14.0 };
+            int fsIdx = Math.Max(0, Array.FindIndex(fontSizes, x => Math.Abs(x - s.TaskbarFontSize) < 0.4));
             AddSectionHeader(L10n.S(L10nKey.SectionStatusBar));
             AddCard(new UIElement[]
             {
                 ToggleRow(L10n.S(L10nKey.ShowTaskbarStrip), s.ShowTaskbarStrip, v => { s.ShowTaskbarStrip = v; AppSettings.Shared.Save(); SettingsChanged?.Invoke(); }),
+                ToggleRow(isVi ? "Bỏ viền & khung nền trên Taskbar" : "Borderless Taskbar Strip (Hide Frame)", s.TaskbarHideBorder, v => { s.TaskbarHideBorder = v; AppSettings.Shared.Save(); SettingsChanged?.Invoke(); }),
+                ComboRow(isVi ? "Cỡ chữ trên Taskbar" : "Taskbar Font Size", fontSizes.Select(x => $"{x:0} pt").ToArray(), fsIdx,
+                    idx => { s.TaskbarFontSize = fontSizes[idx]; AppSettings.Shared.Save(); SettingsChanged?.Invoke(); }),
+                BuildTaskbarColorRow(s, isVi),
                 ComboRow(L10n.S(L10nKey.TaskbarPositionLabel),
                     new[] { L10n.S(L10nKey.AnchorNextToTray), L10n.S(L10nKey.AnchorLeftSide), L10n.S(L10nKey.AnchorFreeDrag) },
                     (int)s.TaskbarAnchor,

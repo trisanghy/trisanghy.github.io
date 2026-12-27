@@ -1559,7 +1559,7 @@ namespace Win11Netspeed
     public sealed class AppUpdater
     {
         public static readonly AppUpdater Shared = new AppUpdater();
-        public const string CurrentVersion = "1.5.0";
+        public const string CurrentVersion = "1.5.1";
 
         private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(25) };
 

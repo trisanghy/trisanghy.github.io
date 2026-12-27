@@ -95,11 +95,11 @@ jobs:
           $bw.Close(); $fs.Close()
           Get-Item $icoPath | Select-Object Name, Length
 
-      - name: Build Self-Contained Win11Netspeed (x64 & ARM64) and Run Self-Test
+      - name: Build Win11Netspeed (Standalone & Lightweight Framework-Dependent) and Run Self-Test
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $VERSION = "1.5.0"
+          $VERSION = "1.5.1"
           $APP_NAME = "Win11Netspeed"
           $OUT = Join-Path $env:RUNNER_TEMP "output"
           New-Item -ItemType Directory -Force -Path $OUT | Out-Null
@@ -121,6 +121,18 @@ jobs:
 
             $outZip = Join-Path $OUT "$APP_NAME-$VERSION-$rid.zip"
             Compress-Archive -Path $builtExe -DestinationPath $outZip -Force
+
+            # Lightweight framework-dependent single-file (~1 MB, requires .NET 8 Desktop Runtime)
+            $pubFdDir = Join-Path $env:RUNNER_TEMP "pub-$rid-fd"
+            dotnet publish tools/net-speed/windows/Win11Netspeed.csproj `
+              -c Release -r $rid --self-contained false `
+              -p:PublishSingleFile=true `
+              -p:EnableCompressionInSingleFile=true `
+              -o $pubFdDir
+
+            $builtFdExe = Join-Path $pubFdDir "$APP_NAME.exe"
+            if (-not (Test-Path $builtFdExe)) { throw "Missing $builtFdExe" }
+            Copy-Item $builtFdExe (Join-Path $OUT "$APP_NAME-$VERSION-$rid-lite-runtime.exe") -Force
           }
 
           # Run real Windows selftest on the published x64 single-file WinExe binary
@@ -150,7 +162,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $testExe = Join-Path $env:RUNNER_TEMP "output\Win11Netspeed-1.5.0-win-x64.exe"
+          $testExe = Join-Path $env:RUNNER_TEMP "output\Win11Netspeed-1.5.1-win-x64.exe"
           $shotsDir = Join-Path $env:RUNNER_TEMP "screenshots"
           New-Item -ItemType Directory -Force -Path $shotsDir | Out-Null
           $proc = Start-Process -FilePath $testExe -ArgumentList "--capture-screenshots", $shotsDir -Wait -PassThru -NoNewWindow
@@ -162,7 +174,7 @@ jobs:
       - name: Upload Windows 11 Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: Win11Netspeed-1.5.0-windows
+          name: Win11Netspeed-1.5.1-windows
           path: ${{ runner.temp }}/output/
           if-no-files-found: error
           retention-days: 30
@@ -170,7 +182,7 @@ jobs:
       - name: Upload UI Screenshots Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Win11Netspeed-1.5.0-screenshots
+          name: Win11Netspeed-1.5.1-screenshots
           path: ${{ runner.temp }}/screenshots/*.png
           if-no-files-found: error
           retention-days: 30
@@ -182,7 +194,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $VERSION = "1.5.0"
+          $VERSION = "1.5.1"
           $APP_NAME = "Win11Netspeed"
           $TAG = "win11netspeed-v$VERSION"
           $OUT = Join-Path $env:RUNNER_TEMP "output"
@@ -202,11 +214,11 @@ jobs:
           powershell -NoProfile -ExecutionPolicy Bypass -Command "`$a = if (`$env:PROCESSOR_ARCHITECTURE -eq 'ARM64') {'win-arm64.exe'} else {'win-x64.exe'}; `$r = Invoke-RestMethod 'https://api.github.com/repos/trisanghy/trisanghy.github.io/releases?per_page=50'; `$u = (`$r | Where-Object { `$_.tag_name -like 'win11netspeed-v*' } | ForEach-Object { `$_.assets } | Where-Object { `$_.name -like \"*`$a\" } | Select-Object -First 1).browser_download_url; if (-not `$u) { throw 'Khong tim thay ban Win11Netspeed moi nhat' }; `$d = Join-Path `$env:LOCALAPPDATA 'Programs\Win11Netspeed'; New-Item -ItemType Directory -Force -Path `$d | Out-Null; `$p = Join-Path `$d 'Win11Netspeed.exe'; Stop-Process -Name Win11Netspeed -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 300; Invoke-WebRequest -Uri `$u -OutFile `$p; `$ws = New-Object -ComObject WScript.Shell; `$sc = `$ws.CreateShortcut((Join-Path `$env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Win11Netspeed.lnk')); `$sc.TargetPath = `$p; `$sc.Save(); Start-Process `$p"
           ``````
 
-          ## Điểm vượt trội trên Windows 11 so với TrafficMonitor
+          ## Điểm mới ở $VERSION
 
-          - **Không bị tàng hình dưới nền Acrylic trên Windows 11 24H2 / 25H2**: sử dụng Smart Taskbar Overlay Band tự căn pixel chuẩn theo `Shell_TrayWnd` + `TrayNotifyWnd` ở mọi mức DPI (100%–200%), không bị lỗi chìm dưới nền như kiểu `SetParent` cũ.
-          - **3 lớp bảo vệ luôn nổi + tự ẩn khi xem phim / chơi game toàn màn hình**: tự động phát hiện cửa sổ che đè để nổi lại tức thì, tự phục hồi sau khi restart `explorer.exe`, tự đổi màu chữ theo đúng theme Taskbar (`SystemUsesLightTheme`), hỗ trợ 3 vị trí (`Cạnh khay phải`, `Góc trái`, `Kéo tự do`).
-          - **Đầy đủ 100% tính năng từ MacNetspeed 1.5.0**: 6 tab (`Mạng`, `CPU` + **Giữ sáng màn hình** 15p/30p/1g/2g/4g/∞, `RAM`, `Pin`, **`Quạt`** 5 Preset/Thủ công/Theo nhiệt độ, `Đã chặn`), 9 Theme đẹp, 11 ngôn ngữ, Widget Desktop, nút tắt hẳn cây tiến trình (`✕`), chặn mạng triệt để cấp kernel bằng **Windows Firewall WFP** (`⊘`) không làm crash app, đo Pin thật qua Win32 `IOCTL_BATTERY_*` (W/V/A/Health/Cycles/Temp/ETA), tự cập nhật có kiểm tra **SHA-256** và mục Credit/Apps của `trisanghy`.
+          - **Sửa triệt để lỗi bấm nút `✕`, `−`, `⚙`, `↻`, Widget `✕` không ăn**: chặn `DragMove()` của thanh tiêu đề không còn nuốt sự kiện click chuột trên tất cả nút cửa sổ; hỗ trợ nhấn `Esc` để đóng nhanh.
+          - **Tùy biến Thanh Taskbar Win 11**: thêm tùy chọn **Bỏ viền & khung nền** (tắt hẳn viền DWM xám trên Windows 11), **Cỡ chữ (`9–14 pt`)** và **Màu sắc chữ** (Auto + 7 màu nhanh).
+          - **Thêm gói siêu nhẹ (`*-lite-runtime.exe`, ~1 MB)** dành cho máy đã cài sẵn .NET 8 Desktop Runtime song song với bản độc lập (~65 MB).
 
           ## Tệp phát hành & SHA-256
 
@@ -225,6 +237,8 @@ jobs:
           $assets = @(
             (Join-Path $OUT "$APP_NAME-$VERSION-win-x64.exe"),
             (Join-Path $OUT "$APP_NAME-$VERSION-win-arm64.exe"),
+            (Join-Path $OUT "$APP_NAME-$VERSION-win-x64-lite-runtime.exe"),
+            (Join-Path $OUT "$APP_NAME-$VERSION-win-arm64-lite-runtime.exe"),
             (Join-Path $OUT "$APP_NAME-$VERSION-win-x64.zip"),
             (Join-Path $OUT "$APP_NAME-$VERSION-win-arm64.zip"),
             (Join-Path $OUT "SHA256SUMS")
