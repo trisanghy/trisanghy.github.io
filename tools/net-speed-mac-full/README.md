@@ -1,10 +1,21 @@
-# MacNetspeed Full (`v2.0.0`)
+# MacNetspeed Full (`v2.1.0`)
 
-Phiên bản **Full (9 Tab Pro)** dành riêng cho **macOS (`arm64` Apple Silicon & `x86_64` Intel, macOS 13.0+)** — port đầy đủ kiến trúc từ **Win11Netspeed Full** lên native Swift / AppKit / IOKit:
+Phiên bản **Full (9 Tab Pro)** dành riêng cho **macOS (`arm64` Apple Silicon & `x86_64` Intel, macOS 13.0+)** — chạy native 100% bằng Swift / AppKit / IOKit / CoreWLAN / Carbon:
 
-- **9 Tab giám sát chuyên sâu**: `Mạng` · `CPU` (+ **Giữ sáng màn hình** `15p / 30p / 1g / 2g / 4g / ∞` bằng native `IOPMAssertion`) · `GPU` (`IOKit IOAccelerator` Utilization, Renderer/Tiler, VRAM) · `RAM` · `Ổ đĩa` (`IOBlockStorageDriver` Read/Write MB/s + dung lượng phân vùng APFS) · **`Nhiệt/Quạt`** (Apple SMC đọc RPM + đa vùng nhiệt CPU/GPU/SSD/RAM/Pin + **5 Preset nhanh** + **Thủ công** + **Tự động theo nhiệt độ** + tự động lưu cài đặt) · `Pin` (USB-C `SystemPowerIn` W/V/A, ETA) · `Kết nối` (TCP/UDP trực tiếp + `Copy IP`) · `Đã chặn` (Seatbelt Kernel IP/DNS Block + Mở ngoại tuyến).
-- **Xuất log phiên CSV 1 chạm** (`↓` trên thanh header, tự lưu vào `~/Downloads`).
-- **9 Giao diện · 11 Ngôn ngữ · Tự cập nhật xác minh SHA-256** (`macnetspeed-full-v*`).
+- **Ghim từng Tab nổi (`📌`) & Thanh Overlay 1 dòng**: nổi xuyên mọi Space & ứng dụng Fullscreen, **Edge Snap** (tự hít cạnh màn hình) và **Xuyên chuột (`⌘ + ⇧ + O`)**.
+- **Cài đặt Sidebar 5 mục chuẩn macOS System Settings**: thanh bên kính mờ `NSVisualEffectView` (`.sidebar`), 9 giao diện, 11 ngôn ngữ, tự cập nhật xác minh SHA-256 (`macnetspeed-full-v*`) & 5 app trisanghy.
+- **Menu Bar thông minh chống chạm Tai thỏ (Notch-Aware Auto-Compact)**: hỗ trợ hiện thêm Ping ms, CPU °C, GPU %, Quạt RPM, Công suất W và đổi đỏ khi quá nhiệt.
+- **9 Tab giám sát chuyên sâu**:
+  - **Mạng**: Biểu đồ Pro Spline có **Hover xem giá trị**, **Ping & Packet Loss**, **Wi-Fi CoreWLAN (RSSI / 6 GHz / Link Speed)**, **Biểu đồ 7 ngày (`T2–CN`) + Định mức tháng**, **Cảnh báo iPhone Hotspot**, ô tìm nhanh.
+  - **CPU**: **Giữ sáng màn hình (`IOPMAssertion` 6 preset)** + tách tải **P-Core / E-Core** trên Apple Silicon M1–M4.
+  - **GPU**: `IOKit IOAccelerator` Utilization, Renderer / Tiler, VRAM.
+  - **RAM**: **Áp lực bộ nhớ (Memory Pressure)** + Swap + nút **Dọn RAM 1 chạm**.
+  - **Ổ đĩa**: Read/Write MB/s (`IOBlockStorageDriver`), **NVMe SMART % / TBW** & phân vùng APFS.
+  - **Nhiệt/Quạt**: **3 Đồng hồ vòng cung Vector (CPU °C · GPU °C · RPM)** + **Apple SMC 5 Preset / Thủ công / Đường cong nhiệt độ** + đa vùng nhiệt.
+  - **Pin**: **USB-C `SystemPowerIn` W/V/A**, **Giới hạn sạc Pin 75%–90% (Apple SMC `CH0B/CH0C/BCLM`)**, **Sạc đầy 100% 1 lần (Top-Up)** và **Chuyển nhanh Low Power Mode**.
+  - **Kết nối**: Socket TCP/UDP trực tiếp (`lsof`), tìm kiếm nhanh, `Copy IP` & nút **Chặn Seatbelt trực tiếp**.
+  - **Đã chặn**: Chặn mạng tầng kernel Seatbelt IP/DNS + Mở ngoại tuyến.
+- **Tự động theo Ngữ cảnh**: *Auto-Battery* (giãn lấy mẫu + quạt Yên tĩnh khi rút sạc) & *Auto-Fullscreen* (tự bật thanh nổi 1 dòng khi vào game/video toàn màn hình) + **Xuất CSV 1 chạm**.
 
 ## Cài đặt bản mới nhất & tự mở (macOS Terminal)
 

@@ -237,15 +237,43 @@ func runScreenshotCapture(outputDir: String) -> Int32 {
     }
 
     // 1. Network + CPU (Keep Screen Awake) + Desktop Widget (Dark)
+    settings.showMenuPing = true
+    settings.showMenuCpuTemp = true
+    settings.showMenuGpu = true
+    settings.showMenuFan = true
+    settings.showMenuPower = true
+    settings.notchAwareCompact = true
+    settings.showFloatingBar = true
+    settings.overlayStyle = .singleLineBar
+    settings.overlayClickThrough = true
+    settings.pinnedTabs = [.gpu, .fan]
+    settings.chargeLimitEnabled = true
+    settings.chargeLimitPercent = 80
+    settings.monthlyDataQuotaGB = 100
+
+    let floatingBar = FloatingOverlayBarController()
+    let pinnedGpu = PinnedTabCardController(tab: .gpu, offsetIndex: 0)
+    let pinnedFan = PinnedTabCardController(tab: .fan, offsetIndex: 1)
+
     applyThemeAll(.dark)
+    floatingBar.applyThemeAndOverlaySettings()
+    floatingBar.update(snapshot: sampleSnap, force: true)
+    pinnedGpu.applyThemeAndOverlaySettings()
+    pinnedGpu.update(snapshot: sampleSnap)
+    pinnedFan.applyThemeAndOverlaySettings()
+    pinnedFan.update(snapshot: sampleSnap)
+
     popup.applyLocalization()
     popup.selectTabForCapture(.network)
     let imgNet = renderViewBitmap(popup.captureSurfaceView, theme: .dark)
     popup.selectTabForCapture(.cpu)
     let imgCpu = renderViewBitmap(popup.captureSurfaceView, theme: .dark)
     let imgWidget = renderViewBitmap(widget.captureSurfaceView, theme: .dark)
+    let imgFloatBar = renderViewBitmap(floatingBar.captureSurfaceView, theme: .dark, cornerRadius: 17)
+    let imgPinGpu = renderViewBitmap(pinnedGpu.captureSurfaceView, theme: .dark, cornerRadius: 15)
+    let imgPinFan = renderViewBitmap(pinnedFan.captureSurfaceView, theme: .dark, cornerRadius: 15)
 
-    // Stack menu bar preview + widget in a neat right column card
+    // Stack Pro Menu Bar + Floating Bar + Pinned Cards + Widget in right column
     let menuBarImg = StatusBarRenderer.makeImage(
         uploadBps: sampleSnap.systemUpBps,
         downloadBps: sampleSnap.systemDownBps,
@@ -259,48 +287,75 @@ func runScreenshotCapture(outputDir: String) -> Int32 {
         showCPU: true,
         showRAM: true,
         hideCpuRamIcons: false,
-        hideCpuRamPercent: false
+        hideCpuRamPercent: false,
+        pingMs: sampleSnap.ping.currentMs,
+        cpuTempC: sampleSnap.fan.cpuTempC,
+        gpuPercent: sampleSnap.gpu.utilizationPercent,
+        fanRpm: sampleSnap.fan.fans.first?.currentRpm,
+        powerWatts: abs(sampleSnap.battery.primaryPowerWatts),
+        showPing: true,
+        showCpuTemp: true,
+        showGpu: true,
+        showFan: true,
+        showPower: true,
+        notchAwareCompact: false,
+        thermalAlertTempC: 85
     )
-    let widgetCol = NSImage(size: NSSize(width: imgWidget.size.width, height: imgWidget.size.height + 76), flipped: false) { _ in
-        // Simulated macOS dark menu bar pill at top
-        let pillRect = NSRect(x: 0, y: imgWidget.size.height + 26, width: imgWidget.size.width, height: 34)
-        NSColor(calibratedRed: 0.12, green: 0.13, blue: 0.17, alpha: 0.96).setFill()
-        NSBezierPath(roundedRect: pillRect, xRadius: 10, yRadius: 10).fill()
+    let rightColW: CGFloat = max(imgWidget.size.width + 20, min(520, imgFloatBar.size.width))
+    let rightColH: CGFloat = 626
+    let rightCol = NSImage(size: NSSize(width: rightColW, height: rightColH), flipped: false) { _ in
+        // 1. Pro Notch-Aware Menu Bar preview at top
+        let mbPill = NSRect(x: 0, y: rightColH - 42, width: rightColW, height: 34)
+        NSColor(calibratedRed: 0.10, green: 0.12, blue: 0.17, alpha: 0.96).setFill()
+        NSBezierPath(roundedRect: mbPill, xRadius: 10, yRadius: 10).fill()
         NSColor.white.withAlphaComponent(0.14).setStroke()
-        let rim = NSBezierPath(roundedRect: pillRect.insetBy(dx: 0.5, dy: 0.5), xRadius: 10, yRadius: 10)
-        rim.lineWidth = 0.8
-        rim.stroke()
-
-        // Tint template menu bar image white for dark menu bar
+        NSBezierPath(roundedRect: mbPill.insetBy(dx: 0.5, dy: 0.5), xRadius: 10, yRadius: 10).stroke()
         let tintedMenu = NSImage(size: menuBarImg.size, flipped: false) { r in
             menuBarImg.draw(in: r)
             NSColor.white.set()
             r.fill(using: .sourceAtop)
             return true
         }
-        let mx = (pillRect.width - tintedMenu.size.width) / 2.0
-        let my = pillRect.minY + (pillRect.height - tintedMenu.size.height) / 2.0
-        tintedMenu.draw(in: NSRect(x: mx, y: my, width: tintedMenu.size.width, height: tintedMenu.size.height))
+        let mScale = min(1.0, (rightColW - 20) / max(1, tintedMenu.size.width))
+        let mw = tintedMenu.size.width * mScale
+        let mh = tintedMenu.size.height * mScale
+        tintedMenu.draw(in: NSRect(x: (rightColW - mw) / 2.0, y: mbPill.minY + (mbPill.height - mh) / 2.0, width: mw, height: mh))
 
-        imgWidget.draw(in: NSRect(x: 0, y: 0, width: imgWidget.size.width, height: imgWidget.size.height))
+        // 2. Single-Line Floating Overlay Bar (A1)
+        let fbScale = min(1.0, rightColW / max(1, imgFloatBar.size.width))
+        let fbw = imgFloatBar.size.width * fbScale
+        let fbh = imgFloatBar.size.height * fbScale
+        imgFloatBar.draw(in: NSRect(x: (rightColW - fbw) / 2.0, y: rightColH - 96, width: fbw, height: fbh))
+
+        // 3. Two Pop-Out Pinned Tab Mini-HUDs side-by-side
+        let cardGap: CGFloat = 12
+        let pW = (rightColW - cardGap) / 2.0
+        let pH = pW * (imgPinGpu.size.height / max(1, imgPinGpu.size.width))
+        let pinY = rightColH - 118 - pH
+        imgPinGpu.draw(in: NSRect(x: 0, y: pinY, width: pW, height: pH))
+        imgPinFan.draw(in: NSRect(x: pW + cardGap, y: pinY, width: pW, height: pH))
+
+        // 4. Desktop Widget centered below
+        let wx = (rightColW - imgWidget.size.width) / 2.0
+        imgWidget.draw(in: NSRect(x: wx, y: 12, width: imgWidget.size.width, height: imgWidget.size.height))
         return true
     }
 
     var ok = true
     ok = ok && saveShowcaseCanvas(
         filename: "01_network_cpu_widget_dark.png",
-        title: "MacNetspeed Full v2.0.0 — Mạng · CPU (Giữ sáng màn hình) · Menu Bar & Widget",
-        subtitle: "9-Tab Native Swift / AppKit / IOKit · macOS Universal (Apple Silicon & Intel)",
+        title: "MacNetspeed Full v2.1.0 — Mạng (Ping · 7 ngày) · CPU (P/E-Core · Giữ sáng) · Thanh nổi 1 dòng & Ghim Tab",
+        subtitle: "Native Swift / AppKit / IOKit / CoreWLAN · macOS Universal (Apple Silicon M1–M4 & Intel)",
         canvasBgTop: NSColor(calibratedRed: 0.08, green: 0.11, blue: 0.19, alpha: 1.0),
         canvasBgBottom: NSColor(calibratedRed: 0.04, green: 0.05, blue: 0.09, alpha: 1.0),
         cards: [
-            ("Tab Mạng (Live Speed + Top Apps)", imgNet, 18),
-            ("Tab CPU + Giữ sáng màn hình (1g)", imgCpu, 18),
-            ("Menu Bar & Desktop Widget", widgetCol, 18)
+            ("Tab Mạng (Ping · Wi-Fi 6GHz · Biểu đồ 7 ngày · Tìm nhanh)", imgNet, 18),
+            ("Tab CPU (Giữ sáng 1g · P-Core/E-Core Apple Silicon)", imgCpu, 18),
+            ("Menu Bar Pro · Thanh nổi ⌘⇧O · Thẻ Ghim Tab · Widget", rightCol, 18)
         ]
     )
 
-    // 2. GPU + RAM + Disk
+    // 2. GPU + RAM (Pressure & Trim) + Disk (NVMe SMART)
     popup.selectTabForCapture(.gpu)
     let imgGpu = renderViewBitmap(popup.captureSurfaceView, theme: .dark)
     popup.selectTabForCapture(.ram)
@@ -310,18 +365,18 @@ func runScreenshotCapture(outputDir: String) -> Int32 {
 
     ok = ok && saveShowcaseCanvas(
         filename: "02_gpu_ram_disk_pro.png",
-        title: "MacNetspeed Full v2.0.0 — GPU (IOAccelerator) · RAM · Ổ đĩa (APFS / NVMe)",
-        subtitle: "Giám sát phần cứng trực tiếp qua IOKit · Không cần quyền root cho đọc cảm biến",
+        title: "MacNetspeed Full v2.1.0 — GPU (IOAccelerator) · RAM (Áp lực & Dọn RAM 1 chạm) · Ổ đĩa (NVMe SMART)",
+        subtitle: "Biểu đồ Pro Spline (Hover xem giá trị) · Áp lực bộ nhớ macOS + Swap · Tuổi thọ SSD NVMe SMART",
         canvasBgTop: NSColor(calibratedRed: 0.10, green: 0.09, blue: 0.20, alpha: 1.0),
         canvasBgBottom: NSColor(calibratedRed: 0.04, green: 0.05, blue: 0.10, alpha: 1.0),
         cards: [
             ("Tab GPU (Renderer · Tiler · VRAM)", imgGpu, 18),
-            ("Tab RAM (Unified Memory)", imgRam, 18),
-            ("Tab Ổ đĩa (Read/Write + APFS)", imgDisk, 18)
+            ("Tab RAM (Áp lực RAM · Swap · ⚡ Dọn RAM)", imgRam, 18),
+            ("Tab Ổ đĩa (NVMe SMART 99% · TBW · APFS)", imgDisk, 18)
         ]
     )
 
-    // 3. Thermal/Fan + Battery
+    // 3. Thermal/Fan (Vector Radial Gauges + SMC) + Battery (Charge Limiter 80% + Low Power Mode)
     popup.selectTabForCapture(.fan)
     let imgFan = renderViewBitmap(popup.captureSurfaceView, theme: .dark)
     popup.selectTabForCapture(.battery)
@@ -329,17 +384,17 @@ func runScreenshotCapture(outputDir: String) -> Int32 {
 
     ok = ok && saveShowcaseCanvas(
         filename: "03_fan_thermal_battery.png",
-        title: "MacNetspeed Full v2.0.0 — Nhiệt/Quạt (Apple SMC) · Pin & Sạc USB-C",
-        subtitle: "5 Preset Quạt · Thủ công / Đường cong nhiệt độ tự động · Đa vùng nhiệt · Công suất sạc USB-C",
+        title: "MacNetspeed Full v2.1.0 — Đồng hồ vòng cung SVG & Quạt SMC · Giới hạn sạc Pin 80% & Low Power",
+        subtitle: "3 Đồng hồ vòng cung Vector (CPU °C · GPU °C · RPM) · Apple SMC 5 Preset · Bảo vệ Pin 75–90% + Sạc 100% 1 lần",
         canvasBgTop: NSColor(calibratedRed: 0.07, green: 0.14, blue: 0.16, alpha: 1.0),
         canvasBgBottom: NSColor(calibratedRed: 0.04, green: 0.06, blue: 0.09, alpha: 1.0),
         cards: [
-            ("Tab Nhiệt/Quạt (Apple SMC + 5 Preset)", imgFan, 18),
-            ("Tab Pin (Sạc USB-C W/V/A + ETA)", imgBat, 18)
+            ("Tab Nhiệt/Quạt (SVG Gauge + Apple SMC 5 Preset)", imgFan, 18),
+            ("Tab Pin (USB-C 56W · Giới hạn sạc 80% · Nguồn thấp)", imgBat, 18)
         ]
     )
 
-    // 4. Connections + Blocked
+    // 4. Connections (Search + Direct Block) + Blocked (Seatbelt)
     popup.selectTabForCapture(.connections)
     let imgConn = renderViewBitmap(popup.captureSurfaceView, theme: .dark)
     popup.selectTabForCapture(.blocked)
@@ -347,42 +402,41 @@ func runScreenshotCapture(outputDir: String) -> Int32 {
 
     ok = ok && saveShowcaseCanvas(
         filename: "04_connections_and_blocked.png",
-        title: "MacNetspeed Full v2.0.0 — Kết nối (TCP/UDP) · Đã chặn (Seatbelt Kernel)",
-        subtitle: "Giám sát socket thời gian thực + Copy IP 1 chạm · Chặn mạng tầng kernel không crash app",
+        title: "MacNetspeed Full v2.1.0 — Kết nối (Tìm nhanh · Copy IP · Chặn trực tiếp) · Đã chặn Seatbelt",
+        subtitle: "Lọc tức thì PID/IP · Bấm Chặn mạng tầng kernel ngay trên từng dòng socket TCP/UDP",
         canvasBgTop: NSColor(calibratedRed: 0.14, green: 0.08, blue: 0.12, alpha: 1.0),
         canvasBgBottom: NSColor(calibratedRed: 0.05, green: 0.04, blue: 0.07, alpha: 1.0),
         cards: [
-            ("Tab Kết nối (Live TCP/UDP Sockets)", imgConn, 18),
+            ("Tab Kết nối (Tìm kiếm · Copy IP · Chặn trực tiếp)", imgConn, 18),
             ("Tab Đã chặn (Seatbelt IP/DNS + Mở ngoại tuyến)", imgBlocked, 18)
         ]
     )
 
-    // 5. Settings (Top + Bottom Credits/Updater)
-    settingsWin.rebuildControls()
-    settingsWin.scrollToOffsetForCapture(0)
-    let imgSetTop = renderViewBitmap(settingsWin.captureSurfaceView, theme: .dark)
-    settingsWin.scrollToOffsetForCapture(9999)
-    let imgSetBot = renderViewBitmap(settingsWin.captureSurfaceView, theme: .dark)
+    // 5. NEW 5-Section macOS System Settings Sidebar (Section 1 + Section 4)
+    settingsWin.selectSectionForCapture(0)
+    let imgSet1 = renderViewBitmap(settingsWin.captureSurfaceView, theme: .dark)
+    settingsWin.selectSectionForCapture(3)
+    let imgSet4 = renderViewBitmap(settingsWin.captureSurfaceView, theme: .dark)
 
     ok = ok && saveShowcaseCanvas(
         filename: "05_settings_updater_credits.png",
-        title: "MacNetspeed Full v2.0.0 — Cài đặt · Tự cập nhật SHA-256 · Bộ ứng dụng trisanghy",
-        subtitle: "9 Giao diện · 11 Ngôn ngữ · Tùy chỉnh Menu Bar, Nhật ký & Widget",
+        title: "MacNetspeed Full v2.1.0 — Cài đặt Sidebar 5 mục chuẩn macOS System Settings (Vibrancy)",
+        subtitle: "Ghim & Thanh nổi · Menu Bar chống Tai thỏ · Mạng/Ping/Data · Giới hạn Pin 80% & Ngữ cảnh · Giao diện & 5 App",
         canvasBgTop: NSColor(calibratedRed: 0.09, green: 0.10, blue: 0.16, alpha: 1.0),
         canvasBgBottom: NSColor(calibratedRed: 0.04, green: 0.05, blue: 0.08, alpha: 1.0),
         cards: [
-            ("Cài đặt (Hiển thị & Thanh Menu)", imgSetTop, 18),
-            ("Cài đặt (Cập nhật & 5 App trisanghy)", imgSetBot, 18)
+            ("Mục 1: Ghim & Thanh nổi (Edge Snap · ⌘⇧O · Chọn Tab Ghim)", imgSet1, 18),
+            ("Mục 4: Pin 80% (Apple SMC) · Auto-Pin · Auto-Fullscreen · SMAppService", imgSet4, 18)
         ]
     )
 
     // 6. Themes Showcase (Light, Midnight, Nord, Rose)
     var themeCards: [(String, NSImage, CGFloat)] = []
     let showcaseThemes: [(AppTheme, String, MonitorTab)] = [
-        (.light, "Light (Sáng)", .network),
-        (.midnight, "Midnight (Đêm sâu)", .fan),
-        (.nord, "Nord (Bắc Âu)", .gpu),
-        (.rose, "Rose (Hồng phấn)", .cpu)
+        (.light, "Light · Mạng & 7 ngày", .network),
+        (.midnight, "Midnight · SVG Gauge & SMC", .fan),
+        (.nord, "Nord · Pin 80% SMC", .battery),
+        (.rose, "Rose · RAM & Dọn RAM", .ram)
     ]
     for (th, lbl, tab) in showcaseThemes {
         applyThemeAll(th)
@@ -392,8 +446,8 @@ func runScreenshotCapture(outputDir: String) -> Int32 {
 
     ok = ok && saveShowcaseCanvas(
         filename: "06_themes_showcase.png",
-        title: "MacNetspeed Full v2.0.0 — Bộ 9 Giao diện (Sáng / Đêm sâu / Bắc Âu / Hồng phấn)",
-        subtitle: "Kính mờ native NSVisualEffectView không viền vuông góc · Chuyển giao diện tức thì",
+        title: "MacNetspeed Full v2.1.0 — Bộ 9 Giao diện (Light · Midnight · Nord · Rose)",
+        subtitle: "Kính mờ native NSVisualEffectView không viền vuông góc · Hỗ trợ trọn vẹn SVG Gauge & Biểu đồ 7 ngày",
         canvasBgTop: NSColor(calibratedRed: 0.11, green: 0.12, blue: 0.18, alpha: 1.0),
         canvasBgBottom: NSColor(calibratedRed: 0.05, green: 0.06, blue: 0.10, alpha: 1.0),
         cards: themeCards
@@ -432,7 +486,7 @@ private func makeShowcaseSnapshot() -> SessionMonitorSnapshot {
 
     let bat = BatteryStatus(
         hasBattery: true,
-        percent: 84,
+        percent: 80,
         isCharging: true,
         isPluggedIn: true,
         isFullyCharged: false,
@@ -460,7 +514,7 @@ private func makeShowcaseSnapshot() -> SessionMonitorSnapshot {
         gpuTempC: 54.2,
         targetPercent: 55,
         hasSMC: true,
-        needsAdminForWrite: true,
+        needsAdminForWrite: false,
         sensorSource: "Apple SMC (Apple Silicon)"
     )
 
@@ -498,6 +552,41 @@ private func makeShowcaseSnapshot() -> SessionMonitorSnapshot {
         MacConnectionEntry(pid: 2040, appName: "Spotify", proto: "TCP", endpoint: "192.168.1.18:52310->35.186.224.25:4070", remoteIp: "35.186.224.25", state: "ESTABLISHED")
     ]
 
+    let ping = PingSnapshot(host: "1.1.1.1", currentMs: 16.0, avgMs: 17.4, jitterMs: 1.2, lossPercent: 0.0, isOnline: true)
+    let wifi = MacWifiSnapshot(
+        interfaceName: "en0",
+        isWifiConnected: true,
+        rssiDbm: -52,
+        noiseDbm: -91,
+        transmitRateMbps: 1200,
+        channelNumber: 149,
+        bandLabel: "6 GHz",
+        localIP: "192.168.1.18",
+        isPersonalHotspot: false
+    )
+    let daily: [DailyUsagePoint] = [
+        DailyUsagePoint(dayKey: "2026-12-21", shortLabel: "T2", downBytes: 8_200_000_000, upBytes: 1_400_000_000, isToday: false),
+        DailyUsagePoint(dayKey: "2026-12-22", shortLabel: "T3", downBytes: 11_400_000_000, upBytes: 2_100_000_000, isToday: false),
+        DailyUsagePoint(dayKey: "2026-12-23", shortLabel: "T4", downBytes: 6_800_000_000, upBytes: 1_100_000_000, isToday: false),
+        DailyUsagePoint(dayKey: "2026-12-24", shortLabel: "T5", downBytes: 13_600_000_000, upBytes: 2_400_000_000, isToday: false),
+        DailyUsagePoint(dayKey: "2026-12-25", shortLabel: "T6", downBytes: 5_100_000_000, upBytes: 900_000_000, isToday: false),
+        DailyUsagePoint(dayKey: "2026-12-26", shortLabel: "T7", downBytes: 9_800_000_000, upBytes: 1_600_000_000, isToday: false),
+        DailyUsagePoint(dayKey: "2026-12-27", shortLabel: "CN", downBytes: 12_400_000_000, upBytes: 2_200_000_000, isToday: true)
+    ]
+    let appleSi = AppleSiliconTelemetry(
+        hasHybridCores: true,
+        pCoreCount: 12,
+        eCoreCount: 4,
+        pCorePercent: 42.5,
+        eCorePercent: 18.2,
+        memoryPressure: .normal,
+        swapUsedBytes: 536_870_912,
+        swapTotalBytes: 2_147_483_648,
+        isLowPowerMode: false,
+        ssdSmartHealthPercent: 99,
+        ssdTotalWrittenTB: 18.4
+    )
+
     return SessionMonitorSnapshot(
         startTime: Date().addingTimeInterval(-3825),
         hasInitialized: true,
@@ -516,13 +605,13 @@ private func makeShowcaseSnapshot() -> SessionMonitorSnapshot {
         disk: disk,
         thermals: thermals,
         connections: connections,
-        netSparkline: [2.1, 4.4, 6.2, 11.8, 9.5, 14.2, 19.6, 15.1, 12.8, 17.9, 24.5, 21.3, 18.2, 16.4, 22.8, 26.1, 20.5, 18.9, 21.6],
+        netSparkline: [2_100_000, 4_400_000, 6_200_000, 11_800_000, 9_500_000, 14_200_000, 19_600_000, 15_100_000, 12_800_000, 17_900_000, 24_500_000, 21_300_000, 18_200_000, 16_400_000, 22_800_000, 26_100_000, 20_500_000, 18_900_000, 21_600_000],
         cpuSparkline: [14, 18, 22, 31, 45, 52, 38, 29, 26, 33, 41, 36, 28, 24, 30, 35, 31, 27, 28.4],
         gpuSparkline: [12, 15, 21, 29, 44, 51, 48, 36, 32, 39, 42, 37, 33, 28, 35, 41, 38, 36, 34.8],
         ramSparkline: [55, 56, 58, 59, 61, 63, 64, 62, 61, 62, 63, 64, 63, 62, 62, 63, 62, 62, 62.5],
         diskReadSparkline: [45, 82, 120, 260, 490, 610, 380, 240, 190, 320, 440, 510, 410, 350, 460, 520, 480, 430, 412.6],
         diskWriteSparkline: [18, 34, 52, 95, 180, 240, 165, 110, 88, 140, 210, 195, 170, 145, 190, 225, 205, 190, 184.3],
-        batteryPercentHistory: [71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 82, 83, 83, 84, 84],
+        batteryPercentHistory: [71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 80, 80, 80, 80, 80, 80, 80],
         batteryWattsHistory: [61, 60, 59, 58, 58, 57, 57, 56, 56, 57, 56, 55, 56, 56, 56, 56.2, 56.2],
         fanRpmHistory: [1800, 1950, 2200, 2600, 3100, 3550, 3400, 3200, 3050, 3120, 3280, 3320, 3240, 3190, 3180],
         cpuTempHistory: [48, 50, 54, 59, 64, 68, 66, 63, 61, 62, 64, 63, 62, 61.8, 61.5],
@@ -551,6 +640,11 @@ private func makeShowcaseSnapshot() -> SessionMonitorSnapshot {
             AppEnergyEntry(target: safari, energyImpact: 14.8, peakImpact: 39.5, cpuPercent: 6.8),
             AppEnergyEntry(target: chrome, energyImpact: 11.4, peakImpact: 31.2, cpuPercent: 4.5),
             AppEnergyEntry(target: zalo, energyImpact: 4.2, peakImpact: 12.1, cpuPercent: 1.6)
-        ]
+        ],
+        ping: ping,
+        wifi: wifi,
+        dailyUsage: daily,
+        monthlyUsedBytes: 73_444_000_000,
+        appleSilicon: appleSi
     )
 }

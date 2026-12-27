@@ -18,13 +18,43 @@ struct StatusBarRenderer {
         showCPU: Bool,
         showRAM: Bool,
         hideCpuRamIcons: Bool,
-        hideCpuRamPercent: Bool
+        hideCpuRamPercent: Bool,
+        pingMs: Double? = nil,
+        cpuTempC: Double? = nil,
+        gpuPercent: Double? = nil,
+        fanRpm: Int? = nil,
+        powerWatts: Double? = nil,
+        showPing: Bool = false,
+        showCpuTemp: Bool = false,
+        showGpu: Bool = false,
+        showFan: Bool = false,
+        showPower: Bool = false,
+        notchAwareCompact: Bool = true,
+        thermalAlertTempC: Int = 85
     ) -> NSImage {
         let barHeight: CGFloat = 22.0
         let hasNet = showUpload || showDownload
         let hasRes = showCPU || showRAM
+        let isOverheat = (cpuTempC ?? 0) >= Double(thermalAlertTempC)
+        let fgColor: NSColor = isOverheat ? .white : .black
 
-        if !hasNet && !hasRes {
+        // A4: Notch-Aware Auto-Compact on MacBook Pro with top camera notch
+        var allowPing = showPing && pingMs != nil
+        var allowTemp = showCpuTemp && cpuTempC != nil
+        var allowGpu = showGpu && gpuPercent != nil
+        var allowFan = showFan && fanRpm != nil
+        var allowPower = showPower && powerWatts != nil
+
+        if notchAwareCompact, let auxRight = NSScreen.main?.auxiliaryTopRightArea, auxRight.width > 0 && auxRight.width < 320 {
+            // Compact lowest-priority extras first so speed & CPU stay visible next to the Notch
+            if auxRight.width < 290 { allowPower = false }
+            if auxRight.width < 260 { allowFan = false; allowGpu = false }
+            if auxRight.width < 220 { allowTemp = false }
+        }
+
+        let hasExtra = allowPing || allowTemp || allowGpu || allowFan || allowPower
+
+        if !hasNet && !hasRes && !hasExtra {
             if let symbol = NSImage(systemSymbolName: "arrow.up.arrow.down", accessibilityDescription: "MacNetspeed") {
                 symbol.isTemplate = true
                 return symbol
@@ -38,7 +68,7 @@ struct StatusBarRenderer {
                     string: prefix,
                     attributes: [
                         .font: NSFont.systemFont(ofSize: fontSize, weight: boldPrefix ? .bold : .semibold),
-                        .foregroundColor: NSColor.black
+                        .foregroundColor: fgColor
                     ]
                 ))
             }
@@ -46,7 +76,7 @@ struct StatusBarRenderer {
                 string: text,
                 attributes: [
                     .font: NSFont.monospacedDigitSystemFont(ofSize: fontSize, weight: .medium),
-                    .foregroundColor: NSColor.black
+                    .foregroundColor: fgColor
                 ]
             ))
             return result
@@ -72,15 +102,16 @@ struct StatusBarRenderer {
                 string: text,
                 attributes: [
                     .font: NSFont.monospacedDigitSystemFont(ofSize: fontSize, weight: .medium),
-                    .foregroundColor: NSColor.black
+                    .foregroundColor: fgColor
                 ]
             ))
             return result
         }
 
-        var netLines: [NSAttributedString] = []
-        var netWidth: CGFloat = 0
+        var columns: [(lines: [NSAttributedString], width: CGFloat)] = []
+
         if hasNet {
+            var netLines: [NSAttributedString] = []
             let twoLines = showUpload && showDownload
             let fs: CGFloat = twoLines ? 9.5 : 12.0
             let upVal = SpeedFormatter.menuBarValue(bytesPerSec: uploadBps, unit: unit, hideUnit: hideUnit)
@@ -96,16 +127,22 @@ struct StatusBarRenderer {
                 text: hideUnit ? "00.00" : "00.00 \(unit.rawValue)",
                 fontSize: fs
             )
-            netWidth = ceil(max(netLines.map { $0.size().width }.max() ?? 16, minSample.size().width))
+            let w = ceil(max(netLines.map { $0.size().width }.max() ?? 16, minSample.size().width))
+            columns.append((netLines, w))
         }
 
-        var resLines: [NSAttributedString] = []
-        var resWidth: CGFloat = 0
+        if allowPing, let p = pingMs {
+            let line = makeTextLine(prefix: nil, text: String(format: "%.0fms", p), fontSize: 11.0)
+            columns.append(([line], ceil(max(line.size().width, 28))))
+        }
+
         if hasRes {
+            var resLines: [NSAttributedString] = []
             let twoLines = showCPU && showRAM
-            let fs: CGFloat = twoLines ? 9.5 : 12.0
+            let fs: CGFloat = twoLines ? 9.5 : 11.5
             let suffix = hideCpuRamPercent ? "" : "%"
-            let cpuStr = String(format: "%.0f%@", max(0, min(100, cpuPercent)), suffix)
+            let cpuTempSuffix = (allowTemp && cpuTempC != nil) ? String(format: " %.0f°", cpuTempC!) : ""
+            let cpuStr = String(format: "%.0f%@%@", max(0, min(100, cpuPercent)), suffix, cpuTempSuffix)
             let ramStr = String(format: "%.0f%@", max(0, min(100, ramPercent)), suffix)
 
             if showCPU {
@@ -120,15 +157,44 @@ struct StatusBarRenderer {
             }
 
             let minSample: NSAttributedString = hideCpuRamIcons
-                ? makeTextLine(prefix: nil, text: "99\(suffix)", fontSize: fs)
-                : makeSymbolLine(symbolName: "cpu", text: "99\(suffix)", fontSize: fs)
-            resWidth = ceil(max(resLines.map { $0.size().width }.max() ?? 16, minSample.size().width))
+                ? makeTextLine(prefix: nil, text: "99\(suffix)\(allowTemp ? " 99°" : "")", fontSize: fs)
+                : makeSymbolLine(symbolName: "cpu", text: "99\(suffix)\(allowTemp ? " 99°" : "")", fontSize: fs)
+            let w = ceil(max(resLines.map { $0.size().width }.max() ?? 16, minSample.size().width))
+            columns.append((resLines, w))
+        } else if allowTemp, let ct = cpuTempC {
+            let line = makeSymbolLine(symbolName: "thermometer.medium", text: String(format: "%.0f°C", ct), fontSize: 11.0)
+            columns.append(([line], ceil(line.size().width)))
         }
 
-        let gap: CGFloat = (hasNet && hasRes) ? 7.0 : 0.0
-        let totalWidth = max(18.0, 2.0 + netWidth + gap + resWidth + 2.0)
+        if allowGpu || allowFan || allowPower {
+            var extraLines: [NSAttributedString] = []
+            var parts: [String] = []
+            if allowGpu, let g = gpuPercent { parts.append(String(format: "GPU %.0f%%", g)) }
+            if allowFan, let f = fanRpm { parts.append("\(f) RPM") }
+            if allowPower, let pw = powerWatts { parts.append(String(format: "%.0fW", abs(pw))) }
+            if parts.count >= 2 {
+                extraLines.append(makeTextLine(prefix: nil, text: parts[0], fontSize: 9.2))
+                extraLines.append(makeTextLine(prefix: nil, text: parts.dropFirst().joined(separator: " · "), fontSize: 9.2))
+            } else if let one = parts.first {
+                extraLines.append(makeTextLine(prefix: nil, text: one, fontSize: 11.0))
+            }
+            if !extraLines.isEmpty {
+                let w = ceil(extraLines.map { $0.size().width }.max() ?? 34)
+                columns.append((extraLines, w))
+            }
+        }
 
-        let image = NSImage(size: NSSize(width: totalWidth, height: barHeight), flipped: false) { _ in
+        let gap: CGFloat = 7.0
+        let padX: CGFloat = isOverheat ? 6.0 : 2.0
+        let colsWidth = columns.reduce(CGFloat(0)) { $0 + $1.width } + gap * CGFloat(max(0, columns.count - 1))
+        let totalWidth = max(18.0, padX * 2 + colsWidth)
+
+        let image = NSImage(size: NSSize(width: totalWidth, height: barHeight), flipped: false) { rect in
+            if isOverheat {
+                NSColor.systemRed.withAlphaComponent(0.92).setFill()
+                NSBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 1.5), xRadius: 5, yRadius: 5).fill()
+            }
+
             func drawColumn(_ lines: [NSAttributedString], x: CGFloat) {
                 if lines.count == 2 {
                     let topH = lines[0].size().height
@@ -140,17 +206,15 @@ struct StatusBarRenderer {
                 }
             }
 
-            var cursorX: CGFloat = 2.0
-            if hasNet {
-                drawColumn(netLines, x: cursorX)
-                cursorX += netWidth + gap
-            }
-            if hasRes {
-                drawColumn(resLines, x: cursorX)
+            var cursorX: CGFloat = padX
+            for (idx, col) in columns.enumerated() {
+                if idx > 0 { cursorX += gap }
+                drawColumn(col.lines, x: cursorX)
+                cursorX += col.width
             }
             return true
         }
-        image.isTemplate = true
+        image.isTemplate = !isOverheat
         return image
     }
 }
@@ -858,9 +922,9 @@ final class FanSensorsCardView: NSView {
 
 // MARK: - Main Borderless Floating HUD Popup (6 Tabs: Network / CPU / RAM / Battery / Fan / Blocked)
 
-final class MonitorPopupController: NSObject {
+final class MonitorPopupController: NSObject, NSTextFieldDelegate {
     private let panelWidth: CGFloat = 516
-    private let panelHeight: CGFloat = 592
+    private let panelHeight: CGFloat = 626
 
     private let panel: FloatingBorderlessPanel
     private let surfaceView: ThemedGlassSurfaceView
@@ -869,6 +933,7 @@ final class MonitorPopupController: NSObject {
     private let titleLabel = NSTextField(labelWithString: "MacNetspeed Full")
     private let liveDot = NSView()
     private let timerPill = NSTextField(labelWithString: "00:00")
+    private var pinTabButton: PillActionButton!
     private var pinButton: HoverIconButton!
     private var widgetButton: HoverIconButton!
     private var settingsButton: HoverIconButton!
@@ -888,9 +953,16 @@ final class MonitorPopupController: NSObject {
     private let rightCardValue = NSTextField(labelWithString: "")
     private let rightCardSub = NSTextField(labelWithString: "")
 
+    private let searchContainer = TintedCardView(frame: .zero, cornerRadius: 9, alpha: 0.065)
+    private let searchIconView = NSImageView()
+    private let searchField = NSTextField()
+    private var searchQuery: String = ""
+    private var ramTrimStatus: String? = nil
+
     private let scrollView = NSScrollView()
     private let listDocument = FlippedView()
     private let emptyLabel = NSTextField(labelWithString: "")
+    private var listBaseTop: CGFloat = 0
 
     private let statusLeftLabel = NSTextField(labelWithString: "")
     private let statusRightLabel = NSTextField(labelWithString: "")
@@ -902,6 +974,7 @@ final class MonitorPopupController: NSObject {
     var onOpenSettings: (() -> Void)?
     var onToggleWidget: (() -> Void)?
     var onTogglePinMonitor: (() -> Void)?
+    var onTogglePinTab: ((MonitorTab) -> Void)?
     var onResetSession: (() -> Void)?
     /// (isVisible, isHardClose) — `−` hide keeps session alive (`isHardClose == false`); `✕` close stops popup-mode session (`isHardClose == true`).
     var onPopupVisibilityChanged: ((Bool, Bool) -> Void)?
@@ -992,21 +1065,30 @@ final class MonitorPopupController: NSObject {
         updateBadgeIcon()
         surfaceView.addSubview(badgeView)
 
-        titleLabel.font = NSFont.systemFont(ofSize: 14, weight: .semibold)
+        titleLabel.font = NSFont.systemFont(ofSize: 13.5, weight: .semibold)
         titleLabel.textColor = .labelColor
-        titleLabel.frame = NSRect(x: pad + 28, y: headerY + 6, width: 132, height: 18)
+        titleLabel.frame = NSRect(x: pad + 26, y: headerY + 6, width: 126, height: 18)
         surfaceView.addSubview(titleLabel)
 
-        liveDot.frame = NSRect(x: pad + 160, y: headerY + 12, width: 6, height: 6)
+        liveDot.frame = NSRect(x: pad + 153, y: headerY + 12, width: 6, height: 6)
         liveDot.wantsLayer = true
         liveDot.layer?.cornerRadius = 3
         liveDot.layer?.backgroundColor = NSColor.systemGreen.cgColor
         surfaceView.addSubview(liveDot)
 
-        timerPill.font = NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .medium)
+        timerPill.font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
         timerPill.textColor = .secondaryLabelColor
-        timerPill.frame = NSRect(x: pad + 170, y: headerY + 7, width: 68, height: 15)
+        timerPill.frame = NSRect(x: pad + 163, y: headerY + 7, width: 48, height: 15)
         surfaceView.addSubview(timerPill)
+
+        pinTabButton = PillActionButton(
+            frame: NSRect(x: pad + 213, y: headerY + 4, width: 74, height: 22),
+            title: "📌 Ghim tab",
+            accent: .controlAccentColor
+        )
+        pinTabButton.target = self
+        pinTabButton.action = #selector(pinActiveTabClicked)
+        surfaceView.addSubview(pinTabButton)
 
         // 6 sleek circular header buttons: Pin | Widget | Settings | Reset | Hide (−) | Close (✕)
         closeButton = HoverIconButton(
@@ -1195,11 +1277,32 @@ final class MonitorPopupController: NSObject {
         let topDiv = HairlineDivider(frame: NSRect(x: pad, y: cardY - 9, width: tabW, height: 0.5))
         surfaceView.addSubview(topDiv)
 
-        // 4. Scrollable App List
+        // 4. Real-time Search Bar (A5) + Scrollable App List
         let footerH: CGFloat = 34
         let listBottom = footerH + 4
-        let listTop = cardY - 12
-        let listHeight = max(140, listTop - listBottom)
+        listBaseTop = cardY - 12
+
+        searchContainer.frame = NSRect(x: pad, y: listBaseTop - 28, width: tabW, height: 28)
+        surfaceView.addSubview(searchContainer)
+
+        searchIconView.frame = NSRect(x: 9, y: 7, width: 14, height: 14)
+        if let sym = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil) {
+            searchIconView.image = sym.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 11, weight: .medium)) ?? sym
+            searchIconView.contentTintColor = .secondaryLabelColor
+        }
+        searchContainer.addSubview(searchIconView)
+
+        searchField.frame = NSRect(x: 28, y: 4, width: tabW - 36, height: 20)
+        searchField.isBordered = false
+        searchField.drawsBackground = false
+        searchField.focusRingType = .none
+        searchField.font = NSFont.systemFont(ofSize: 11.5, weight: .regular)
+        searchField.textColor = .labelColor
+        searchField.placeholderString = Settings.shared.language == .vi ? "Tìm ứng dụng, PID, IP..." : "Search apps, PID, IP..."
+        searchField.delegate = self
+        searchContainer.addSubview(searchField)
+
+        let listHeight = max(140, (listBaseTop - 34) - listBottom)
 
         scrollView.frame = NSRect(x: pad - 4, y: listBottom, width: tabW + 8, height: listHeight)
         scrollView.drawsBackground = false
@@ -1278,6 +1381,29 @@ final class MonitorPopupController: NSObject {
     @objc private func openSettingsClicked() { onOpenSettings?() }
     @objc private func widgetClicked() { onToggleWidget?() }
     @objc private func pinClicked() { onTogglePinMonitor?() }
+    @objc private func pinActiveTabClicked() {
+        onTogglePinTab?(activeTab)
+        updatePinTabButton()
+    }
+
+    func controlTextDidChange(_ obj: Notification) {
+        searchQuery = searchField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        renderSnapshot()
+    }
+
+    private func matchesSearch(_ fields: String...) -> Bool {
+        if searchQuery.isEmpty { return true }
+        let q = searchQuery.lowercased()
+        return fields.contains { $0.lowercased().contains(q) }
+    }
+
+    private func updatePinTabButton() {
+        let isPinned = Settings.shared.pinnedTabs.contains(activeTab)
+        let isVi = Settings.shared.language == .vi
+        let title = isPinned ? (isVi ? "✓ Đã ghim" : "✓ Pinned") : (isVi ? "📌 Ghim tab" : "📌 Pin tab")
+        pinTabButton?.setPillTitle(title, accent: isPinned ? .systemGreen : .controlAccentColor)
+        pinTabButton?.isHidden = (activeTab == .connections || activeTab == .blocked)
+    }
 
     @objc private func selectTab(_ sender: TabPillButton) {
         guard let tab = MonitorTab(rawValue: sender.tag) else { return }
@@ -1307,8 +1433,10 @@ final class MonitorPopupController: NSObject {
         resetButton.toolTip = L10n.s(.resetTooltip)
         hideButton.toolTip = L10n.s(.hidePopupTooltip)
         closeButton.toolTip = L10n.s(.closeWindowTooltip)
+        searchField.placeholderString = Settings.shared.language == .vi ? "Tìm ứng dụng, PID, IP..." : "Search apps, PID, IP..."
         statusRightLabel.stringValue = L10n.s(.quickActionHint)
         updateTabTitles()
+        updatePinTabButton()
         if isVisible { renderSnapshot() }
     }
 
@@ -1339,6 +1467,7 @@ final class MonitorPopupController: NSObject {
     func renderSnapshot(force: Bool = false) {
         guard isVisible || force else { return }
         updateTabTitles()
+        updatePinTabButton()
         let snap = sessionEngine.snapshot()
         let unit = Settings.shared.unit
         let elapsed = SpeedFormatter.duration(Date().timeIntervalSince(snap.startTime))
@@ -1348,11 +1477,23 @@ final class MonitorPopupController: NSObject {
             ? L10n.s(.sinceAppShort)
             : L10n.s(.sincePopupShort)
 
+        // Show Search Bar on filterable tabs (A5)
+        let showSearch = (activeTab == .network || activeTab == .cpu || activeTab == .ram || activeTab == .connections)
+        searchContainer.isHidden = !showSearch
+        let listBottom: CGFloat = 38
+        let targetListTop = showSearch ? (listBaseTop - 34) : listBaseTop
+        let targetListH = max(140, targetListTop - listBottom)
+        if abs(scrollView.frame.height - targetListH) > 1 {
+            scrollView.frame = NSRect(x: scrollView.frame.origin.x, y: listBottom, width: scrollView.frame.width, height: targetListH)
+            emptyLabel.frame.origin.y = listBottom + targetListH / 2.0 - 10
+        }
+
         let rowWidth = scrollView.bounds.width - 6
         var rowViews: [NSView] = []
         sparkline.secondaryValues = []
         sparkline.fixedMax = nil
         sparkline.showGrid = false
+        sparkline.unitLabel = ""
         statusRightLabel.stringValue = L10n.s(.quickActionHint)
 
         switch activeTab {
@@ -1361,6 +1502,7 @@ final class MonitorPopupController: NSObject {
             leftCardValue.stringValue = "↓ \(SpeedFormatter.appRate(bytesPerSec: snap.systemDownBps, unit: unit))"
             leftCardSub.stringValue = "↑ \(SpeedFormatter.appRate(bytesPerSec: snap.systemUpBps, unit: unit))"
             sparkline.strokeColor = .controlAccentColor
+            sparkline.unitLabel = "B/s"
             sparkline.values = snap.netSparkline
 
             let totalBytes = snap.sessionTotalDownBytes &+ snap.sessionTotalUpBytes
@@ -1368,8 +1510,14 @@ final class MonitorPopupController: NSObject {
             rightCardValue.stringValue = SpeedFormatter.dataSize(bytes: totalBytes)
             rightCardSub.stringValue = "↓ \(SpeedFormatter.dataSize(bytes: snap.sessionTotalDownBytes))\n↑ \(SpeedFormatter.dataSize(bytes: snap.sessionTotalUpBytes))"
 
-            let maxBytes = max(1, snap.networkApps.first?.sessionTotalBytes ?? 1)
-            for app in snap.networkApps {
+            // B2: Live Ping & Wi-Fi CoreWLAN / Hotspot Guard strip
+            rowViews.append(PingWifiStripView(width: rowWidth, ping: snap.ping, wifi: snap.wifi))
+            // B3: 7-Day Daily Data Usage Bar Chart + Monthly Quota
+            rowViews.append(DailyUsageBarChartView(width: rowWidth, days: snap.dailyUsage, monthlyBytes: snap.monthlyUsedBytes, quotaGB: Settings.shared.monthlyDataQuotaGB))
+
+            let filteredNet = snap.networkApps.filter { matchesSearch($0.target.displayName, $0.target.execPath ?? "") }
+            let maxBytes = max(1, filteredNet.first?.sessionTotalBytes ?? 1)
+            for app in filteredNet {
                 let sub = "\(L10n.s(.totalPrefix)): \(SpeedFormatter.dataSize(bytes: app.sessionTotalBytes)) (↓\(SpeedFormatter.dataSize(bytes: app.sessionDownBytes)) ↑\(SpeedFormatter.dataSize(bytes: app.sessionUpBytes)))"
                 rowViews.append(MonitorAppRowView(
                     width: rowWidth,
@@ -1384,15 +1532,19 @@ final class MonitorPopupController: NSObject {
                 ))
             }
             emptyLabel.stringValue = snap.hasInitialized ? L10n.s(.noNetworkApps) : L10n.s(.measuring)
-            statusLeftLabel.stringValue = "\(L10n.s(.monitoring)) · \(L10n.appsCount(snap.networkApps.count))"
+            statusLeftLabel.stringValue = "\(L10n.s(.monitoring)) · \(L10n.appsCount(filteredNet.count))"
 
         case .cpu:
             leftCardTitle.stringValue = L10n.s(.systemCPU)
-            leftCardValue.stringValue = String(format: "%.1f%%", snap.systemCPUPercent)
-            leftCardSub.stringValue = "\(ProcessInfo.processInfo.activeProcessorCount) cores"
+            let cpuT = snap.fan.cpuTempC.map { String(format: " · %.0f°C", $0) } ?? ""
+            leftCardValue.stringValue = String(format: "%.1f%%%@", snap.systemCPUPercent, cpuT)
+            leftCardSub.stringValue = snap.appleSilicon.hasHybridCores
+                ? "\(snap.appleSilicon.pCoreCount)P + \(snap.appleSilicon.eCoreCount)E cores"
+                : "\(ProcessInfo.processInfo.activeProcessorCount) cores"
             sparkline.strokeColor = .systemOrange
             sparkline.fixedMax = 100.0
             sparkline.showGrid = true
+            sparkline.unitLabel = "%"
             sparkline.values = snap.cpuSparkline
 
             rightCardTitle.stringValue = "\(L10n.s(.peak)) · \(scopeText)"
@@ -1402,9 +1554,13 @@ final class MonitorPopupController: NSObject {
             rowViews.append(KeepAwakeCardView(width: rowWidth) { [weak self] in
                 self?.renderSnapshot()
             })
+            if snap.appleSilicon.hasHybridCores {
+                rowViews.append(CpuCoreSplitCardView(width: rowWidth, telemetry: snap.appleSilicon))
+            }
 
-            let maxCpu = max(1.0, snap.cpuApps.first?.currentPercent ?? 1.0)
-            for app in snap.cpuApps {
+            let filteredCpu = snap.cpuApps.filter { matchesSearch($0.target.displayName, $0.target.execPath ?? "") }
+            let maxCpu = max(1.0, filteredCpu.first?.currentPercent ?? 1.0)
+            for app in filteredCpu {
                 let sub = "\(L10n.s(.peak)): \(String(format: "%.1f%%", app.peakPercent))"
                 rowViews.append(MonitorAppRowView(
                     width: rowWidth,
@@ -1419,13 +1575,14 @@ final class MonitorPopupController: NSObject {
                 ))
             }
             emptyLabel.stringValue = L10n.s(.measuring)
-            statusLeftLabel.stringValue = "\(L10n.s(.monitoring)) · \(L10n.appsCount(snap.cpuApps.count))"
+            statusLeftLabel.stringValue = "\(L10n.s(.monitoring)) · \(L10n.appsCount(filteredCpu.count))"
 
         case .gpu:
             let gpu = snap.gpu
             sparkline.showGrid = true
             sparkline.fixedMax = 100.0
             sparkline.strokeColor = .systemIndigo
+            sparkline.unitLabel = "%"
             sparkline.values = snap.gpuSparkline
 
             leftCardTitle.stringValue = L10n.s(.gpuLoadTitle)
@@ -1460,6 +1617,7 @@ final class MonitorPopupController: NSObject {
             let disk = snap.disk
             sparkline.showGrid = true
             sparkline.strokeColor = .systemGreen
+            sparkline.unitLabel = "MB/s"
             sparkline.values = snap.diskReadSparkline
             sparkline.secondaryColor = .systemCyan
             sparkline.secondaryValues = snap.diskWriteSparkline
@@ -1469,12 +1627,28 @@ final class MonitorPopupController: NSObject {
             leftCardSub.stringValue = String(format: "W %.1f MB/s · IOBlockStorageDriver", disk.writeMBps)
 
             rightCardTitle.stringValue = L10n.s(.volumesTitle)
-            if let rootVol = disk.volumes.first {
+            if let smartPct = snap.appleSilicon.ssdSmartHealthPercent {
+                rightCardValue.stringValue = "SMART \(smartPct)%"
+                let tbwTxt = snap.appleSilicon.ssdTotalWrittenTB.map { String(format: "TBW %.1f TB\n", $0) } ?? ""
+                rightCardSub.stringValue = "\(tbwTxt)\(disk.volumes.first?.name ?? "Apple NVMe SSD")"
+            } else if let rootVol = disk.volumes.first {
                 rightCardValue.stringValue = String(format: "%.0f%%", rootVol.usedPercent)
                 rightCardSub.stringValue = "\(SpeedFormatter.dataSize(bytes: rootVol.usedBytes)) / \(SpeedFormatter.dataSize(bytes: rootVol.totalBytes))\n\(rootVol.name)"
             } else {
                 rightCardValue.stringValue = "\(disk.volumes.count)"
                 rightCardSub.stringValue = "APFS / macOS"
+            }
+
+            if let smartPct = snap.appleSilicon.ssdSmartHealthPercent {
+                let tbwSub = snap.appleSilicon.ssdTotalWrittenTB.map { String(format: "Apple NVMe SMART · TBW %.1f TB", $0) } ?? "Apple NVMe SMART Health"
+                rowViews.append(ProMetricBarRowView(
+                    width: rowWidth,
+                    title: "Apple Internal NVMe SSD",
+                    subtitle: tbwSub,
+                    valueText: "SMART \(smartPct)%",
+                    fraction: Double(smartPct) / 100.0,
+                    accent: smartPct < 70 ? .systemOrange : .systemGreen
+                ))
             }
 
             for vol in disk.volumes {
@@ -1493,24 +1667,29 @@ final class MonitorPopupController: NSObject {
             statusRightLabel.stringValue = "IOBlockStorageDriver"
 
         case .connections:
-            let conns = snap.connections
-            let estCount = conns.filter { $0.state == "ESTABLISHED" }.count
-            let lisCount = conns.filter { $0.state == "LISTEN" }.count
+            let filteredConns = snap.connections.filter {
+                matchesSearch($0.appName, $0.endpoint, $0.remoteIp, "\($0.pid)", $0.proto, $0.state)
+            }
+            let estCount = filteredConns.filter { $0.state == "ESTABLISHED" }.count
+            let lisCount = filteredConns.filter { $0.state == "LISTEN" }.count
             leftCardTitle.stringValue = L10n.s(.connectionsTitle)
-            leftCardValue.stringValue = "\(conns.count)"
+            leftCardValue.stringValue = "\(filteredConns.count)"
             leftCardSub.stringValue = "ESTABLISHED: \(estCount) · LISTEN: \(lisCount)"
             sparkline.strokeColor = .systemBlue
+            sparkline.unitLabel = "B/s"
             sparkline.values = snap.netSparkline
 
             rightCardTitle.stringValue = "Socket Inspector"
             rightCardValue.stringValue = "TCP / UDP"
-            rightCardSub.stringValue = "Live lsof -i -n -P\nClick Copy IP"
+            rightCardSub.stringValue = Settings.shared.language == .vi ? "lsof trực tiếp\nCopy IP · Chặn Seatbelt" : "Live lsof\nCopy IP · Seatbelt Block"
 
-            for c in conns {
-                rowViews.append(ConnectionRowView(width: rowWidth, entry: c))
+            for c in filteredConns {
+                rowViews.append(ConnectionRowView(width: rowWidth, entry: c) { [weak self] entry in
+                    self?.handleBlockConnection(entry)
+                })
             }
             emptyLabel.stringValue = L10n.s(.noConnections)
-            statusLeftLabel.stringValue = "\(conns.count) sockets"
+            statusLeftLabel.stringValue = "\(filteredConns.count) sockets"
             statusRightLabel.stringValue = ""
 
         case .ram:
@@ -1523,14 +1702,24 @@ final class MonitorPopupController: NSObject {
             sparkline.strokeColor = .systemPurple
             sparkline.fixedMax = 100.0
             sparkline.showGrid = true
+            sparkline.unitLabel = "%"
             sparkline.values = snap.ramSparkline
 
             rightCardTitle.stringValue = "\(L10n.s(.peak)) · \(scopeText)"
             rightCardValue.stringValue = SpeedFormatter.dataSize(bytes: snap.peakSystemRAMBytes)
-            rightCardSub.stringValue = "\(L10n.s(.monitoring)) · \(elapsed)"
+            rightCardSub.stringValue = "\(snap.appleSilicon.memoryPressure.label()) · Swap \(SpeedFormatter.dataSize(bytes: snap.appleSilicon.swapUsedBytes))"
 
-            let maxRam = max(1, snap.ramApps.first?.currentBytes ?? 1)
-            for app in snap.ramApps {
+            // B4: Memory Pressure + Swap + 1-Click RAM Trim Bar
+            rowViews.append(RamControlCardView(width: rowWidth, telemetry: snap.appleSilicon, statusMessage: ramTrimStatus) { [weak self] in
+                MacPowerAndRamActions.trimRamNow { msg in
+                    self?.ramTrimStatus = msg
+                    self?.renderSnapshot()
+                }
+            })
+
+            let filteredRam = snap.ramApps.filter { matchesSearch($0.target.displayName, $0.target.execPath ?? "") }
+            let maxRam = max(1, filteredRam.first?.currentBytes ?? 1)
+            for app in filteredRam {
                 let sub = "\(L10n.s(.peak)): \(SpeedFormatter.dataSize(bytes: app.peakBytes))"
                 rowViews.append(MonitorAppRowView(
                     width: rowWidth,
@@ -1545,7 +1734,7 @@ final class MonitorPopupController: NSObject {
                 ))
             }
             emptyLabel.stringValue = L10n.s(.measuring)
-            statusLeftLabel.stringValue = "\(L10n.s(.monitoring)) · \(L10n.appsCount(snap.ramApps.count))"
+            statusLeftLabel.stringValue = "\(L10n.s(.monitoring)) · \(L10n.appsCount(filteredRam.count))"
 
         case .battery:
             let bat = snap.battery
@@ -1643,6 +1832,13 @@ final class MonitorPopupController: NSObject {
                 rightCardSub.stringValue = line1Parts.joined(separator: " · ")
             }
 
+            // B1 + B4: Apple SMC Charge Limiter (75-90% + Top-Up 100%) + Low Power Mode toggle
+            if bat.hasBattery {
+                rowViews.append(BatteryChargeLimitCardView(width: rowWidth, telemetry: snap.appleSilicon) { [weak self] in
+                    self?.renderSnapshot()
+                })
+            }
+
             let maxEnergy = max(1.0, snap.energyApps.first?.energyImpact ?? 1.0)
             for app in snap.energyApps {
                 let sub = "CPU \(String(format: "%.1f%%", app.cpuPercent)) · \(L10n.s(.peak)): \(String(format: "%.1f", app.peakImpact))"
@@ -1666,6 +1862,7 @@ final class MonitorPopupController: NSObject {
             let s = Settings.shared
             sparkline.showGrid = true
             sparkline.strokeColor = .systemTeal
+            sparkline.unitLabel = "RPM"
 
             leftCardTitle.stringValue = L10n.s(.fanSpeedTitle)
             if let primary = fan.fans.first {
@@ -1695,6 +1892,16 @@ final class MonitorPopupController: NSObject {
                 rightCardSub.stringValue = fan.sensorSource
             }
 
+            // A3: Pure CoreGraphics Vector Radial Gauges (CPU °C · GPU °C · Fan RPM)
+            rowViews.append(RadialGaugeRowView(
+                width: rowWidth,
+                cpuTempC: fan.cpuTempC,
+                cpuLoadPct: snap.systemCPUPercent,
+                gpuTempC: fan.gpuTempC,
+                gpuLoadPct: snap.gpu.utilizationPercent,
+                fanRpm: fan.fans.first?.currentRpm,
+                fanPct: fan.fans.first?.percent ?? fan.targetPercent
+            ))
             rowViews.append(FanPresetsCardView(width: rowWidth) { [weak self] in
                 self?.renderSnapshot()
             })
@@ -1784,6 +1991,20 @@ final class MonitorPopupController: NSObject {
         AppNetworkBlocker.shared.block(target: target) { [weak self] in
             self?.renderSnapshot()
         }
+    }
+
+    private func handleBlockConnection(_ entry: MacConnectionEntry) {
+        let resolver = AppIdentityResolver()
+        let info = resolver.resolve(pid: entry.pid, rawName: entry.appName)
+        let target = AppTarget(
+            key: info.key,
+            displayName: info.displayName,
+            bundlePath: info.bundlePath,
+            execPath: info.execPath,
+            pids: entry.pid > 0 ? [entry.pid] : []
+        )
+        guard target.canBlock else { return }
+        handleBlock(target)
     }
 
     @objc private func exportCsvClicked() {
@@ -2005,563 +2226,7 @@ final class DesktopWidgetController: NSObject, NSWindowDelegate {
     @objc private func closeClicked() { onCloseWidget?() }
 }
 
-// MARK: - Borderless Unified Settings Window (All Options + 9 Themes!)
-
-final class SettingsWindowController: NSObject {
-    private let winW: CGFloat = 440
-    private let winH: CGFloat = 600
-
-    private let panel: FloatingBorderlessPanel
-    private let surfaceView: ThemedGlassSurfaceView
-    private let titleLabel = NSTextField(labelWithString: "")
-    private let scrollView = NSScrollView()
-    private let contentDoc = FlippedView()
-
-    var onSettingsChanged: (() -> Void)?
-    var onSamplingIntervalChanged: (() -> Void)?
-    var onTrackingModeChanged: (() -> Void)?
-    var onMonitorPinChanged: (() -> Void)?
-    var onClearLogNow: (() -> Void)?
-    var onWidgetSettingChanged: (() -> Void)?
-    var onThemeChanged: (() -> Void)?
-    var onLanguageChanged: (() -> Void)?
-
-    override init() {
-        let rect = NSRect(x: 0, y: 0, width: winW, height: winH)
-        panel = FloatingBorderlessPanel(
-            contentRect: rect,
-            styleMask: [.borderless, .nonactivatingPanel],
-            backing: .buffered,
-            defer: false
-        )
-        panel.level = .floating
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        panel.isOpaque = false
-        panel.backgroundColor = .clear
-        panel.hasShadow = true
-        panel.isMovableByWindowBackground = true
-        panel.hidesOnDeactivate = false
-
-        surfaceView = GlassSurface.makeSurfaceView(frame: rect, cornerRadius: 18)
-
-        super.init()
-        panel.contentView = surfaceView
-        applyTheme()
-        buildChrome()
-        rebuildControls()
-    }
-
-    var captureSurfaceView: NSView { surfaceView }
-
-    func scrollToOffsetForCapture(_ y: CGFloat) {
-        let maxY = max(0, contentDoc.frame.height - scrollView.contentView.bounds.height)
-        let clamped = max(0, min(y, maxY))
-        scrollView.contentView.scroll(to: NSPoint(x: 0, y: clamped))
-        scrollView.reflectScrolledClipView(scrollView.contentView)
-    }
-
-    func applyTheme() {
-        surfaceView.applyTheme(Settings.shared.theme, to: panel)
-    }
-
-    private func buildChrome() {
-        let pad: CGFloat = 16
-        let headerY = winH - 44
-
-        let gear = NSImageView(frame: NSRect(x: pad, y: headerY + 5, width: 18, height: 18))
-        if let sym = NSImage(systemSymbolName: "gearshape.fill", accessibilityDescription: nil) {
-            let cfg = NSImage.SymbolConfiguration(pointSize: 15, weight: .semibold)
-            gear.image = sym.withSymbolConfiguration(cfg) ?? sym
-            gear.contentTintColor = .controlAccentColor
-        }
-        surfaceView.addSubview(gear)
-
-        titleLabel.font = NSFont.systemFont(ofSize: 14, weight: .semibold)
-        titleLabel.textColor = .labelColor
-        titleLabel.frame = NSRect(x: pad + 24, y: headerY + 5, width: 280, height: 18)
-        surfaceView.addSubview(titleLabel)
-
-        let closeBtn = HoverIconButton(
-            frame: NSRect(x: winW - pad - 24, y: headerY + 2, width: 24, height: 24),
-            symbolName: "xmark",
-            pointSize: 11.5,
-            normalTint: .secondaryLabelColor,
-            hoverTint: .systemRed,
-            hoverFill: NSColor.systemRed.withAlphaComponent(0.14)
-        )
-        closeBtn.target = self
-        closeBtn.action = #selector(closeSettings)
-        surfaceView.addSubview(closeBtn)
-
-        let div = HairlineDivider(frame: NSRect(x: pad, y: headerY - 4, width: winW - pad * 2, height: 0.5))
-        surfaceView.addSubview(div)
-
-        scrollView.frame = NSRect(x: 0, y: 12, width: winW, height: headerY - 18)
-        scrollView.drawsBackground = false
-        scrollView.borderType = .noBorder
-        scrollView.hasVerticalScroller = true
-        scrollView.autohidesScrollers = true
-        scrollView.scrollerStyle = .overlay
-        scrollView.documentView = contentDoc
-        surfaceView.addSubview(scrollView)
-    }
-
-    func open() {
-        applyTheme()
-        rebuildControls()
-        let screen = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-        panel.setFrameOrigin(NSPoint(x: screen.midX - winW / 2, y: screen.midY - winH / 2))
-        panel.orderFrontRegardless()
-        panel.invalidateShadow()
-    }
-
-    @objc func closeSettings() { panel.orderOut(nil) }
-
-    func rebuildControls() {
-        titleLabel.stringValue = "MacNetspeed — \(L10n.s(.settings).replacingOccurrences(of: "...", with: ""))"
-        contentDoc.subviews.forEach { $0.removeFromSuperview() }
-
-        let s = Settings.shared
-        let pad: CGFloat = 16
-        let cardW = winW - pad * 2
-        var y: CGFloat = 8
-
-        func addSectionHeader(_ text: String) {
-            let lbl = NSTextField(labelWithString: text.uppercased())
-            lbl.font = NSFont.systemFont(ofSize: 10.5, weight: .semibold)
-            lbl.textColor = .secondaryLabelColor
-            lbl.frame = NSRect(x: pad + 6, y: y, width: cardW - 12, height: 15)
-            contentDoc.addSubview(lbl)
-            y += 19
-        }
-
-        func addCard(rows: [(String, NSView)]) {
-            let rowH: CGFloat = 36
-            let cardH = CGFloat(rows.count) * rowH
-            let card = TintedCardView(frame: NSRect(x: pad, y: y, width: cardW, height: cardH), cornerRadius: 12, alpha: 0.055)
-            contentDoc.addSubview(card)
-
-            for (idx, item) in rows.enumerated() {
-                let rowY = CGFloat(idx) * rowH
-                let lbl = NSTextField(labelWithString: item.0)
-                lbl.font = NSFont.systemFont(ofSize: 12.5, weight: .regular)
-                lbl.textColor = .labelColor
-                lbl.lineBreakMode = .byTruncatingTail
-                let ctrlW = item.1.frame.width
-                lbl.frame = NSRect(x: 12, y: cardH - rowY - rowH + 9, width: cardW - ctrlW - 28, height: 17)
-                card.addSubview(lbl)
-
-                let ctrl = item.1
-                ctrl.frame.origin = NSPoint(
-                    x: cardW - ctrlW - 12,
-                    y: cardH - rowY - rowH + (rowH - ctrl.frame.height) / 2.0
-                )
-                card.addSubview(ctrl)
-
-                if idx < rows.count - 1 {
-                    let sep = HairlineDivider(frame: NSRect(x: 12, y: cardH - rowY - rowH, width: cardW - 24, height: 0.5))
-                    card.addSubview(sep)
-                }
-            }
-            y += cardH + 14
-        }
-
-        func makeSwitch(isOn: Bool, action: Selector) -> NSSwitch {
-            let sw = NSSwitch()
-            sw.controlSize = .small
-            sw.state = isOn ? .on : .off
-            sw.target = self
-            sw.action = action
-            sw.sizeToFit()
-            return sw
-        }
-
-        // Section 1: Menu Bar
-        addSectionHeader(L10n.s(.sectionMenuBar))
-        let unitSeg = NSSegmentedControl(labels: ["Mbps", "MB/s"], trackingMode: .selectOne, target: self, action: #selector(unitChanged(_:)))
-        unitSeg.selectedSegment = (s.unit == .mbps) ? 0 : 1
-        unitSeg.controlSize = .small
-        unitSeg.frame = NSRect(x: 0, y: 0, width: 124, height: 22)
-
-        addCard(rows: [
-            (L10n.s(.showUpload), makeSwitch(isOn: s.showUpload, action: #selector(toggleUpload(_:)))),
-            (L10n.s(.showDownload), makeSwitch(isOn: s.showDownload, action: #selector(toggleDownload(_:)))),
-            (L10n.s(.hideArrows), makeSwitch(isOn: s.hideArrows, action: #selector(toggleHideArrows(_:)))),
-            (L10n.s(.hideUnit), makeSwitch(isOn: s.hideUnit, action: #selector(toggleHideUnit(_:)))),
-            (L10n.s(.unitLabel), unitSeg),
-            (L10n.s(.showMenuCPU), makeSwitch(isOn: s.showMenuCPU, action: #selector(toggleMenuCPU(_:)))),
-            (L10n.s(.showMenuRAM), makeSwitch(isOn: s.showMenuRAM, action: #selector(toggleMenuRAM(_:)))),
-            (L10n.s(.hideCpuRamIcons), makeSwitch(isOn: s.hideCpuRamIcons, action: #selector(toggleHideCpuRamIcons(_:)))),
-            (L10n.s(.hideCpuRamPercent), makeSwitch(isOn: s.hideCpuRamPercent, action: #selector(toggleHideCpuRamPercent(_:))))
-        ])
-
-        // Section 2: Monitoring, Sampling & Log Retention
-        addSectionHeader(L10n.s(.sectionMonitoring))
-
-        let intervalLabels = Settings.supportedIntervals.map { SpeedFormatter.intervalLabel($0) }
-        let intervalSeg = NSSegmentedControl(labels: intervalLabels, trackingMode: .selectOne, target: self, action: #selector(intervalChanged(_:)))
-        intervalSeg.selectedSegment = Settings.supportedIntervals.firstIndex(of: s.samplingInterval) ?? 1
-        intervalSeg.controlSize = .small
-        intervalSeg.frame = NSRect(x: 0, y: 0, width: 172, height: 22)
-
-        let scopeSeg = NSSegmentedControl(
-            labels: [L10n.s(.trackingSincePopup), L10n.s(.trackingSinceApp)],
-            trackingMode: .selectOne,
-            target: self,
-            action: #selector(trackingModeChanged(_:))
-        )
-        scopeSeg.selectedSegment = (s.trackingMode == .sincePopupOpen) ? 0 : 1
-        scopeSeg.controlSize = .small
-        scopeSeg.frame = NSRect(x: 0, y: 0, width: 202, height: 22)
-
-        let retentionContainer = NSView(frame: NSRect(x: 0, y: 0, width: 202, height: 24))
-        let retentionPopup = NSPopUpButton(frame: NSRect(x: 0, y: 1, width: 122, height: 22), pullsDown: false)
-        retentionPopup.controlSize = .small
-        for opt in LogRetention.allCases {
-            retentionPopup.addItem(withTitle: opt.displayName())
-            retentionPopup.lastItem?.representedObject = opt.rawValue
-        }
-        if let idx = LogRetention.allCases.firstIndex(of: s.logRetention) {
-            retentionPopup.selectItem(at: idx)
-        }
-        retentionPopup.target = self
-        retentionPopup.action = #selector(retentionChanged(_:))
-        retentionContainer.addSubview(retentionPopup)
-
-        let clearBtn = PillActionButton(
-            frame: NSRect(x: 126, y: 1, width: 76, height: 22),
-            title: L10n.s(.clearLogNow),
-            accent: .systemRed
-        )
-        clearBtn.target = self
-        clearBtn.action = #selector(clearLogClicked)
-        retentionContainer.addSubview(clearBtn)
-
-        addCard(rows: [
-            (L10n.s(.pinMonitorOnTop), makeSwitch(isOn: s.pinMonitorOnTop, action: #selector(togglePinMonitor(_:)))),
-            (L10n.s(.samplingInterval), intervalSeg),
-            (L10n.s(.trackingScope), scopeSeg),
-            (L10n.s(.logAutoClear), retentionContainer)
-        ])
-
-        // Section 3: Desktop Widget
-        addSectionHeader(L10n.s(.sectionWidget))
-        addCard(rows: [
-            (L10n.s(.showWidgetOption), makeSwitch(isOn: s.showDesktopWidget, action: #selector(toggleDesktopWidget(_:)))),
-            (L10n.s(.pinWidgetOnTop), makeSwitch(isOn: s.pinDesktopWidgetOnTop, action: #selector(togglePinWidget(_:))))
-        ])
-
-        // Section 4: System & Theme
-        addSectionHeader(L10n.s(.sectionSystem))
-
-        let themePopup = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 172, height: 22), pullsDown: false)
-        themePopup.controlSize = .small
-        for th in AppTheme.allCases {
-            themePopup.addItem(withTitle: th.displayName())
-            themePopup.lastItem?.representedObject = th.rawValue
-        }
-        if let idx = AppTheme.allCases.firstIndex(of: s.theme) {
-            themePopup.selectItem(at: idx)
-        }
-        themePopup.target = self
-        themePopup.action = #selector(themeChanged(_:))
-
-        let langPopup = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 172, height: 22), pullsDown: false)
-        langPopup.controlSize = .small
-        for lang in AppLanguage.allCases {
-            langPopup.addItem(withTitle: lang.nativeName)
-            langPopup.lastItem?.representedObject = lang.rawValue
-        }
-        if let idx = AppLanguage.allCases.firstIndex(of: s.language) {
-            langPopup.selectItem(at: idx)
-        }
-        langPopup.target = self
-        langPopup.action = #selector(languageChanged(_:))
-
-        let loginSwitch = makeSwitch(isOn: SMAppService.mainApp.status == .enabled, action: #selector(toggleLaunchAtLogin(_:)))
-
-        addCard(rows: [
-            (L10n.s(.themeLabel), themePopup),
-            (L10n.s(.language), langPopup),
-            (L10n.s(.launchAtLogin), loginSwitch)
-        ])
-
-        // Section 5: Updates & About (Credits)
-        addSectionHeader(L10n.s(.sectionUpdateAbout))
-        let updateCardH: CGFloat = 92
-        let updateCard = TintedCardView(frame: NSRect(x: pad, y: y, width: cardW, height: updateCardH), cornerRadius: 12, alpha: 0.055)
-        contentDoc.addSubview(updateCard)
-
-        // Row 1 (top half): Version + live update status + Check / Update Now button
-        let verLabel = NSTextField(labelWithString: "MacNetspeed v\(AppUpdater.currentVersion)")
-        verLabel.font = NSFont.systemFont(ofSize: 12.5, weight: .semibold)
-        verLabel.textColor = .labelColor
-        verLabel.frame = NSRect(x: 12, y: updateCardH - 25, width: 220, height: 17)
-        updateCard.addSubview(verLabel)
-
-        let statusText: String
-        let statusColor: NSColor
-        let btnTitle: String
-        let btnAccent: NSColor
-        var btnEnabled = true
-
-        switch AppUpdater.shared.state {
-        case .idle:
-            statusText = "Universal macOS (Apple Silicon + Intel)"
-            statusColor = .secondaryLabelColor
-            btnTitle = L10n.s(.checkUpdateBtn)
-            btnAccent = .controlAccentColor
-        case .checking:
-            statusText = L10n.s(.checkingUpdate)
-            statusColor = .secondaryLabelColor
-            btnTitle = L10n.s(.checkingUpdate)
-            btnAccent = .secondaryLabelColor
-            btnEnabled = false
-        case .upToDate(let ver):
-            statusText = "✓ \(L10n.s(.upToDate)) (v\(ver))"
-            statusColor = .systemGreen
-            btnTitle = L10n.s(.checkUpdateBtn)
-            btnAccent = .controlAccentColor
-        case .available(let info):
-            statusText = "● \(L10n.s(.updateAvailable)): v\(info.version)"
-            statusColor = .systemGreen
-            btnTitle = L10n.s(.updateNowBtn)
-            btnAccent = .systemGreen
-        case .downloading:
-            statusText = L10n.s(.downloadingUpdate)
-            statusColor = .controlAccentColor
-            btnTitle = "..."
-            btnAccent = .secondaryLabelColor
-            btnEnabled = false
-        case .installing:
-            statusText = L10n.s(.installingUpdate)
-            statusColor = .systemGreen
-            btnTitle = "..."
-            btnAccent = .secondaryLabelColor
-            btnEnabled = false
-        case .failed(let msg):
-            statusText = "\(L10n.s(.updateError)): \(msg)"
-            statusColor = .systemOrange
-            btnTitle = L10n.s(.checkUpdateBtn)
-            btnAccent = .controlAccentColor
-        }
-
-        let updStatusLbl = NSTextField(labelWithString: statusText)
-        updStatusLbl.font = NSFont.systemFont(ofSize: 10.5, weight: .medium)
-        updStatusLbl.textColor = statusColor
-        updStatusLbl.lineBreakMode = .byTruncatingTail
-        updStatusLbl.frame = NSRect(x: 12, y: updateCardH - 42, width: cardW - 118, height: 14)
-        updateCard.addSubview(updStatusLbl)
-
-        let updBtn = PillActionButton(
-            frame: NSRect(x: cardW - 96, y: updateCardH - 36, width: 84, height: 24),
-            title: btnTitle,
-            accent: btnAccent
-        )
-        updBtn.isEnabled = btnEnabled
-        updBtn.target = self
-        updBtn.action = #selector(updateActionClicked)
-        updateCard.addSubview(updBtn)
-
-        let updSep = HairlineDivider(frame: NSRect(x: 12, y: 40, width: cardW - 24, height: 0.5))
-        updateCard.addSubview(updSep)
-
-        // Row 2 (bottom half): Credits + Website / GitHub links
-        let creditLbl = NSTextField(labelWithString: L10n.s(.developedBy))
-        creditLbl.font = NSFont.systemFont(ofSize: 12, weight: .medium)
-        creditLbl.textColor = .secondaryLabelColor
-        creditLbl.frame = NSRect(x: 12, y: 12, width: cardW - 166, height: 16)
-        updateCard.addSubview(creditLbl)
-
-        let siteBtn = PillActionButton(frame: NSRect(x: cardW - 148, y: 9, width: 66, height: 22), title: "Website", accent: .controlAccentColor)
-        siteBtn.target = self
-        siteBtn.action = #selector(openWebsiteClicked)
-        updateCard.addSubview(siteBtn)
-
-        let ghBtn = PillActionButton(frame: NSRect(x: cardW - 76, y: 9, width: 64, height: 22), title: "GitHub", accent: .secondaryLabelColor)
-        ghBtn.target = self
-        ghBtn.action = #selector(openGitHubClicked)
-        updateCard.addSubview(ghBtn)
-
-        y += updateCardH + 14
-
-        // Section 6: More Apps by trisanghy (Showcase / PR)
-        addSectionHeader(L10n.s(.sectionMoreApps))
-        let appRowH: CGFloat = 46
-        let apps = ShowcaseApp.catalog
-        let appsCardH = CGFloat(apps.count) * appRowH
-        let appsCard = TintedCardView(frame: NSRect(x: pad, y: y, width: cardW, height: appsCardH), cornerRadius: 12, alpha: 0.055)
-        contentDoc.addSubview(appsCard)
-
-        for (idx, item) in apps.enumerated() {
-            let rowTop = appsCardH - CGFloat(idx) * appRowH
-            let rowBottom = rowTop - appRowH
-
-            let iconBg = NSView(frame: NSRect(x: 10, y: rowBottom + 10, width: 26, height: 26))
-            iconBg.wantsLayer = true
-            iconBg.layer?.cornerRadius = 7
-            iconBg.layer?.backgroundColor = item.accent.withAlphaComponent(0.15).cgColor
-            iconBg.layer?.borderWidth = 1.0
-            iconBg.layer?.borderColor = item.accent.withAlphaComponent(0.28).cgColor
-            appsCard.addSubview(iconBg)
-
-            let iconView = NSImageView(frame: NSRect(x: 4, y: 4, width: 18, height: 18))
-            if let sym = NSImage(systemSymbolName: item.symbol, accessibilityDescription: nil) {
-                let cfg = NSImage.SymbolConfiguration(pointSize: 13, weight: .semibold)
-                iconView.image = sym.withSymbolConfiguration(cfg) ?? sym
-                iconView.contentTintColor = item.accent
-            }
-            iconBg.addSubview(iconView)
-
-            let openBtn = PillActionButton(
-                frame: NSRect(x: cardW - 74, y: rowBottom + 12, width: 62, height: 22),
-                title: L10n.s(.openLinkBtn),
-                accent: item.accent
-            )
-            openBtn.tag = idx
-            openBtn.target = self
-            openBtn.action = #selector(openShowcaseAppClicked(_:))
-            appsCard.addSubview(openBtn)
-
-            let nameLbl = NSTextField(labelWithString: item.name)
-            nameLbl.font = NSFont.systemFont(ofSize: 12, weight: .semibold)
-            nameLbl.textColor = .labelColor
-            nameLbl.lineBreakMode = .byTruncatingTail
-            nameLbl.frame = NSRect(x: 44, y: rowBottom + 23, width: cardW - 126, height: 16)
-            appsCard.addSubview(nameLbl)
-
-            let subLbl = NSTextField(labelWithString: item.subtitle())
-            subLbl.font = NSFont.systemFont(ofSize: 10.5, weight: .regular)
-            subLbl.textColor = .secondaryLabelColor
-            subLbl.lineBreakMode = .byTruncatingTail
-            subLbl.frame = NSRect(x: 44, y: rowBottom + 7, width: cardW - 126, height: 14)
-            appsCard.addSubview(subLbl)
-
-            if idx < apps.count - 1 {
-                let sep = HairlineDivider(frame: NSRect(x: 44, y: rowBottom, width: cardW - 56, height: 0.5))
-                appsCard.addSubview(sep)
-            }
-        }
-        y += appsCardH + 14
-
-        let savedY = scrollView.contentView.bounds.origin.y
-        contentDoc.frame = NSRect(x: 0, y: 0, width: winW, height: max(scrollView.bounds.height, y + 8))
-        let maxY = max(0, contentDoc.frame.height - scrollView.bounds.height)
-        scrollView.contentView.scroll(to: NSPoint(x: 0, y: min(savedY, maxY)))
-        scrollView.reflectScrolledClipView(scrollView.contentView)
-    }
-
-    // MARK: - Actions
-
-    @objc private func updateActionClicked() {
-        switch AppUpdater.shared.state {
-        case .available(let info):
-            AppUpdater.shared.downloadAndInstall(info)
-        case .checking, .downloading, .installing:
-            break
-        default:
-            AppUpdater.shared.checkForUpdates()
-        }
-    }
-
-    @objc private func openWebsiteClicked() {
-        if let url = URL(string: "https://trisanghy.github.io") {
-            NSWorkspace.shared.open(url)
-        }
-    }
-
-    @objc private func openGitHubClicked() {
-        if let url = URL(string: "https://github.com/trisanghy") {
-            NSWorkspace.shared.open(url)
-        }
-    }
-
-    @objc private func openShowcaseAppClicked(_ sender: NSButton) {
-        let idx = sender.tag
-        guard idx >= 0 && idx < ShowcaseApp.catalog.count,
-              let url = URL(string: ShowcaseApp.catalog[idx].url) else { return }
-        NSWorkspace.shared.open(url)
-    }
-
-    @objc private func toggleUpload(_ sender: NSSwitch) { Settings.shared.showUpload = (sender.state == .on); onSettingsChanged?() }
-    @objc private func toggleDownload(_ sender: NSSwitch) { Settings.shared.showDownload = (sender.state == .on); onSettingsChanged?() }
-    @objc private func toggleHideArrows(_ sender: NSSwitch) { Settings.shared.hideArrows = (sender.state == .on); onSettingsChanged?() }
-    @objc private func toggleHideUnit(_ sender: NSSwitch) { Settings.shared.hideUnit = (sender.state == .on); onSettingsChanged?() }
-    @objc private func toggleMenuCPU(_ sender: NSSwitch) { Settings.shared.showMenuCPU = (sender.state == .on); onSettingsChanged?() }
-    @objc private func toggleMenuRAM(_ sender: NSSwitch) { Settings.shared.showMenuRAM = (sender.state == .on); onSettingsChanged?() }
-    @objc private func toggleHideCpuRamIcons(_ sender: NSSwitch) { Settings.shared.hideCpuRamIcons = (sender.state == .on); onSettingsChanged?() }
-    @objc private func toggleHideCpuRamPercent(_ sender: NSSwitch) { Settings.shared.hideCpuRamPercent = (sender.state == .on); onSettingsChanged?() }
-
-    @objc private func unitChanged(_ sender: NSSegmentedControl) {
-        Settings.shared.unit = (sender.selectedSegment == 0) ? .mbps : .mbs
-        onSettingsChanged?()
-    }
-
-    @objc private func intervalChanged(_ sender: NSSegmentedControl) {
-        let idx = sender.selectedSegment
-        guard idx >= 0 && idx < Settings.supportedIntervals.count else { return }
-        Settings.shared.samplingInterval = Settings.supportedIntervals[idx]
-        onSamplingIntervalChanged?()
-    }
-
-    @objc private func trackingModeChanged(_ sender: NSSegmentedControl) {
-        Settings.shared.trackingMode = (sender.selectedSegment == 0) ? .sincePopupOpen : .sinceAppLaunch
-        onTrackingModeChanged?()
-    }
-
-    @objc private func retentionChanged(_ sender: NSPopUpButton) {
-        guard let raw = sender.selectedItem?.representedObject as? String,
-              let ret = LogRetention(rawValue: raw) else { return }
-        Settings.shared.logRetention = ret
-        onSettingsChanged?()
-    }
-
-    @objc private func clearLogClicked() { onClearLogNow?() }
-
-    @objc private func toggleDesktopWidget(_ sender: NSSwitch) {
-        Settings.shared.showDesktopWidget = (sender.state == .on)
-        onWidgetSettingChanged?()
-    }
-
-    @objc private func togglePinMonitor(_ sender: NSSwitch) {
-        Settings.shared.pinMonitorOnTop = (sender.state == .on)
-        onMonitorPinChanged?()
-    }
-
-    @objc private func togglePinWidget(_ sender: NSSwitch) {
-        Settings.shared.pinDesktopWidgetOnTop = (sender.state == .on)
-        onWidgetSettingChanged?()
-    }
-
-    @objc private func themeChanged(_ sender: NSPopUpButton) {
-        guard let raw = sender.selectedItem?.representedObject as? String,
-              let th = AppTheme(rawValue: raw) else { return }
-        Settings.shared.theme = th
-        applyTheme()
-        onThemeChanged?()
-    }
-
-    @objc private func languageChanged(_ sender: NSPopUpButton) {
-        guard let raw = sender.selectedItem?.representedObject as? String,
-              let lang = AppLanguage(rawValue: raw) else { return }
-        Settings.shared.language = lang
-        rebuildControls()
-        onLanguageChanged?()
-    }
-
-    @objc private func toggleLaunchAtLogin(_ sender: NSSwitch) {
-        do {
-            if sender.state == .on {
-                try SMAppService.mainApp.register()
-            } else {
-                try SMAppService.mainApp.unregister()
-            }
-        } catch {
-            NSLog("MacNetspeed: Launch at login failed: \(error.localizedDescription)")
-        }
-        sender.state = (SMAppService.mainApp.status == .enabled) ? .on : .off
-    }
-}
+// SettingsWindowController (5-Section macOS Sidebar) is implemented in ProWindows.swift
 
 // MARK: - Pro Hardware Metric Bar Row & Live Socket Row (MacNetspeed Full)
 
@@ -2601,17 +2266,32 @@ final class ProMetricBarRowView: NSView {
 }
 
 final class ConnectionRowView: NSView {
-    private let remoteIp: String
+    private let entry: MacConnectionEntry
+    private let onBlockApp: ((MacConnectionEntry) -> Void)?
 
-    init(width: CGFloat, entry: MacConnectionEntry) {
-        self.remoteIp = entry.remoteIp
+    init(width: CGFloat, entry: MacConnectionEntry, onBlockApp: ((MacConnectionEntry) -> Void)? = nil) {
+        self.entry = entry
+        self.onBlockApp = onBlockApp
         super.init(frame: NSRect(x: 0, y: 0, width: width, height: 42))
 
         let card = TintedCardView(frame: bounds, cornerRadius: 9, alpha: 0.045)
         addSubview(card)
 
+        let isVi = Settings.shared.language == .vi
+        let blockW: CGFloat = 52
+        let copyW: CGFloat = 58
+
+        let blockBtn = PillActionButton(
+            frame: NSRect(x: width - blockW - 8, y: 10, width: blockW, height: 22),
+            title: isVi ? "Chặn" : "Block",
+            accent: .systemOrange
+        )
+        blockBtn.target = self
+        blockBtn.action = #selector(blockClicked)
+        card.addSubview(blockBtn)
+
         let copyBtn = PillActionButton(
-            frame: NSRect(x: width - 70, y: 10, width: 60, height: 22),
+            frame: NSRect(x: width - blockW - copyW - 14, y: 10, width: copyW, height: 22),
             title: L10n.s(.copyIpBtn),
             accent: .controlAccentColor
         )
@@ -2619,18 +2299,19 @@ final class ConnectionRowView: NSView {
         copyBtn.action = #selector(copyIpClicked)
         card.addSubview(copyBtn)
 
-        let titleLbl = NSTextField(labelWithString: "\(entry.appName) (\(entry.proto) · \(entry.state))")
-        titleLbl.font = NSFont.systemFont(ofSize: 11.5, weight: .semibold)
+        let textW = width - blockW - copyW - 30
+        let titleLbl = NSTextField(labelWithString: "\(entry.appName) (PID \(entry.pid) · \(entry.proto) · \(entry.state))")
+        titleLbl.font = NSFont.systemFont(ofSize: 11.4, weight: .semibold)
         titleLbl.textColor = .labelColor
         titleLbl.lineBreakMode = .byTruncatingTail
-        titleLbl.frame = NSRect(x: 10, y: 22, width: width - 86, height: 15)
+        titleLbl.frame = NSRect(x: 10, y: 22, width: textW, height: 15)
         card.addSubview(titleLbl)
 
         let subLbl = NSTextField(labelWithString: entry.endpoint)
         subLbl.font = NSFont.monospacedDigitSystemFont(ofSize: 10.2, weight: .regular)
         subLbl.textColor = .secondaryLabelColor
         subLbl.lineBreakMode = .byTruncatingTail
-        subLbl.frame = NSRect(x: 10, y: 7, width: width - 86, height: 13)
+        subLbl.frame = NSRect(x: 10, y: 7, width: textW, height: 13)
         card.addSubview(subLbl)
     }
 
@@ -2638,6 +2319,10 @@ final class ConnectionRowView: NSView {
 
     @objc private func copyIpClicked() {
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(remoteIp, forType: .string)
+        NSPasteboard.general.setString(entry.remoteIp, forType: .string)
+    }
+
+    @objc private func blockClicked() {
+        onBlockApp?(entry)
     }
 }

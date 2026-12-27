@@ -22,7 +22,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          VERSION="2.0.0"
+          VERSION="2.1.0"
           APP_NAME="MacNetspeedFull"
           APP="$RUNNER_TEMP/${APP_NAME}.app"
           OUT="$RUNNER_TEMP/output"
@@ -33,6 +33,8 @@ jobs:
             tools/net-speed-mac-full/Monitors.swift
             tools/net-speed-mac-full/FanAndAwake.swift
             tools/net-speed-mac-full/ProHardware.swift
+            tools/net-speed-mac-full/ProExtras.swift
+            tools/net-speed-mac-full/ProWindows.swift
             tools/net-speed-mac-full/UI.swift
             tools/net-speed-mac-full/ScreenshotCapture.swift
             tools/net-speed-mac-full/main.swift
@@ -40,11 +42,11 @@ jobs:
 
           # Compile both architectures (Apple Silicon arm64 + Intel x86_64)
           swiftc -swift-version 5 -O -target arm64-apple-macos13.0 \
-            -framework AppKit -framework Foundation -framework ServiceManagement -framework IOKit \
+            -framework AppKit -framework Foundation -framework ServiceManagement -framework IOKit -framework CoreWLAN -framework Carbon \
             "${SWIFT_SOURCES[@]}" -o "$RUNNER_TEMP/${APP_NAME}-arm64"
 
           swiftc -swift-version 5 -O -target x86_64-apple-macos13.0 \
-            -framework AppKit -framework Foundation -framework ServiceManagement -framework IOKit \
+            -framework AppKit -framework Foundation -framework ServiceManagement -framework IOKit -framework CoreWLAN -framework Carbon \
             "${SWIFT_SOURCES[@]}" -o "$RUNNER_TEMP/${APP_NAME}-x86_64"
 
           # Combine into Universal binary
@@ -131,7 +133,7 @@ jobs:
                   'CFBundleIconFile': 'AppIcon',
                   'CFBundlePackageType': 'APPL',
                   'CFBundleShortVersionString': sys.argv[2],
-                  'CFBundleVersion': '10',
+                  'CFBundleVersion': '11',
                   'LSMinimumSystemVersion': '13.0',
                   'LSUIElement': True,
                   'NSHighResolutionCapable': True,
@@ -146,7 +148,7 @@ jobs:
           # Run self-test on universal binary
           "$APP/Contents/MacOS/$APP_NAME" --selftest
 
-          # Capture Retina showcase screenshots of all 9 tabs, Widget, Settings & Themes
+          # Capture Retina showcase screenshots of all 9 tabs, Floating Bar, Pinned Tabs, Sidebar Settings & Themes
           SHOTS="$RUNNER_TEMP/screenshots"
           mkdir -p "$SHOTS"
           "$APP/Contents/MacOS/$APP_NAME" --capture-screenshots "$SHOTS"
@@ -168,7 +170,7 @@ jobs:
       - name: Upload Universal macOS Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: MacNetspeedFull-2.0.0-universal
+          name: MacNetspeedFull-2.1.0-universal
           path: ${{ runner.temp }}/output/
           if-no-files-found: error
           retention-days: 30
@@ -176,7 +178,7 @@ jobs:
       - name: Upload MacNetspeed Full Screenshots
         uses: actions/upload-artifact@v4
         with:
-          name: MacNetspeedFull-2.0.0-screenshots
+          name: MacNetspeedFull-2.1.0-screenshots
           path: ${{ runner.temp }}/screenshots/
           if-no-files-found: error
           retention-days: 30
@@ -188,7 +190,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          VERSION="2.0.0"
+          VERSION="2.1.0"
           APP_NAME="MacNetspeedFull"
           TAG="macnetspeed-full-v${VERSION}"
           OUT="$RUNNER_TEMP/output"
@@ -197,27 +199,27 @@ jobs:
           cat > "$NOTES" <<EOF
           # MacNetspeed Full ${VERSION} (macOS Universal)
 
-          **MacNetspeed** là ứng dụng hiển thị tốc độ mạng, theo dõi CPU/RAM/Pin, quản lý & chặn mạng ứng dụng siêu nhẹ chạy native trên macOS (**Universal Binary: Apple Silicon \`arm64\` + Intel \`x86_64\`**, hỗ trợ **macOS 13.0+**).
+          **MacNetspeed Full** là ứng dụng giám sát tốc độ mạng, phần cứng Apple Silicon/Intel, điều khiển quạt & giới hạn sạc pin Apple SMC, quản lý & chặn mạng tầng kernel siêu nhẹ chạy native trên macOS (**Universal Binary: Apple Silicon \`arm64\` + Intel \`x86_64\`**, hỗ trợ **macOS 13.0+**).
 
           ## Cài đặt bản mới nhất & tự mở (macOS)
 
-          Mở **Terminal** và chạy lệnh sau để tự động tải bản \`.dmg\` mới nhất, cài vào \`/Applications\`, gỡ quarantine và mở ngay **MacNetspeed**:
+          Mở **Terminal** và chạy lệnh sau để tự động tải bản \`.dmg\` mới nhất, cài vào \`/Applications\`, gỡ quarantine và mở ngay **MacNetspeed Full**:
 
           \`\`\`bash
-          bash -c 'set -e; URL=\$(curl -fsSL "https://api.github.com/repos/trisanghy/trisanghy.github.io/releases?per_page=100" | grep -oE "https://github\.com/trisanghy/trisanghy\.github\.io/releases/download/macnetspeed-full-[^\" ]+universal\.dmg" | head -n1); [ -n "\$URL" ] || { echo "Khong tim thay ban MacNetspeed moi nhat"; exit 1; }; TMP=\$(mktemp -d); trap "hdiutil detach \"\$TMP/mnt\" -quiet 2>/dev/null || true; rm -rf \"\$TMP\"" EXIT; curl -fsSL "\$URL" -o "\$TMP/MacNetspeedFull.dmg"; hdiutil attach "\$TMP/MacNetspeedFull.dmg" -nobrowse -quiet -mountpoint "\$TMP/mnt"; DEST="/Applications"; [ -w "\$DEST" ] || { DEST="\$HOME/Applications"; mkdir -p "\$DEST"; }; pkill -x MacNetspeedFull 2>/dev/null || true; pkill -x NetSpeed 2>/dev/null || true; rm -rf "\$DEST/NetSpeed.app" "\$DEST/MacNetspeedFull.app"; ditto "\$TMP/mnt/MacNetspeedFull.app" "\$DEST/MacNetspeedFull.app"; xattr -dr com.apple.quarantine "\$DEST/MacNetspeedFull.app" 2>/dev/null || true; open "\$DEST/MacNetspeedFull.app"'
+          bash -c 'set -e; URL=\$(curl -fsSL "https://api.github.com/repos/trisanghy/trisanghy.github.io/releases?per_page=100" | grep -oE "https://github\.com/trisanghy/trisanghy\.github\.io/releases/download/macnetspeed-full-[^\" ]+universal\.dmg" | head -n1); [ -n "\$URL" ] || { echo "Khong tim thay ban MacNetspeed Full moi nhat"; exit 1; }; TMP=\$(mktemp -d); trap "hdiutil detach \"\$TMP/mnt\" -quiet 2>/dev/null || true; rm -rf \"\$TMP\"" EXIT; curl -fsSL "\$URL" -o "\$TMP/MacNetspeedFull.dmg"; hdiutil attach "\$TMP/MacNetspeedFull.dmg" -nobrowse -quiet -mountpoint "\$TMP/mnt"; DEST="/Applications"; [ -w "\$DEST" ] || { DEST="\$HOME/Applications"; mkdir -p "\$DEST"; }; pkill -x MacNetspeedFull 2>/dev/null || true; pkill -x NetSpeed 2>/dev/null || true; rm -rf "\$DEST/NetSpeed.app" "\$DEST/MacNetspeedFull.app"; ditto "\$TMP/mnt/MacNetspeedFull.app" "\$DEST/MacNetspeedFull.app"; xattr -dr com.apple.quarantine "\$DEST/MacNetspeedFull.app" 2>/dev/null || true; open "\$DEST/MacNetspeedFull.app"'
           \`\`\`
 
-          ## Có gì mới ở bản ${VERSION} (Full Edition)
+          ## Có gì mới ở bản ${VERSION} (A1–A5 & B1–B5 Pro Upgrade)
 
-          - **Tab Quạt mới (Apple SMC)**: đọc tốc độ quạt RPM & nhiệt độ CPU/SoC/GPU trực tiếp qua IOKit AppleSMC (hỗ trợ cả Apple Silicon \`flt \` & Intel \`fpe2\`), điều khiển **Thủ công (slider)**, **Tự động theo nhiệt độ** (đường cong hysteresis mượt), **5 Preset nhanh** (Hệ thống · Yên tĩnh · Cân bằng · Hiệu năng · Mát tối đa) và tự động lưu cài đặt.
-          - **Giữ sáng màn hình ngay trong Tab CPU**: bật/tắt bằng native \`IOPMAssertion\` (chống tắt màn hình & sleep), kèm 6 preset thời gian (\`15p\`, \`30p\`, \`1g\`, \`2g\`, \`4g\`, \`∞ Vô hạn\`) và đồng hồ đếm ngược trực tiếp.
-          - **Đồng bộ tinh chỉnh giao diện từ Win11Netspeed**: avatar chữ cái đầu bo tròn cho tiến trình không có icon app, icon màu accent cho 5 app trisanghy trong Cài đặt, rút gọn mô tả không cắt chữ.
-
-          - **Sửa triệt để lỗi không hiện nút chặn (\`⊘\`) trên app người dùng (như UE Boom Control)**: đồng bộ PID sống từ \`ps\` & \`NSWorkspace\` cho mọi app đang rảnh/khôi phục từ log, không bao giờ gắn nhầm biểu tượng khiên hệ thống lên app thường.
-          - **Sửa triệt để lỗi chặn mạng không ăn ở bản 1.4.1**: loại bỏ hoàn toàn fallback \`http_proxy\` vô hiệu trên macOS; chặn thật ở tầng kernel bằng **Seatbelt IP + DNS (\`mDNSResponder\`)** kèm tự thêm \`--no-sandbox\` cho app Electron/Chromium (Zalo, Chrome, VS Code, Discord...) để không crash sandbox lồng nhau.
-          - **Fail-closed thật sự 0 B/s & giám sát liên tục**: app có Apple App Sandbox hoặc bị hệ thống từ chối sandbox lồng nhau sẽ tự động chặn triệt để bằng cách dừng tiến trình cho tới khi bạn bấm **Bỏ chặn**; mọi tiến trình/helper rò rỉ hoặc mở lại ngoài sandbox đều bị chặn ngay lập tức.
-          - **Kiểm chứng trực tiếp tại tầng kernel macOS trong CI**: xác minh socket TCP/UDP ra \`1.1.1.1\` trả về \`EPERM\` trong khi \`127.0.0.1\` loopback IPC vẫn thông suốt.
-          - **Cập nhật trực tiếp trong Cài đặt + Credit 5 app của trisanghy + đo công suất sạc USB-C (\`SystemPowerIn\`, V/A) + nút ghim luôn nổi**.
+          - **Ghim từng Tab nổi (\`📌\`) & Thanh Overlay 1 dòng (Edge Snap + Xuyên chuột \`⌘⇧O\`)**: hiển thị xuyên mọi Space & ứng dụng Fullscreen, tự hít cạnh màn hình, bật/tắt xuyên chuột toàn cục bằng phím tắt \`⌘ + ⇧ + O\` (không cần quyền Accessibility).
+          - **Cài đặt Sidebar 5 mục chuẩn macOS System Settings**: bố cục 2 cột với thanh bên kính mờ \`NSVisualEffectView\` (\`.sidebar\`), 5 nhóm rõ ràng (*Ghim & Thanh nổi · Menu Bar & Tai thỏ · Mạng/Ping/Data · Pin/Ngữ cảnh/SMC · Giao diện & Cập nhật*).
+          - **Biểu đồ Pro Spline có Hover Crosshair + 3 Đồng hồ vòng cung Vector (CPU °C · GPU °C · Fan RPM)** ngay đầu tab Nhiệt/Quạt.
+          - **Menu Bar thông minh chống chạm Tai thỏ (Notch-Aware Auto-Compact)**: hỗ trợ hiện thêm Ping ms, CPU °C, GPU %, Fan RPM, Công suất W và đổi nền đỏ cảnh báo quá nhiệt.
+          - **Giới hạn sạc Pin 75%–90% (Apple SMC \`CH0B/CH0C/BCLM\`) + Sạc đầy 100% 1 lần (Top-Up) + Chuyển nhanh Low Power Mode** ngay trong Tab Pin.
+          - **Đo Ping & Mất gói + Wi-Fi CoreWLAN (RSSI / 6GHz / Link Speed) + Biểu đồ lưu lượng 7 ngày (T2–CN) + Định mức tháng & Cảnh báo iPhone Hotspot**.
+          - **Apple Silicon Telemetry chuyên sâu**: tách tải **P-Core vs E-Core**, **Áp lực RAM (Memory Pressure)** + Swap + nút **Dọn RAM 1 chạm**, **SSD NVMe SMART % / TBW**, **Ô tìm kiếm nhanh trong Popup** & nút **Chặn Seatbelt trực tiếp** trên từng dòng Kết nối TCP/UDP.
+          - **Tự động theo Ngữ cảnh** (*Auto-Battery* giãn chu kỳ & quạt Yên tĩnh khi rút sạc · *Auto-Fullscreen* tự bật thanh nổi 1 dòng khi chơi game/xem phim).
+          - Giữ trọn vẹn toàn bộ nền tảng v2.0.0: **Quạt Apple SMC 5 Preset/Thủ công/Auto-Temp**, **Giữ sáng màn hình \`IOPMAssertion\`**, **Chặn mạng tầng kernel Seatbelt**, **Xuất CSV**, **9 Giao diện**, **11 Ngôn ngữ** và **Tự cập nhật SHA-256**.
 
           ## Tệp phát hành & SHA-256
 

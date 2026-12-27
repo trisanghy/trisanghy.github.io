@@ -43,7 +43,7 @@ enum AppLanguage: String, CaseIterable {
     }
 }
 
-enum MonitorTab: Int {
+enum MonitorTab: Int, CaseIterable {
     case network = 0
     case cpu = 1
     case gpu = 2
@@ -53,6 +53,11 @@ enum MonitorTab: Int {
     case battery = 6
     case connections = 7
     case blocked = 8
+}
+
+enum PinnedOverlayStyle: Int {
+    case separateCards = 0
+    case singleLineBar = 1
 }
 
 enum AppTheme: String, CaseIterable {
@@ -202,6 +207,28 @@ final class Settings {
         static let fanCurveMinPercent = "fanCurveMinPercentV1"
         static let fanCurveMaxPercent = "fanCurveMaxPercentV1"
         static let keepAwakePreset = "keepAwakePresetV1"
+        // v2.1.0 Pro A1-A5 & B1-B5
+        static let overlayStyle = "overlayStyleV21"
+        static let showFloatingBar = "showFloatingBarV21"
+        static let enableEdgeSnap = "enableEdgeSnapV21"
+        static let overlayClickThrough = "overlayClickThroughV21"
+        static let overlayOpacity = "overlayOpacityV21"
+        static let pinnedTabs = "pinnedTabsV21"
+        static let notchAwareCompact = "notchAwareCompactV21"
+        static let showMenuPing = "showMenuPingV21"
+        static let showMenuCpuTemp = "showMenuCpuTempV21"
+        static let showMenuGpu = "showMenuGpuV21"
+        static let showMenuFan = "showMenuFanV21"
+        static let showMenuPower = "showMenuPowerV21"
+        static let thermalAlertTempC = "thermalAlertTempCV21"
+        static let pingHost = "pingHostV21"
+        static let monthlyDataQuotaGB = "monthlyDataQuotaGBV21"
+        static let hotspotAlertEnabled = "hotspotAlertEnabledV21"
+        static let chargeLimitEnabled = "chargeLimitEnabledV21"
+        static let chargeLimitPercent = "chargeLimitPercentV21"
+        static let chargeTopUpOnce = "chargeTopUpOnceV21"
+        static let autoBatteryProfile = "autoBatteryProfileV21"
+        static let autoFullscreenProfile = "autoFullscreenProfileV21"
     }
 
     var showUpload: Bool {
@@ -385,6 +412,128 @@ final class Settings {
             return p
         }
         set { defaults.set(newValue.rawValue, forKey: Keys.keepAwakePreset) }
+    }
+
+    // MARK: - v2.1.0 Pro Settings (A1-A5 & B1-B5)
+
+    var overlayStyle: PinnedOverlayStyle {
+        get { PinnedOverlayStyle(rawValue: defaults.integer(forKey: Keys.overlayStyle)) ?? .separateCards }
+        set { defaults.set(newValue.rawValue, forKey: Keys.overlayStyle) }
+    }
+
+    var showFloatingBar: Bool {
+        get { defaults.object(forKey: Keys.showFloatingBar) as? Bool ?? false }
+        set { defaults.set(newValue, forKey: Keys.showFloatingBar) }
+    }
+
+    var enableEdgeSnap: Bool {
+        get { defaults.object(forKey: Keys.enableEdgeSnap) as? Bool ?? true }
+        set { defaults.set(newValue, forKey: Keys.enableEdgeSnap) }
+    }
+
+    var overlayClickThrough: Bool {
+        get { defaults.object(forKey: Keys.overlayClickThrough) as? Bool ?? false }
+        set { defaults.set(newValue, forKey: Keys.overlayClickThrough) }
+    }
+
+    var overlayOpacity: Double {
+        get {
+            let v = defaults.double(forKey: Keys.overlayOpacity)
+            return v >= 0.55 && v <= 1.0 ? v : 0.94
+        }
+        set { defaults.set(max(0.55, min(1.0, newValue)), forKey: Keys.overlayOpacity) }
+    }
+
+    var pinnedTabs: [MonitorTab] {
+        get {
+            guard let raw = defaults.array(forKey: Keys.pinnedTabs) as? [Int] else { return [] }
+            return raw.compactMap { MonitorTab(rawValue: $0) }
+        }
+        set { defaults.set(newValue.map { $0.rawValue }, forKey: Keys.pinnedTabs) }
+    }
+
+    var notchAwareCompact: Bool {
+        get { defaults.object(forKey: Keys.notchAwareCompact) as? Bool ?? true }
+        set { defaults.set(newValue, forKey: Keys.notchAwareCompact) }
+    }
+
+    var showMenuPing: Bool {
+        get { defaults.object(forKey: Keys.showMenuPing) as? Bool ?? false }
+        set { defaults.set(newValue, forKey: Keys.showMenuPing) }
+    }
+
+    var showMenuCpuTemp: Bool {
+        get { defaults.object(forKey: Keys.showMenuCpuTemp) as? Bool ?? false }
+        set { defaults.set(newValue, forKey: Keys.showMenuCpuTemp) }
+    }
+
+    var showMenuGpu: Bool {
+        get { defaults.object(forKey: Keys.showMenuGpu) as? Bool ?? false }
+        set { defaults.set(newValue, forKey: Keys.showMenuGpu) }
+    }
+
+    var showMenuFan: Bool {
+        get { defaults.object(forKey: Keys.showMenuFan) as? Bool ?? false }
+        set { defaults.set(newValue, forKey: Keys.showMenuFan) }
+    }
+
+    var showMenuPower: Bool {
+        get { defaults.object(forKey: Keys.showMenuPower) as? Bool ?? false }
+        set { defaults.set(newValue, forKey: Keys.showMenuPower) }
+    }
+
+    var thermalAlertTempC: Int {
+        get {
+            let v = defaults.integer(forKey: Keys.thermalAlertTempC)
+            return v >= 65 && v <= 105 ? v : 85
+        }
+        set { defaults.set(max(65, min(105, newValue)), forKey: Keys.thermalAlertTempC) }
+    }
+
+    var pingHost: String {
+        get {
+            let h = defaults.string(forKey: Keys.pingHost) ?? "1.1.1.1"
+            return h.isEmpty ? "1.1.1.1" : h
+        }
+        set { defaults.set(newValue.trimmingCharacters(in: .whitespacesAndNewlines), forKey: Keys.pingHost) }
+    }
+
+    var monthlyDataQuotaGB: Int {
+        get { defaults.object(forKey: Keys.monthlyDataQuotaGB) as? Int ?? 100 }
+        set { defaults.set(max(0, min(10000, newValue)), forKey: Keys.monthlyDataQuotaGB) }
+    }
+
+    var hotspotAlertEnabled: Bool {
+        get { defaults.object(forKey: Keys.hotspotAlertEnabled) as? Bool ?? true }
+        set { defaults.set(newValue, forKey: Keys.hotspotAlertEnabled) }
+    }
+
+    var chargeLimitEnabled: Bool {
+        get { defaults.object(forKey: Keys.chargeLimitEnabled) as? Bool ?? false }
+        set { defaults.set(newValue, forKey: Keys.chargeLimitEnabled) }
+    }
+
+    var chargeLimitPercent: Int {
+        get {
+            let v = defaults.integer(forKey: Keys.chargeLimitPercent)
+            return v >= 60 && v <= 95 ? v : 80
+        }
+        set { defaults.set(max(60, min(95, newValue)), forKey: Keys.chargeLimitPercent) }
+    }
+
+    var chargeTopUpOnce: Bool {
+        get { defaults.object(forKey: Keys.chargeTopUpOnce) as? Bool ?? false }
+        set { defaults.set(newValue, forKey: Keys.chargeTopUpOnce) }
+    }
+
+    var autoBatteryProfile: Bool {
+        get { defaults.object(forKey: Keys.autoBatteryProfile) as? Bool ?? true }
+        set { defaults.set(newValue, forKey: Keys.autoBatteryProfile) }
+    }
+
+    var autoFullscreenProfile: Bool {
+        get { defaults.object(forKey: Keys.autoFullscreenProfile) as? Bool ?? true }
+        set { defaults.set(newValue, forKey: Keys.autoFullscreenProfile) }
     }
 }
 
@@ -1981,6 +2130,42 @@ final class SparklineView: NSView {
     var secondaryColor: NSColor = .systemTeal { didSet { needsDisplay = true } }
     var showGrid: Bool = false { didSet { needsDisplay = true } }
     var fixedMax: Double? = nil { didSet { needsDisplay = true } }
+    var unitLabel: String = "" { didSet { needsDisplay = true } }
+    var showMinAvgPeak: Bool = true { didSet { needsDisplay = true } }
+
+    private var trackingArea: NSTrackingArea?
+    private var hoverIndex: Int? = nil
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let area = trackingArea { removeTrackingArea(area) }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingArea = area
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        let loc = convert(event.locationInWindow, from: nil)
+        guard bounds.width > 4, values.count >= 2 else { hoverIndex = nil; return }
+        let frac = max(0.0, min(1.0, loc.x / bounds.width))
+        let idx = Int(round(frac * CGFloat(values.count - 1)))
+        if hoverIndex != idx {
+            hoverIndex = idx
+            needsDisplay = true
+        }
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        if hoverIndex != nil {
+            hoverIndex = nil
+            needsDisplay = true
+        }
+    }
 
     override func draw(_ dirtyRect: NSRect) {
         let w = bounds.width
@@ -1999,18 +2184,20 @@ final class SparklineView: NSView {
             }
         }
 
-        func drawCurve(data: [Double], maxBound: Double?, color: NSColor, fill: Bool, width: CGFloat) {
-            guard data.count >= 2 else { return }
+        func computePoints(data: [Double], maxBound: Double?) -> [NSPoint] {
+            guard data.count >= 2 else { return [] }
             let maxVal = max(maxBound ?? (data.max() ?? 1.0), 1e-6)
             let stepX = w / CGFloat(data.count - 1)
-
-            var pts: [NSPoint] = []
-            pts.reserveCapacity(data.count)
-            for (i, val) in data.enumerated() {
+            let topPad: CGFloat = showMinAvgPeak ? 10.0 : 3.0
+            let drawH = max(4.0, h - topPad - 2.0)
+            return data.enumerated().map { (i, val) in
                 let norm = max(0.0, min(1.0, val / maxVal))
-                pts.append(NSPoint(x: CGFloat(i) * stepX, y: 2.0 + CGFloat(norm) * (h - 5.0)))
+                return NSPoint(x: CGFloat(i) * stepX, y: 2.0 + CGFloat(norm) * drawH)
             }
+        }
 
+        func drawCurve(pts: [NSPoint], color: NSColor, fill: Bool, width: CGFloat) {
+            guard pts.count >= 2 else { return }
             let linePath = NSBezierPath()
             linePath.move(to: pts[0])
             for i in 1..<pts.count {
@@ -2029,7 +2216,7 @@ final class SparklineView: NSView {
                 fillPath.line(to: NSPoint(x: 0, y: 0))
                 fillPath.close()
                 let grad = NSGradient(
-                    starting: color.withAlphaComponent(0.24),
+                    starting: color.withAlphaComponent(0.28),
                     ending: color.withAlphaComponent(0.0)
                 )
                 grad?.draw(in: fillPath, angle: -90)
@@ -2038,14 +2225,66 @@ final class SparklineView: NSView {
             linePath.lineWidth = width
             linePath.lineCapStyle = .round
             linePath.lineJoinStyle = .round
-            color.withAlphaComponent(0.92).setStroke()
+            color.withAlphaComponent(0.94).setStroke()
             linePath.stroke()
         }
 
         if secondaryValues.count >= 2 {
-            drawCurve(data: secondaryValues, maxBound: 100.0, color: secondaryColor, fill: false, width: 1.2)
+            let secPts = computePoints(data: secondaryValues, maxBound: fixedMax ?? secondaryValues.max())
+            drawCurve(pts: secPts, color: secondaryColor, fill: false, width: 1.25)
         }
-        drawCurve(data: values, maxBound: fixedMax, color: strokeColor, fill: true, width: 1.7)
+        let primaryPts = computePoints(data: values, maxBound: fixedMax)
+        drawCurve(pts: primaryPts, color: strokeColor, fill: true, width: 1.75)
+
+        // Subtle Avg / Peak caption in top-right (or Hover Crosshair tooltip when hovering)
+        if let hi = hoverIndex, hi >= 0 && hi < primaryPts.count && hi < values.count {
+            let pt = primaryPts[hi]
+            let vLine = NSBezierPath()
+            vLine.move(to: NSPoint(x: pt.x, y: 0))
+            vLine.line(to: NSPoint(x: pt.x, y: h))
+            vLine.lineWidth = 0.8
+            strokeColor.withAlphaComponent(0.45).setStroke()
+            vLine.stroke()
+
+            let dotRect = NSRect(x: pt.x - 3.0, y: pt.y - 3.0, width: 6.0, height: 6.0)
+            strokeColor.setFill()
+            NSBezierPath(ovalIn: dotRect).fill()
+
+            let valStr = formatSample(values[hi])
+            let attr = NSAttributedString(string: valStr, attributes: [
+                .font: NSFont.monospacedDigitSystemFont(ofSize: 8.5, weight: .bold),
+                .foregroundColor: NSColor.white
+            ])
+            let sz = attr.size()
+            let pillW = sz.width + 8
+            let pillX = max(2, min(w - pillW - 2, pt.x - pillW / 2.0))
+            let pillRect = NSRect(x: pillX, y: h - 13, width: pillW, height: 12)
+            strokeColor.withAlphaComponent(0.88).setFill()
+            NSBezierPath(roundedRect: pillRect, xRadius: 4, yRadius: 4).fill()
+            attr.draw(at: NSPoint(x: pillX + 4, y: h - 12.5))
+        } else if showMinAvgPeak && values.count >= 3, let peak = values.max(), peak > 0.01 {
+            let avg = values.reduce(0, +) / Double(values.count)
+            let cap = "Avg \(formatSample(avg)) · Peak \(formatSample(peak))"
+            let attr = NSAttributedString(string: cap, attributes: [
+                .font: NSFont.monospacedDigitSystemFont(ofSize: 8.0, weight: .medium),
+                .foregroundColor: NSColor.secondaryLabelColor.withAlphaComponent(0.85)
+            ])
+            let sz = attr.size()
+            attr.draw(at: NSPoint(x: max(2, w - sz.width - 2), y: h - 11))
+        }
+    }
+
+    private func formatSample(_ v: Double) -> String {
+        if unitLabel == "B/s" {
+            return SpeedFormatter.appRate(bytesPerSec: v, unit: Settings.shared.unit)
+        }
+        if unitLabel == "RPM" || unitLabel == "°C" || unitLabel == "%" {
+            return String(format: "%.0f%@", v, unitLabel)
+        }
+        if !unitLabel.isEmpty {
+            return String(format: "%.1f%@", v, unitLabel)
+        }
+        return v >= 100 ? String(format: "%.0f", v) : String(format: "%.1f", v)
     }
 }
 
@@ -2187,7 +2426,7 @@ final class TabPillButton: NSButton {
 
 final class PillActionButton: NSButton {
     private var trackingArea: NSTrackingArea?
-    private let accent: NSColor
+    private var accent: NSColor
     private var isHovered = false { didSet { needsDisplay = true } }
 
     init(frame: NSRect, title: String, accent: NSColor = .controlAccentColor) {
@@ -2195,13 +2434,19 @@ final class PillActionButton: NSButton {
         super.init(frame: frame)
         isBordered = false
         bezelStyle = .regularSquare
+        setPillTitle(title, accent: accent)
+    }
+
+    func setPillTitle(_ text: String, accent newAccent: NSColor? = nil) {
+        if let a = newAccent { self.accent = a }
         attributedTitle = NSAttributedString(
-            string: title,
+            string: text,
             attributes: [
-                .font: NSFont.systemFont(ofSize: 11.5, weight: .semibold),
-                .foregroundColor: accent
+                .font: NSFont.systemFont(ofSize: 11.2, weight: .semibold),
+                .foregroundColor: self.accent
             ]
         )
+        needsDisplay = true
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }

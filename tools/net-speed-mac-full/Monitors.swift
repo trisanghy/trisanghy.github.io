@@ -1467,6 +1467,11 @@ struct SessionMonitorSnapshot {
     let cpuApps: [AppCPUEntry]
     let ramApps: [AppRAMEntry]
     let energyApps: [AppEnergyEntry]
+    let ping: PingSnapshot
+    let wifi: MacWifiSnapshot
+    let dailyUsage: [DailyUsagePoint]
+    let monthlyUsedBytes: UInt64
+    let appleSilicon: AppleSiliconTelemetry
 }
 
 final class SessionMonitorEngine {
@@ -1530,6 +1535,9 @@ final class SessionMonitorEngine {
     private var latestThermals: [MacThermalZoneItem] = []
     private var latestConnections: [MacConnectionEntry] = []
     private var lastConnectionsPoll: CFAbsoluteTime = 0
+    private var latestWifi: MacWifiSnapshot = .empty
+    private var latestAppleSilicon: AppleSiliconTelemetry = .empty
+    private var lastWifiPoll: CFAbsoluteTime = 0
 
     private var latestNetworkApps: [AppNetworkEntry] = []
     private var latestCpuApps: [AppCPUEntry] = []
@@ -1780,7 +1788,12 @@ final class SessionMonitorEngine {
             networkApps: latestNetworkApps,
             cpuApps: latestCpuApps,
             ramApps: latestRamApps,
-            energyApps: latestEnergyApps
+            energyApps: latestEnergyApps,
+            ping: PingMonitor.shared.snapshot(),
+            wifi: latestWifi,
+            dailyUsage: DailyDataUsageStore.shared.last7Days(),
+            monthlyUsedBytes: DailyDataUsageStore.shared.monthlyTotalBytes(),
+            appleSilicon: latestAppleSilicon
         )
     }
 
@@ -1985,11 +1998,20 @@ final class SessionMonitorEngine {
 
         // 3. Per-app Energy Impact (weighted CPU + active network + memory footprint)
         let batStatus = BatteryMonitor.read()
+        BatteryChargeLimiter.shared.evaluateAndApply(batteryPercent: batStatus.percent, isPluggedIn: batStatus.isPluggedIn)
         FanControlEngine.shared.pollAndEvaluate(batteryFallbackTempC: batStatus.temperatureC)
+        PingMonitor.shared.probeIfNeeded()
+        DailyDataUsageStore.shared.recordDelta(downBytes: sysNet.deltaInBytes, upBytes: sysNet.deltaOutBytes)
         let fanSnap = FanControlEngine.shared.snapshot()
         let gpuSnap = MacGpuMonitor.shared.sample()
         let diskSnap = MacDiskMonitor.shared.sample()
         let thermalList = MacThermalAggregator.shared.sample(batteryTempC: batStatus.temperatureC)
+        let appleSiSnap = AppleSiliconTelemetrySampler.shared.sample()
+        var wifiSnap: MacWifiSnapshot? = nil
+        if now - lastWifiPoll >= 5.0 {
+            lastWifiPoll = now
+            wifiSnap = MacWifiMonitor.shared.sample()
+        }
         var connList: [MacConnectionEntry]? = nil
         if now - lastConnectionsPoll >= 4.0 {
             lastConnectionsPoll = now
@@ -2042,6 +2064,8 @@ final class SessionMonitorEngine {
         liveSysRamTotal = sysRam.totalBytes
         peakSysRam = max(peakSysRam, sysRam.usedBytes)
         latestBattery = batStatus
+        latestAppleSilicon = appleSiSnap
+        if let w = wifiSnap { latestWifi = w }
 
         netHistory.append(sysNet.downloadBytesPerSec + sysNet.uploadBytesPerSec)
         if netHistory.count > maxSparklinePoints { netHistory.removeFirst() }
@@ -2215,7 +2239,7 @@ final class AppUpdater {
     static let shared = AppUpdater()
 
     static var currentVersion: String {
-        (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "2.0.0"
+        (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "2.1.0"
     }
 
     private(set) var state: UpdateState = .idle

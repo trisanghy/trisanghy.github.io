@@ -14,6 +14,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var monitorPopup: MonitorPopupController!
     private var desktopWidget: DesktopWidgetController!
     private var settingsWindow: SettingsWindowController!
+    private var floatingBar: FloatingOverlayBarController!
+    private let pinnedTabManager = PinnedTabOverlayManager()
 
     private var menuBarTimer: Timer?
     private var deepPollTimer: Timer?
@@ -29,6 +31,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // Streamlined Menu Items (all options live inside Settings!)
     private let openMonitorItem = NSMenuItem()
+    private let floatingBarItem = NSMenuItem()
     private let widgetItem = NSMenuItem()
     private let settingsItem = NSMenuItem()
     private let quitItem = NSMenuItem()
@@ -39,6 +42,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         monitorPopup = MonitorPopupController(sessionEngine: sessionEngine)
         desktopWidget = DesktopWidgetController()
         settingsWindow = SettingsWindowController()
+        floatingBar = FloatingOverlayBarController()
 
         wireCallbacks()
         setupMenu()
@@ -49,11 +53,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         latestRamUsed = mem.usedBytes
         latestRamTotal = mem.totalBytes
         latestBattery = BatteryMonitor.read()
+        PingMonitor.shared.probeIfNeeded(force: true)
         updateStatusBarImage()
 
         AppNetworkBlocker.shared.startLaunchGuard()
+        GlobalHotkeyManager.shared.registerDefaultHotKey()
 
-        if Settings.shared.trackingMode == .sinceAppLaunch {
+        let needContinuousSession = (Settings.shared.trackingMode == .sinceAppLaunch)
+            || Settings.shared.showFloatingBar
+            || !Settings.shared.pinnedTabs.isEmpty
+        if needContinuousSession {
             sessionEngine.startOrResetSession(restorePersisted: true) { [weak self] in
                 self?.refreshAllViews()
             }
@@ -62,12 +71,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if Settings.shared.showDesktopWidget {
             desktopWidget.show()
         }
+        syncOverlaysWithSettings()
 
         rescheduleTimers()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        GlobalHotkeyManager.shared.unregister()
         KeepAwakeManager.shared.deactivate()
+        DailyDataUsageStore.shared.persistNow()
         sessionEngine.persistNowIfNeeded(force: true)
     }
 
@@ -78,6 +90,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         FanControlEngine.shared.onStateChanged = { [weak self] in
             self?.monitorPopup.renderSnapshot()
         }
+        BatteryChargeLimiter.shared.onStateChanged = { [weak self] in
+            self?.monitorPopup.renderSnapshot()
+            self?.settingsWindow.rebuildControls()
+        }
+        GlobalHotkeyManager.shared.onToggleOverlayClickThrough = { [weak self] in
+            Settings.shared.overlayClickThrough.toggle()
+            self?.floatingBar.applyThemeAndOverlaySettings()
+            self?.pinnedTabManager.applyThemeAndOverlaySettings()
+            self?.floatingBar.update(snapshot: self?.sessionEngine.snapshot() ?? SessionMonitorEngine().snapshot())
+            self?.settingsWindow.rebuildControls()
+        }
+        AutoContextProfileController.shared.onRequestIntervalChange = { [weak self] in
+            self?.rescheduleTimers()
+        }
+        AutoContextProfileController.shared.onRequestFloatingBarChange = { [weak self] show in
+            guard let self = self else { return }
+            if show {
+                if !self.sessionEngine.active {
+                    self.sessionEngine.startOrResetSession(restorePersisted: true) { [weak self] in self?.refreshAllViews() }
+                }
+                self.floatingBar.update(snapshot: self.sessionEngine.snapshot(), force: true)
+                self.floatingBar.show()
+            } else if !Settings.shared.showFloatingBar {
+                self.floatingBar.hide()
+            }
+        }
+        pinnedTabManager.onPinnedTabsChanged = { [weak self] in
+            self?.monitorPopup.renderSnapshot()
+            self?.settingsWindow.rebuildControls()
+        }
+
         monitorPopup.onOpenSettings = { [weak self] in
             self?.settingsWindow.open()
         }
@@ -87,6 +130,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         monitorPopup.onTogglePinMonitor = { [weak self] in
             Settings.shared.pinMonitorOnTop.toggle()
             self?.monitorPopup.applyWindowLevel()
+            self?.settingsWindow.rebuildControls()
+        }
+        monitorPopup.onTogglePinTab = { [weak self] tab in
+            var list = Settings.shared.pinnedTabs
+            if list.contains(tab) {
+                list.removeAll { $0 == tab }
+            } else {
+                list.append(tab)
+            }
+            Settings.shared.pinnedTabs = list
+            self?.syncOverlaysWithSettings()
             self?.settingsWindow.rebuildControls()
         }
         monitorPopup.onResetSession = { [weak self] in
@@ -132,9 +186,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.refreshMenuTitles()
             self.refreshAllViews()
         }
+        settingsWindow.onOverlaySettingsChanged = { [weak self] in
+            self?.syncOverlaysWithSettings()
+            self?.refreshMenuTitles()
+            self?.refreshAllViews()
+        }
         settingsWindow.onThemeChanged = { [weak self] in
             self?.monitorPopup.applyTheme()
             self?.desktopWidget.applyTheme()
+            self?.floatingBar.applyThemeAndOverlaySettings()
+            self?.pinnedTabManager.applyThemeAndOverlaySettings()
             self?.settingsWindow.applyTheme()
             self?.refreshAllViews()
         }
@@ -153,11 +214,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    private func syncOverlaysWithSettings() {
+        let snap = sessionEngine.snapshot()
+        let needSession = Settings.shared.showFloatingBar || !Settings.shared.pinnedTabs.isEmpty
+        if needSession && !sessionEngine.active {
+            sessionEngine.startOrResetSession(restorePersisted: true) { [weak self] in
+                self?.refreshAllViews()
+            }
+        }
+        if Settings.shared.showFloatingBar {
+            floatingBar.applyThemeAndOverlaySettings()
+            floatingBar.update(snapshot: snap, force: true)
+            floatingBar.show()
+        } else {
+            floatingBar.hide()
+        }
+        pinnedTabManager.syncWithSettings(snapshot: snap)
+        pinnedTabManager.applyThemeAndOverlaySettings()
+    }
+
     private func setupMenu() {
         mainMenu.delegate = self
 
         openMonitorItem.target = self
         openMonitorItem.action = #selector(openMonitorPopup)
+
+        floatingBarItem.target = self
+        floatingBarItem.action = #selector(toggleFloatingBar)
 
         widgetItem.target = self
         widgetItem.action = #selector(toggleDesktopWidget)
@@ -173,6 +256,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         quitItem.keyEquivalentModifierMask = .command
 
         mainMenu.addItem(openMonitorItem)
+        mainMenu.addItem(floatingBarItem)
         mainMenu.addItem(widgetItem)
         mainMenu.addItem(.separator())
         mainMenu.addItem(settingsItem)
@@ -184,7 +268,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func refreshMenuTitles() {
+        let isVi = Settings.shared.language == .vi
         openMonitorItem.title = L10n.s(.openMonitor)
+        floatingBarItem.title = isVi ? "Thanh nổi 1 dòng (Overlay Bar)" : "Single-Line Overlay Bar"
+        floatingBarItem.state = Settings.shared.showFloatingBar ? .on : .off
         widgetItem.title = L10n.s(.desktopWidget)
         widgetItem.state = Settings.shared.showDesktopWidget ? .on : .off
         settingsItem.title = L10n.s(.settings)
@@ -233,7 +320,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         } else if hardClose {
             // `✕` button stops popup-only session; `−` Hide button (`hardClose == false`) keeps session alive!
-            if Settings.shared.trackingMode == .sincePopupOpen {
+            let keepForOverlays = Settings.shared.showFloatingBar || !Settings.shared.pinnedTabs.isEmpty
+            if Settings.shared.trackingMode == .sincePopupOpen && !keepForOverlays {
                 sessionEngine.stopSession()
             } else {
                 sessionEngine.persistNowIfNeeded(force: true)
@@ -248,7 +336,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self?.refreshAllViews()
             }
         } else {
-            if monitorPopup.isVisible {
+            if monitorPopup.isVisible || Settings.shared.showFloatingBar || !Settings.shared.pinnedTabs.isEmpty {
                 sessionEngine.startOrResetSession(restorePersisted: false) { [weak self] in
                     self?.refreshAllViews()
                 }
@@ -291,9 +379,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             latestRamUsed = mem.usedBytes
             latestRamTotal = mem.totalBytes
         }
-        if desktopWidget.isVisible {
+        if desktopWidget.isVisible || s.showMenuPower || s.autoBatteryProfile || s.chargeLimitEnabled {
             latestBattery = BatteryMonitor.read()
         }
+        if s.showMenuPing {
+            PingMonitor.shared.probeIfNeeded()
+        }
+        AutoContextProfileController.shared.evaluate(battery: latestBattery)
 
         updateStatusBarImage()
         updateDesktopWidget()
@@ -307,9 +399,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func refreshAllViews() {
+        let snap = sessionEngine.snapshot()
         if monitorPopup.isVisible {
             monitorPopup.renderSnapshot()
         }
+        if floatingBar.isVisible {
+            floatingBar.update(snapshot: snap)
+        }
+        pinnedTabManager.updateAll(snapshot: snap)
         updateDesktopWidget()
     }
 
@@ -334,6 +431,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func updateStatusBarImage() {
         guard let button = statusItem.button else { return }
         let s = Settings.shared
+        let snap = sessionEngine.snapshot()
         let ramPct = latestRamTotal > 0 ? (Double(latestRamUsed) / Double(latestRamTotal)) * 100.0 : 0
         button.image = StatusBarRenderer.makeImage(
             uploadBps: latestUpBps,
@@ -348,7 +446,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             showCPU: s.showMenuCPU,
             showRAM: s.showMenuRAM,
             hideCpuRamIcons: s.hideCpuRamIcons,
-            hideCpuRamPercent: s.hideCpuRamPercent
+            hideCpuRamPercent: s.hideCpuRamPercent,
+            pingMs: PingMonitor.shared.snapshot().currentMs,
+            cpuTempC: snap.fan.cpuTempC,
+            gpuPercent: snap.gpu.utilizationPercent,
+            fanRpm: snap.fan.fans.first?.currentRpm,
+            powerWatts: latestBattery.hasBattery ? abs(latestBattery.primaryPowerWatts) : nil,
+            showPing: s.showMenuPing,
+            showCpuTemp: s.showMenuCpuTemp,
+            showGpu: s.showMenuGpu,
+            showFan: s.showMenuFan,
+            showPower: s.showMenuPower,
+            notchAwareCompact: s.notchAwareCompact,
+            thermalAlertTempC: s.thermalAlertTempC
         )
     }
 
@@ -363,6 +473,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func openMonitorPopup() {
         let anchor = statusItem.button?.window?.frame
         monitorPopup.open(anchorWindowFrame: anchor)
+    }
+
+    @objc private func toggleFloatingBar() {
+        Settings.shared.showFloatingBar.toggle()
+        syncOverlaysWithSettings()
+        settingsWindow.rebuildControls()
+        refreshMenuTitles()
     }
 
     @objc private func toggleDesktopWidget() {
@@ -383,9 +500,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func quitApp() {
+        GlobalHotkeyManager.shared.unregister()
         KeepAwakeManager.shared.deactivate()
+        DailyDataUsageStore.shared.persistNow()
         sessionEngine.persistNowIfNeeded(force: true)
         monitorPopup.closePopup()
+        floatingBar.hide()
+        pinnedTabManager.hideAll()
         desktopWidget.hide()
         settingsWindow.closeSettings()
         NSApp.terminate(nil)
@@ -623,9 +744,32 @@ func runSelfTest() -> Int32 {
         }
     }
 
+    // 9. v2.1.0 Pro Engines & UI Self-Test (A1-A5, B1-B5)
+    guard AppUpdater.compareVersions("2.1.0", "2.0.0") == 1,
+          PingMonitor.parsePingMs("64 bytes from 1.1.1.1: icmp_seq=0 ttl=57 time=14.823 ms") == 14.823,
+          DailyDataUsageStore.shared.last7Days().count == 7 else {
+        fputs("FAIL: v2.1.0 PingMonitor / DailyDataUsageStore / Updater check failed\n", stderr)
+        return 1
+    }
+    let proBarImg = StatusBarRenderer.makeImage(
+        uploadBps: 18_500_000, downloadBps: 62_400_000,
+        cpuPercent: 34.0, ramPercent: 56.0,
+        showUpload: true, showDownload: true, hideArrows: false, hideUnit: false, unit: .mbps,
+        showCPU: true, showRAM: true, hideCpuRamIcons: false, hideCpuRamPercent: false,
+        pingMs: 16.0, cpuTempC: 61.0, gpuPercent: 48.0, fanRpm: 2150, powerWatts: 42.0,
+        showPing: true, showCpuTemp: true, showGpu: true, showFan: true, showPower: true,
+        notchAwareCompact: true, thermalAlertTempC: 85
+    )
+    let gaugeRow = RadialGaugeRowView(width: 460, cpuTempC: 62, cpuLoadPct: 36, gpuTempC: 58, gpuLoadPct: 44, fanRpm: 2100, fanPct: 48)
+    let appleSi = AppleSiliconTelemetrySampler.shared.sample()
+    let wifiSnap = MacWifiMonitor.shared.sample()
     let gpuSample = MacGpuMonitor.shared.sample()
     let diskSample = MacDiskMonitor.shared.sample()
-    print("SELFTEST: MacNetspeedFull 2.0.0 GPU=\(gpuSample.modelName) util=\(gpuSample.utilizationPercent)% Volumes=\(diskSample.volumes.count)")
+    guard proBarImg.size.width > 0 && gaugeRow.bounds.width == 460 else {
+        fputs("FAIL: v2.1.0 StatusBarRenderer / RadialGaugeRowView check failed\n", stderr)
+        return 1
+    }
+    print("SELFTEST: MacNetspeedFull 2.1.0 GPU=\(gpuSample.modelName) util=\(gpuSample.utilizationPercent)% Volumes=\(diskSample.volumes.count) HybridCores=\(appleSi.hasHybridCores) Pressure=\(appleSi.memoryPressure.label()) LocalIP=\(wifiSnap.localIP)")
     print("SELFTEST_OK")
     return 0
 }
@@ -634,6 +778,14 @@ func runSelfTest() -> Int32 {
 
 if CommandLine.arguments.contains("--smc-set") {
     exit(FanControlEngine.runPrivilegedSmcCLI(arguments: CommandLine.arguments))
+}
+
+if CommandLine.arguments.contains("--smc-charge-limit") {
+    exit(BatteryChargeLimiter.runPrivilegedChargeLimitCLI(arguments: CommandLine.arguments))
+}
+
+if CommandLine.arguments.contains("--set-lowpower") {
+    exit(MacPowerAndRamActions.runPrivilegedLowPowerCLI(arguments: CommandLine.arguments))
 }
 
 if let capIdx = CommandLine.arguments.firstIndex(of: "--capture-screenshots") {
