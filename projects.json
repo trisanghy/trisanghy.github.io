@@ -231,12 +231,12 @@
         ]
       },
       "preview": {
-        "tag": "nightly-self-optimize-32c9f4256e0676ae63038f5adedcc1326adca331",
-        "date": "2026-12-25",
+        "tag": "nightly-lab-6ab571a9102e61299643a0d5be86449a580c81fa",
+        "date": "2026-12-27",
         "assets": [
           "LICENSE.txt",
-          "OpenMediaPlayer-0.11.0.87-mac-arm64-32c9f425.dmg",
-          "OpenMediaPlayer-0.11.0.87-mac-dependency-evidence.zip",
+          "OpenMediaPlayer-0.10.2.319-mac-arm64-6ab571a9.dmg",
+          "OpenMediaPlayer-0.10.2.319-mac-dependency-evidence.zip",
           "REDISTRIBUTION-STATUS.md",
           "SHA256SUMS.txt",
           "THIRD_PARTY.md"
@@ -244,19 +244,19 @@
       },
       "commits": [
         {
-          "sha": "cec6c8fdabbe778b2180ca221f245fc8ef51d056",
-          "subject": "build: persist verified reusable OMP resources [skip ci]",
-          "date": "2026-12-21"
-        },
-        {
-          "sha": "d65074d10da86ebb91e838625d6761456066aa5a",
+          "sha": "4f483616efa173f26d383dab9aca589667358ba8",
           "subject": "archive: Open Media Player test evidence [skip ci]",
-          "date": "2026-12-21"
+          "date": "2026-12-27"
         },
         {
-          "sha": "53925de1d04e938817b0982f5e3835f6b8cdde31",
-          "subject": "macOS Lab: fix slideshow next-slide image decode error and smooth GPU transitions",
-          "date": "2026-12-21"
+          "sha": "6ab571a9102e61299643a0d5be86449a580c81fa",
+          "subject": "Guard recycled grid row coordinate conversion",
+          "date": "2026-12-27"
+        },
+        {
+          "sha": "2aa849545a330fc99b48fdc54c0867e8c1993b11",
+          "subject": "Fix stale recycled library grid row bounds",
+          "date": "2026-12-27"
         }
       ]
     },
