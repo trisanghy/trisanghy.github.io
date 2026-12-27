@@ -23,6 +23,27 @@ Phiên bản **Full (9 Tab Pro)** dành riêng cho **macOS (`arm64` Apple Silico
 bash -c 'set -e; URL=$(curl -fsSL "https://api.github.com/repos/trisanghy/trisanghy.github.io/releases?per_page=100" | grep -oE "https://github\.com/trisanghy/trisanghy\.github\.io/releases/download/macnetspeed-full-[^\" ]+universal\.dmg" | head -n1); [ -n "$URL" ] || { echo "Khong tim thay ban MacNetspeed Full moi nhat"; exit 1; }; TMP=$(mktemp -d); trap "hdiutil detach \"$TMP/mnt\" -quiet 2>/dev/null || true; rm -rf \"$TMP\"" EXIT; curl -fsSL "$URL" -o "$TMP/MacNetspeedFull.dmg"; hdiutil attach "$TMP/MacNetspeedFull.dmg" -nobrowse -quiet -mountpoint "$TMP/mnt"; DEST="/Applications"; [ -w "$DEST" ] || { DEST="$HOME/Applications"; mkdir -p "$DEST"; }; pkill -x MacNetspeedFull 2>/dev/null || true; rm -rf "$DEST/MacNetspeedFull.app"; ditto "$TMP/mnt/MacNetspeedFull.app" "$DEST/MacNetspeedFull.app"; xattr -dr com.apple.quarantine "$DEST/MacNetspeedFull.app" 2>/dev/null || true; open "$DEST/MacNetspeedFull.app"'
 ```
 
+## Ảnh chụp màn hình thực tế (macOS Retina)
+
+### 1. Mạng (ICMP · VPN · Wi-Fi 6E) · CPU (IOReport W & GHz) · Menu Bar Sparkline & Thanh nổi
+![Network, CPU IOReport & Menu Bar Sparkline](./screenshots/01_network_cpu_widget_dark.png)
+
+### 2. GPU (IOAccelerator) · RAM (Áp lực & Dọn RAM) · Ổ đĩa (NVMe SMART COM & Top I/O)
+![GPU, RAM & Disk NVMe SMART](./screenshots/02_gpu_ram_disk_pro.png)
+
+### 3. Quạt Apple SMC (M1–M6 + Helper 1 lần) · Pin 80% & Pin Thiết bị Bluetooth
+![Fan Control SMC & Battery + Bluetooth](./screenshots/03_fan_thermal_battery.png)
+
+### 4. Kết nối TCP/UDP (Tìm nhanh · Copy IP · Chặn trực tiếp) & Đã chặn Seatbelt
+![Connections & Blocked Seatbelt](./screenshots/04_connections_and_blocked.png)
+
+### 5. Cài đặt Sidebar 5 mục chuẩn macOS System Settings
+![macOS System Settings Sidebar](./screenshots/05_settings_updater_credits.png)
+
+### 6. Bộ 9 Giao diện (Light · Midnight · Nord · Rose)
+![Themes Showcase](./screenshots/06_themes_showcase.png)
+
+
 ### Mới ở v2.2.1 (P0 + P1 Hardware & Telemetry Engine)
 - **Apple SMC Pro (M1–M6)**: Cache `keyInfoCache` giảm 50% syscall, tự phát hiện `F0md`/`F0Md`, mở khóa `Ftst = 1` + retry an toàn cho quạt Apple Silicon & tính trung bình cảm biến nhiệt CPU/GPU M1–M6.
 - **Apple IOReport (Không cần Root)**: Tách công suất thực **CPU / GPU / ANE / RAM / PCI (W)** và xung nhịp thực **P-Core / E-Core (GHz)** từ `pmgr voltage-states`.

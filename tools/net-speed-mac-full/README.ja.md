@@ -1,12 +1,12 @@
 <div align="center">
 
-# MacNetspeed Full (`v2.1.0`)
+# MacNetspeed Full (`v2.2.1`)
 
 **超軽量 macOS ネイティブ通信速度・ハードウェア監視・Apple SMC ファン制御・80% 充電上限・フローティング HUD (`Apple Silicon` & `Intel`)**
 
 [![License: CC BY-NC-SA 4.0](https://img.shields.io/badge/License-非商用オープンソース%20(CC%20BY--NC--SA%204.0)-orange.svg)](./LICENSE)
 [![Platform: macOS 13+](https://img.shields.io/badge/macOS%2013%2B-Apple%20Silicon%20%7C%20Intel-000000.svg)](https://github.com/trisanghy/trisanghy.github.io/releases)
-[![Size](https://img.shields.io/badge/Universal%20DMG-1.65%20MB-10B981.svg)](https://github.com/trisanghy/trisanghy.github.io/releases/tag/macnetspeed-full-v2.1.0)
+[![Size](https://img.shields.io/badge/Universal%20DMG-1.65%20MB-10B981.svg)](https://github.com/trisanghy/trisanghy.github.io/releases/tag/macnetspeed-full-v2.2.1)
 
 **🌐 言語 / Languages:** [Tiếng Việt](./README.md) · [English](./README.en.md) · [简体中文](./README.zh.md) · **日本語** · [한국어](./README.ko.md)
 
