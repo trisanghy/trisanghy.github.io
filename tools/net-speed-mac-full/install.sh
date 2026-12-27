@@ -4,12 +4,12 @@ set -euo pipefail
 echo "Fetching latest MacNetspeed Full release..."
 REL_JSON="$(curl -fsSL -H "User-Agent: MacNetspeedFull-Installer" "https://api.github.com/repos/trisanghy/trisanghy.github.io/releases?per_page=100")"
 URL="$(printf '%s' "$REL_JSON" | grep -oE 'https://github\.com/trisanghy/trisanghy\.github\.io/releases/download/macnetspeed-full-[^" ]+universal\.dmg' | head -n1)"
-SHA_URL="$(printf '%s' "$REL_JSON" | grep -oE 'https://github\.com/trisanghy/trisanghy\.github\.io/releases/download/macnetspeed-full-[^" ]+/SHA256SUMS' | head -n1 || true)"
 
 if [ -z "$URL" ]; then
   echo "Error: Could not find latest MacNetspeed Full DMG release." >&2
   exit 1
 fi
+SHA_URL="$(dirname "$URL")/SHA256SUMS"
 
 DMG_NAME="$(basename "$URL")"
 TMP="$(mktemp -d)"
