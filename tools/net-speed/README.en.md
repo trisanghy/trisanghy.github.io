@@ -5,7 +5,7 @@
 **Ultra-Lightweight Native Network Speed, CPU · RAM · Battery · Fan Control · Keep Screen Awake & Kernel Per-App Network Blocker for macOS & Windows 11**
 
 [![License: CC BY-NC-SA 4.0](https://img.shields.io/badge/License-Non--Commercial%20Open%20Source%20(CC%20BY--NC--SA%204.0)-orange.svg)](./LICENSE)
-[![macOS](https://img.shields.io/badge/MacNetspeed-v1.5.0%20(1.25%20MB)-000000.svg)](https://github.com/trisanghy/trisanghy.github.io/releases/tag/macnetspeed-v1.5.0)
+[![macOS](https://img.shields.io/badge/MacNetspeed-v1.5.1%20(1.25%20MB)-000000.svg)](https://github.com/trisanghy/trisanghy.github.io/releases/tag/macnetspeed-v1.5.1)
 [![Windows 11](https://img.shields.io/badge/Win11Netspeed-v1.5.1%20(0.4%20MB%20Lite%20%7C%2068%20MB)-0078D4.svg)](https://github.com/trisanghy/trisanghy.github.io/releases/tag/win11netspeed-v1.5.1)
 
 **🌐 Languages:** [Tiếng Việt](./README.md) · **English** · [简体中文](./README.zh.md) · [日本語](./README.ja.md) · [한국어](./README.ko.md)

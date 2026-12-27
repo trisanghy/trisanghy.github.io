@@ -5,7 +5,7 @@
 **초경량 네이티브 네트워크 속도 · CPU · RAM · 배터리 · 팬 제어 · 화면 꺼짐 방지 · 커널 앱별 네트워크 차단 (macOS & Windows 11)**
 
 [![License: CC BY-NC-SA 4.0](https://img.shields.io/badge/License-비상업적%20오픈소스%20(CC%20BY--NC--SA%204.0)-orange.svg)](./LICENSE)
-[![macOS](https://img.shields.io/badge/MacNetspeed-v1.5.0%20(1.25%20MB)-000000.svg)](https://github.com/trisanghy/trisanghy.github.io/releases/tag/macnetspeed-v1.5.0)
+[![macOS](https://img.shields.io/badge/MacNetspeed-v1.5.1%20(1.25%20MB)-000000.svg)](https://github.com/trisanghy/trisanghy.github.io/releases/tag/macnetspeed-v1.5.1)
 [![Windows 11](https://img.shields.io/badge/Win11Netspeed-v1.5.1%20(0.4%20MB%20Lite%20%7C%2068%20MB)-0078D4.svg)](https://github.com/trisanghy/trisanghy.github.io/releases/tag/win11netspeed-v1.5.1)
 
 **🌐 언어 / Languages:** [Tiếng Việt](./README.md) · [English](./README.en.md) · [简体中文](./README.zh.md) · [日本語](./README.ja.md) · **한국어**
