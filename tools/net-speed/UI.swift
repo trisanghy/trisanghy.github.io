@@ -1,4 +1,5 @@
 import AppKit
+import Carbon
 import Foundation
 import ServiceManagement
 
@@ -897,6 +898,7 @@ final class MonitorPopupController: NSObject {
 
     private let sessionEngine: SessionMonitorEngine
     private var activeTab: MonitorTab = .network
+    private var ramTrimStatus: String? = nil
     private var hasPositionedOnce = false
 
     var onOpenSettings: (() -> Void)?
@@ -1386,6 +1388,13 @@ final class MonitorPopupController: NSObject {
             rightCardTitle.stringValue = "\(L10n.s(.peak)) · \(scopeText)"
             rightCardValue.stringValue = SpeedFormatter.dataSize(bytes: snap.peakSystemRAMBytes)
             rightCardSub.stringValue = "\(L10n.s(.monitoring)) · \(elapsed)"
+
+            rowViews.append(LiteRamTrimCardView(width: rowWidth, statusMessage: ramTrimStatus) { [weak self] in
+                LiteRamTrimmer.trimRamNow { msg in
+                    self?.ramTrimStatus = msg
+                    self?.renderSnapshot()
+                }
+            })
 
             let maxRam = max(1, snap.ramApps.first?.currentBytes ?? 1)
             for app in snap.ramApps {
@@ -2118,6 +2127,22 @@ final class SettingsWindowController: NSObject {
             (L10n.s(.launchAtLogin), loginSwitch)
         ])
 
+        // Section 4.5: Global Hotkeys (System Override)
+        let isViSet = s.language == .vi
+        addSectionHeader(isViSet ? "PHÍM TẮT TOÀN CỤC (GHI ĐÈ HỆ THỐNG · BACKSPACE ĐỂ TẮT)" : "GLOBAL HOTKEYS (SYSTEM OVERRIDE · BACKSPACE TO DISABLE)")
+        let hkRows: [(String, HotkeyBinding, HotkeyBinding, (HotkeyBinding) -> Void)] = [
+            (isViSet ? "Mở / Ẩn Popup giám sát" : "Toggle Monitor Popup", s.hotkeyTogglePopup, .defaultTogglePopup, { next in Settings.shared.hotkeyTogglePopup = next; LiteGlobalHotkeyManager.shared.reloadHotKeys() }),
+            (isViSet ? "Dọn RAM nhanh (⚡ Trim / Purge)" : "Quick Trim / Purge RAM", s.hotkeyTrimRam, .defaultTrimRam, { next in Settings.shared.hotkeyTrimRam = next; LiteGlobalHotkeyManager.shared.reloadHotKeys() }),
+            (isViSet ? "Bật / Tắt Giữ sáng màn hình" : "Toggle Keep Screen Awake", s.hotkeyToggleAwake, .defaultToggleAwake, { next in Settings.shared.hotkeyToggleAwake = next; LiteGlobalHotkeyManager.shared.reloadHotKeys() })
+        ]
+        for (title, cur, defB, cb) in hkRows {
+            let row = LiteHotkeyRecorderRowView(width: cardW, title: title, binding: cur, defaultBinding: defB, onChanged: cb)
+            row.frame.origin = NSPoint(x: pad, y: y)
+            contentDoc.addSubview(row)
+            y += 40
+        }
+        y += 6
+
         // Section 5: Updates & About (Credits)
         addSectionHeader(L10n.s(.sectionUpdateAbout))
         let updateCardH: CGFloat = 92
@@ -2392,5 +2417,233 @@ final class SettingsWindowController: NSObject {
             NSLog("MacNetspeed: Launch at login failed: \(error.localizedDescription)")
         }
         sender.state = (SMAppService.mainApp.status == .enabled) ? .on : .off
+    }
+}
+
+
+// MARK: - Lite 1-Click RAM Trim (malloc_zone_pressure_relief + Helper Kernel Purge) & Global Hotkeys
+
+enum LiteRamTrimmer {
+    static func trimRamNow(completion: @escaping (String) -> Void) {
+        let sampler = SystemResourceSampler()
+        let before = sampler.sampleMemory().usedBytes
+        DispatchQueue.global(qos: .userInitiated).async {
+            _ = malloc_zone_pressure_relief(nil, 0)
+            var didPurge = SmcHelperDaemon.send("PURGE")
+            if !didPurge && geteuid() == 0 {
+                let p = Process()
+                p.executableURL = URL(fileURLWithPath: "/usr/sbin/purge")
+                p.standardOutput = FileHandle.nullDevice
+                p.standardError = FileHandle.nullDevice
+                try? p.run()
+                p.waitUntilExit()
+                didPurge = (p.terminationStatus == 0)
+            }
+            usleep(200_000)
+            let after = sampler.sampleMemory().usedBytes
+            let freed = before > after ? (before - after) : 0
+            let isVi = Settings.shared.language == .vi
+            let msg: String
+            if freed > 1_048_576 {
+                msg = isVi ? "Đã giải phóng \(SpeedFormatter.dataSize(bytes: freed))" : "Freed \(SpeedFormatter.dataSize(bytes: freed))"
+            } else if didPurge {
+                msg = isVi ? "Đã dọn bộ nhớ đệm kernel" : "Kernel disk cache purged"
+            } else {
+                msg = isVi ? "Đã tối ưu RAM (cài Helper Quạt để dọn sâu)" : "RAM trimmed (enable Helper for kernel purge)"
+            }
+            DispatchQueue.main.async { completion(msg) }
+        }
+    }
+}
+
+final class LiteRamTrimCardView: NSView {
+    private let onTrim: () -> Void
+
+    init(width: CGFloat, statusMessage: String?, onTrim: @escaping () -> Void) {
+        self.onTrim = onTrim
+        super.init(frame: NSRect(x: 0, y: 0, width: width, height: 38))
+        let card = TintedCardView(frame: bounds, cornerRadius: 10, alpha: 0.055)
+        addSubview(card)
+
+        let isVi = Settings.shared.language == .vi
+        let infoText = statusMessage ?? (isVi ? "Giải phóng bộ nhớ đệm RAM (malloc + kernel purge)" : "Relieve RAM pressure & purge cache")
+        let lbl = NSTextField(labelWithString: infoText)
+        lbl.font = NSFont.systemFont(ofSize: 11.0, weight: .medium)
+        lbl.textColor = statusMessage != nil ? .systemGreen : .secondaryLabelColor
+        lbl.lineBreakMode = .byTruncatingTail
+        lbl.frame = NSRect(x: 10, y: 11, width: width - 118, height: 15)
+        card.addSubview(lbl)
+
+        let btn = PillActionButton(
+            frame: NSRect(x: width - 100, y: 7, width: 90, height: 24),
+            title: isVi ? "⚡ Dọn RAM" : "⚡ Trim RAM",
+            accent: .systemPurple
+        )
+        btn.target = self
+        btn.action = #selector(trimClicked)
+        card.addSubview(btn)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) not supported") }
+
+    @objc private func trimClicked() { onTrim() }
+}
+
+final class LiteGlobalHotkeyManager {
+    static let shared = LiteGlobalHotkeyManager()
+
+    private var hotKeyRefs: [UInt32: EventHotKeyRef] = [:]
+    private var eventHandlerRef: EventHandlerRef?
+
+    var onTogglePopup: (() -> Void)?
+    var onTrimRamNow: (() -> Void)?
+    var onToggleAwake: (() -> Void)?
+
+    private init() {}
+
+    func reloadHotKeys() {
+        unregisterHotKeysOnly()
+        installHandlerIfNeeded()
+        let s = Settings.shared
+        registerSingle(id: 1, binding: s.hotkeyTogglePopup)
+        registerSingle(id: 2, binding: s.hotkeyTrimRam)
+        registerSingle(id: 3, binding: s.hotkeyToggleAwake)
+    }
+
+    private func installHandlerIfNeeded() {
+        guard eventHandlerRef == nil else { return }
+        var eventSpec = EventTypeSpec(
+            eventClass: OSType(kEventClassKeyboard),
+            eventKind: UInt32(kEventHotKeyPressed)
+        )
+        let selfPtr = Unmanaged.passUnretained(self).toOpaque()
+        InstallEventHandler(
+            GetApplicationEventTarget(),
+            { _, eventRef, userData -> OSStatus in
+                guard let userData = userData, let eventRef = eventRef else { return noErr }
+                var hkID = EventHotKeyID()
+                let err = GetEventParameter(
+                    eventRef,
+                    EventParamName(kEventParamDirectObject),
+                    EventParamType(typeEventHotKeyID),
+                    nil,
+                    MemoryLayout<EventHotKeyID>.size,
+                    nil,
+                    &hkID
+                )
+                guard err == noErr else { return noErr }
+                let mgr = Unmanaged<LiteGlobalHotkeyManager>.fromOpaque(userData).takeUnretainedValue()
+                let tid = hkID.id
+                DispatchQueue.main.async {
+                    switch tid {
+                    case 1: mgr.onTogglePopup?()
+                    case 2: mgr.onTrimRamNow?()
+                    case 3: mgr.onToggleAwake?()
+                    default: break
+                    }
+                }
+                return noErr
+            },
+            1,
+            &eventSpec,
+            selfPtr,
+            &eventHandlerRef
+        )
+    }
+
+    private func registerSingle(id: UInt32, binding: HotkeyBinding) {
+        guard binding.enabled else { return }
+        let hotKeyID = EventHotKeyID(signature: OSType(0x4D4E534C), id: id) // 'MNSL'
+        var ref: EventHotKeyRef?
+        let st = RegisterEventHotKey(binding.keyCode, binding.carbonMods, hotKeyID, GetApplicationEventTarget(), 0, &ref)
+        if st == noErr, let r = ref { hotKeyRefs[id] = r }
+    }
+
+    private func unregisterHotKeysOnly() {
+        for (_, hk) in hotKeyRefs { UnregisterEventHotKey(hk) }
+        hotKeyRefs.removeAll()
+    }
+
+    func unregister() {
+        unregisterHotKeysOnly()
+        if let eh = eventHandlerRef { RemoveEventHandler(eh); eventHandlerRef = nil }
+    }
+}
+
+final class LiteHotkeyRecorderRowView: NSView {
+    private let recordBtn: PillActionButton
+    private let resetBtn: PillActionButton
+    private var localMonitor: Any?
+    private var isRecording = false
+    private let defaultBinding: HotkeyBinding
+    private let onChanged: (HotkeyBinding) -> Void
+
+    init(width: CGFloat, title: String, binding: HotkeyBinding, defaultBinding: HotkeyBinding, onChanged: @escaping (HotkeyBinding) -> Void) {
+        self.defaultBinding = defaultBinding
+        self.onChanged = onChanged
+        self.recordBtn = PillActionButton(frame: NSRect(x: width - 162, y: 6, width: 116, height: 24), title: binding.displayString, accent: binding.enabled ? .controlAccentColor : .secondaryLabelColor)
+        self.resetBtn = PillActionButton(frame: NSRect(x: width - 40, y: 6, width: 30, height: 24), title: "↺", accent: .secondaryLabelColor)
+        super.init(frame: NSRect(x: 0, y: 0, width: width, height: 36))
+
+        let card = TintedCardView(frame: bounds, cornerRadius: 10, alpha: 0.055)
+        addSubview(card)
+
+        let lbl = NSTextField(labelWithString: title)
+        lbl.font = NSFont.systemFont(ofSize: 11.8, weight: .medium)
+        lbl.textColor = .labelColor
+        lbl.frame = NSRect(x: 12, y: 10, width: width - 182, height: 16)
+        card.addSubview(lbl)
+
+        recordBtn.target = self
+        recordBtn.action = #selector(startRecording)
+        card.addSubview(recordBtn)
+
+        resetBtn.target = self
+        resetBtn.action = #selector(resetClicked)
+        card.addSubview(resetBtn)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) not supported") }
+    deinit { stopMonitor() }
+
+    private func stopMonitor() {
+        if let m = localMonitor { NSEvent.removeMonitor(m); localMonitor = nil }
+        isRecording = false
+    }
+
+    @objc private func startRecording() {
+        if isRecording { stopMonitor(); return }
+        isRecording = true
+        let isVi = Settings.shared.language == .vi
+        recordBtn.setPillTitle(isVi ? "Nhấn phím..." : "Press keys...", accent: .systemOrange)
+        localMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] ev in
+            guard let self = self else { return ev }
+            if ev.keyCode == 53 {
+                self.stopMonitor()
+                self.recordBtn.setPillTitle(self.defaultBinding.displayString, accent: .controlAccentColor)
+                return nil
+            }
+            if ev.keyCode == 51 && ev.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty {
+                let off = HotkeyBinding(keyCode: 0, carbonMods: 0, enabled: false)
+                self.stopMonitor()
+                self.recordBtn.setPillTitle(off.displayString, accent: .secondaryLabelColor)
+                self.onChanged(off)
+                return nil
+            }
+            let mods = HotkeyBinding.carbonMods(from: ev.modifierFlags)
+            let isFn = (ev.keyCode >= 96 && ev.keyCode <= 122)
+            guard mods != 0 || isFn else { return nil }
+            let next = HotkeyBinding(keyCode: UInt32(ev.keyCode), carbonMods: mods, enabled: true)
+            self.stopMonitor()
+            self.recordBtn.setPillTitle(next.displayString, accent: .controlAccentColor)
+            self.onChanged(next)
+            return nil
+        }
+    }
+
+    @objc private func resetClicked() {
+        stopMonitor()
+        recordBtn.setPillTitle(defaultBinding.displayString, accent: .controlAccentColor)
+        onChanged(defaultBinding)
     }
 }

@@ -530,18 +530,16 @@ final class AppleSMCClient {
         return result
     }
 
-    /// Reads averaged CPU die temperature across Intel and Apple Silicon M1/M2/M3/M4/M5/M6 keys (adapted from exelban/Stats)
+    /// Reads averaged CPU die temperature across Intel/Apple Silicon SMC keys, IOHIDEventSystemClient (M1–M6), and dynamic SMC T* scan.
     func readCpuTempC() -> Double? {
-        // Intel direct die/proximity sensors first
+        // 1. Intel direct die/proximity SMC sensors
         for k in ["TC0D", "TC0E", "TC0F", "TC0P", "TC0C"] {
             if let t = readNumeric(k), t >= 15.0 && t <= 115.0 { return t }
         }
-        // Apple Silicon M1–M6 cluster die sensors (average valid cores)
+        // 2. Apple Silicon M1–M6 cluster die SMC sensors
         let appleKeys = [
-            // M1 / M2 / M4 / M5 / M6 P/E-core die sensors
             "Tp09", "Tp0T", "Tp01", "Tp05", "Tp0D", "Tp0H", "Tp0L", "Tp0P", "Tp0X", "Tp0b",
             "Tp1h", "Tp1t", "Tp1p", "Tp1l", "Tp0f", "Tp0j", "Tp0V", "Tp0Y", "Tp0e", "Tp00", "Tp04",
-            // M3 / M4 Te/Tf sensors
             "Te05", "Te09", "Te0H", "Te0L", "Te0P", "Te0S", "Tf04", "Tf09", "Tf0A", "Tf0B", "Tf0D", "Tf0E"
         ]
         var sum = 0.0
@@ -552,7 +550,15 @@ final class AppleSMCClient {
                 count += 1
             }
         }
-        return count > 0 ? (sum / Double(count)) : nil
+        if count > 0 { return sum / Double(count) }
+
+        // 3. IOHIDEventSystemClient (exact mechanism used by Stats & Macs Fan Control on Apple Silicon M1–M6!)
+        if let hidCpu = AppleSiliconHIDTempReader.shared.readCpuAndGpuTemps().cpu {
+            return hidCpu
+        }
+
+        // 4. Dynamic SMC key discovery fallback (finds unknown Intel / M-series TC*/Tp*/Te*/Tf* keys)
+        return readDynamicSmcTemp(prefixes: ["TC", "Tp", "Te", "Tf", "Tc"])
     }
 
     func readGpuTempC() -> Double? {
@@ -561,6 +567,46 @@ final class AppleSMCClient {
         var count = 0
         for k in keys {
             if let t = readNumeric(k), t >= 15.0 && t <= 115.0 {
+                sum += t
+                count += 1
+            }
+        }
+        if count > 0 { return sum / Double(count) }
+        if let hidGpu = AppleSiliconHIDTempReader.shared.readCpuAndGpuTemps().gpu {
+            return hidGpu
+        }
+        return readDynamicSmcTemp(prefixes: ["Tg", "TG"])
+    }
+
+    private var cachedDynamicTempKeys: [String]? = nil
+
+    private func readDynamicSmcTemp(prefixes: [String]) -> Double? {
+        if cachedDynamicTempKeys == nil {
+            var found: [String] = []
+            if let total = readNumeric("#KEY"), total > 10 && total < 4000 {
+                let n = Int(total)
+                lock.lock()
+                openIfNeededLocked()
+                for idx in 0..<n {
+                    var input = SMCKeyData_t()
+                    input.data8 = 8 // kSMCGetKeyFromIndex
+                    input.data32 = UInt32(idx)
+                    let (kr, out) = callSMCLocked(&input)
+                    if kr == kIOReturnSuccess && out.key != 0 {
+                        let kStr = Self.fourCCString(out.key)
+                        if kStr.hasPrefix("T") { found.append(kStr) }
+                    }
+                }
+                lock.unlock()
+            }
+            cachedDynamicTempKeys = found
+        }
+        guard let keys = cachedDynamicTempKeys, !keys.isEmpty else { return nil }
+        var sum = 0.0
+        var count = 0
+        for k in keys {
+            if prefixes.contains(where: { k.hasPrefix($0) }),
+               let t = readNumeric(k), t >= 18.0 && t <= 112.0 {
                 sum += t
                 count += 1
             }
@@ -1074,5 +1120,114 @@ enum SmcHelperDaemon {
         default:
             return "ERR"
         }
+    }
+}
+
+
+// MARK: - Apple Silicon IOHIDEventSystemClient Temperature Reader (Exact Stats / Macs Fan Control Mechanism, Zero Root)
+
+final class AppleSiliconHIDTempReader {
+    static let shared = AppleSiliconHIDTempReader()
+
+    private let lock = NSLock()
+    private var client: UnsafeMutableRawPointer?
+    private var lastFetch: CFAbsoluteTime = 0
+    private var cached: [(name: String, tempC: Double)] = []
+
+    private typealias FnCreate = @convention(c) (CFAllocator?) -> UnsafeMutableRawPointer?
+    private typealias FnSetMatching = @convention(c) (UnsafeMutableRawPointer, CFDictionary) -> Int32
+    private typealias FnCopyServices = @convention(c) (UnsafeMutableRawPointer) -> Unmanaged<CFArray>?
+    private typealias FnCopyProp = @convention(c) (UnsafeMutableRawPointer, CFString) -> Unmanaged<CFTypeRef>?
+    private typealias FnCopyEvent = @convention(c) (UnsafeMutableRawPointer, Int64, Int32, Int64) -> UnsafeMutableRawPointer?
+    private typealias FnGetFloat = @convention(c) (UnsafeMutableRawPointer, Int32) -> Double
+
+    private let fnCreate: FnCreate?
+    private let fnSetMatching: FnSetMatching?
+    private let fnCopyServices: FnCopyServices?
+    private let fnCopyProp: FnCopyProp?
+    private let fnCopyEvent: FnCopyEvent?
+    private let fnGetFloat: FnGetFloat?
+
+    private init() {
+        func load<T>(_ sym: String) -> T? {
+            guard let ptr = dlsym(UnsafeMutableRawPointer(bitPattern: -2), sym) else { return nil }
+            return unsafeBitCast(ptr, to: T.self)
+        }
+        fnCreate = load("IOHIDEventSystemClientCreate")
+        fnSetMatching = load("IOHIDEventSystemClientSetMatching")
+        fnCopyServices = load("IOHIDEventSystemClientCopyServices")
+        fnCopyProp = load("IOHIDServiceClientCopyProperty")
+        fnCopyEvent = load("IOHIDServiceClientCopyEvent")
+        fnGetFloat = load("IOHIDEventGetFloatValue")
+    }
+
+    func readAllSensors() -> [(name: String, tempC: Double)] {
+        let now = CFAbsoluteTimeGetCurrent()
+        lock.lock()
+        defer { lock.unlock() }
+        if lastFetch > 0 && (now - lastFetch) < 1.5 {
+            return cached
+        }
+        lastFetch = now
+
+        guard let fCreate = fnCreate,
+              let fMatch = fnSetMatching,
+              let fServices = fnCopyServices,
+              let fProp = fnCopyProp,
+              let fEvent = fnCopyEvent,
+              let fFloat = fnGetFloat else { return [] }
+
+        if client == nil {
+            guard let c = fCreate(kCFAllocatorDefault) else { return [] }
+            let match: [String: Any] = ["PrimaryUsagePage": 0xff00, "PrimaryUsage": 5]
+            _ = fMatch(c, match as CFDictionary)
+            client = c
+        }
+        guard let c = client, let cfArr = fServices(c)?.takeRetainedValue() else { return [] }
+
+        let count = CFArrayGetCount(cfArr)
+        var out: [(name: String, tempC: Double)] = []
+        let tempType: Int64 = 15 // kIOHIDEventTypeTemperature
+        let tempField: Int32 = 15 << 16 // IOHIDEventFieldBase(15)
+
+        for i in 0..<count {
+            guard let rawSvc = CFArrayGetValueAtIndex(cfArr, i) else { continue }
+            let svc = UnsafeMutableRawPointer(mutating: rawSvc)
+            guard let nameRef = fProp(svc, "Product" as CFString)?.takeRetainedValue(),
+                  let name = nameRef as? String, !name.isEmpty else { continue }
+            guard let ev = fEvent(svc, tempType, 0, 0) else { continue }
+            let val = fFloat(ev, tempField)
+            Unmanaged<AnyObject>.fromOpaque(ev).release()
+            if val.isFinite && val >= 15.0 && val <= 115.0 {
+                out.append((name: name, tempC: val))
+            }
+        }
+        cached = out
+        return out
+    }
+
+    func readCpuAndGpuTemps() -> (cpu: Double?, gpu: Double?) {
+        let sensors = readAllSensors()
+        guard !sensors.isEmpty else { return (nil, nil) }
+
+        var cpuVals: [Double] = []
+        var gpuVals: [Double] = []
+        var anyDieVals: [Double] = []
+
+        for s in sensors {
+            let low = s.name.lowercased()
+            if low.contains("gpu") {
+                gpuVals.append(s.tempC)
+            } else if low.contains("pmu tdie") || low.contains("pacc") || low.contains("eacc") || low.contains("soc mtr") || low.contains("cpu") || low.contains("pmu tp") {
+                cpuVals.append(s.tempC)
+            } else if low.contains("tdie") || low.contains("mtr temp") {
+                anyDieVals.append(s.tempC)
+            }
+        }
+
+        let cpuList = !cpuVals.isEmpty ? cpuVals : anyDieVals
+        let cpuAvg = cpuList.isEmpty ? nil : (cpuList.reduce(0, +) / Double(cpuList.count))
+        let gpuAvg = gpuVals.isEmpty ? nil : (gpuVals.reduce(0, +) / Double(gpuVals.count))
+        return (cpuAvg, gpuAvg)
     }
 }

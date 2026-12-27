@@ -2512,6 +2512,30 @@ namespace Win11Netspeed
                 ToggleRow(L10n.S(L10nKey.PinWidgetOnTop), s.PinDesktopWidgetOnTop, v => { s.PinDesktopWidgetOnTop = v; AppSettings.Shared.Save(); WidgetChanged?.Invoke(); })
             });
 
+            // Section 3.5: Global Hotkeys (System Override)
+            AddSectionHeader(isVi ? "PHÍM TẮT TOÀN CỤC (GHI ĐÈ HỆ THỐNG · BACKSPACE ĐỂ TẮT)" : "GLOBAL HOTKEYS (SYSTEM OVERRIDE · BACKSPACE TO DISABLE)");
+            AddCard(new UIElement[]
+            {
+                GlobalSystemHotkeyManager.BuildRecorderRow(
+                    isVi ? "Mở / Ẩn Popup giám sát" : "Toggle Monitor Popup",
+                    s.HotkeyTogglePopup ?? HotkeyBinding.DefaultTogglePopup,
+                    HotkeyBinding.DefaultTogglePopup,
+                    _pal,
+                    next => { s.HotkeyTogglePopup = next; AppSettings.Shared.Save(); }),
+                GlobalSystemHotkeyManager.BuildRecorderRow(
+                    isVi ? "Dọn RAM nhanh (⚡ Trim Working Set)" : "Quick Trim RAM",
+                    s.HotkeyTrimRam ?? HotkeyBinding.DefaultTrimRam,
+                    HotkeyBinding.DefaultTrimRam,
+                    _pal,
+                    next => { s.HotkeyTrimRam = next; AppSettings.Shared.Save(); }),
+                GlobalSystemHotkeyManager.BuildRecorderRow(
+                    isVi ? "Bật / Tắt Giữ sáng màn hình" : "Toggle Keep Screen Awake",
+                    s.HotkeyToggleAwake ?? HotkeyBinding.DefaultToggleAwake,
+                    HotkeyBinding.DefaultToggleAwake,
+                    _pal,
+                    next => { s.HotkeyToggleAwake = next; AppSettings.Shared.Save(); })
+            });
+
             // Section 4: Verified Updater & Credits
             AddSectionHeader(L10n.S(L10nKey.SectionUpdateAbout));
             AddCard(new UIElement[] { BuildUpdaterRow(), BuildCreditsRow() });

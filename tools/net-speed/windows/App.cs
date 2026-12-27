@@ -215,6 +215,14 @@ namespace Win11Netspeed
             _ = _trayNetMonitor.Sample();
             _ = _trayResSampler.SampleCpuPercent();
 
+            GlobalSystemHotkeyManager.Shared.TogglePopupTriggered += ToggleMonitorPopup;
+            GlobalSystemHotkeyManager.Shared.TrimRamTriggered += GlobalSystemHotkeyManager.TrimWorkingSetsBackground;
+            GlobalSystemHotkeyManager.Shared.ToggleAwakeTriggered += () =>
+            {
+                KeepAwakeManager.Shared.Toggle(AppSettings.Shared.Data.KeepAwakePreset);
+                _monitorPopup?.RenderSnapshot();
+            };
+            GlobalSystemHotkeyManager.Shared.Start();
             StartOrRescheduleTimer();
         }
 
@@ -501,6 +509,7 @@ namespace Win11Netspeed
 
         private void ShutdownApp()
         {
+            GlobalSystemHotkeyManager.Shared.Stop();
             KeepAwakeManager.Shared.Deactivate();
             _sessionEngine.PersistIfNeeded(force: true);
             _sampleTimer?.Stop();

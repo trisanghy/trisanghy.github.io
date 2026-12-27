@@ -99,7 +99,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $VERSION = "1.5.1"
+          $VERSION = "1.5.2"
           $APP_NAME = "Win11Netspeed"
           $OUT = Join-Path $env:RUNNER_TEMP "output"
           New-Item -ItemType Directory -Force -Path $OUT | Out-Null
@@ -163,7 +163,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $testExe = Join-Path $env:RUNNER_TEMP "output\Win11Netspeed-1.5.1-win-x64.exe"
+          $testExe = Join-Path $env:RUNNER_TEMP "output\Win11Netspeed-1.5.2-win-x64.exe"
           $shotsDir = Join-Path $env:RUNNER_TEMP "screenshots"
           New-Item -ItemType Directory -Force -Path $shotsDir | Out-Null
           $proc = Start-Process -FilePath $testExe -ArgumentList "--capture-screenshots", $shotsDir -Wait -PassThru -NoNewWindow
@@ -175,7 +175,7 @@ jobs:
       - name: Upload Windows 11 Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: Win11Netspeed-1.5.1-windows
+          name: Win11Netspeed-1.5.2-windows
           path: ${{ runner.temp }}/output/
           if-no-files-found: error
           retention-days: 30
@@ -183,7 +183,7 @@ jobs:
       - name: Upload UI Screenshots Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Win11Netspeed-1.5.1-screenshots
+          name: Win11Netspeed-1.5.2-screenshots
           path: ${{ runner.temp }}/screenshots/*.png
           if-no-files-found: error
           retention-days: 30
@@ -195,7 +195,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $VERSION = "1.5.1"
+          $VERSION = "1.5.2"
           $APP_NAME = "Win11Netspeed"
           $TAG = "win11netspeed-v$VERSION"
           $OUT = Join-Path $env:RUNNER_TEMP "output"

@@ -41,6 +41,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         settingsWindow = SettingsWindowController()
 
         wireCallbacks()
+        LiteGlobalHotkeyManager.shared.reloadHotKeys()
         setupMenu()
 
         _ = menuNetMonitor.sample()
@@ -67,6 +68,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        LiteGlobalHotkeyManager.shared.unregister()
         FanControlEngine.shared.restoreSystemAutoOnQuit()
         KeepAwakeManager.shared.deactivate()
         sessionEngine.persistNowIfNeeded(force: true)
@@ -77,6 +79,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.monitorPopup.renderSnapshot()
         }
         FanControlEngine.shared.onStateChanged = { [weak self] in
+            self?.monitorPopup.renderSnapshot()
+        }
+        LiteGlobalHotkeyManager.shared.onTogglePopup = { [weak self] in
+            guard let self = self else { return }
+            if self.monitorPopup.isVisible {
+                self.monitorPopup.close()
+            } else {
+                self.openMonitorPopup()
+            }
+        }
+        LiteGlobalHotkeyManager.shared.onTrimRamNow = { [weak self] in
+            LiteRamTrimmer.trimRamNow { _ in
+                self?.monitorPopup.renderSnapshot()
+            }
+        }
+        LiteGlobalHotkeyManager.shared.onToggleAwake = { [weak self] in
+            KeepAwakeManager.shared.toggle(preset: Settings.shared.keepAwakePreset)
             self?.monitorPopup.renderSnapshot()
         }
         monitorPopup.onOpenSettings = { [weak self] in

@@ -22,7 +22,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          VERSION="1.5.1"
+          VERSION="1.5.2"
           APP_NAME="MacNetspeed"
           APP="$RUNNER_TEMP/${APP_NAME}.app"
           OUT="$RUNNER_TEMP/output"
@@ -38,11 +38,11 @@ jobs:
 
           # Compile both architectures (Apple Silicon arm64 + Intel x86_64)
           swiftc -swift-version 5 -O -target arm64-apple-macos13.0 \
-            -framework AppKit -framework Foundation -framework ServiceManagement -framework IOKit \
+            -framework AppKit -framework Foundation -framework ServiceManagement -framework IOKit -framework Carbon \
             "${SWIFT_SOURCES[@]}" -o "$RUNNER_TEMP/${APP_NAME}-arm64"
 
           swiftc -swift-version 5 -O -target x86_64-apple-macos13.0 \
-            -framework AppKit -framework Foundation -framework ServiceManagement -framework IOKit \
+            -framework AppKit -framework Foundation -framework ServiceManagement -framework IOKit -framework Carbon \
             "${SWIFT_SOURCES[@]}" -o "$RUNNER_TEMP/${APP_NAME}-x86_64"
 
           # Combine into Universal binary
@@ -129,7 +129,7 @@ jobs:
                   'CFBundleIconFile': 'AppIcon',
                   'CFBundlePackageType': 'APPL',
                   'CFBundleShortVersionString': sys.argv[2],
-                  'CFBundleVersion': '10',
+                  'CFBundleVersion': '11',
                   'LSMinimumSystemVersion': '13.0',
                   'LSUIElement': True,
                   'NSHighResolutionCapable': True,
@@ -160,7 +160,7 @@ jobs:
       - name: Upload Universal macOS Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: MacNetspeed-1.5.1-universal
+          name: MacNetspeed-1.5.2-universal
           path: ${{ runner.temp }}/output/
           if-no-files-found: error
           retention-days: 30
@@ -172,7 +172,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          VERSION="1.5.1"
+          VERSION="1.5.2"
           APP_NAME="MacNetspeed"
           TAG="macnetspeed-v${VERSION}"
           OUT="$RUNNER_TEMP/output"
