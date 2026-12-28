@@ -6,8 +6,8 @@
       "description": "Free, open-source native clipboard manager for macOS and Windows. Advanced clipboard history, customizable shortcuts, pinned items and floating notes.",
       "branch": "main",
       "stable": {
-        "tag": "v0.3.0",
-        "date": "2026-12-20",
+        "tag": "v0.3.1",
+        "date": "2026-12-28",
         "assets": [
           "OpenClipboardPro-i686-portable.zip",
           "OpenClipboardPro-i686.exe",
@@ -41,19 +41,19 @@
       },
       "commits": [
         {
-          "sha": "ffbdd8b7b4818e18f31524fe9d70d3fb9f5c69ec",
-          "subject": "Windows v0.3.1: fix DoubleBuf EndPaint scope in Settings/Preview/Notes and polish QR card padding",
+          "sha": "42a5fb78c0cd89fbcaf4b509c8510f2063a95714",
+          "subject": "Windows v0.3.2: fix QR clip list, add Privacy app checklist, custom Copy/Paste/Cut shortcuts, and embedded app icon",
           "date": "2026-12-28"
         },
         {
-          "sha": "77c07ca084b3d3686391380d07847e7df2f065bb",
-          "subject": "Windows v0.3.1: smooth double-buffered UI and full macOS QR/Phone Manager parity",
+          "sha": "d332ca50578042368ecd402368f4018712247619",
+          "subject": "Fix PowerShell 5.1 File.Replace upgrade crash and sync shortcuts in install/windows.ps1",
           "date": "2026-12-28"
         },
         {
-          "sha": "1f97ec5a56625e435111480f8a6c938738f779df",
-          "subject": "build: retain verified OCP resources [skip ci]",
-          "date": "2026-12-21"
+          "sha": "c31815520d15f64ae0d2f97051665e6315ea61d0",
+          "subject": "Publish Open Clipboard Pro v0.3.1 Stable from verified CI builds",
+          "date": "2026-12-28"
         }
       ]
     },
@@ -244,6 +244,11 @@
       },
       "commits": [
         {
+          "sha": "fee355f25271d0ee9025cf3a70de8cebc9bc1795",
+          "subject": "ci(windows): add optional workflow_dispatch windows_screenshots artifact [skip ci]",
+          "date": "2026-12-28"
+        },
+        {
           "sha": "88d343be92e1066a523ac4d1cec3c83612921221",
           "subject": "fix(windows): eliminate tab-switch stutter, fix touchpad swipe direction/smoothness, and match macOS UI",
           "date": "2026-12-28"
@@ -251,11 +256,6 @@
         {
           "sha": "dc57691c810856017bfaa6715e86d6d93ac30331",
           "subject": "fix(lab): apply crash, logic, and thumbnail performance fixes",
-          "date": "2026-12-27"
-        },
-        {
-          "sha": "4f483616efa173f26d383dab9aca589667358ba8",
-          "subject": "archive: Open Media Player test evidence [skip ci]",
           "date": "2026-12-27"
         }
       ]
@@ -331,6 +331,43 @@
           "sha": "9caa0c3fb098ca814b9d0f3baa7639686a43a66e",
           "subject": "docs: synchronize public release downloads and screenshots [skip ci]",
           "date": "2026-12-18"
+        }
+      ]
+    },
+    {
+      "name": "netspeed",
+      "description": "Native Network Speed, Hardware Telemetry, PWM Fan Control, Keep Awake, Gaming Overlay & WFP/PF Firewall Monitor for Windows 11 & macOS (Full + Lite editions).",
+      "branch": "main",
+      "stable": {
+        "tag": "win11netspeed-full-v2.2.3",
+        "date": "2026-12-28",
+        "assets": [
+          "SHA256SUMS",
+          "Win11Netspeed-Full-2.2.3-win-arm64-lite-runtime.exe",
+          "Win11Netspeed-Full-2.2.3-win-arm64.exe",
+          "Win11Netspeed-Full-2.2.3-win-arm64.zip",
+          "Win11Netspeed-Full-2.2.3-win-net48.exe",
+          "Win11Netspeed-Full-2.2.3-win-x64-lite-runtime.exe",
+          "Win11Netspeed-Full-2.2.3-win-x64.exe",
+          "Win11Netspeed-Full-2.2.3-win-x64.zip"
+        ]
+      },
+      "preview": null,
+      "commits": [
+        {
+          "sha": "849c9c3fe9ed16fd5e7699d6cb082eb354e927ab",
+          "subject": "docs: sync latest CI screenshots and exact verified Stable release sizes [skip ci]",
+          "date": "2026-12-28"
+        },
+        {
+          "sha": "a01639d9d46997ed70b57e8b08c2ce594fd22db4",
+          "subject": "Fix KeepAwakeManager.toggle(preset:) in MacNetspeed Lite",
+          "date": "2026-12-28"
+        },
+        {
+          "sha": "a224cd4983c5335dd2b2e8fc0b45fb250f2fa2ca",
+          "subject": "Fix Win11 self-test net48 clean exit, Win11 Lite icon glyph encoding, and macOS Full/Lite Swift build issues",
+          "date": "2026-12-28"
         }
       ]
     },
