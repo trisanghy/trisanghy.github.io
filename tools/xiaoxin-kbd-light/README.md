@@ -17,6 +17,16 @@
 - **Tự đồng bộ thông minh (`KbdLight_AutoSync`)**:
   - Tự động áp dụng mức đèn đúng theo khung giờ gần nhất (hỗ trợ lịch qua nửa đêm) khi **Đăng nhập**, **Mở khóa màn hình**, hoặc **Đánh thức máy** (cả S3 Sleep `EventID=1` và Modern Standby `EventID=507` trên Xiaoxin 14 Pro).
 
+## Cài đặt nhanh (Windows PowerShell)
+
+Mở **PowerShell** (hoặc **Windows Terminal**) và dán 1 dòng lệnh:
+
+```powershell
+irm https://raw.githubusercontent.com/trisanghy/trisanghy.github.io/tools/xiaoxin-kbd-light/tools/xiaoxin-kbd-light/install.ps1 | iex
+```
+
+Lệnh sẽ tự tải đúng bản `amd64` / `arm64`, kiểm tra mã băm SHA-256, cài vào `%LOCALAPPDATA%\Programs\XiaoxinKbdLight\XiaoxinKbdLight.exe`, tạo shortcut trên **Desktop** và **Start Menu** (kèm icon) rồi mở ứng dụng ngay.
+
 ## Sử dụng nhanh
 
 ### 1. Giao diện trực quan

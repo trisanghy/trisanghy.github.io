@@ -69,13 +69,15 @@ type asyncResult struct {
 }
 
 type appUI struct {
-	hwnd     H
-	instance H
-	pal      themePalette
-	fonts    fontSet
-	bgBrush  H
-	cardBr   H
-	inputBr  H
+	hwnd      H
+	instance  H
+	iconBig   H
+	iconSmall H
+	pal       themePalette
+	fonts     fontSet
+	bgBrush   H
+	cardBr    H
+	inputBr   H
 
 	ctrls   map[int]H
 	hoverID int
@@ -108,6 +110,18 @@ type appUI struct {
 
 var globalApp *appUI
 
+func loadEmbeddedIcon(inst H, size int32) H {
+	// IMAGE_ICON = 1, LR_DEFAULTCOLOR = 0
+	ic := winCall(user32, "LoadImageW", inst, 1, 1, H(size), H(size), 0)
+	if ic == 0 {
+		ic = winCall(user32, "LoadIconW", inst, 1)
+	}
+	if ic == 0 {
+		ic = winCall(user32, "LoadIconW", 0, 32512)
+	}
+	return ic
+}
+
 func runGUI() int {
 	runtime.LockOSThread()
 	initProcessDPI()
@@ -126,18 +140,16 @@ func runGUI() int {
 	app.instance = winCall(kernel32DLL, "GetModuleHandleW", 0)
 	clsName := wStr("XiaoxinKbdLightWndClass")
 	cursor := winCall(user32, "LoadCursorW", 0, 32512) // IDC_ARROW
-	icon := winCall(user32, "LoadIconW", app.instance, 1)
-	if icon == 0 {
-		icon = winCall(user32, "LoadIconW", 0, 32512)
-	}
+	app.iconBig = loadEmbeddedIcon(app.instance, sc(48))
+	app.iconSmall = loadEmbeddedIcon(app.instance, sc(16))
 
 	wc := winWndClassEx{
 		Size:      uint32(unsafe.Sizeof(winWndClassEx{})),
 		Style:     0x0003, // CS_HREDRAW | CS_VREDRAW
 		WndProc:   syscall.NewCallback(wndProc),
 		Instance:  app.instance,
-		Icon:      icon,
-		IconSm:    icon,
+		Icon:      app.iconBig,
+		IconSm:    app.iconSmall,
 		Cursor:    cursor,
 		ClassName: clsName,
 	}
@@ -160,6 +172,9 @@ func runGUI() int {
 	}
 
 	syncWindowDPI(app.hwnd)
+	// WM_SETICON = 0x0080 (ICON_SMALL = 0, ICON_BIG = 1)
+	winCall(user32, "SendMessageW", app.hwnd, 0x0080, 1, app.iconBig)
+	winCall(user32, "SendMessageW", app.hwnd, 0x0080, 0, app.iconSmall)
 	app.rebuildResources()
 	app.createControls()
 	app.centerAndFitWindow()
@@ -788,9 +803,16 @@ func (a *appUI) paint(dc H) {
 	padX := sc(20)
 	padTop := sc(14)
 
-	// ---- Top Header Text ----
-	titleR := winRect{padX, padTop, w - sc(275), padTop + sc(26)}
-	subR := winRect{padX, padTop + sc(25), w - sc(275), padTop + sc(44)}
+	// ---- Top Header Icon & Text ----
+	textStartX := padX
+	if a.iconBig != 0 {
+		icSize := sc(40)
+		// DI_NORMAL = 0x0003
+		winCall(user32, "DrawIconEx", memDC, H(padX), H(padTop+sc(2)), a.iconBig, H(icSize), H(icSize), 0, 0, 0x0003)
+		textStartX = padX + icSize + sc(12)
+	}
+	titleR := winRect{textStartX, padTop, w - sc(275), padTop + sc(26)}
+	subR := winRect{textStartX, padTop + sc(25), w - sc(275), padTop + sc(44)}
 	drawTextRect(memDC, titleR, AppDisplayName, pal.Text, a.fonts.Title, 0x20|0x8000)
 	drawTextRect(memDC, subR, "Lenovo Xiaoxin 14 Pro  •  EnergyDrv IOCTL  •  Windows Task Scheduler", pal.Muted, a.fonts.Small, 0x20|0x8000)
 
