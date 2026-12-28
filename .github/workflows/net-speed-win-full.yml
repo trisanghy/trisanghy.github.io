@@ -239,7 +239,7 @@ jobs:
           $notes = @"
           # Win11Netspeed Full v${{ env.APP_VERSION }} (Windows 11 x64 & ARM64)
 
-          Phiên bản **Full** cao cấp cho Windows 11 với **3 gói phát hành siêu gọn nhẹ** (`.NET Framework 4.8` ~${net48Mb} MB chạy ngay không cần cài .NET, `.NET 8 Lite-Runtime` ~${liteX64Mb} MB tự tải runtime nếu máy chưa có, và `.NET 8.0 Standalone` offline độc lập).
+          Phiên bản **Full** cao cấp cho Windows 11 với **3 gói phát hành siêu gọn nhẹ** (``.NET Framework 4.8`` ~${net48Mb} MB chạy ngay không cần cài .NET, ``.NET 8 Lite-Runtime`` ~${liteX64Mb} MB tự tải runtime nếu máy chưa có, và ``.NET 8.0 Standalone`` offline độc lập).
 
           ## ⚡ Cài đặt & tự mở bản mới nhất (1 dòng PowerShell)
 
@@ -261,14 +261,14 @@ jobs:
           | Gói phát hành | Kiến trúc | Dung lượng | Ghi chú |
           |---|---|---:|---|
           | ``Win11Netspeed-Full-${{ env.APP_VERSION }}-win-net48.exe`` | x64 & ARM64 (AnyCPU) | **${net48Mb} MB** | Dùng sẵn .NET 4.8 tích hợp trong Windows 11, chạy ngay không cần tải thêm |
-          | ``Win11Netspeed-Full-${{ env.APP_VERSION }}-win-x64-lite-runtime.exe`` / ``arm64`` | x64 / ARM64 | **${liteX64Mb} MB / ${liteArmMb} MB** | Siêu nhẹ trên .NET 8 (`install.ps1` tự cài .NET 8 Desktop Runtime nếu máy chưa có) |
+          | ``Win11Netspeed-Full-${{ env.APP_VERSION }}-win-x64-lite-runtime.exe`` / ``arm64`` | x64 / ARM64 | **${liteX64Mb} MB / ${liteArmMb} MB** | Siêu nhẹ trên .NET 8 (``install.ps1`` tự cài .NET 8 Desktop Runtime nếu máy chưa có) |
           | ``Win11Netspeed-Full-${{ env.APP_VERSION }}-win-x64.exe`` / ``arm64.exe`` | x64 / ARM64 | **${stX64Mb} MB / ${stArmMb} MB** | Độc lập 100% offline (nhúng trọn bộ .NET 8.0, đã cắt gói ngôn ngữ thừa) |
 
           ## ✨ Nâng cấp nổi bật v${{ env.APP_VERSION }}
-          - **Bổ sung bản `.NET Framework 4.8` siêu nhẹ (~${net48Mb} MB)**: Nén GZip toàn bộ dependency vào 1 file `.exe` duy nhất, tận dụng .NET 4.8 có sẵn trên mọi Windows 11 (`x64` & `ARM64`), giảm ~98% dung lượng mà giữ nguyên 100% tính năng.
-          - **Smart `install.ps1` cho bản `.NET 8 Lite-Runtime`**: Tự động kiểm tra và cài đặt `.NET 8 Desktop Runtime` chính chủ Microsoft (`winget` / Microsoft release metadata có xác thực SHA-512) nếu máy chưa có, tự fallback sang bản `.NET 4.8` nếu mạng bị chặn.
-          - **Tự động cập nhật đúng nhánh đang dùng (`AppUpdater`)**: Bản `net48` chỉ tải bản cập nhật `net48` (~${net48Mb} MB), bản `lite-runtime` chỉ tải `lite-runtime` (~${liteX64Mb} MB), bản `standalone` tải `standalone`.
-          - **Cắt gọn bản `.NET 8.0 Standalone`**: Loại bỏ các gói satellite resource thừa của WPF/WinForms (`SatelliteResourceLanguages=en`), giữ nguyên 11 ngôn ngữ tích hợp của app.
+          - **Bổ sung bản ``.NET Framework 4.8`` siêu nhẹ (~${net48Mb} MB)**: Nén GZip toàn bộ dependency vào 1 file ``.exe`` duy nhất, tận dụng .NET 4.8 có sẵn trên mọi Windows 11 (``x64`` & ``ARM64``), giảm ~98% dung lượng mà giữ nguyên 100% tính năng.
+          - **Smart ``install.ps1`` cho bản ``.NET 8 Lite-Runtime``**: Tự động kiểm tra và cài đặt ``.NET 8 Desktop Runtime`` chính chủ Microsoft (``winget`` / Microsoft release metadata có xác thực SHA-512) nếu máy chưa có, tự fallback sang bản ``.NET 4.8`` nếu mạng bị chặn.
+          - **Tự động cập nhật đúng nhánh đang dùng (``AppUpdater``)**: Bản ``net48`` chỉ tải bản cập nhật ``net48`` (~${net48Mb} MB), bản ``lite-runtime`` chỉ tải ``lite-runtime`` (~${liteX64Mb} MB), bản ``standalone`` tải ``standalone``.
+          - **Cắt gọn bản ``.NET 8.0 Standalone``**: Loại bỏ các gói satellite resource thừa của WPF/WinForms (``SatelliteResourceLanguages=en``), giữ nguyên 11 ngôn ngữ tích hợp của app.
 
           ## 🔐 SHA256SUMS
           ``````text
@@ -278,12 +278,23 @@ jobs:
           Set-Content -Path "release-notes.md" -Value $notes -Encoding UTF8
 
           $exists = gh release view "${{ env.RELEASE_TAG }}" 2>$null
-          if ($LASTEXITCODE -eq 0) {
-            gh release upload "${{ env.RELEASE_TAG }}" dist/* --clobber
-            gh release edit "${{ env.RELEASE_TAG }}" --notes-file release-notes.md --title "Win11Netspeed Full v${{ env.APP_VERSION }}"
-          } else {
-            gh release create "${{ env.RELEASE_TAG }}" dist/* `
+          if ($LASTEXITCODE -ne 0) {
+            gh release create "${{ env.RELEASE_TAG }}" `
               --target "${{ github.sha }}" `
               --title "Win11Netspeed Full v${{ env.APP_VERSION }}" `
               --notes-file release-notes.md
+            if ($LASTEXITCODE -ne 0) { throw "Failed to create release ${{ env.RELEASE_TAG }}" }
+          } else {
+            gh release edit "${{ env.RELEASE_TAG }}" --notes-file release-notes.md --title "Win11Netspeed Full v${{ env.APP_VERSION }}"
+          }
+
+          foreach ($assetFile in (Get-ChildItem dist -File | Sort-Object Length)) {
+            $ok = $false
+            for ($attempt = 1; $attempt -le 3; $attempt++) {
+              Write-Host "Uploading $($assetFile.Name) ($([Math]::Round($assetFile.Length / 1MB, 2)) MB) [attempt $attempt/3]..." -ForegroundColor Cyan
+              gh release upload "${{ env.RELEASE_TAG }}" $assetFile.FullName --clobber
+              if ($LASTEXITCODE -eq 0) { $ok = $true; break }
+              Start-Sleep -Seconds (5 * $attempt)
+            }
+            if (-not $ok) { throw "Failed to upload release asset $($assetFile.Name) after 3 attempts" }
           }
