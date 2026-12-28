@@ -1,0 +1,83 @@
+name: Build Xiaoxin Keyboard Light
+
+on:
+  push:
+    branches: ['tools/xiaoxin-kbd-light', 'main']
+    paths:
+      - 'tools/xiaoxin-kbd-light/**'
+      - '.github/workflows/xiaoxin-kbd-light.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: tools/xiaoxin-kbd-light
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+
+      - name: Run unit tests
+        run: go test -v ./...
+
+      - name: Embed Windows manifest and icon
+        run: |
+          if (Get-Command windres -ErrorAction SilentlyContinue) {
+            windres -O coff -F pe-x86-64 app.rc -o rsrc_windows_amd64.syso
+          }
+
+      - name: Build Windows executables
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          $env:CGO_ENABLED = "0"
+          $env:GOOS = "windows"
+
+          $env:GOARCH = "amd64"
+          go build -trimpath -ldflags="-H=windowsgui -s -w" -o dist/XiaoxinKbdLight-windows-amd64.exe .
+
+          Remove-Item -ErrorAction SilentlyContinue rsrc_windows_amd64.syso
+          $env:GOARCH = "arm64"
+          go build -trimpath -ldflags="-H=windowsgui -s -w" -o dist/XiaoxinKbdLight-windows-arm64.exe .
+
+      - name: Smoke test CLI with fake EnergyDrv backend
+        run: |
+          $fake = Join-Path $env:RUNNER_TEMP "fake-kbd.txt"
+          "off" | Set-Content -NoNewline $fake
+          $env:XIAOXIN_KBD_FAKE_FILE = $fake
+
+          Start-Process -Wait -NoNewWindow -FilePath ".\dist\XiaoxinKbdLight-windows-amd64.exe" -ArgumentList "--set", "low"
+          $val = (Get-Content -Raw $fake).Trim()
+          if ($val -ne "low") { throw "Expected 'low', got '$val'" }
+
+          Start-Process -Wait -NoNewWindow -FilePath ".\dist\XiaoxinKbdLight-windows-amd64.exe" -ArgumentList "--set", "high"
+          $val = (Get-Content -Raw $fake).Trim()
+          if ($val -ne "high") { throw "Expected 'high', got '$val'" }
+
+          Start-Process -Wait -NoNewWindow -FilePath ".\dist\XiaoxinKbdLight-windows-amd64.exe" -ArgumentList "--set", "off"
+          $val = (Get-Content -Raw $fake).Trim()
+          if ($val -ne "off") { throw "Expected 'off', got '$val'" }
+          Write-Host "CLI fake-driver smoke tests passed."
+
+      - name: Generate SHA256 checksums
+        run: |
+          Get-FileHash dist/*.exe -Algorithm SHA256 |
+            ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path -Leaf $_.Path)" } |
+            Set-Content dist/SHA256SUMS.txt
+          Get-Content dist/SHA256SUMS.txt
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: XiaoxinKbdLight-windows
+          path: |
+            tools/xiaoxin-kbd-light/dist/XiaoxinKbdLight-windows-amd64.exe
+            tools/xiaoxin-kbd-light/dist/XiaoxinKbdLight-windows-arm64.exe
+            tools/xiaoxin-kbd-light/dist/SHA256SUMS.txt
