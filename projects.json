@@ -41,18 +41,18 @@
       },
       "commits": [
         {
+          "sha": "ffbdd8b7b4818e18f31524fe9d70d3fb9f5c69ec",
+          "subject": "Windows v0.3.1: fix DoubleBuf EndPaint scope in Settings/Preview/Notes and polish QR card padding",
+          "date": "2026-12-28"
+        },
+        {
+          "sha": "77c07ca084b3d3686391380d07847e7df2f065bb",
+          "subject": "Windows v0.3.1: smooth double-buffered UI and full macOS QR/Phone Manager parity",
+          "date": "2026-12-28"
+        },
+        {
           "sha": "1f97ec5a56625e435111480f8a6c938738f779df",
           "subject": "build: retain verified OCP resources [skip ci]",
-          "date": "2026-12-21"
-        },
-        {
-          "sha": "7a70ad0c8fb59fba9682d718c28f549b52995ba2",
-          "subject": "Bump v0.3.1 on main and update README",
-          "date": "2026-12-21"
-        },
-        {
-          "sha": "beee1b30649f2c6f0176c61a1eb896a70f63dad5",
-          "subject": "Make top buttons translucent with custom wallpaper and equal-sized header icon buttons",
           "date": "2026-12-21"
         }
       ]
@@ -244,6 +244,11 @@
       },
       "commits": [
         {
+          "sha": "88d343be92e1066a523ac4d1cec3c83612921221",
+          "subject": "fix(windows): eliminate tab-switch stutter, fix touchpad swipe direction/smoothness, and match macOS UI",
+          "date": "2026-12-28"
+        },
+        {
           "sha": "dc57691c810856017bfaa6715e86d6d93ac30331",
           "subject": "fix(lab): apply crash, logic, and thumbnail performance fixes",
           "date": "2026-12-27"
@@ -251,11 +256,6 @@
         {
           "sha": "4f483616efa173f26d383dab9aca589667358ba8",
           "subject": "archive: Open Media Player test evidence [skip ci]",
-          "date": "2026-12-27"
-        },
-        {
-          "sha": "6ab571a9102e61299643a0d5be86449a580c81fa",
-          "subject": "Guard recycled grid row coordinate conversion",
           "date": "2026-12-27"
         }
       ]
