@@ -206,7 +206,7 @@ namespace Win11NetspeedFull
 
         public static Border ModernDropdown(string[] options, int selectedIdx, ThemePalette pal, Action<int> onChanged, double width = 166)
         {
-            int cur = Math.Clamp(selectedIdx, 0, Math.Max(0, options.Length - 1));
+            int cur = RuntimeCompat.Clamp(selectedIdx, 0, Math.Max(0, options.Length - 1));
             var normalBg = pal.IsDark ? ThemePalette.B(24, 255, 255, 255) : ThemePalette.B(14, 15, 23, 42);
             var hoverBg = pal.IsDark ? ThemePalette.B(40, 255, 255, 255) : ThemePalette.B(24, 15, 23, 42);
 
@@ -492,7 +492,7 @@ namespace Win11NetspeedFull
                 : ThemePalette.Resolve(s.Theme).IsDark);
 
             // Dynamic font size
-            double fs = Math.Clamp(s.TaskbarFontSize, 8.5, 16.0);
+            double fs = RuntimeCompat.Clamp(s.TaskbarFontSize, 8.5, 16.0);
             double lh = Math.Round(fs + 2.5, 1);
             _upLabel.FontSize = fs; _upLabel.LineHeight = lh;
             _downLabel.FontSize = fs; _downLabel.LineHeight = lh;
@@ -798,8 +798,8 @@ namespace Win11NetspeedFull
             var wa = SystemParameters.WorkArea;
             if (AppSettings.Shared.Data.PinnedTabPositions.TryGetValue(Tab.ToString(), out var pt))
             {
-                Left = Math.Clamp(pt.X, wa.Left, wa.Right - Width);
-                Top = Math.Clamp(pt.Y, wa.Top, wa.Bottom - Height);
+                Left = RuntimeCompat.Clamp(pt.X, wa.Left, wa.Right - Width);
+                Top = RuntimeCompat.Clamp(pt.Y, wa.Top, wa.Bottom - Height);
             }
             else
             {
@@ -813,7 +813,7 @@ namespace Win11NetspeedFull
         {
             var s = AppSettings.Shared.Data;
             _pal = ThemePalette.Resolve(s.Theme);
-            Opacity = Math.Clamp(s.PinnedOverlayOpacity, 0.35, 1.0);
+            Opacity = RuntimeCompat.Clamp(s.PinnedOverlayOpacity, 0.35, 1.0);
             _card.Background = _pal.WindowBg;
             _card.BorderBrush = _pal.BorderBrush;
             _headerTitle.Text = L10n.S(L10n.TabKey(Tab));
@@ -1146,8 +1146,8 @@ namespace Win11NetspeedFull
             var wa = SystemParameters.WorkArea;
             if (strip != null && strip.IsVisible)
             {
-                Left = Math.Clamp(strip.Left + strip.ActualWidth / 2.0 - Width / 2.0, wa.Left + 6, wa.Right - Width - 6);
-                Top = Math.Clamp(strip.Top - Height - 6, wa.Top + 6, wa.Bottom - Height - 6);
+                Left = RuntimeCompat.Clamp(strip.Left + strip.ActualWidth / 2.0 - Width / 2.0, wa.Left + 6, wa.Right - Width - 6);
+                Top = RuntimeCompat.Clamp(strip.Top - Height - 6, wa.Top + 6, wa.Bottom - Height - 6);
             }
             else
             {
@@ -1482,13 +1482,13 @@ namespace Win11NetspeedFull
                     {
                         AddBarRow($"{f.Name} ({f.Source})",
                             f.DutyPercent.HasValue ? $"PWM {f.DutyPercent:F0}%" : "Tốc độ quạt thời gian thực",
-                            $"{f.Rpm:F0} RPM", Math.Clamp(f.Rpm / 3500.0, 0.08, 1.0), _pal.Cyan, SvgIcon.Fan);
+                            $"{f.Rpm:F0} RPM", RuntimeCompat.Clamp(f.Rpm / 3500.0, 0.08, 1.0), _pal.Cyan, SvgIcon.Fan);
                     }
                     foreach (var t in hw.Thermals.Take(16))
                     {
                         var col = t.TempC >= AppSettings.Shared.Data.CpuGpuAlertTempC ? _pal.Red
                                 : t.TempC >= 70 ? _pal.Orange : _pal.Green;
-                        AddBarRow($"{t.Zone} · {t.Name}", $"Peak: {t.MaxTempC:F1}°C", $"{t.TempC:F1}°C", Math.Clamp(t.TempC / 100.0, 0.1, 1.0), col, SvgIcon.Thermometer);
+                        AddBarRow($"{t.Zone} · {t.Name}", $"Peak: {t.MaxTempC:F1}°C", $"{t.TempC:F1}°C", RuntimeCompat.Clamp(t.TempC / 100.0, 0.1, 1.0), col, SvgIcon.Thermometer);
                     }
                     SetEmptyAndFooter(false, L10n.S(L10nKey.NoAppsYet), $"{hw.Thermals.Count} thermal · {hw.Fans.Count} fans · PWM {(FanControlEngine.Shared.ControlledPwmChannels > 0 ? $"{FanControlEngine.Shared.ControlledPwmChannels} ch" : "Cooling Policy")}");
                     break;
@@ -1671,7 +1671,7 @@ namespace Win11NetspeedFull
             stack.Children.Add(new TextBlock { Text = sub, FontSize = 10.0, Foreground = _pal.TextSecondary, TextTrimming = TextTrimming.CharacterEllipsis });
 
             var track = new Border { Height = 3.5, CornerRadius = new CornerRadius(2), Background = _pal.DividerBrush, Margin = new Thickness(0, 4, 0, 0) };
-            track.Child = new Border { Height = 3.5, CornerRadius = new CornerRadius(2), Background = accent, HorizontalAlignment = HorizontalAlignment.Left, Width = Math.Max(6, Math.Clamp(frac, 0.02, 1.0) * (icon.HasValue ? 378 : 410)) };
+            track.Child = new Border { Height = 3.5, CornerRadius = new CornerRadius(2), Background = accent, HorizontalAlignment = HorizontalAlignment.Left, Width = Math.Max(6, RuntimeCompat.Clamp(frac, 0.02, 1.0) * (icon.HasValue ? 378 : 410)) };
             stack.Children.Add(track);
             if (icon.HasValue) Grid.SetColumn(stack, 1);
             outer.Children.Add(stack);
@@ -1731,7 +1731,7 @@ namespace Win11NetspeedFull
             topGrid.Children.Add(sw);
             outer.Children.Add(topGrid);
 
-            var presets = Enum.GetValues<KeepAwakePreset>();
+            var presets = RuntimeCompat.GetEnumValues<KeepAwakePreset>();
             var presetGrid = new Grid { Margin = new Thickness(0, 7, 0, 0) };
             for (int i = 0; i < presets.Length; i++)
                 presetGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -1848,7 +1848,7 @@ namespace Win11NetspeedFull
 
             if (d.FanMode == FanControlMode.Manual)
             {
-                int pct = Math.Clamp(d.FanManualPercent, 0, 100);
+                int pct = RuntimeCompat.Clamp(d.FanManualPercent, 0, 100);
                 var hdr = new Grid { Margin = new Thickness(2, 8, 2, 4) };
                 hdr.Children.Add(new TextBlock { Text = L10n.S(L10nKey.FanManualSpeedLabel), FontSize = 11, Foreground = _pal.TextSecondary });
                 hdr.Children.Add(new TextBlock { Text = $"{pct}%", FontSize = 11.8, FontWeight = FontWeights.Bold, Foreground = _pal.Cyan, HorizontalAlignment = HorizontalAlignment.Right });
@@ -1868,7 +1868,7 @@ namespace Win11NetspeedFull
                 {
                     e.Handled = true;
                     double w = Math.Max(1, trackHost.ActualWidth);
-                    int next = (int)Math.Round(Math.Clamp(e.GetPosition(trackHost).X / w, 0, 1) * 20) * 5;
+                    int next = (int)Math.Round(RuntimeCompat.Clamp(e.GetPosition(trackHost).X / w, 0, 1) * 20) * 5;
                     FanControlEngine.Shared.SetManualPercent(next);
                     RenderSnapshot();
                 };
@@ -2007,7 +2007,7 @@ namespace Win11NetspeedFull
             info.Children.Add(new TextBlock { Text = target.DisplayName, FontSize = 12.0, FontWeight = FontWeights.SemiBold, Foreground = _pal.TextPrimary, TextTrimming = TextTrimming.CharacterEllipsis });
             info.Children.Add(new TextBlock { Text = subtitle, FontSize = 10.0, Foreground = _pal.TextSecondary, TextTrimming = TextTrimming.CharacterEllipsis });
             var barTrack = new Border { Height = 2.5, CornerRadius = new CornerRadius(1.2), Background = _pal.DividerBrush, Margin = new Thickness(0, 3, 0, 0) };
-            barTrack.Child = new Border { Height = 2.5, CornerRadius = new CornerRadius(1.2), Background = accent, HorizontalAlignment = HorizontalAlignment.Left, Width = Math.Max(4, Math.Clamp(frac, 0.02, 1.0) * 210) };
+            barTrack.Child = new Border { Height = 2.5, CornerRadius = new CornerRadius(1.2), Background = accent, HorizontalAlignment = HorizontalAlignment.Left, Width = Math.Max(4, RuntimeCompat.Clamp(frac, 0.02, 1.0) * 210) };
             info.Children.Add(barTrack);
             Grid.SetColumn(info, 1); grid.Children.Add(info);
 

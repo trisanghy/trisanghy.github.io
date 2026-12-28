@@ -497,7 +497,7 @@ namespace Win11NetspeedFull
                                 float lo = sen.Control.MinSoftwareValue;
                                 float hi = sen.Control.MaxSoftwareValue;
                                 if (hi <= lo) { lo = 0f; hi = 100f; }
-                                float clamped = Math.Clamp(targetPercent, lo, hi);
+                                float clamped = RuntimeCompat.Clamp(targetPercent, lo, hi);
                                 sen.Control.SetSoftware(clamped);
                             }
                             count++;

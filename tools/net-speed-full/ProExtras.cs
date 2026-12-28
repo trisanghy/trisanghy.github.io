@@ -230,7 +230,7 @@ namespace Win11NetspeedFull
         {
             try
             {
-                string exe = Environment.ProcessPath ?? "";
+                string exe = RuntimeCompat.ProcessPath ?? "";
                 string args = enable
                     ? $"/Create /TN \"{TaskName}\" /TR \"\\\"{exe}\\\"\" /SC ONLOGON /RL HIGHEST /F"
                     : $"/Delete /TN \"{TaskName}\" /F";
@@ -261,7 +261,7 @@ namespace Win11NetspeedFull
         {
             var res = new SystemResourceSampler();
             var (beforeUsed, _) = res.SampleMemory();
-            int selfPid = Environment.ProcessId;
+            int selfPid = RuntimeCompat.ProcessId;
 
             foreach (var p in Process.GetProcesses())
             {
@@ -380,7 +380,7 @@ namespace Win11NetspeedFull
 
         public void SetGauge(string title, string value, string sub, double fraction, SolidColorBrush accent, ThemePalette pal)
         {
-            double frac = Math.Clamp(fraction, 0.03, 1.0);
+            double frac = RuntimeCompat.Clamp(fraction, 0.03, 1.0);
             _titleText.Text = title; _titleText.Foreground = pal.TextSecondary;
             _valueText.Text = value; _valueText.Foreground = pal.TextPrimary;
             _subText.Text = sub; _subText.Foreground = accent;
@@ -456,7 +456,7 @@ namespace Win11NetspeedFull
             for (int i = 0; i < Math.Min(7, days.Count); i++)
             {
                 var d = days[i];
-                double frac = Math.Clamp(d.TotalBytes / maxBytes, 0.08, 1.0);
+                double frac = RuntimeCompat.Clamp(d.TotalBytes / maxBytes, 0.08, 1.0);
                 double gb = d.TotalBytes / (1024.0 * 1024.0 * 1024.0);
                 bool isToday = i == days.Count - 1;
 

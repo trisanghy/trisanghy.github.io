@@ -17,12 +17,12 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  APP_VERSION: 2.2.2
-  RELEASE_TAG: win11netspeed-full-v2.2.2
+  APP_VERSION: 2.2.3
+  RELEASE_TAG: win11netspeed-full-v2.2.3
 
 jobs:
   build-windows-full:
-    name: Build, Self-Test, Screenshots & Release (Win11 x64 + ARM64)
+    name: Build, Self-Test, Screenshots & Release (Win11 .NET 4.8 + .NET 8 x64/ARM64)
     runs-on: windows-latest
     steps:
       - name: Checkout repository
@@ -109,62 +109,77 @@ jobs:
           $bw.Flush(); $bw.Dispose(); $fs.Dispose()
           Get-Item $outIco | Format-Table Name, Length
 
-      - name: Publish Win11Netspeed Full (Standalone & Lightweight Framework-Dependent)
+      - name: Publish Win11Netspeed Full (.NET 4.8 + .NET 8 Lite-Runtime + .NET 8 Standalone)
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
 
-          # 1. Self-contained single-file (no .NET install required)
+          # 1. Ultra-light .NET Framework 4.8 single-file (~1.2 MB, runs natively on Win11 x64 & ARM64 with zero runtime install)
+          dotnet build tools/net-speed-full/Win11NetspeedFull.csproj `
+            -f net48 -c Release `
+            -p:ApplicationIcon=AppIcon.ico `
+            -warnaserror -o out-net48
+
+          # 2. Lightweight .NET 8 framework-dependent single-file (~2.2 MB, paired with auto-runtime install.ps1)
           dotnet publish tools/net-speed-full/Win11NetspeedFull.csproj `
-            -c Release -r win-x64 --self-contained true `
+            -f net8.0-windows -c Release -r win-x64 -p:SelfContained=false `
+            -p:BuildLiteRuntime=true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=false -p:IncludeNativeLibrariesForSelfExtract=false `
+            -p:ApplicationIcon=AppIcon.ico `
+            -warnaserror -o out-x64-fd
+
+          dotnet publish tools/net-speed-full/Win11NetspeedFull.csproj `
+            -f net8.0-windows -c Release -r win-arm64 -p:SelfContained=false `
+            -p:BuildLiteRuntime=true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=false -p:IncludeNativeLibrariesForSelfExtract=false `
+            -p:ApplicationIcon=AppIcon.ico `
+            -warnaserror -o out-arm64-fd
+
+          # 3. Self-contained .NET 8.0 standalone single-file (offline all-in-one, no .NET install required)
+          dotnet publish tools/net-speed-full/Win11NetspeedFull.csproj `
+            -f net8.0-windows -c Release -r win-x64 --self-contained true `
             -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true `
             -p:ApplicationIcon=AppIcon.ico `
             -warnaserror -o out-x64
 
           dotnet publish tools/net-speed-full/Win11NetspeedFull.csproj `
-            -c Release -r win-arm64 --self-contained true `
+            -f net8.0-windows -c Release -r win-arm64 --self-contained true `
             -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true `
             -p:ApplicationIcon=AppIcon.ico `
             -warnaserror -o out-arm64
 
-          # 2. Lightweight framework-dependent single-file (~1-2 MB, requires .NET 8 Desktop Runtime)
-          dotnet publish tools/net-speed-full/Win11NetspeedFull.csproj `
-            -c Release -r win-x64 --self-contained false `
-            -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=false -p:IncludeNativeLibrariesForSelfExtract=false `
-            -p:ApplicationIcon=AppIcon.ico `
-            -warnaserror -o out-x64-fd
-
-          dotnet publish tools/net-speed-full/Win11NetspeedFull.csproj `
-            -c Release -r win-arm64 --self-contained false `
-            -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=false -p:IncludeNativeLibrariesForSelfExtract=false `
-            -p:ApplicationIcon=AppIcon.ico `
-            -warnaserror -o out-arm64-fd
-
-          Copy-Item "out-x64/Win11NetspeedFull.exe" "dist/Win11Netspeed-Full-${{ env.APP_VERSION }}-win-x64.exe"
-          Copy-Item "out-arm64/Win11NetspeedFull.exe" "dist/Win11Netspeed-Full-${{ env.APP_VERSION }}-win-arm64.exe"
+          Copy-Item "out-net48/Win11NetspeedFull.exe" "dist/Win11Netspeed-Full-${{ env.APP_VERSION }}-win-net48.exe"
           Copy-Item "out-x64-fd/Win11NetspeedFull.exe" "dist/Win11Netspeed-Full-${{ env.APP_VERSION }}-win-x64-lite-runtime.exe"
           Copy-Item "out-arm64-fd/Win11NetspeedFull.exe" "dist/Win11Netspeed-Full-${{ env.APP_VERSION }}-win-arm64-lite-runtime.exe"
+          Copy-Item "out-x64/Win11NetspeedFull.exe" "dist/Win11Netspeed-Full-${{ env.APP_VERSION }}-win-x64.exe"
+          Copy-Item "out-arm64/Win11NetspeedFull.exe" "dist/Win11Netspeed-Full-${{ env.APP_VERSION }}-win-arm64.exe"
 
           Compress-Archive -Path "dist/Win11Netspeed-Full-${{ env.APP_VERSION }}-win-x64.exe" -DestinationPath "dist/Win11Netspeed-Full-${{ env.APP_VERSION }}-win-x64.zip" -Force
           Compress-Archive -Path "dist/Win11Netspeed-Full-${{ env.APP_VERSION }}-win-arm64.exe" -DestinationPath "dist/Win11Netspeed-Full-${{ env.APP_VERSION }}-win-arm64.zip" -Force
 
           Get-ChildItem dist | Format-Table Name, Length
 
-      - name: Run Automated Self-Test (Real Win32 Telemetry + Hardware + CSV)
+      - name: Run Automated Self-Test on All 3 Editions (.NET 4.8, .NET 8 Lite-Runtime, .NET 8 Standalone)
         shell: pwsh
         run: |
-          $exe = (Resolve-Path "dist/Win11Netspeed-Full-${{ env.APP_VERSION }}-win-x64.exe").Path
-          $logFile = Join-Path (Get-Location) "selftest.log"
-          $p = Start-Process -FilePath $exe -ArgumentList "--selftest", "--selftest-out", $logFile -Wait -PassThru -NoNewWindow
-          if (Test-Path $logFile) { Get-Content $logFile }
-          if ($p.ExitCode -ne 0) { throw "Self-test exited with code $($p.ExitCode)" }
-          $content = Get-Content $logFile -Raw
-          if ($content -notmatch "SELFTEST_OK") { throw "SELFTEST_OK marker not found!" }
+          $targets = @(
+            @{ Name = "net48";        Path = "dist/Win11Netspeed-Full-${{ env.APP_VERSION }}-win-net48.exe" },
+            @{ Name = "lite-runtime"; Path = "dist/Win11Netspeed-Full-${{ env.APP_VERSION }}-win-x64-lite-runtime.exe" },
+            @{ Name = "standalone";   Path = "dist/Win11Netspeed-Full-${{ env.APP_VERSION }}-win-x64.exe" }
+          )
+          foreach ($t in $targets) {
+            Write-Host "=== Running Self-Test for [$($t.Name)] ===" -ForegroundColor Cyan
+            $exe = (Resolve-Path $t.Path).Path
+            $logFile = Join-Path (Get-Location) "selftest-$($t.Name).log"
+            $p = Start-Process -FilePath $exe -ArgumentList "--selftest", "--selftest-out", $logFile -Wait -PassThru -NoNewWindow
+            if (Test-Path $logFile) { Get-Content $logFile }
+            if ($p.ExitCode -ne 0) { throw "Self-test [$($t.Name)] exited with code $($p.ExitCode)" }
+            $content = Get-Content $logFile -Raw
+            if ($content -notmatch "SELFTEST_OK") { throw "SELFTEST_OK marker not found for [$($t.Name)]!" }
+          }
 
       - name: Capture HiDPI WPF UI Screenshots (6 detailed showcases)
         shell: pwsh
         run: |
-          $exe = (Resolve-Path "dist/Win11Netspeed-Full-${{ env.APP_VERSION }}-win-x64.exe").Path
+          $exe = (Resolve-Path "dist/Win11Netspeed-Full-${{ env.APP_VERSION }}-win-net48.exe").Path
           $shotDir = Join-Path (Get-Location) "screenshots"
           New-Item -ItemType Directory -Force -Path $shotDir | Out-Null
           $p = Start-Process -FilePath $exe -ArgumentList "--capture-screenshots", $shotDir -Wait -PassThru -NoNewWindow
@@ -216,27 +231,44 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $sha = Get-Content "dist/SHA256SUMS" -Raw
+          $net48Mb = [Math]::Round((Get-Item "dist/Win11Netspeed-Full-${{ env.APP_VERSION }}-win-net48.exe").Length / 1MB, 2)
+          $liteX64Mb = [Math]::Round((Get-Item "dist/Win11Netspeed-Full-${{ env.APP_VERSION }}-win-x64-lite-runtime.exe").Length / 1MB, 2)
+          $liteArmMb = [Math]::Round((Get-Item "dist/Win11Netspeed-Full-${{ env.APP_VERSION }}-win-arm64-lite-runtime.exe").Length / 1MB, 2)
+          $stX64Mb = [Math]::Round((Get-Item "dist/Win11Netspeed-Full-${{ env.APP_VERSION }}-win-x64.exe").Length / 1MB, 2)
+          $stArmMb = [Math]::Round((Get-Item "dist/Win11Netspeed-Full-${{ env.APP_VERSION }}-win-arm64.exe").Length / 1MB, 2)
           $notes = @"
           # Win11Netspeed Full v${{ env.APP_VERSION }} (Windows 11 x64 & ARM64)
 
-          Phiên bản **Full** cao cấp cho Windows 11 với giám sát phần cứng chuyên sâu, biểu đồ Pro Spline mượt, FPS/Frametime ETW an toàn Anti-Cheat và ghim từng tab thành HUD nổi Gaming Overlay.
+          Phiên bản **Full** cao cấp cho Windows 11 với **3 gói phát hành siêu gọn nhẹ** (`.NET Framework 4.8` ~${net48Mb} MB chạy ngay không cần cài .NET, `.NET 8 Lite-Runtime` ~${liteX64Mb} MB tự tải runtime nếu máy chưa có, và `.NET 8.0 Standalone` offline độc lập).
 
           ## ⚡ Cài đặt & tự mở bản mới nhất (1 dòng PowerShell)
+
+          ### 1. Bản .NET 8 Lite-Runtime thông minh (Mặc định — ~${liteX64Mb} MB, tự cài .NET 8 nếu máy chưa có)
           ``````powershell
           irm https://raw.githubusercontent.com/trisanghy/trisanghy.github.io/tools/net-speed-full/tools/net-speed-full/install.ps1 | iex
           ``````
 
+          ### 2. Bản .NET Framework 4.8 siêu nhẹ (~${net48Mb} MB — 1 file chạy ngay trên mọi Windows 11, không tải .NET)
+          ``````powershell
+          `$env:NETSPEED_MODE="net48"; irm https://raw.githubusercontent.com/trisanghy/trisanghy.github.io/tools/net-speed-full/tools/net-speed-full/install.ps1 | iex
+          ``````
+
+          ### 3. Bản .NET 8.0 Standalone offline (~${stX64Mb} MB — nhúng trọn bộ .NET 8.0)
+          ``````powershell
+          `$env:NETSPEED_MODE="standalone"; irm https://raw.githubusercontent.com/trisanghy/trisanghy.github.io/tools/net-speed-full/tools/net-speed-full/install.ps1 | iex
+          ``````
+
+          | Gói phát hành | Kiến trúc | Dung lượng | Ghi chú |
+          |---|---|---:|---|
+          | ``Win11Netspeed-Full-${{ env.APP_VERSION }}-win-net48.exe`` | x64 & ARM64 (AnyCPU) | **${net48Mb} MB** | Dùng sẵn .NET 4.8 tích hợp trong Windows 11, chạy ngay không cần tải thêm |
+          | ``Win11Netspeed-Full-${{ env.APP_VERSION }}-win-x64-lite-runtime.exe`` / ``arm64`` | x64 / ARM64 | **${liteX64Mb} MB / ${liteArmMb} MB** | Siêu nhẹ trên .NET 8 (`install.ps1` tự cài .NET 8 Desktop Runtime nếu máy chưa có) |
+          | ``Win11Netspeed-Full-${{ env.APP_VERSION }}-win-x64.exe`` / ``arm64.exe`` | x64 / ARM64 | **${stX64Mb} MB / ${stArmMb} MB** | Độc lập 100% offline (nhúng trọn bộ .NET 8.0, đã cắt gói ngôn ngữ thừa) |
+
           ## ✨ Nâng cấp nổi bật v${{ env.APP_VERSION }}
-          - **100% Vector SVG & Acrylic Win 11**: Toàn bộ 37+ icon là vector SVG siêu nét ở mọi DPI, thanh cuộn ẩn dạng viên thuốc, nền mờ Windows 11 Acrylic thật (`DWMWA_SYSTEMBACKDROP_TYPE`).
-          - **Thanh Gaming Overlay 1 dòng (Floating Single-Line Bar)**: Dải HUD ngang gọn nhẹ (`FPS | CPU | GPU | RAM | ↑↓ | Ping`), hỗ trợ **Hút dính cạnh màn hình (Edge Snap)** và bật/tắt xuyên chuột bằng **`Ctrl + Shift + O`**.
-          - **Cài đặt Sidebar 5 mục chuẩn Windows 11**: Bố cục 2 cột hiện đại (*Hiển thị & Thanh Taskbar*, *Hiệu năng & Nhiệt độ*, *Ghim HUD & Gaming Overlay*, *Cảnh báo, Ngữ cảnh & Tiện ích*, *Giao diện, Cập nhật & Tác giả*).
-          - **Đo Ping & Packet Loss trực tiếp**: Theo dõi độ trễ `ms` + `% mất gói` ngay trên Taskbar, tab Mạng và thanh Gaming Bar.
-          - **Biểu đồ lưu lượng 7 ngày (T2–CN) & Định mức tháng**: Lưu lịch sử dung lượng đã dùng từng ngày, cảnh báo theo gói dữ liệu hàng tháng.
-          - **Đồng hồ tròn SVG (Radial Gauge)** cho CPU °C / GPU °C / Quạt RPM trong tab Nhiệt/Quạt.
-          - **Tìm kiếm thời gian thực** (`Tìm ứng dụng, PID, IP...`) ngay trong Popup; nút **Dọn RAM 1 chạm** an toàn (`EmptyWorkingSet`); nút **Chặn Firewall trực tiếp** trên từng dòng Kết nối TCP/UDP.
-          - **Điều khiển Quạt PWM (LHM) & Giữ sáng màn hình (CPU)**: 5 preset quạt (Hệ thống · Yên tĩnh · Cân bằng · Hiệu năng · Mát tối đa), slider thủ công, đường cong tự động theo nhiệt độ + chống tắt màn hình 6 preset kèm đồng hồ đếm ngược.
-          - **Khởi động Admin Không Hiện UAC** qua Windows Task Scheduler + **Tự động nhận diện ngữ cảnh** (Auto-Game Fullscreen & Auto-Battery tiết kiệm pin).
-          - **9 Tab giám sát chuyên sâu** + **Biểu đồ Pro Spline (Catmull-Rom Bezier)** + **Ghim từng Tab độc lập (`📌`)** + **Xuất CSV**, 9 giao diện, 11 ngôn ngữ, tự cập nhật xác thực SHA-256.
+          - **Bổ sung bản `.NET Framework 4.8` siêu nhẹ (~${net48Mb} MB)**: Nén GZip toàn bộ dependency vào 1 file `.exe` duy nhất, tận dụng .NET 4.8 có sẵn trên mọi Windows 11 (`x64` & `ARM64`), giảm ~98% dung lượng mà giữ nguyên 100% tính năng.
+          - **Smart `install.ps1` cho bản `.NET 8 Lite-Runtime`**: Tự động kiểm tra và cài đặt `.NET 8 Desktop Runtime` chính chủ Microsoft (`winget` / Microsoft release metadata có xác thực SHA-512) nếu máy chưa có, tự fallback sang bản `.NET 4.8` nếu mạng bị chặn.
+          - **Tự động cập nhật đúng nhánh đang dùng (`AppUpdater`)**: Bản `net48` chỉ tải bản cập nhật `net48` (~${net48Mb} MB), bản `lite-runtime` chỉ tải `lite-runtime` (~${liteX64Mb} MB), bản `standalone` tải `standalone`.
+          - **Cắt gọn bản `.NET 8.0 Standalone`**: Loại bỏ các gói satellite resource thừa của WPF/WinForms (`SatelliteResourceLanguages=en`), giữ nguyên 11 ngôn ngữ tích hợp của app.
 
           ## 🔐 SHA256SUMS
           ``````text

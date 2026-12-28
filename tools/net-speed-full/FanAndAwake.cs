@@ -240,17 +240,17 @@ namespace Win11NetspeedFull
 
         public static double ComputeCurvePercent(double tempC, int minTempC, int maxTempC, int minPct, int maxPct, double previousPercent = -1)
         {
-            int loT = Math.Clamp(minTempC, 25, 85);
-            int hiT = Math.Clamp(Math.Max(maxTempC, loT + 8), loT + 8, 100);
-            int loP = Math.Clamp(minPct, 0, 100);
-            int hiP = Math.Clamp(Math.Max(maxPct, loP), loP, 100);
+            int loT = RuntimeCompat.Clamp(minTempC, 25, 85);
+            int hiT = RuntimeCompat.Clamp(Math.Max(maxTempC, loT + 8), loT + 8, 100);
+            int loP = RuntimeCompat.Clamp(minPct, 0, 100);
+            int hiP = RuntimeCompat.Clamp(Math.Max(maxPct, loP), loP, 100);
 
             double raw;
             if (tempC <= loT) raw = loP;
             else if (tempC >= hiT) raw = hiP;
             else raw = loP + ((tempC - loT) / (hiT - loT)) * (hiP - loP);
 
-            raw = Math.Round(Math.Clamp(raw, 0, 100));
+            raw = Math.Round(RuntimeCompat.Clamp(raw, 0, 100));
             if (previousPercent >= 0 && Math.Abs(raw - previousPercent) < 3.0)
                 return previousPercent;
             return raw;
@@ -289,7 +289,7 @@ namespace Win11NetspeedFull
         {
             var d = AppSettings.Shared.Data;
             d.FanMode = FanControlMode.Manual;
-            d.FanManualPercent = Math.Clamp(percent, 0, 100);
+            d.FanManualPercent = RuntimeCompat.Clamp(percent, 0, 100);
             d.FanPreset = d.FanManualPercent == 100 ? FanPreset.MaxCool : FanPreset.Custom;
             AppSettings.Shared.Save();
             EvaluateAndApply(null, forceWrite: true);
@@ -300,10 +300,10 @@ namespace Win11NetspeedFull
         {
             var d = AppSettings.Shared.Data;
             d.FanMode = FanControlMode.AutoTemp;
-            d.FanCurveMinTempC = Math.Clamp(minTempC, 30, 78);
-            d.FanCurveMaxTempC = Math.Clamp(Math.Max(maxTempC, d.FanCurveMinTempC + 8), 45, 98);
-            d.FanCurveMinPercent = Math.Clamp(minPct, 10, 95);
-            d.FanCurveMaxPercent = Math.Clamp(Math.Max(maxPct, d.FanCurveMinPercent), 20, 100);
+            d.FanCurveMinTempC = RuntimeCompat.Clamp(minTempC, 30, 78);
+            d.FanCurveMaxTempC = RuntimeCompat.Clamp(Math.Max(maxTempC, d.FanCurveMinTempC + 8), 45, 98);
+            d.FanCurveMinPercent = RuntimeCompat.Clamp(minPct, 10, 95);
+            d.FanCurveMaxPercent = RuntimeCompat.Clamp(Math.Max(maxPct, d.FanCurveMinPercent), 20, 100);
             d.FanPreset = FanPreset.Custom;
             AppSettings.Shared.Save();
             EvaluateAndApply(null, forceWrite: true);
@@ -318,7 +318,7 @@ namespace Win11NetspeedFull
             {
                 target = d.FanMode switch
                 {
-                    FanControlMode.Manual => Math.Clamp(d.FanManualPercent, 0, 100),
+                    FanControlMode.Manual => RuntimeCompat.Clamp(d.FanManualPercent, 0, 100),
                     FanControlMode.AutoTemp => ComputeCurvePercent(
                         currentTempC ?? 52.0,
                         d.FanCurveMinTempC,

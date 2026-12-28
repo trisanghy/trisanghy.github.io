@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Windows;
 using System.Windows.Interop;
@@ -18,6 +19,15 @@ namespace Win11NetspeedFull
 
         [STAThread]
         public static int Main(string[] args)
+        {
+#if NETFRAMEWORK
+            Net48Bootstrap.Install();
+#endif
+            return RunMain(args);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static int RunMain(string[] args)
         {
             if (args.Any(a => a.Equals("--selftest", StringComparison.OrdinalIgnoreCase)))
             {
@@ -68,7 +78,7 @@ namespace Win11NetspeedFull
 
             try
             {
-                Log($"Win11Netspeed Full v{AppUpdater.CurrentVersion} Self-Test Starting...");
+                Log($"Win11Netspeed Full v{AppUpdater.CurrentVersion} ({RuntimeCompat.BuildFlavorLabel}) Self-Test Starting...");
 
                 // 1. Formatters
                 Assert(SpeedFormatter.CompactRate(0) == "0 B/s", "CompactRate(0)");
@@ -81,16 +91,16 @@ namespace Win11NetspeedFull
                 Log("[OK] SpeedFormatter & ClockMHz verified.");
 
                 // 2. All 9 Themes
-                foreach (var theme in Enum.GetValues<AppTheme>())
+                foreach (var theme in RuntimeCompat.GetEnumValues<AppTheme>())
                 {
                     var p = ThemePalette.Resolve(theme);
                     Assert(p.WindowBg != null && p.Accent != null && p.CardBg != null, $"Theme {theme}");
                 }
-                Log($"[OK] All {Enum.GetValues<AppTheme>().Length} themes resolved.");
+                Log($"[OK] All {RuntimeCompat.GetEnumValues<AppTheme>().Length} themes resolved.");
 
                 // 3. All 11 Languages + all L10n keys + all 9 MonitorTabs
-                var langs = Enum.GetValues<AppLanguage>();
-                var keys = Enum.GetValues<L10nKey>();
+                var langs = RuntimeCompat.GetEnumValues<AppLanguage>();
+                var keys = RuntimeCompat.GetEnumValues<L10nKey>();
                 foreach (var lang in langs)
                 {
                     foreach (var key in keys)
@@ -99,16 +109,16 @@ namespace Win11NetspeedFull
                         Assert(!string.IsNullOrWhiteSpace(val), $"Missing L10n {lang}.{key}");
                     }
                 }
-                foreach (var tab in Enum.GetValues<MonitorTab>())
+                foreach (var tab in RuntimeCompat.GetEnumValues<MonitorTab>())
                 {
                     var k = L10n.TabKey(tab);
                     Assert(!string.IsNullOrWhiteSpace(L10n.S(k, AppLanguage.Vi)), $"TabKey {tab}");
                 }
-                Log($"[OK] All {langs.Length} languages x {keys.Length} keys & {Enum.GetValues<MonitorTab>().Length} tabs verified.");
+                Log($"[OK] All {langs.Length} languages x {keys.Length} keys & {RuntimeCompat.GetEnumValues<MonitorTab>().Length} tabs verified.");
 
                 // 4. SystemSafetyGuard & Firewall Rule Builder
                 Assert(SystemSafetyGuard.IsProtectedSystemTarget("csrss", @"C:\Windows\System32\csrss.exe", new[] { 400 }), "csrss protected");
-                Assert(SystemSafetyGuard.IsProtectedSystemTarget("Win11NetspeedFull", Environment.ProcessPath, new[] { Environment.ProcessId }), "self protected");
+                Assert(SystemSafetyGuard.IsProtectedSystemTarget("Win11NetspeedFull", RuntimeCompat.ProcessPath, new[] { RuntimeCompat.ProcessId }), "self protected");
                 Assert(!SystemSafetyGuard.IsProtectedSystemTarget("Discord", @"C:\Users\Demo\AppData\Local\Discord\Discord.exe", new[] { 99999 }), "Discord allowed");
 
                 string ruleBase = AppNetworkBlocker.MakeRuleBaseName(@"C:\Apps\DemoApp.exe");
@@ -161,7 +171,7 @@ namespace Win11NetspeedFull
                 Log($"[OK] Live Win32 telemetry: CPU={cpuPct:F1}%, RAM={SpeedFormatter.DataSize(ramUsed)}/{SpeedFormatter.DataSize(ramTotal)}, Drives={hw.Partitions.Count}, Sockets={conns!.Count}, Plan={plan}, Battery={bat.Percent}%");
 
                 // 7. All 37 pure vector SVG icons + v2.1.0 ProExtras widgets verified
-                foreach (var ico in Enum.GetValues<SvgIcon>())
+                foreach (var ico in RuntimeCompat.GetEnumValues<SvgIcon>())
                 {
                     var el = SvgIcons.Create(ico, System.Windows.Media.Brushes.White, 14);
                     Assert(el != null, $"SvgIcon {ico}");
@@ -170,7 +180,7 @@ namespace Win11NetspeedFull
                 Assert(dailyStore.GetLast7Days().Count == 7, "DailyDataUsageStore 7 days");
                 var gauge = new SvgRadialGauge(86);
                 Assert(gauge != null, "SvgRadialGauge");
-                Log($"[OK] All {Enum.GetValues<SvgIcon>().Length} vector SVG icons & v2.1.0 ProExtras verified.");
+                Log($"[OK] All {RuntimeCompat.GetEnumValues<SvgIcon>().Length} vector SVG icons & v2.1.0 ProExtras verified.");
 
                 // 8. SessionMonitorEngine + CSV Export check (wait cleanly for initial poll)
                 using var engine = new SessionMonitorEngine();
@@ -252,7 +262,7 @@ namespace Win11NetspeedFull
             SyncPinnedTabs();
             SyncGamingBar();
 
-            _pollTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(Math.Clamp(AppSettings.Shared.Data.SamplingInterval, 0.5, 5.0)) };
+            _pollTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(RuntimeCompat.Clamp(AppSettings.Shared.Data.SamplingInterval, 0.5, 5.0)) };
             _pollTimer.Tick += (_, _) => _engine.PollIfActive(OnSnapshotUpdated);
             _pollTimer.Start();
         }
@@ -306,7 +316,8 @@ namespace Win11NetspeedFull
             _popup.BlockConnectionAppRequested += conn =>
             {
                 if (string.IsNullOrEmpty(conn.ExePath)) return;
-                var target = new AppTarget { Key = conn.ExePath.ToLowerInvariant(), DisplayName = conn.AppName, ExePath = conn.ExePath, Pids = new() { conn.Pid } };
+                string exePath = conn.ExePath!;
+                var target = new AppTarget { Key = exePath.ToLowerInvariant(), DisplayName = conn.AppName, ExePath = exePath, Pids = new() { conn.Pid } };
                 AppNetworkBlocker.Shared.Block(target, ok => { if (ok) OnSnapshotUpdated(); });
             };
             _popup.TrimRamRequested += onDone =>
@@ -377,7 +388,7 @@ namespace Win11NetspeedFull
             };
             _settings.SamplingIntervalChanged += () =>
             {
-                _pollTimer.Interval = TimeSpan.FromSeconds(Math.Clamp(AppSettings.Shared.Data.SamplingInterval, 0.5, 5.0));
+                _pollTimer.Interval = TimeSpan.FromSeconds(RuntimeCompat.Clamp(AppSettings.Shared.Data.SamplingInterval, 0.5, 5.0));
             };
             _settings.TrackingModeChanged += () =>
             {
@@ -565,7 +576,7 @@ namespace Win11NetspeedFull
                 },
                 onAutoIntervalChanged: sec =>
                 {
-                    _pollTimer.Interval = TimeSpan.FromSeconds(Math.Clamp(sec, 0.5, 5.0));
+                    _pollTimer.Interval = TimeSpan.FromSeconds(RuntimeCompat.Clamp(sec, 0.5, 5.0));
                 });
 
             if (AppSettings.Shared.Data.EnableOverheatAlerts && snap.Hardware.HasOverheatAlert)
@@ -595,7 +606,7 @@ namespace Win11NetspeedFull
         private void SetupTrayIcon()
         {
             Icon appIcon;
-            try { appIcon = Icon.ExtractAssociatedIcon(Environment.ProcessPath ?? "") ?? SystemIcons.Application; }
+            try { appIcon = Icon.ExtractAssociatedIcon(RuntimeCompat.ProcessPath ?? "") ?? SystemIcons.Application; }
             catch { appIcon = SystemIcons.Application; }
 
             _trayIcon = new WinForms.NotifyIcon
@@ -624,7 +635,7 @@ namespace Win11NetspeedFull
 
             // Submenu: Quick Pin / Unpin any of the 9 tabs
             var pinMenu = new WinForms.ToolStripMenuItem(L10n.S(L10nKey.PinnedTabsSection));
-            foreach (var tab in Enum.GetValues<MonitorTab>())
+            foreach (var tab in RuntimeCompat.GetEnumValues<MonitorTab>())
             {
                 var captured = tab;
                 var tItem = new WinForms.ToolStripMenuItem(L10n.S(L10n.TabKey(captured)))
@@ -672,7 +683,7 @@ namespace Win11NetspeedFull
             menu.Items.Add(new WinForms.ToolStripSeparator());
 
             var quitItem = new WinForms.ToolStripMenuItem(L10n.S(L10nKey.Quit));
-            quitItem.Click += (_, _) => Dispatcher.BeginInvoke(Shutdown);
+            quitItem.Click += (_, _) => Dispatcher.BeginInvoke(new Action(() => Shutdown()));
             menu.Items.Add(quitItem);
 
             _trayIcon.ContextMenuStrip = menu;

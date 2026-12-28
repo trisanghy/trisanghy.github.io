@@ -134,7 +134,7 @@ namespace Win11NetspeedFull
                 var pts = new Point[n];
                 for (int i = 0; i < n; i++)
                 {
-                    double norm = Math.Clamp(s.Values[i] / maxVal, 0, 1);
+                    double norm = RuntimeCompat.Clamp(s.Values[i] / maxVal, 0, 1);
                     pts[i] = new Point(i * stepX, topPad + plotH * (1.0 - norm));
                 }
 
@@ -206,8 +206,8 @@ namespace Win11NetspeedFull
                 Point p2 = pts[i + 1];
                 Point p3 = i + 2 < pts.Length ? pts[i + 2] : pts[i + 1];
 
-                Point cp1 = new(p1.X + (p2.X - p0.X) * t, Math.Clamp(p1.Y + (p2.Y - p0.Y) * t, 2, bottomY));
-                Point cp2 = new(p2.X - (p3.X - p1.X) * t, Math.Clamp(p2.Y - (p3.Y - p1.Y) * t, 2, bottomY));
+                Point cp1 = new(p1.X + (p2.X - p0.X) * t, RuntimeCompat.Clamp(p1.Y + (p2.Y - p0.Y) * t, 2, bottomY));
+                Point cp2 = new(p2.X - (p3.X - p1.X) * t, RuntimeCompat.Clamp(p2.Y - (p3.Y - p1.Y) * t, 2, bottomY));
                 ctx.BezierTo(cp1, cp2, p2, isStroked: !closeToBottom, isSmoothJoin: true);
             }
 
@@ -223,9 +223,9 @@ namespace Win11NetspeedFull
             double w = ActualWidth, h = ActualHeight;
             if (!_hoverX.HasValue || w < 24 || h < 18 || _series.Count == 0 || _series[0].Values.Count < 2) return;
 
-            double x = Math.Clamp(_hoverX.Value, 0, w);
+            double x = RuntimeCompat.Clamp(_hoverX.Value, 0, w);
             int n = _series[0].Values.Count;
-            int idx = (int)Math.Clamp(Math.Round((x / w) * (n - 1)), 0, n - 1);
+            int idx = (int)RuntimeCompat.Clamp(Math.Round((x / w) * (n - 1)), 0, n - 1);
 
             _crosshair.X1 = _crosshair.X2 = x;
             _crosshair.Y1 = 12;
@@ -243,7 +243,7 @@ namespace Win11NetspeedFull
             _tooltipText.Foreground = _isDark ? Brushes.White : Brushes.Black;
             _tooltipBorder.Background = new SolidColorBrush(_isDark ? Color.FromArgb(230, 18, 22, 32) : Color.FromArgb(240, 255, 255, 255));
             _tooltipBorder.BorderBrush = new SolidColorBrush(_isDark ? Color.FromArgb(90, 255, 255, 255) : Color.FromArgb(70, 0, 0, 0));
-            _tooltipBorder.Margin = new Thickness(Math.Clamp(x - 40, 2, Math.Max(2, w - 130)), 14, 0, 0);
+            _tooltipBorder.Margin = new Thickness(RuntimeCompat.Clamp(x - 40, 2, Math.Max(2, w - 130)), 14, 0, 0);
             _tooltipBorder.Visibility = Visibility.Visible;
         }
     }

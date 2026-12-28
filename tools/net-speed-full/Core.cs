@@ -232,7 +232,7 @@ namespace Win11NetspeedFull
                     if (key == null) return;
                     if (value)
                     {
-                        var exe = Environment.ProcessPath;
+                        var exe = RuntimeCompat.ProcessPath;
                         if (!string.IsNullOrEmpty(exe))
                             key.SetValue(StartupValueName, $"\"{exe}\"");
                     }

@@ -183,7 +183,7 @@ namespace Win11NetspeedFull
             bool hasBattery = (sps.BatteryFlag & 128) == 0 && sps.BatteryLifePercent <= 100;
             if (!hasBattery) return BatteryStatus.DesktopAC;
 
-            int pct = Math.Clamp((int)sps.BatteryLifePercent, 0, 100);
+            int pct = RuntimeCompat.Clamp((int)sps.BatteryLifePercent, 0, 100);
             bool plugged = sps.ACLineStatus == 1;
             bool charging = (sps.BatteryFlag & 8) != 0;
             bool full = plugged && pct >= 99 && !charging;
@@ -248,7 +248,7 @@ namespace Win11NetspeedFull
                                                                 var bi = Marshal.PtrToStructure<NativeWin32.BATTERY_INFORMATION>(pBi);
                                                                 fullCap = bi.FullChargedCapacity;
                                                                 if (bi.DesignedCapacity > 0 && bi.FullChargedCapacity > 0)
-                                                                    healthPct = Math.Clamp((int)Math.Round(bi.FullChargedCapacity * 100.0 / bi.DesignedCapacity), 1, 100);
+                                                                    healthPct = RuntimeCompat.Clamp((int)Math.Round(bi.FullChargedCapacity * 100.0 / bi.DesignedCapacity), 1, 100);
                                                                 if (bi.CycleCount > 0) cycles = (int)bi.CycleCount;
                                                             }
                                                             bqi.InformationLevel = 2;
@@ -371,7 +371,7 @@ namespace Win11NetspeedFull
             ulong dUser = u >= _prevUser ? u - _prevUser : 0;
             _prevIdle = i; _prevKernel = k; _prevUser = u;
             ulong total = dKernel + dUser;
-            return total == 0 ? 0 : Math.Clamp(((total > dIdle ? total - dIdle : 0UL) * 100.0) / total, 0, 100);
+            return total == 0 ? 0 : RuntimeCompat.Clamp(((total > dIdle ? total - dIdle : 0UL) * 100.0) / total, 0, 100);
         }
 
         public (ulong UsedBytes, ulong TotalBytes) SampleMemory()
@@ -397,13 +397,14 @@ namespace Win11NetspeedFull
 
         public static bool IsProtectedSystemTarget(string displayName, string? exePath, IReadOnlyCollection<int> pids)
         {
-            int selfPid = Environment.ProcessId;
+            int selfPid = RuntimeCompat.ProcessId;
             foreach (var p in pids) if (p <= 4 || p == selfPid) return true;
             if (CriticalProcessNames.Contains(Path.GetFileNameWithoutExtension(displayName.Trim()))) return true;
             if (!string.IsNullOrEmpty(exePath))
             {
-                if (CriticalProcessNames.Contains(Path.GetFileNameWithoutExtension(exePath))) return true;
-                string lower = exePath.ToLowerInvariant();
+                string safeExe = exePath!;
+                if (CriticalProcessNames.Contains(Path.GetFileNameWithoutExtension(safeExe))) return true;
+                string lower = safeExe.ToLowerInvariant();
                 if (lower.Contains(@"\windows\system32\") &&
                     (lower.EndsWith("svchost.exe") || lower.EndsWith("lsass.exe") || lower.EndsWith("csrss.exe") ||
                      lower.EndsWith("dwm.exe") || lower.EndsWith("services.exe") || lower.EndsWith("winlogon.exe")))
@@ -432,7 +433,7 @@ namespace Win11NetspeedFull
             if (target.IsProtectedSystem) { onDone?.Invoke(); return; }
             Task.Run(() =>
             {
-                int selfPid = Environment.ProcessId;
+                int selfPid = RuntimeCompat.ProcessId;
                 var pids = new HashSet<int>(target.Pids.Where(p => p > 4 && p != selfPid));
                 if (!string.IsNullOrEmpty(target.ExePath))
                 {
@@ -451,7 +452,7 @@ namespace Win11NetspeedFull
                 }
                 foreach (var pid in pids) { try { using var p = Process.GetProcessById(pid); p.CloseMainWindow(); } catch { } }
                 Thread.Sleep(250);
-                foreach (var pid in pids) { try { using var p = Process.GetProcessById(pid); if (!p.HasExited) p.Kill(entireProcessTree: true); } catch { } }
+                foreach (var pid in pids) { try { using var p = Process.GetProcessById(pid); if (!p.HasExited) RuntimeCompat.KillProcessTree(p); } catch { } }
                 Thread.Sleep(100);
                 if (onDone != null) Application.Current?.Dispatcher.BeginInvoke(onDone);
             });
@@ -486,7 +487,7 @@ namespace Win11NetspeedFull
 
         public static string MakeRuleBaseName(string exePath)
         {
-            var hex = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(exePath.ToLowerInvariant())))[..12];
+            var hex = RuntimeCompat.Sha256Hex(Encoding.UTF8.GetBytes(exePath.ToLowerInvariant()))[..12];
             return $"Win11NetspeedFull_Block_{hex}";
         }
 
@@ -509,7 +510,7 @@ namespace Win11NetspeedFull
         public void Block(AppTarget target, Action<bool>? onDone = null)
         {
             if (!target.CanBlock || string.IsNullOrEmpty(target.ExePath)) { onDone?.Invoke(false); return; }
-            string exePath = target.ExePath;
+            string exePath = target.ExePath!;
             string ruleBase = MakeRuleBaseName(exePath);
             Task.Run(() =>
             {
@@ -591,7 +592,7 @@ namespace Win11NetspeedFull
         public static ImageSource? GetIcon(string? exePath)
         {
             if (string.IsNullOrEmpty(exePath)) return null;
-            return Cache.GetOrAdd(exePath, path =>
+            return Cache.GetOrAdd(exePath!, path =>
             {
                 try
                 {
@@ -926,20 +927,21 @@ namespace Win11NetspeedFull
         {
             if (!string.IsNullOrEmpty(exePath))
             {
-                if (_displayNameCache.TryGetValue(exePath, out var cached)) return cached;
+                string safePath = exePath!;
+                if (_displayNameCache.TryGetValue(safePath, out var cached)) return cached;
                 try
                 {
-                    var vi = FileVersionInfo.GetVersionInfo(exePath);
+                    var vi = FileVersionInfo.GetVersionInfo(safePath);
                     var desc = !string.IsNullOrWhiteSpace(vi.ProductName) ? vi.ProductName.Trim()
                              : !string.IsNullOrWhiteSpace(vi.FileDescription) ? vi.FileDescription.Trim()
-                             : Path.GetFileNameWithoutExtension(exePath);
-                    if (desc.Length > 34) desc = Path.GetFileNameWithoutExtension(exePath);
-                    _displayNameCache[exePath] = desc;
+                             : Path.GetFileNameWithoutExtension(safePath);
+                    if (desc.Length > 34) desc = Path.GetFileNameWithoutExtension(safePath);
+                    _displayNameCache[safePath] = desc;
                     return desc;
                 }
                 catch { }
-                var fb = Path.GetFileNameWithoutExtension(exePath);
-                _displayNameCache[exePath] = fb;
+                var fb = Path.GetFileNameWithoutExtension(safePath);
+                _displayNameCache[safePath] = fb;
                 return fb;
             }
             return procName;
@@ -987,7 +989,7 @@ namespace Win11NetspeedFull
                     alivePids.Add(pid);
 
                     string? exePath = NativeWin32.GetProcessExePath(pid);
-                    string key = !string.IsNullOrEmpty(exePath) ? exePath : $"proc:{p.ProcessName}";
+                    string key = !string.IsNullOrEmpty(exePath) ? exePath! : $"proc:{p.ProcessName}";
                     string display = ResolveFriendlyName(p.ProcessName, exePath);
 
                     if (!livePidsByKey.TryGetValue(key, out var lp)) { lp = new HashSet<int>(); livePidsByKey[key] = lp; }
@@ -1008,7 +1010,7 @@ namespace Win11NetspeedFull
                         {
                             double dt = Math.Max(0.15, nowSec - prev.Sec);
                             double d = (totalCpu - prev.Cpu).TotalSeconds;
-                            if (d > 0) procCpu = Math.Clamp((d / (dt * coreCount)) * 100.0, 0, 100);
+                            if (d > 0) procCpu = RuntimeCompat.Clamp((d / (dt * coreCount)) * 100.0, 0, 100);
                         }
                         _prevProcCpu[pid] = (totalCpu, nowSec);
                         if (procCpu > 0.05)
@@ -1154,8 +1156,16 @@ namespace Win11NetspeedFull
     public sealed class AppUpdater
     {
         public static readonly AppUpdater Shared = new();
-        public const string CurrentVersion = "2.2.1";
+        public const string CurrentVersion = "2.2.3";
         private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(25) };
+
+        public static string PreferredAssetSuffix()
+        {
+            if (RuntimeCompat.BuildFlavor == "net48")
+                return "win-net48.exe";
+            string rid = RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? "win-arm64" : "win-x64";
+            return RuntimeCompat.BuildFlavor == "lite-runtime" ? $"{rid}-lite-runtime.exe" : $"{rid}.exe";
+        }
 
         public UpdatePhase Phase { get; private set; } = UpdatePhase.Idle;
         public UpdateReleaseInfo? AvailableRelease { get; private set; }
@@ -1186,7 +1196,7 @@ namespace Win11NetspeedFull
             Phase = phase;
             if (info != null) AvailableRelease = info;
             ErrorMessage = error;
-            Application.Current?.Dispatcher.BeginInvoke(() => StateChanged?.Invoke());
+            Application.Current?.Dispatcher.BeginInvoke(new Action(() => StateChanged?.Invoke()));
         }
 
         public void CheckForUpdates()
@@ -1199,14 +1209,15 @@ namespace Win11NetspeedFull
                     long ts = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
                     string json = await Http.GetStringAsync($"https://api.github.com/repos/trisanghy/trisanghy.github.io/releases?per_page=50&_t={ts}");
                     using var doc = JsonDocument.Parse(json);
-                    string archSuffix = RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? "win-arm64.exe" : "win-x64.exe";
+                    string preferredSuffix = PreferredAssetSuffix();
+                    string fallbackSuffix = RuntimeCompat.BuildFlavor == "lite-runtime" ? "win-x64-lite-runtime.exe" : "win-x64.exe";
 
                     UpdateReleaseInfo? best = null;
                     foreach (var rel in doc.RootElement.EnumerateArray())
                     {
                         if (rel.TryGetProperty("draft", out var d) && d.GetBoolean()) continue;
                         string? tag = rel.TryGetProperty("tag_name", out var t) ? t.GetString() : null;
-                        if (string.IsNullOrEmpty(tag) || !tag.StartsWith("win11netspeed-full-v")) continue;
+                        if (string.IsNullOrEmpty(tag) || !tag!.StartsWith("win11netspeed-full-v")) continue;
                         string ver = tag["win11netspeed-full-v".Length..];
                         string htmlUrl = rel.TryGetProperty("html_url", out var h) ? h.GetString() ?? "" : "";
                         string? exeUrl = null, exeName = null, shaUrl = null;
@@ -1216,13 +1227,14 @@ namespace Win11NetspeedFull
                             {
                                 string name = a.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "";
                                 string dl = a.TryGetProperty("browser_download_url", out var u) ? u.GetString() ?? "" : "";
-                                if (name.EndsWith(archSuffix, StringComparison.OrdinalIgnoreCase)) { exeUrl = dl; exeName = name; }
+                                if (name.EndsWith(preferredSuffix, StringComparison.OrdinalIgnoreCase)) { exeUrl = dl; exeName = name; }
+                                else if (exeUrl == null && name.EndsWith(fallbackSuffix, StringComparison.OrdinalIgnoreCase)) { exeUrl = dl; exeName = name; }
                                 else if (exeUrl == null && name.EndsWith("win-x64.exe", StringComparison.OrdinalIgnoreCase)) { exeUrl = dl; exeName = name; }
                                 else if (name.Equals("SHA256SUMS", StringComparison.OrdinalIgnoreCase)) shaUrl = dl;
                             }
                         }
                         if (string.IsNullOrEmpty(exeUrl) || string.IsNullOrEmpty(exeName)) continue;
-                        var cand = new UpdateReleaseInfo { Version = ver, TagName = tag, ExeUrl = exeUrl, ExeFileName = exeName, Sha256Url = shaUrl, ReleasePageUrl = htmlUrl };
+                        var cand = new UpdateReleaseInfo { Version = ver, TagName = tag, ExeUrl = exeUrl!, ExeFileName = exeName!, Sha256Url = shaUrl, ReleasePageUrl = htmlUrl };
                         if (best == null || CompareVersions(cand.Version, best.Version) > 0) best = cand;
                     }
                     if (best != null && CompareVersions(best.Version, CurrentVersion) > 0) SetState(UpdatePhase.Available, best);
@@ -1243,7 +1255,7 @@ namespace Win11NetspeedFull
                     Directory.CreateDirectory(tmpDir);
                     string dlPath = Path.Combine(tmpDir, info.ExeFileName);
                     var exeBytes = await Http.GetByteArrayAsync(info.ExeUrl);
-                    await File.WriteAllBytesAsync(dlPath, exeBytes);
+                    await RuntimeCompat.WriteAllBytesAsync(dlPath, exeBytes);
 
                     if (!string.IsNullOrEmpty(info.Sha256Url))
                     {
@@ -1252,7 +1264,7 @@ namespace Win11NetspeedFull
                             .FirstOrDefault(l => l.Contains(info.ExeFileName, StringComparison.OrdinalIgnoreCase))?
                             .Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
                         if (!string.IsNullOrEmpty(expectedHash) &&
-                            !string.Equals(Convert.ToHexString(SHA256.HashData(exeBytes)), expectedHash, StringComparison.OrdinalIgnoreCase))
+                            !string.Equals(RuntimeCompat.Sha256Hex(exeBytes), expectedHash, StringComparison.OrdinalIgnoreCase))
                         {
                             try { Directory.Delete(tmpDir, true); } catch { }
                             SetState(UpdatePhase.Failed, info, "SHA-256 mismatch");
@@ -1261,15 +1273,15 @@ namespace Win11NetspeedFull
                     }
 
                     SetState(UpdatePhase.Installing, info);
-                    string targetExe = Environment.ProcessPath ?? Path.Combine(
+                    string targetExe = RuntimeCompat.ProcessPath ?? Path.Combine(
                         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                         "Programs", "Win11NetspeedFull", "Win11NetspeedFull.exe");
-                    int pid = Environment.ProcessId;
+                    int pid = RuntimeCompat.ProcessId;
                     string batPath = Path.Combine(tmpDir, "update.cmd");
                     string bat = $"@echo off\r\n:w\r\ntasklist /FI \"PID eq {pid}\" 2>NUL | find /I \"{pid}\" >NUL\r\nif not errorlevel 1 (timeout /t 1 /nobreak >NUL & goto w)\r\ncopy /Y \"{dlPath}\" \"{targetExe}\" >NUL\r\nstart \"\" \"{targetExe}\"\r\nrmdir /S /Q \"{tmpDir}\"\r\n";
-                    await File.WriteAllTextAsync(batPath, bat);
+                    await RuntimeCompat.WriteAllTextAsync(batPath, bat);
                     Process.Start(new ProcessStartInfo { FileName = "cmd.exe", Arguments = $"/c \"{batPath}\"", CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden, UseShellExecute = false });
-                    Application.Current?.Dispatcher.BeginInvoke(() => Application.Current.Shutdown());
+                    Application.Current?.Dispatcher.BeginInvoke(new Action(() => Application.Current.Shutdown()));
                 }
                 catch (Exception ex) { try { Directory.Delete(tmpDir, true); } catch { } SetState(UpdatePhase.Failed, info, ex.Message); }
             });

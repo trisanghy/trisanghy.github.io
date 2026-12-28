@@ -128,7 +128,7 @@ namespace Win11NetspeedFull
         {
             var s = AppSettings.Shared.Data;
             _pal = ThemePalette.Resolve(s.Theme);
-            Opacity = Math.Clamp(s.PinnedOverlayOpacity, 0.35, 1.0);
+            Opacity = RuntimeCompat.Clamp(s.PinnedOverlayOpacity, 0.35, 1.0);
             _pill.Background = _pal.WindowBg;
             _pill.BorderBrush = s.PinnedOverlayClickThrough
                 ? new SolidColorBrush(Color.FromArgb(145, _pal.Green.Color.R, _pal.Green.Color.G, _pal.Green.Color.B))
@@ -294,7 +294,7 @@ namespace Win11NetspeedFull
 
         public void SelectSection(int index)
         {
-            _activeSection = Math.Clamp(index, 0, 4);
+            _activeSection = RuntimeCompat.Clamp(index, 0, 4);
             _scroll.ScrollToVerticalOffset(0);
             RebuildControls();
         }
@@ -446,7 +446,7 @@ namespace Win11NetspeedFull
 
             AddSectionHeader(isVi ? "CHỌN TỪNG TAB GHIM NỔI ĐỘC LẬP" : "SELECT PINNED FLOATING TABS");
             var pinRows = new List<UIElement>();
-            foreach (var tab in Enum.GetValues<MonitorTab>())
+            foreach (var tab in RuntimeCompat.GetEnumValues<MonitorTab>())
             {
                 bool pinned = s.PinnedTabs.Contains(tab);
                 pinRows.Add(ToggleRow(L10n.S(L10n.TabKey(tab)), pinned, v =>
@@ -579,7 +579,7 @@ namespace Win11NetspeedFull
 
             AddSectionHeader(L10n.S(L10nKey.SectionTrackingLog));
             int intIdx = Math.Max(0, Array.FindIndex(AppSettings.SupportedIntervals, x => Math.Abs(x - s.SamplingInterval) < 0.05));
-            var rets = Enum.GetValues<LogRetention>();
+            var rets = RuntimeCompat.GetEnumValues<LogRetention>();
             AddCard(new UIElement[]
             {
                 ComboRow(L10n.S(L10nKey.SamplingInterval), AppSettings.SupportedIntervals.Select(x => $"{x:0.#}s").ToArray(), intIdx, idx => { s.SamplingInterval = AppSettings.SupportedIntervals[idx]; AppSettings.Shared.Save(); SamplingIntervalChanged?.Invoke(); }),
@@ -625,8 +625,8 @@ namespace Win11NetspeedFull
         private void BuildAppearanceUpdaterSection(AppSettingsData s, bool isVi)
         {
             AddSectionHeader(L10n.S(L10nKey.SectionAppearance));
-            var themes = Enum.GetValues<AppTheme>();
-            var langs = Enum.GetValues<AppLanguage>();
+            var themes = RuntimeCompat.GetEnumValues<AppTheme>();
+            var langs = RuntimeCompat.GetEnumValues<AppLanguage>();
             AddCard(new UIElement[]
             {
                 ComboRow(L10n.S(L10nKey.ThemeLabel), themes.Select(t => L10n.S(ThemePalette.ThemeLabelKey(t))).ToArray(), Math.Max(0, Array.IndexOf(themes, s.Theme)), idx => { s.Theme = themes[idx]; AppSettings.Shared.Save(); ThemeOrLanguageChanged?.Invoke(); RebuildControls(); }),

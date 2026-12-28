@@ -1,12 +1,12 @@
 <div align="center">
 
-# Win11Netspeed Full (`v2.2.1`)
+# Win11Netspeed Full (`v2.2.3`)
 
 **Bộ giám sát tốc độ mạng, phần cứng chuyên sâu, điều khiển quạt PWM & Gaming Overlay native siêu mượt cho Windows 11 (`x64` & `ARM64`)**
 
 [![License: CC BY-NC-SA 4.0](https://img.shields.io/badge/License-Non--Commercial%20Open%20Source%20(CC%20BY--NC--SA%204.0)-orange.svg)](./LICENSE)
 [![Platform: Windows 11](https://img.shields.io/badge/Windows%2011-x64%20%7C%20ARM64-0078D4.svg)](https://github.com/trisanghy/trisanghy.github.io/releases)
-[![Version](https://img.shields.io/badge/Latest-v2.2.1-10B981.svg)](https://github.com/trisanghy/trisanghy.github.io/releases/tag/win11netspeed-full-v2.2.1)
+[![Version](https://img.shields.io/badge/Latest-v2.2.3-10B981.svg)](https://github.com/trisanghy/trisanghy.github.io/releases/tag/win11netspeed-full-v2.2.3)
 
 **🌐 Ngôn ngữ / Languages:** **Tiếng Việt** · [English](./README.en.md) · [简体中文](./README.zh.md) · [日本語](./README.ja.md) · [한국어](./README.ko.md)
 
@@ -16,29 +16,35 @@
 
 ## ⚡ Cài đặt & cập nhật bản mới nhất (1 dòng PowerShell)
 
-> Mở **PowerShell** trên Windows 11 và dán 1 trong 2 lệnh ngắn gọn dưới đây — tự động tải đúng bản mới nhất (`x64` hoặc `ARM64`), xác thực **SHA-256**, tự thoát bản cũ, ghi đè bản mới, tạo shortcut Start Menu và mở ngay ứng dụng.
+> Mở **PowerShell** trên Windows 11 và dán 1 trong 3 lệnh ngắn gọn dưới đây — tự động tải đúng bản mới nhất (`x64` hoặc `ARM64`), xác thực **SHA-256**, tự thoát bản cũ, ghi đè bản mới, tạo shortcut Start Menu và mở ngay ứng dụng.
 
-### 1. Bản Độc lập (Standalone — ~69.5 MB, chạy ngay không cần cài thêm gì)
+### 1. Bản .NET 8 Lite-Runtime thông minh (Mặc định — ~2.2 MB, tự tải .NET 8 Desktop Runtime nếu máy chưa có)
 ```powershell
 irm https://raw.githubusercontent.com/trisanghy/trisanghy.github.io/tools/net-speed-full/tools/net-speed-full/install.ps1 | iex
 ```
 
-### 2. Bản Siêu nhẹ (Lite-Runtime — chỉ ~2.2 MB, cho máy đã có sẵn .NET 8 Desktop Runtime)
+### 2. Bản .NET Framework 4.8 siêu nhẹ (~1.2 MB — 1 file chạy ngay trên mọi Windows 11, không tải .NET)
 ```powershell
-$env:NETSPEED_LITE="1"; irm https://raw.githubusercontent.com/trisanghy/trisanghy.github.io/tools/net-speed-full/tools/net-speed-full/install.ps1 | iex
+$env:NETSPEED_MODE="net48"; irm https://raw.githubusercontent.com/trisanghy/trisanghy.github.io/tools/net-speed-full/tools/net-speed-full/install.ps1 | iex
+```
+
+### 3. Bản .NET 8.0 Standalone offline (~64 MB — nhúng trọn bộ .NET 8.0, chạy không cần mạng)
+```powershell
+$env:NETSPEED_MODE="standalone"; irm https://raw.githubusercontent.com/trisanghy/trisanghy.github.io/tools/net-speed-full/tools/net-speed-full/install.ps1 | iex
 ```
 
 | Gói phát hành | Kiến trúc | Dung lượng | Phù hợp cho |
 |---|---|---:|---|
-| `Win11Netspeed-Full-2.2.1-win-x64.exe` / `arm64.exe` | x64 / ARM64 | **69.5 MB / 65.3 MB** | Mọi máy Windows 11 (nhúng sẵn .NET 8, tải về chạy ngay) |
-| `Win11Netspeed-Full-2.2.1-win-x64-lite-runtime.exe` / `arm64` | x64 / ARM64 | **2.19 MB / 1.99 MB** | Máy đã cài sẵn [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/en-us/download/dotnet/8.0) |
+| `Win11Netspeed-Full-2.2.3-win-net48.exe` | x64 & ARM64 (AnyCPU) | **~1.2 MB** | Dùng sẵn .NET Framework 4.8 tích hợp trong Windows 11, 1 file chạy ngay không cần tải thêm |
+| `Win11Netspeed-Full-2.2.3-win-x64-lite-runtime.exe` / `arm64` | x64 / ARM64 | **~2.2 MB / ~2.0 MB** | Siêu nhẹ trên .NET 8 (`install.ps1` tự cài [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/en-us/download/dotnet/8.0) nếu máy chưa có, tự fallback sang `.NET 4.8` nếu lỗi) |
+| `Win11Netspeed-Full-2.2.3-win-x64.exe` / `arm64.exe` | x64 / ARM64 | **~64 MB / ~60 MB** | Mọi máy Windows 11 chạy offline hoàn toàn (nhúng sẵn .NET 8.0) |
 
 👉 Tất cả phiên bản & `SHA256SUMS`: [GitHub Releases](https://github.com/trisanghy/trisanghy.github.io/releases)  
 👉 Phiên bản khác: [Win11Netspeed Lite (`v1.5.1`)](https://github.com/trisanghy/trisanghy.github.io/tree/tools/net-speed) · [MacNetspeed Full (`v2.2.1`)](https://github.com/trisanghy/trisanghy.github.io/tree/tools/net-speed-mac-full) · [MacNetspeed Lite (`v1.5.1`)](https://github.com/trisanghy/trisanghy.github.io/tree/tools/net-speed)
 
 ---
 
-## 📸 Ảnh chụp màn hình thực tế (`v2.2.1` Windows 11 HiDPI CI)
+## 📸 Ảnh chụp màn hình thực tế (`v2.2.3` Windows 11 HiDPI CI)
 
 ### 1. Thanh Taskbar Windows 11 (Bỏ viền · Tùy màu · Tùy cỡ chữ) & Tab Mạng + Ping + Biểu đồ 7 ngày
 ![Taskbar Pro và Tab Mạng](./tools/net-speed-full/screenshots/full_01_taskbar_pro_and_network.png)
