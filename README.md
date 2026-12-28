@@ -1,45 +1,119 @@
-# MacNetspeed
+<div align="center">
 
-**MacNetspeed** là ứng dụng hiển thị tốc độ mạng, theo dõi CPU / RAM / Pin, quản lý & chặn mạng ứng dụng siêu nhẹ, viết hoàn toàn bằng Swift/AppKit chạy native cho macOS (**Universal Binary: Apple Silicon `arm64` + Intel `x86_64`**, hỗ trợ **macOS 13.0+**).
+# MacNetspeed & Win11Netspeed Lite (`v1.5.x`)
 
-## Cài đặt bản mới nhất & tự mở (macOS)
+**Ứng dụng đo tốc độ mạng, theo dõi CPU · RAM (+ Dọn RAM) · Pin · Điều khiển Quạt (Helper SMC 1 lần) · Giữ sáng màn hình · Phím tắt toàn cục & Chặn mạng từng ứng dụng siêu gọn nhẹ cho macOS & Windows 11**
 
-Mở **Terminal** và chạy lệnh sau để tự động tải bản `.dmg` mới nhất của **MacNetspeed**, cài vào `/Applications`, gỡ cảnh báo quarantine và mở ngay ứng dụng:
+[![License: CC BY-NC-SA 4.0](https://img.shields.io/badge/License-Non--Commercial%20Open%20Source%20(CC%20BY--NC--SA%204.0)-orange.svg)](./LICENSE)
+[![macOS](https://img.shields.io/badge/MacNetspeed-Lite%20(1.28%20MB)-000000.svg)](https://github.com/trisanghy/trisanghy.github.io/releases)
+[![Windows 11](https://img.shields.io/badge/Win11Netspeed-Lite%20(0.40%20MB%20%7C%2068%20MB)-0078D4.svg)](https://github.com/trisanghy/trisanghy.github.io/releases)
 
+**🌐 Ngôn ngữ / Languages:** **Tiếng Việt** · [English](./README.en.md) · [简体中文](./README.zh.md) · [日本語](./README.ja.md) · [한국어](./README.ko.md)
+
+</div>
+
+---
+
+## ⚡ Cài đặt & cập nhật bản mới nhất (1 dòng lệnh ngắn gọn)
+
+> Tự động tải bản phát hành mới nhất, xác thực **SHA-256**, tự thoát bản cũ, cài đè bản mới và mở ngay ứng dụng.
+
+### 🍎 macOS — `MacNetspeed Lite` (Universal `Apple Silicon` & `Intel` · chỉ **1.28 MB**)
 ```bash
-bash -c 'set -e; URL=$(curl -fsSL "https://api.github.com/repos/trisanghy/trisanghy.github.io/releases?per_page=100" | grep -oE "https://github\.com/trisanghy/trisanghy\.github\.io/releases/download/macnetspeed-[^\" ]+universal\.dmg" | head -n1); [ -n "$URL" ] || { echo "Khong tim thay ban MacNetspeed moi nhat"; exit 1; }; TMP=$(mktemp -d); trap "hdiutil detach \"$TMP/mnt\" -quiet 2>/dev/null || true; rm -rf \"$TMP\"" EXIT; curl -fsSL "$URL" -o "$TMP/MacNetspeed.dmg"; hdiutil attach "$TMP/MacNetspeed.dmg" -nobrowse -quiet -mountpoint "$TMP/mnt"; DEST="/Applications"; [ -w "$DEST" ] || { DEST="$HOME/Applications"; mkdir -p "$DEST"; }; pkill -x MacNetspeed 2>/dev/null || true; pkill -x NetSpeed 2>/dev/null || true; rm -rf "$DEST/NetSpeed.app" "$DEST/MacNetspeed.app"; ditto "$TMP/mnt/MacNetspeed.app" "$DEST/MacNetspeed.app"; xattr -dr com.apple.quarantine "$DEST/MacNetspeed.app" 2>/dev/null || true; open "$DEST/MacNetspeed.app"'
+curl -fsSL https://raw.githubusercontent.com/trisanghy/trisanghy.github.io/tools/net-speed/tools/net-speed/install.sh | bash
 ```
 
-Hoặc tải file `.dmg` thủ công tại [GitHub Releases (`macnetspeed-v1.4.2`)](https://github.com/trisanghy/trisanghy.github.io/releases/tag/macnetspeed-v1.4.2).
+### 🪟 Windows 11 — `Win11Netspeed Lite` (`x64` & `ARM64`)
 
-## Win11Netspeed — Phiên bản Windows 11 (x64 & ARM64)
-
-Mở **PowerShell** và chạy lệnh sau để tự động tải đúng bản `x64`/`ARM64` mới nhất của **Win11Netspeed**, cài vào `%LocalAppData%\Programs\Win11Netspeed`, tạo shortcut Start Menu và mở ngay ứng dụng (hiện tốc độ trực tiếp trên thanh Taskbar Windows 11, tương thích 22H2 / 23H2 / 24H2 / 25H2):
-
+- **Bản Độc lập (~68.4 MB — chạy ngay, không cần cài thêm gì):**
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$a = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') {'win-arm64.exe'} else {'win-x64.exe'}; $r = Invoke-RestMethod 'https://api.github.com/repos/trisanghy/trisanghy.github.io/releases?per_page=50'; $u = ($r | Where-Object { $_.tag_name -like 'win11netspeed-v*' } | ForEach-Object { $_.assets } | Where-Object { $_.name -like \"*$a\" } | Select-Object -First 1).browser_download_url; if (-not $u) { throw 'Khong tim thay ban Win11Netspeed moi nhat' }; $d = Join-Path $env:LOCALAPPDATA 'Programs\Win11Netspeed'; New-Item -ItemType Directory -Force -Path $d | Out-Null; $p = Join-Path $d 'Win11Netspeed.exe'; Stop-Process -Name Win11Netspeed -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 300; Invoke-WebRequest -Uri $u -OutFile $p; $ws = New-Object -ComObject WScript.Shell; $sc = $ws.CreateShortcut((Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Win11Netspeed.lnk')); $sc.TargetPath = $p; $sc.Save(); Start-Process $p"
+irm https://raw.githubusercontent.com/trisanghy/trisanghy.github.io/tools/net-speed/tools/net-speed/windows/install.ps1 | iex
+```
+- **Bản Siêu nhẹ (chỉ ~0.40 MB / 400 KB — cho máy đã có sẵn [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/en-us/download/dotnet/8.0)):**
+```powershell
+$env:NETSPEED_LITE="1"; irm https://raw.githubusercontent.com/trisanghy/trisanghy.github.io/tools/net-speed/tools/net-speed/windows/install.ps1 | iex
 ```
 
-Hoặc tải file `.exe` / `.zip` thủ công tại [GitHub Releases (`win11netspeed-v1.4.2`)](https://github.com/trisanghy/trisanghy.github.io/releases/tag/win11netspeed-v1.4.2).
+| Nền tảng & Gói | Kiến trúc | Dung lượng | Ghi chú |
+|---|---|---:|---|
+| `MacNetspeed-*-universal.dmg` | Apple Silicon `arm64` + Intel `x86_64` | **1.28 MB** | 100% native Swift / AppKit / IOKit |
+| `Win11Netspeed-*-win-x64.exe` / `arm64.exe` | Windows 11 x64 / ARM64 | **68.4 MB / 64.8 MB** | Nhúng sẵn .NET 8, tải về chạy ngay |
+| `Win11Netspeed-*-win-x64-lite-runtime.exe` / `arm64` | Windows 11 x64 / ARM64 | **0.40 MB / 0.38 MB** | Siêu nhẹ, dùng chung .NET 8 Desktop Runtime |
 
-## Tính năng nổi bật
+👉 Tất cả bản phát hành & `SHA256SUMS`: [GitHub Releases](https://github.com/trisanghy/trisanghy.github.io/releases)  
+👉 Cần phiên bản **Full (9 Tab Pro: GPU/FPS, Ổ cứng SMART, Kết nối TCP/UDP, Gaming Bar, Giới hạn sạc 80%)**?  
+Xem [MacNetspeed Full](https://github.com/trisanghy/trisanghy.github.io/tree/tools/net-speed-mac-full) · [Win11Netspeed Full](https://github.com/trisanghy/trisanghy.github.io/tree/tools/net-speed-full)
 
-- **Thanh menu linh hoạt & đồng màu hệ thống**
-  - Hiển thị tốc độ **Upload / Download** và tuỳ chọn hiển thị thêm **CPU / RAM** ngay trên thanh menu macOS.
-  - Bật/tắt riêng từng mục, **Ẩn biểu tượng mũi tên**, **Ẩn đơn vị**, **Ẩn biểu tượng CPU/RAM**, **Ẩn dấu `%`**, chuyển nhanh **Mbps / MB/s**.
-- **Popup Borderless luôn nổi (không viền góc mờ) với 5 tab: Mạng · CPU · RAM · Pin · Đã chặn**
-  - **Mạng · CPU · RAM**: đồ thị sparkline thời gian thực, thống kê tổng dung lượng & đỉnh `Peak`, danh sách ứng dụng sắp xếp từ nhiều đến ít.
-  - **Tab Pin (`IOKit AppleSmartBattery`)**:
-    - *Khi dùng pin*: **biểu đồ pin**, công suất xả (`-W`), **dự đoán thời gian sử dụng còn lại**, sức khoẻ pin, chu kỳ & nhiệt độ.
-    - *Khi cắm sạc*: **biểu đồ công suất sạc (`+W`)** kèm đường `%` pin, công suất củ sạc, **dự đoán thời gian sạc đầy & giờ đạt 100%**.
-    - Danh sách **ứng dụng tiêu thụ pin** ngay bên dưới.
-  - **Nút `−` (Ẩn popup)** cạnh nút **`✕` (Đóng)**: ẩn gọn popup xuống thanh menu nhưng vẫn giữ phiên theo dõi tiếp tục chạy.
-  - **Nút `✕` tắt triệt để toàn bộ tiến trình ứng dụng** (kể cả app chạy ngầm/Electron như Zalo, Chrome) và bảo vệ tiến trình hệ thống macOS quan trọng.
-  - **Nút `⊘` chặn mạng triệt để** từng ứng dụng (cách ly IP qua Seatbelt Sandbox + canh chặn khi mở lại) và **Tab `Đã chặn`** để bấm **`Bỏ chặn`** bất cứ lúc nào.
-- **Widget Desktop trực tiếp**
-  - Hiển thị trên Desktop (hoặc ghim luôn nổi trên cùng), kéo thả & tự lưu vị trí, theo dõi tốc độ mạng + sparkline + CPU + RAM + Pin/Công suất sạc.
-- **9 Giao diện (Theme) & Cài đặt tập trung**
-  - **Theme**: Theo hệ thống, Sáng, Tối, **AMOLED**, **Trong suốt**, **Midnight Blue**, **Nord Frost**, **Emerald Night**, **Rose Quartz**.
-  - **Thời gian lấy mẫu** (`0.5s` / `1s` / `2s` / `5s`), **mốc tính thống kê** (từ khi mở popup hoặc khi mở app), **tự động xoá log** (`1 giờ` → `30 ngày` / không tự xoá) + nút **Xoá ngay**.
-  - **11 ngôn ngữ phổ biến**: Tiếng Việt, English, 简体中文, 繁體中文, 日本語, 한국어, Español, Français, Deutsch, Русский, Português.
-  - **Khởi động cùng máy** native qua `SMAppService`.
+---
+
+## 📸 Ảnh chụp màn hình thực tế (Build CI HiDPI)
+
+### 1. Thanh Taskbar Windows 11 (Bỏ viền · Tùy màu · Tùy cỡ chữ) & Tab Mạng
+![Taskbar và Tab Mạng](./tools/net-speed/screenshots/01_taskbar_and_network_dark.png)
+
+### 2. Tab CPU (Giữ sáng màn hình) · Tab RAM (+ Dọn RAM) · Tab Pin (W/V/A + ETA)
+![CPU, RAM và Pin](./tools/net-speed/screenshots/02_cpu_ram_battery_tabs.png)
+
+### 3. Tab Quạt (5 Preset · Thủ công · Đường cong nhiệt) & Tab Đã chặn + Desktop Widget
+![Tab Quạt](./tools/net-speed/screenshots/06_fan_control_tabs.png)
+![Đã chặn và Desktop Widget](./tools/net-speed/screenshots/03_blocked_firewall_and_widget.png)
+
+### 4. Cài đặt tập trung · Cập nhật SHA-256 · Bộ 9 Giao diện
+![Cài đặt](./tools/net-speed/screenshots/04_settings_updater_credits.png)
+![9 Giao diện](./tools/net-speed/screenshots/05_themes_showcase.png)
+
+---
+
+## ✨ Các chức năng nổi bật (Đồng bộ 100% giữa macOS & Windows 11)
+
+- **Hiển thị tốc độ mạng trực tiếp trên Menu Bar (macOS) & Taskbar (Windows 11):**
+  - Windows 11 hỗ trợ **Bỏ viền & khung nền hoàn toàn** (gỡ triệt để viền DWM xám trên Win 11 22H2–25H2), **Cỡ chữ (`9–14 pt`)**, **Màu sắc chữ** (Auto + 7 màu nhanh), tự ẩn khi chơi game / xem phim toàn màn hình.
+  - Sửa lỗi đếm đôi lưu lượng VPN trên macOS (`utun` / `en0`).
+- **6 Tab gọn nhẹ, đủ dùng hằng ngày:**
+  1. **`Mạng`**: Tốc độ tức thời & tổng lưu lượng theo từng ứng dụng (`Mbps` / `MB/s`).
+  2. **`CPU`**: Tải từng ứng dụng + **Giữ sáng màn hình (`Keep Screen Awake`)** với 6 preset (`15p`, `30p`, `1g`, `2g`, `4g`, `∞`) kèm đếm ngược trực tiếp.
+  3. **`RAM`**: Xếp hạng app ngốn bộ nhớ kèm đỉnh phiên + **Dọn RAM 1 chạm** trên macOS.
+  4. **`Pin`**: Công suất sạc/xả thực tế (USB-C `SystemPowerIn` trên Mac & `IOCTL_BATTERY_*` trên Win), W/V/A, sức khoẻ pin, chu kỳ, dự đoán thời gian đầy/dùng.
+  5. **`Quạt`**: Đọc nhiệt độ Apple Silicon chính xác qua `IOHIDEventSystemClient` + **Helper SMC cài 1 lần duy nhất (`LaunchDaemon`) không hỏi lại mật khẩu** trên macOS; **5 Preset** (`Hệ thống`, `Yên tĩnh`, `Cân bằng`, `Hiệu năng`, `Mát tối đa`), **Thủ công (slider)** & **Tự động theo nhiệt độ** (tự lưu cài đặt).
+  6. **`Đã chặn`**: Chặn mạng từng ứng dụng cấp kernel (**Seatbelt IP/DNS** trên macOS & **Windows Firewall WFP** trên Windows 11) không làm crash app + nút tắt hẳn cây tiến trình (`✕`).
+- **Phím tắt toàn cục tùy chỉnh** (cho cả macOS & Windows 11), Desktop Widget kính mờ nổi, **9 Giao diện**, **11 Ngôn ngữ**, nhấn **`Esc`** ẩn nhanh, **Tự cập nhật xác thực SHA-256**.
+
+---
+
+## 🏆 Lợi thế vượt trội của bản Lite
+
+| Tiêu chí | **MacNetspeed & Win11Netspeed Lite** | TrafficMonitor | Stats (macOS) |
+|---|---|---|---|
+| Dung lượng | ✅ **1.28 MB (Mac) · 0.40 MB Lite (Win)** | ~5 MB (chỉ Windows) | ~25 MB (chỉ macOS) |
+| Tương thích Windows 11 24H2/25H2 | ✅ **100% (không chìm dưới Acrylic, bỏ viền DWM)** | ⚠️ Hay chìm/lệch | ❌ |
+| Chặn mạng từng app cấp kernel | ✅ **Seatbelt (Mac) & WFP Firewall (Win)** | ❌ Không có | ❌ Không có |
+| Quạt 5 Preset + Giữ sáng màn hình | ✅ **Tích hợp sẵn (SMC Helper 1 lần trên Mac)** | ❌ Không có | ❌ Chỉ đọc |
+| Chi phí & Mã nguồn | ✅ **Miễn phí · Mã nguồn mở phi thương mại** | ✅ Miễn phí | ✅ Miễn phí |
+
+---
+
+## 📖 Hướng dẫn sử dụng nhanh
+
+1. **Mở / Ẩn bảng giám sát:** Nhấp chuột trái vào thanh tốc độ trên Taskbar (Windows) hoặc Menu Bar (macOS). Nhấn **`Esc`**, **`−`** hoặc **`×`** để ẩn gọn (giám sát nền vẫn chạy).
+2. **Tùy biến Taskbar Windows 11:** Vào **`⚙ Cài đặt`** → bật **`Bỏ viền & khung nền`**, chọn **`Cỡ chữ (9–14 pt)`** và **`Màu sắc chữ`**.
+3. **Giữ sáng màn hình & Điều khiển Quạt:**
+   - Vào tab **`CPU`** → bật **`Giữ sáng màn hình`** và chọn mốc `15p–∞`.
+   - Vào tab **`Quạt`** → chọn 1 trong 5 Preset hoặc kéo thanh trượt thủ công / đường cong nhiệt độ (trên macOS bấm cài SMC Helper 1 lần duy nhất để không bị hỏi mật khẩu lại).
+4. **Chặn mạng ứng dụng:** Bấm **`⊘`** cạnh ứng dụng bất kỳ; quản lý hoặc bỏ chặn tại tab **`Đã chặn`**.
+5. **Gỡ cài đặt:**
+   - **macOS:** Thoát app từ Menu Bar → kéo `/Applications/MacNetspeed.app` vào Thùng rác.
+   - **Windows:** Chuột phải khay hệ thống → **Thoát** → xoá `%LocalAppData%\Programs\Win11Netspeed`.
+
+---
+
+## 📜 Giấy phép — Mã nguồn mở không thương mại
+
+Dự án được phát hành theo giấy phép **Mã nguồn mở không thương mại — [CC BY-NC-SA 4.0](./LICENSE)** bởi **trisanghy**:
+- ✅ **Được phép:** Tải về, sử dụng miễn phí, xem mã nguồn, học tập, nghiên cứu, tự biên dịch và chỉnh sửa cho mục đích **cá nhân / học tập / cộng đồng phi thương mại** (có ghi nguồn `trisanghy`).
+- ❌ **Không được phép:** Bán lại, đóng gói vào phần mềm trả phí, gắn quảng cáo thu tiền, đưa lên cửa hàng ứng dụng thương mại hoặc phân phối thương mại khi chưa có sự đồng ý bằng văn bản của tác giả.
+
+---
+
+<div align="center">
+Phát triển bởi <a href="https://trisanghy.github.io"><b>trisanghy</b></a> · Bộ công cụ: <i>MacNetspeed · Win11Netspeed · Open Media Player · Open IPTV Pro · Open Clipboard Pro · Keep Screen On & Schedule · UE BOOM Control</i>
+</div>
