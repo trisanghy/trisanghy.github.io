@@ -57,11 +57,27 @@ func RelaunchAsAdmin() error {
 	}
 	verb, _ := syscall.UTF16PtrFromString("runas")
 	file, _ := syscall.UTF16PtrFromString(exe)
-	r, _, _ := procShellExecuteW.Call(0, uintptr(unsafe.Pointer(verb)), uintptr(unsafe.Pointer(file)), 0, 0, 1)
+	params, _ := syscall.UTF16PtrFromString("--no-elevate")
+	r, _, _ := procShellExecuteW.Call(
+		0,
+		uintptr(unsafe.Pointer(verb)),
+		uintptr(unsafe.Pointer(file)),
+		uintptr(unsafe.Pointer(params)),
+		0,
+		1,
+	)
 	if r <= 32 {
 		return fmt.Errorf("không thể khởi chạy với quyền Quản trị viên (mã %d)", r)
 	}
 	return nil
+}
+
+func isAccessDeniedError(msg string) bool {
+	low := strings.ToLower(msg)
+	return strings.Contains(low, "access is denied") ||
+		strings.Contains(low, "từ chối truy cập") ||
+		strings.Contains(low, "quyền quản trị") ||
+		strings.Contains(low, "elevation")
 }
 
 // OpenTaskSchedulerMMC launches Windows Task Scheduler (taskschd.msc).
@@ -188,6 +204,9 @@ func ListScheduledTasks(includeAllRoot bool) ([]ScheduledTask, error) {
 					}
 					task.Level = InferLevelFromTask(task)
 					task.Source = ClassifyTaskSource(task)
+					if tr, ok := InferFallbackTriggerFromName(task.Name); ok {
+						task.Triggers = []TriggerSpec{tr}
+					}
 				}
 			} else {
 				task = ScheduledTask{
@@ -198,6 +217,9 @@ func ListScheduledTasks(includeAllRoot bool) ([]ScheduledTask, error) {
 				}
 				task.Level = InferLevelFromTask(task)
 				task.Source = ClassifyTaskSource(task)
+				if tr, ok := InferFallbackTriggerFromName(task.Name); ok {
+					task.Triggers = []TriggerSpec{tr}
+				}
 			}
 			task.NextRun = m.NextRun
 			task.State = m.Status

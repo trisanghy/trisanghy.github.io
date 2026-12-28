@@ -651,6 +651,9 @@ func (a *appUI) syncVisibility() {
 	dash := !a.editor.open
 	ed := a.editor.open
 
+	a.setVisible(idBtnTheme, true)
+	a.setVisible(idBtnAdmin, true)
+
 	for _, id := range []int{
 		idBtnQuickOff, idBtnQuickLow, idBtnQuickHigh, idBtnQuickAuto,
 		idBtnFilterAll, idBtnRefresh, idBtnOpenMMC, idBtnAddTask,
@@ -1675,6 +1678,19 @@ func wndProc(hwnd H, msg uint32, wParam, lParam H) H {
 				a.statusText = "Lỗi: " + res.errMsg
 				a.updateActionButtonStates()
 				a.redraw()
+				if !a.elevated && isAccessDeniedError(res.errMsg) {
+					if a.showMsgBox(
+						"Cần quyền Quản trị viên (Admin)",
+						"Task này yêu cầu quyền Quản trị viên để thay đổi trong Windows Task Scheduler.\n\nBạn có muốn tự động mở lại ứng dụng với quyền Admin ngay không?",
+						mbYesNo|mbIconQuest,
+					) == idYes {
+						if err := RelaunchAsAdmin(); err == nil {
+							winCall(user32, "DestroyWindow", a.hwnd)
+							return 0
+						}
+					}
+					return 0
+				}
 				a.showMsgBox("Thao tác thất bại", res.errMsg, mbOK|mbIconError)
 				return 0
 			}

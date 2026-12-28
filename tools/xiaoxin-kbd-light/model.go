@@ -9,7 +9,7 @@ import (
 const (
 	AppName        = "Xiaoxin Keyboard Light"
 	AppDisplayName = "Đèn Bàn Phím Xiaoxin"
-	AppVersion     = "1.0.0"
+	AppVersion     = "1.0.1"
 	AutoSyncTask   = "KbdLight_AutoSync"
 )
 

@@ -337,7 +337,31 @@ var (
 	reArgSet   = regexp.MustCompile(`(?i)(?:--set|-set|-level|--level|/set)\s+["']?([a-z0-9_x]+)["']?`)
 	reHexCode  = regexp.MustCompile(`(?i)\b0x0*([0-3])00[123]3\b`)
 	reNameTail = regexp.MustCompile(`(?i)[_\-\s](off|low|high|auto|tat|thap|cao)\b`)
+	reNameTime = regexp.MustCompile(`(?:^|[_\-\s])([01]\d|2[0-3]):?([0-5]\d)(?:$|[_\-\s])`)
 )
+
+// InferFallbackTriggerFromName parses a HH:mm fallback trigger from names like KbdLight_1800_Low
+// when Task Scheduler XML cannot be read without Administrator privileges.
+func InferFallbackTriggerFromName(name string) (TriggerSpec, bool) {
+	m := reNameTime.FindStringSubmatch(name)
+	if len(m) != 3 {
+		return TriggerSpec{}, false
+	}
+	h, err1 := strconv.Atoi(m[1])
+	min, err2 := strconv.Atoi(m[2])
+	if err1 != nil || err2 != nil {
+		return TriggerSpec{}, false
+	}
+	return TriggerSpec{
+		Index:    0,
+		Kind:     "daily",
+		Hour:     h,
+		Minute:   min,
+		DaysMask: DaysAll,
+		Enabled:  true,
+		Summary:  fmt.Sprintf("%02d:%02d (ước lượng từ tên Task)", h, min),
+	}, true
+}
 
 // InferLevelFromTask attempts to determine the backlight level from arguments, task name, or command.
 func InferLevelFromTask(t ScheduledTask) Level {

@@ -292,3 +292,17 @@ func TestResolveActiveLevelAtMidnightWrapAndWeekdays(t *testing.T) {
 		t.Errorf("Tuesday 01:00 -> got (%v, %v), want (LevelHigh, true)", lv, ok)
 	}
 }
+
+func TestInferFallbackTriggerFromName(t *testing.T) {
+	tr, ok := InferFallbackTriggerFromName("KbdLight_1800_Low")
+	if !ok || tr.TimeString() != "18:00" {
+		t.Errorf("KbdLight_1800_Low -> got (%v, %v), want 18:00", tr.TimeString(), ok)
+	}
+	tr, ok = InferFallbackTriggerFromName("KbdLight_0600_Off")
+	if !ok || tr.TimeString() != "06:00" {
+		t.Errorf("KbdLight_0600_Off -> got (%v, %v), want 06:00", tr.TimeString(), ok)
+	}
+	if _, ok := InferFallbackTriggerFromName("AutoKbdLight"); ok {
+		t.Errorf("AutoKbdLight should not match a numeric HHMM fallback")
+	}
+}
