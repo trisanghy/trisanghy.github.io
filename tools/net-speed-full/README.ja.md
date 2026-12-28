@@ -51,17 +51,6 @@ $env:NETSPEED_LITE="1"; irm https://raw.githubusercontent.com/trisanghy/trisangh
 
 ---
 
-## 📸 スクリーンショット（HiDPI CI ビルド）
-
-![タスクバー表示とネットワーク](./screenshots/full_01_taskbar_pro_and_network.png)
-![CPU・GPU FPS・ディスク](./screenshots/full_02_cpu_gpu_fps_disk.png)
-![温度ファン・バッテリー・接続](./screenshots/full_03_thermal_fan_battery_sockets.png)
-![ゲーミングバーと固定HUD](./screenshots/full_04_pinned_tabs_gaming_overlay.png)
-![設定画面](./screenshots/full_05_settings_full_pinned_alerts.png)
-![9種類のテーマ](./screenshots/full_06_themes_full_showcase.png)
-
----
-
 ## ✨ 主な機能
 
 - **Windows 11 24H2/25H2 完全対応タスクバーストリップ**：`↑↓` 速度・**Ping (ms)**・CPU/GPU 温度・RAM・FPS・ファン RPM を表示。**枠線なし（DWM 枠完全除去）**・**フォントサイズ (`9–14 pt`)**・**文字色プリセット**を自由に変更可能。

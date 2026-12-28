@@ -51,17 +51,6 @@ $env:NETSPEED_LITE="1"; irm https://raw.githubusercontent.com/trisanghy/trisangh
 
 ---
 
-## 📸 실제 스크린샷 (HiDPI CI 빌드)
-
-![작업 표시줄 및 네트워크](./tools/net-speed-full/screenshots/full_01_taskbar_pro_and_network.png)
-![CPU, GPU FPS 및 디스크](./tools/net-speed-full/screenshots/full_02_cpu_gpu_fps_disk.png)
-![온도/팬, 배터리 및 연결](./tools/net-speed-full/screenshots/full_03_thermal_fan_battery_sockets.png)
-![게이밍 바 및 고정 HUD](./tools/net-speed-full/screenshots/full_04_pinned_tabs_gaming_overlay.png)
-![설정 화면](./tools/net-speed-full/screenshots/full_05_settings_full_pinned_alerts.png)
-![9가지 테마](./tools/net-speed-full/screenshots/full_06_themes_full_showcase.png)
-
----
-
 ## ✨ 주요 기능
 
 - **Windows 11 24H2/25H2 스마트 작업 표시줄 스트립**: 실시간 `↑↓` 속도, **Ping(ms)**, CPU/GPU 온도, RAM, FPS, 팬 RPM 표시. **테두리 완전 제거(Win11 DWM 프레임 차단)**, **글꼴 크기(`9–14 pt`)**, **글자 색상 프리셋** 지원.

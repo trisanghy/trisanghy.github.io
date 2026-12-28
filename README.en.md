@@ -53,17 +53,6 @@ $env:NETSPEED_LITE="1"; irm https://raw.githubusercontent.com/trisanghy/trisangh
 
 ---
 
-## 📸 Real CI Screenshots (HiDPI WPF)
-
-![Taskbar Pro & Network Tab](./tools/net-speed-full/screenshots/full_01_taskbar_pro_and_network.png)
-![CPU, GPU/FPS & Disk Tabs](./tools/net-speed-full/screenshots/full_02_cpu_gpu_fps_disk.png)
-![Thermal/Fan, Battery & Sockets](./tools/net-speed-full/screenshots/full_03_thermal_fan_battery_sockets.png)
-![Gaming Bar & Pinned Tab HUDs](./tools/net-speed-full/screenshots/full_04_pinned_tabs_gaming_overlay.png)
-![5-Section Settings](./tools/net-speed-full/screenshots/full_05_settings_full_pinned_alerts.png)
-![9 Themes Showcase](./tools/net-speed-full/screenshots/full_06_themes_full_showcase.png)
-
----
-
 ## ✨ Highlighted Features
 
 - **Windows 11 Smart Taskbar Strip (22H2 / 23H2 / 24H2 / 25H2):**

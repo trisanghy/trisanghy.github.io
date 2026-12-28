@@ -51,17 +51,6 @@ $env:NETSPEED_LITE="1"; irm https://raw.githubusercontent.com/trisanghy/trisangh
 
 ---
 
-## 📸 实机截图（HiDPI CI 构建）
-
-![任务栏网速与网络标签](./tools/net-speed-full/screenshots/full_01_taskbar_pro_and_network.png)
-![CPU、GPU FPS 与磁盘](./tools/net-speed-full/screenshots/full_02_cpu_gpu_fps_disk.png)
-![温度风扇、电池与连接](./tools/net-speed-full/screenshots/full_03_thermal_fan_battery_sockets.png)
-![游戏单行悬浮条与固定卡片](./tools/net-speed-full/screenshots/full_04_pinned_tabs_gaming_overlay.png)
-![五栏设置界面](./tools/net-speed-full/screenshots/full_05_settings_full_pinned_alerts.png)
-![9 套主题预览](./tools/net-speed-full/screenshots/full_06_themes_full_showcase.png)
-
----
-
 ## ✨ 核心亮点
 
 - **Windows 11 24H2/25H2 智能任务栏条**：实时显示 `↑↓` 网速、**Ping (ms)**、**CPU/GPU 温度与占用**、**RAM**、**FPS** 与 **风扇 RPM**；支持**无边框隐藏外框**（彻底去除 Win11 DWM 灰边）、**自定义字号 (`9–14 pt`)** 及 **多色文字切换**，全屏自动隐藏。
