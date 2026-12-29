@@ -339,17 +339,17 @@
       "description": "Native Network Speed, Hardware Telemetry, PWM Fan Control, Keep Awake, Gaming Overlay & WFP/PF Firewall Monitor for Windows 11 & macOS (Full + Lite editions).",
       "branch": "main",
       "stable": {
-        "tag": "win11netspeed-full-v2.2.3",
-        "date": "2026-12-28",
+        "tag": "win11netspeed-full-v2.2.5",
+        "date": "2026-12-29",
         "assets": [
           "SHA256SUMS",
-          "Win11Netspeed-Full-2.2.3-win-arm64-lite-runtime.exe",
-          "Win11Netspeed-Full-2.2.3-win-arm64.exe",
-          "Win11Netspeed-Full-2.2.3-win-arm64.zip",
-          "Win11Netspeed-Full-2.2.3-win-net48.exe",
-          "Win11Netspeed-Full-2.2.3-win-x64-lite-runtime.exe",
-          "Win11Netspeed-Full-2.2.3-win-x64.exe",
-          "Win11Netspeed-Full-2.2.3-win-x64.zip"
+          "Win11Netspeed-Full-2.2.5-win-arm64-lite-runtime.exe",
+          "Win11Netspeed-Full-2.2.5-win-arm64.exe",
+          "Win11Netspeed-Full-2.2.5-win-arm64.zip",
+          "Win11Netspeed-Full-2.2.5-win-net48.exe",
+          "Win11Netspeed-Full-2.2.5-win-x64-lite-runtime.exe",
+          "Win11Netspeed-Full-2.2.5-win-x64.exe",
+          "Win11Netspeed-Full-2.2.5-win-x64.zip"
         ]
       },
       "preview": null,
