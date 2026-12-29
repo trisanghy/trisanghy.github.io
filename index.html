@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>TriSang Projects — Phần mềm nguồn mở miễn phí cho macOS, Windows &amp; Web</title>
-  <meta name="description" content="Khám phá bộ 6 phần mềm mã nguồn mở miễn phí của TriSang cho macOS, Windows và Web: Open Clipboard Pro, NetSpeed, Open Media Player, Open IPTV Pro, Open Awake và BOOM Control." />
+  <title>TriSang — Phần mềm nguồn mở cho macOS, Windows &amp; Web</title>
+  <meta name="description" content="Khám phá bộ 6 phần mềm mã nguồn mở miễn phí của TriSang. Giao diện tối giản, chọn từng ứng dụng để xem chi tiết tính năng, ảnh chụp và lệnh cài bản Stable." />
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
   <script>
@@ -22,18 +22,18 @@
   </script>
   <style>
     :root {
-      --bg-page: #f8fafc;
-      --bg-card: rgba(255, 255, 255, 0.88);
-      --bg-elevated: #f1f5f9;
-      --border-subtle: rgba(15, 23, 42, 0.09);
+      --bg-page: #f5f5f7;
+      --bg-card: #ffffff;
+      --bg-subtle: #eceef2;
+      --border: rgba(15, 23, 42, 0.08);
       --text-main: #0f172a;
-      --text-muted: #475569;
+      --text-muted: #64748b;
     }
     html.dark {
-      --bg-page: #060913;
-      --bg-card: rgba(15, 22, 38, 0.78);
-      --bg-elevated: rgba(23, 33, 56, 0.85);
-      --border-subtle: rgba(148, 163, 184, 0.14);
+      --bg-page: #070a12;
+      --bg-card: #101625;
+      --bg-subtle: #182136;
+      --border: rgba(148, 163, 184, 0.12);
       --text-main: #f8fafc;
       --text-muted: #94a3b8;
     }
@@ -42,282 +42,152 @@
       color: var(--text-main);
       overflow-x: hidden;
     }
-    .hero-glow {
+    .surface {
+      background-color: var(--bg-card);
+      border: 1px solid var(--border);
+    }
+    .subtle-bg {
+      background-color: var(--bg-subtle);
+    }
+    .ambient-top {
       background:
-        radial-gradient(ellipse 65% 45% at 20% 10%, rgba(56, 189, 248, 0.16), transparent 65%),
-        radial-gradient(ellipse 55% 45% at 82% 15%, rgba(139, 92, 246, 0.16), transparent 65%),
-        radial-gradient(ellipse 50% 40% at 50% 60%, rgba(16, 185, 129, 0.08), transparent 70%);
+        radial-gradient(ellipse 60% 35% at 50% -10%, rgba(56, 189, 248, 0.14), transparent 70%);
     }
-    html:not(.dark) .hero-glow {
+    html:not(.dark) .ambient-top {
       background:
-        radial-gradient(ellipse 65% 45% at 20% 10%, rgba(14, 165, 233, 0.12), transparent 65%),
-        radial-gradient(ellipse 55% 45% at 82% 15%, rgba(124, 58, 237, 0.10), transparent 65%),
-        radial-gradient(ellipse 50% 40% at 50% 60%, rgba(16, 185, 129, 0.08), transparent 70%);
+        radial-gradient(ellipse 60% 35% at 50% -10%, rgba(14, 165, 233, 0.10), transparent 70%);
     }
-    .glass-card {
-      background: var(--bg-card);
-      border: 1px solid var(--border-subtle);
-      backdrop-filter: blur(16px);
-      -webkit-backdrop-filter: blur(16px);
+    .app-tile {
+      transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.28s ease, border-color 0.28s ease;
     }
-    .code-scroll::-webkit-scrollbar {
-      height: 6px;
+    .app-tile:hover {
+      transform: translateY(-4px);
+      border-color: rgba(56, 189, 248, 0.45);
+      box-shadow: 0 20px 40px -20px rgba(2, 6, 23, 0.35);
     }
-    .code-scroll::-webkit-scrollbar-track {
-      background: transparent;
+    .app-tile:hover .tile-img {
+      transform: scale(1.035);
     }
-    .code-scroll::-webkit-scrollbar-thumb {
-      background: rgba(148, 163, 184, 0.3);
-      border-radius: 9999px;
+    .tile-img {
+      transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
     }
-    .app-card {
-      transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.25s ease, box-shadow 0.25s ease;
+    .code-scroll::-webkit-scrollbar { height: 5px; }
+    .code-scroll::-webkit-scrollbar-track { background: transparent; }
+    .code-scroll::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.32); border-radius: 9999px; }
+    .view-enter {
+      animation: fadeSlide 0.24s cubic-bezier(0.22, 1, 0.36, 1);
     }
-    .app-card:hover {
-      transform: translateY(-3px);
-    }
-    .shot-img {
-      transition: transform 0.4s cubic-bezier(0.22, 1, 0.36, 1);
-    }
-    .shot-trigger:hover .shot-img {
-      transform: scale(1.03);
+    @keyframes fadeSlide {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
     }
   </style>
 </head>
-<body class="font-sans antialiased selection:bg-sky-500/30 selection:text-sky-200">
-  <!-- Ambient Background -->
-  <div class="fixed inset-0 hero-glow pointer-events-none -z-10"></div>
+<body class="font-sans antialiased min-h-screen flex flex-col selection:bg-sky-500/25">
+  <div class="fixed inset-x-0 top-0 h-80 ambient-top pointer-events-none -z-10"></div>
 
-  <!-- Sticky Navigation -->
-  <header class="sticky top-0 z-40 border-b border-slate-200/70 dark:border-slate-800/80 bg-white/80 dark:bg-[#060913]/80 backdrop-blur-xl">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
-      <a href="#top" class="flex items-center gap-2.5 shrink-0 group">
-        <span class="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-500 via-indigo-500 to-emerald-500 flex items-center justify-center text-white font-bold text-sm shadow-lg shadow-sky-500/20 group-hover:scale-105 transition-transform">
+  <!-- Minimal Sticky Header -->
+  <header class="sticky top-0 z-40 border-b border-slate-200/70 dark:border-slate-800/70 bg-white/80 dark:bg-[#070a12]/80 backdrop-blur-xl">
+    <div class="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+      <button id="brandHomeBtn" type="button" class="flex items-center gap-2.5 shrink-0 text-left group">
+        <span class="w-8 h-8 rounded-xl bg-gradient-to-br from-sky-500 to-indigo-600 text-white font-bold text-xs flex items-center justify-center shadow-sm group-hover:scale-105 transition-transform">
           TS
         </span>
-        <div class="leading-tight">
-          <div class="font-bold tracking-tight text-slate-900 dark:text-white text-sm sm:text-base">TriSang Projects</div>
-          <div class="text-[11px] text-slate-500 dark:text-slate-400 hidden sm:block">trisanghy.github.io</div>
-        </div>
-      </a>
-
-      <nav class="hidden md:flex items-center gap-1 text-sm font-medium text-slate-600 dark:text-slate-300">
-        <a href="#apps" data-i18n="nav_apps" class="px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800/70 hover:text-slate-900 dark:hover:text-white transition">Phần mềm</a>
-        <a href="#screenshots" data-i18n="nav_screenshots" class="px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800/70 hover:text-slate-900 dark:hover:text-white transition">Ảnh chụp</a>
-        <a href="#guide" data-i18n="nav_guide" class="px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800/70 hover:text-slate-900 dark:hover:text-white transition">Hướng dẫn cài</a>
-        <a href="https://github.com/trisanghy" target="_blank" rel="noopener noreferrer" class="px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800/70 hover:text-slate-900 dark:hover:text-white transition inline-flex items-center gap-1.5">
-          <span>GitHub</span>
-          <i data-lucide="external-link" class="w-3.5 h-3.5 opacity-70"></i>
-        </a>
-      </nav>
+        <span class="font-bold tracking-tight text-slate-900 dark:text-white text-sm sm:text-base">TriSang</span>
+      </button>
 
       <div class="flex items-center gap-2">
-        <button id="langToggle" type="button" aria-label="Switch language" class="h-9 px-3 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-white/70 dark:bg-slate-900/70 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-sky-500/60 transition">
+        <button id="navDonateBtn" type="button" class="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 transition">
+          <i data-lucide="heart" class="w-4 h-4"></i>
+          <span data-i18n="nav_donate">Ủng hộ</span>
+        </button>
+        <a href="https://github.com/trisanghy" target="_blank" rel="noopener noreferrer" class="hidden sm:inline-flex items-center gap-1.5 h-9 px-3 rounded-xl text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800/70 transition">
+          <i data-lucide="github" class="w-4 h-4"></i>
+          <span>GitHub</span>
+        </a>
+        <button id="langToggle" type="button" class="h-9 px-3 rounded-xl surface text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-sky-500/50 transition">
           VI / EN
         </button>
-        <button id="themeToggle" type="button" aria-label="Toggle theme" class="h-9 w-9 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-white/70 dark:bg-slate-900/70 text-slate-700 dark:text-slate-200 hover:border-sky-500/60 flex items-center justify-center transition">
+        <button id="themeToggle" type="button" aria-label="Toggle theme" class="h-9 w-9 rounded-xl surface text-slate-700 dark:text-slate-200 hover:border-sky-500/50 flex items-center justify-center transition">
           <i id="themeIcon" data-lucide="sun" class="w-4 h-4"></i>
         </button>
-        <button id="mobileMenuBtn" type="button" aria-label="Open menu" class="md:hidden h-9 w-9 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-white/70 dark:bg-slate-900/70 text-slate-700 dark:text-slate-200 flex items-center justify-center">
-          <i data-lucide="menu" class="w-4 h-4"></i>
-        </button>
       </div>
-    </div>
-
-    <!-- Mobile Drawer -->
-    <div id="mobileMenu" class="hidden md:hidden border-t border-slate-200/70 dark:border-slate-800/80 bg-white/95 dark:bg-[#080c18]/95 backdrop-blur-xl px-4 py-3 space-y-1">
-      <a href="#apps" data-i18n="nav_apps" class="mobile-nav-link block px-3 py-2.5 rounded-xl text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/80">Phần mềm</a>
-      <a href="#screenshots" data-i18n="nav_screenshots" class="mobile-nav-link block px-3 py-2.5 rounded-xl text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/80">Ảnh chụp</a>
-      <a href="#guide" data-i18n="nav_guide" class="mobile-nav-link block px-3 py-2.5 rounded-xl text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/80">Hướng dẫn cài</a>
-      <a href="https://github.com/trisanghy" target="_blank" rel="noopener noreferrer" class="mobile-nav-link block px-3 py-2.5 rounded-xl text-sm font-medium text-sky-600 dark:text-sky-400 hover:bg-slate-100 dark:hover:bg-slate-800/80">GitHub @trisanghy ↗</a>
     </div>
   </header>
 
-  <main id="top" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-    <!-- Hero Section -->
-    <section class="pt-12 pb-10 sm:pt-16 sm:pb-14">
-      <div class="max-w-4xl mx-auto text-center">
-        <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-xs font-semibold mb-6">
-          <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-          <span data-i18n="hero_badge">Đồng bộ bản Stable mới nhất · Cập nhật 29/12/2026</span>
-        </div>
-
-        <h1 class="text-3xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight text-slate-900 dark:text-white leading-[1.12]">
-          <span data-i18n="hero_title_1">Bộ phần mềm nguồn mở</span>
-          <span class="block mt-1 bg-gradient-to-r from-sky-500 via-indigo-400 to-emerald-400 bg-clip-text text-transparent" data-i18n="hero_title_2">Native, nhẹ &amp; miễn phí.</span>
+  <main class="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6">
+    <!-- HOME VIEW: Ultra-clean App Store Grid -->
+    <section id="homeView" class="py-10 sm:py-14 view-enter">
+      <div class="max-w-2xl mx-auto text-center">
+        <h1 data-i18n="hero_title" class="text-3xl sm:text-5xl font-extrabold tracking-tight text-slate-900 dark:text-white leading-tight">
+          Phần mềm nguồn mở, gọn nhẹ &amp; miễn phí.
         </h1>
-
-        <p data-i18n="hero_subtitle" class="mt-5 text-base sm:text-lg text-slate-600 dark:text-slate-300 max-w-2xl mx-auto leading-relaxed">
-          Quản lý clipboard xuyên nền tảng, đo tốc độ mạng &amp; điều khiển quạt, phát nhạc lossless &amp; IPTV, giữ sáng màn hình và điều khiển loa BOOM — cài nhanh bằng 1 dòng lệnh cho cả Windows &amp; macOS.
+        <p data-i18n="hero_sub" class="mt-3.5 text-sm sm:text-base text-slate-500 dark:text-slate-400">
+          Chọn một ứng dụng bên dưới để xem chi tiết tính năng, ảnh chụp giao diện và lệnh cài bản Stable.
         </p>
+      </div>
 
-        <div class="mt-8 flex flex-wrap items-center justify-center gap-3">
-          <a href="#apps" class="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-semibold text-sm shadow-lg shadow-sky-600/25 transition">
-            <i data-lucide="layers" class="w-4 h-4"></i>
-            <span data-i18n="cta_explore">Khám phá 6 phần mềm</span>
-          </a>
-          <a href="#screenshots" class="inline-flex items-center gap-2 px-5 py-3 rounded-xl glass-card text-slate-800 dark:text-slate-100 hover:border-sky-500/50 font-semibold text-sm transition">
-            <i data-lucide="images" class="w-4 h-4 text-indigo-500 dark:text-indigo-400"></i>
-            <span data-i18n="cta_gallery">Xem ảnh giao diện</span>
-          </a>
-          <a href="https://trisanghy.github.io/donate/" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-2 px-5 py-3 rounded-xl glass-card text-slate-800 dark:text-slate-100 hover:border-emerald-500/50 font-semibold text-sm transition">
-            <i data-lucide="heart" class="w-4 h-4 text-rose-500"></i>
-            <span data-i18n="cta_support">Ủng hộ dự án</span>
-          </a>
+      <!-- Compact Filter + Search Bar -->
+      <div class="mt-8 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+        <div id="platformBar" class="inline-flex items-center gap-1 p-1 rounded-2xl surface overflow-x-auto">
+          <button data-platform="all" class="filter-pill px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition bg-sky-600 text-white" data-i18n="filter_all">Tất cả (6)</button>
+          <button data-platform="macos" class="filter-pill px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800">macOS</button>
+          <button data-platform="windows" class="filter-pill px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800">Windows</button>
+          <button data-platform="mobile" class="filter-pill px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800">Web / Mobile</button>
         </div>
 
-        <!-- Trust Stats -->
-        <div class="mt-10 grid grid-cols-2 sm:grid-cols-4 gap-3 max-w-3xl mx-auto">
-          <div class="glass-card rounded-2xl p-3.5 text-center">
-            <div class="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white">6</div>
-            <div data-i18n="stat_apps" class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Ứng dụng Stable</div>
-          </div>
-          <div class="glass-card rounded-2xl p-3.5 text-center">
-            <div class="text-xl sm:text-2xl font-extrabold text-emerald-600 dark:text-emerald-400">100%</div>
-            <div data-i18n="stat_free" class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Miễn phí &amp; Mã nguồn mở</div>
-          </div>
-          <div class="glass-card rounded-2xl p-3.5 text-center">
-            <div class="text-xl sm:text-2xl font-extrabold text-sky-600 dark:text-sky-400">SHA-256</div>
-            <div data-i18n="stat_verified" class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Xác thực tự động</div>
-          </div>
-          <div class="glass-card rounded-2xl p-3.5 text-center">
-            <div class="text-xl sm:text-2xl font-extrabold text-indigo-600 dark:text-indigo-400">1-Line</div>
-            <div data-i18n="stat_install" class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Cài / Cập nhật Win &amp; Mac</div>
-          </div>
+        <div class="relative sm:w-64">
+          <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+          <input id="searchInput" type="text" placeholder="Tìm ứng dụng..." class="w-full h-10 pl-10 pr-3.5 rounded-2xl surface text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500/50" />
         </div>
+      </div>
+
+      <!-- Minimal 3-Column App Grid -->
+      <div id="appsGrid" class="mt-7 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5"></div>
+      <div id="emptyState" class="hidden mt-8 surface rounded-3xl p-12 text-center text-sm text-slate-500 dark:text-slate-400" data-i18n="empty_search">
+        Không tìm thấy ứng dụng phù hợp.
       </div>
     </section>
 
-    <!-- Apps Directory Section -->
-    <section id="apps" class="py-8 sm:py-12 scroll-mt-20">
-      <div class="flex flex-col lg:flex-row lg:items-end justify-between gap-4 mb-7">
-        <div>
-          <span data-i18n="apps_kicker" class="text-xs font-bold uppercase tracking-widest text-sky-600 dark:text-sky-400">Danh mục phần mềm</span>
-          <h2 data-i18n="apps_heading" class="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white mt-1">Tất cả ứng dụng &amp; Lệnh cài bản Stable</h2>
-        </div>
+    <!-- DETAIL VIEW: Dedicated Page Per App -->
+    <section id="detailView" class="hidden py-8 sm:py-12 view-enter"></section>
 
-        <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-          <!-- Platform Filter -->
-          <div id="platformFilters" class="inline-flex flex-wrap items-center gap-1.5 p-1 rounded-xl glass-card">
-            <button data-platform="all" class="platform-btn px-3 py-1.5 rounded-lg text-xs font-semibold transition bg-sky-600 text-white" data-i18n="filter_all">Tất cả (6)</button>
-            <button data-platform="macos" class="platform-btn px-3 py-1.5 rounded-lg text-xs font-semibold transition text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800">macOS</button>
-            <button data-platform="windows" class="platform-btn px-3 py-1.5 rounded-lg text-xs font-semibold transition text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800">Windows</button>
-            <button data-platform="mobile" class="platform-btn px-3 py-1.5 rounded-lg text-xs font-semibold transition text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800">Web / Mobile</button>
-          </div>
-
-          <!-- Search Box -->
-          <div class="relative">
-            <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
-            <input id="appSearch" type="text" placeholder="Tìm ứng dụng, tính năng..." class="w-full sm:w-56 pl-9 pr-3 py-2 rounded-xl text-xs sm:text-sm glass-card text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500/60" />
-          </div>
-        </div>
-      </div>
-
-      <!-- Cards Container -->
-      <div id="appsGrid" class="grid grid-cols-1 lg:grid-cols-2 gap-6"></div>
-      <div id="appsEmpty" class="hidden glass-card rounded-2xl p-10 text-center text-slate-500 dark:text-slate-400">
-        <p data-i18n="no_results" class="text-sm font-medium">Không tìm thấy ứng dụng phù hợp với bộ lọc hiện tại.</p>
-      </div>
-    </section>
-
-    <!-- Unified Screenshot Gallery -->
-    <section id="screenshots" class="py-10 sm:py-14 scroll-mt-20">
-      <div class="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-6">
-        <div>
-          <span data-i18n="gallery_kicker" class="text-xs font-bold uppercase tracking-widest text-indigo-600 dark:text-indigo-400">Thư viện ảnh thực tế</span>
-          <h2 data-i18n="gallery_heading" class="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white mt-1">Ảnh chụp giao diện từng ứng dụng</h2>
-          <p data-i18n="gallery_sub" class="text-sm text-slate-600 dark:text-slate-400 mt-1">Chạm vào bất kỳ ảnh nào để phóng to toàn màn hình trên cả máy tính và điện thoại.</p>
-        </div>
-      </div>
-
-      <div id="galleryTabs" class="flex items-center gap-2 overflow-x-auto pb-2 mb-5 code-scroll"></div>
-      <div id="galleryGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"></div>
-    </section>
-
-    <!-- Install Guide & macOS Gatekeeper Fix -->
-    <section id="guide" class="py-10 sm:py-14 scroll-mt-20">
-      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div class="glass-card rounded-3xl p-6 sm:p-7">
-          <div class="flex items-center gap-3 mb-4">
-            <span class="w-10 h-10 rounded-2xl bg-sky-500/15 text-sky-600 dark:text-sky-400 flex items-center justify-center">
-              <i data-lucide="terminal" class="w-5 h-5"></i>
-            </span>
-            <div>
-              <h3 data-i18n="guide_1_title" class="text-lg font-bold text-slate-900 dark:text-white">Cài đặt &amp; cập nhật 1 dòng lệnh</h3>
-              <p data-i18n="guide_1_sub" class="text-xs text-slate-500 dark:text-slate-400">Tự động tải Stable mới nhất, kiểm tra SHA-256</p>
-            </div>
-          </div>
-          <ol class="space-y-3 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-            <li class="flex gap-2.5"><span class="w-5 h-5 rounded-full bg-sky-500/15 text-sky-600 dark:text-sky-400 text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">1</span><span data-i18n="guide_step_1">Thoát phiên bản ứng dụng cũ (nếu đang mở).</span></li>
-            <li class="flex gap-2.5"><span class="w-5 h-5 rounded-full bg-sky-500/15 text-sky-600 dark:text-sky-400 text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">2</span><span data-i18n="guide_step_2">Chọn đúng tab <strong>macOS</strong> hoặc <strong>Windows</strong> trên thẻ ứng dụng rồi bấm <strong>Sao chép lệnh</strong>.</span></li>
-            <li class="flex gap-2.5"><span class="w-5 h-5 rounded-full bg-sky-500/15 text-sky-600 dark:text-sky-400 text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">3</span><span data-i18n="guide_step_3">Mở <strong>Terminal</strong> (macOS) hoặc <strong>PowerShell / CMD</strong> (Windows), dán lệnh và nhấn Enter. Không cần Xcode, Homebrew hay tài khoản GitHub.</span></li>
-          </ol>
-        </div>
-
-        <div class="glass-card rounded-3xl p-6 sm:p-7">
-          <div class="flex items-center gap-3 mb-4">
-            <span class="w-10 h-10 rounded-2xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center">
-              <i data-lucide="shield-check" class="w-5 h-5"></i>
-            </span>
-            <div>
-              <h3 data-i18n="guide_2_title" class="text-lg font-bold text-slate-900 dark:text-white">Lưu ý Gatekeeper trên macOS</h3>
-              <p data-i18n="guide_2_sub" class="text-xs text-slate-500 dark:text-slate-400">Khi macOS báo "is damaged" hoặc nhà phát triển chưa xác minh</p>
-            </div>
-          </div>
-          <p data-i18n="guide_2_desc" class="text-sm text-slate-600 dark:text-slate-300 leading-relaxed mb-3.5">
-            Vào <strong>System Settings → Privacy &amp; Security → Open Anyway</strong>. Nếu vẫn gặp cảnh báo quarantine sau khi đã xác minh SHA-256 từ GitHub Releases chính thức, chạy lệnh gỡ quarantine cho đúng ứng dụng (ví dụ Open IPTV Pro):
-          </p>
-          <div class="rounded-xl bg-slate-950 text-slate-100 border border-slate-800 p-3 flex items-center justify-between gap-2">
-            <code class="font-mono text-xs overflow-x-auto whitespace-nowrap code-scroll text-emerald-300">xattr -dr com.apple.quarantine "/Applications/Open IPTV Pro.app"</code>
-            <button id="copyQuarantineBtn" type="button" class="shrink-0 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-white inline-flex items-center gap-1 transition">
-              <i data-lucide="copy" class="w-3.5 h-3.5"></i>
-              <span data-i18n="btn_copy">Chép</span>
-            </button>
-          </div>
-        </div>
-      </div>
-    </section>
+    <!-- DONATE / SUPPORT VIEW -->
+    <section id="donateView" class="hidden py-10 sm:py-14 view-enter"></section>
   </main>
 
-  <!-- Footer -->
-  <footer class="border-t border-slate-200/70 dark:border-slate-800/80 mt-8">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-      <div class="flex items-center gap-2">
-        <span class="font-bold text-slate-900 dark:text-white">TriSang Projects</span>
-        <span>·</span>
-        <span data-i18n="footer_note">Phần mềm mã nguồn mở miễn phí cho macOS, Windows &amp; Web.</span>
-      </div>
-      <div class="flex flex-wrap items-center gap-4">
+  <!-- Minimal Footer -->
+  <footer class="border-t border-slate-200/70 dark:border-slate-800/70 mt-8">
+    <div class="max-w-6xl mx-auto px-4 sm:px-6 py-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
+      <span>© 2026 <strong class="text-slate-800 dark:text-slate-200">TriSang</strong> · trisanghy.github.io</span>
+      <div class="flex items-center gap-4">
         <a href="https://github.com/trisanghy" target="_blank" rel="noopener noreferrer" class="hover:text-sky-500 transition">GitHub</a>
         <a href="https://trisanghy.github.io/open-iptv-pro/" target="_blank" rel="noopener noreferrer" class="hover:text-sky-500 transition">Open IPTV Web</a>
-        <a href="https://trisanghy.github.io/donate/" target="_blank" rel="noopener noreferrer" class="hover:text-emerald-500 transition" data-i18n="cta_support">Ủng hộ dự án</a>
+        <button type="button" data-action="open-donate" class="hover:text-rose-500 transition font-medium" data-i18n="support_link">Ủng hộ dự án</button>
       </div>
     </div>
   </footer>
 
-  <!-- Fullscreen Image Lightbox -->
+  <!-- Fullscreen Lightbox -->
   <div id="lightbox" class="fixed inset-0 z-50 hidden bg-slate-950/92 backdrop-blur-md flex flex-col items-center justify-center p-3 sm:p-6">
-    <div class="w-full max-w-6xl flex items-center justify-between gap-3 mb-3 text-white">
+    <div class="w-full max-w-5xl flex items-center justify-between gap-3 mb-3 text-white">
       <div class="min-w-0">
-        <div id="lightboxApp" class="text-xs font-semibold uppercase tracking-wider text-sky-400"></div>
-        <div id="lightboxCaption" class="text-sm sm:text-base font-medium truncate"></div>
+        <div id="lbTitle" class="text-sm sm:text-base font-semibold truncate"></div>
+        <div id="lbMeta" class="text-xs text-slate-400"></div>
       </div>
       <div class="flex items-center gap-2 shrink-0">
-        <span id="lightboxCounter" class="text-xs font-mono text-slate-300 px-2.5 py-1 rounded-lg bg-white/10">1 / 1</span>
-        <button id="lightboxClose" type="button" aria-label="Close" class="w-10 h-10 rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center transition">
+        <span id="lbCounter" class="text-xs font-mono px-2.5 py-1 rounded-lg bg-white/10">1 / 1</span>
+        <button id="lbClose" type="button" aria-label="Close" class="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center transition">
           <i data-lucide="x" class="w-5 h-5"></i>
         </button>
       </div>
     </div>
-
-    <div class="relative w-full max-w-6xl flex-1 min-h-0 flex items-center justify-center">
-      <button id="lightboxPrev" type="button" aria-label="Previous" class="absolute left-1 sm:left-3 z-10 w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-slate-900/80 hover:bg-sky-600 text-white border border-white/15 flex items-center justify-center transition">
+    <div class="relative w-full max-w-5xl flex-1 min-h-0 flex items-center justify-center">
+      <button id="lbPrev" type="button" aria-label="Previous" class="absolute left-1 sm:left-3 z-10 w-10 h-10 rounded-full bg-slate-900/80 hover:bg-sky-600 text-white border border-white/15 flex items-center justify-center transition">
         <i data-lucide="chevron-left" class="w-5 h-5"></i>
       </button>
-
-      <img id="lightboxImg" src="" alt="" class="max-h-[78vh] max-w-full w-auto h-auto object-contain rounded-2xl shadow-2xl border border-white/10 bg-slate-900" />
-
-      <button id="lightboxNext" type="button" aria-label="Next" class="absolute right-1 sm:right-3 z-10 w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-slate-900/80 hover:bg-sky-600 text-white border border-white/15 flex items-center justify-center transition">
+      <img id="lbImg" src="" alt="" class="max-h-[80vh] max-w-full w-auto h-auto object-contain rounded-2xl border border-white/10 shadow-2xl bg-slate-900" />
+      <button id="lbNext" type="button" aria-label="Next" class="absolute right-1 sm:right-3 z-10 w-10 h-10 rounded-full bg-slate-900/80 hover:bg-sky-600 text-white border border-white/15 flex items-center justify-center transition">
         <i data-lucide="chevron-right" class="w-5 h-5"></i>
       </button>
     </div>
@@ -330,90 +200,96 @@
   </div>
 
   <script>
-    const I18N = {
+    const TEXT = {
       vi: {
-        nav_apps: 'Phần mềm',
-        nav_screenshots: 'Ảnh chụp',
-        nav_guide: 'Hướng dẫn cài',
-        hero_badge: 'Đồng bộ bản Stable mới nhất · Cập nhật 29/12/2026',
-        hero_title_1: 'Bộ phần mềm nguồn mở',
-        hero_title_2: 'Native, nhẹ & miễn phí.',
-        hero_subtitle: 'Quản lý clipboard xuyên nền tảng, đo tốc độ mạng & điều khiển quạt, phát nhạc lossless & IPTV, giữ sáng màn hình và điều khiển loa BOOM — cài nhanh bằng 1 dòng lệnh cho cả Windows & macOS.',
-        cta_explore: 'Khám phá 6 phần mềm',
-        cta_gallery: 'Xem ảnh giao diện',
-        cta_support: 'Ủng hộ dự án',
-        stat_apps: 'Ứng dụng Stable',
-        stat_free: 'Miễn phí & Mã nguồn mở',
-        stat_verified: 'Xác thực tự động',
-        stat_install: 'Cài / Cập nhật Win & Mac',
-        apps_kicker: 'Danh mục phần mềm',
-        apps_heading: 'Tất cả ứng dụng & Lệnh cài bản Stable',
+        hero_title: 'Phần mềm nguồn mở, gọn nhẹ & miễn phí.',
+        hero_sub: 'Chọn một ứng dụng bên dưới để xem chi tiết tính năng, ảnh chụp giao diện và lệnh cài bản Stable.',
         filter_all: 'Tất cả (6)',
-        search_placeholder: 'Tìm ứng dụng, tính năng...',
-        no_results: 'Không tìm thấy ứng dụng phù hợp với bộ lọc hiện tại.',
-        gallery_kicker: 'Thư viện ảnh thực tế',
-        gallery_heading: 'Ảnh chụp giao diện từng ứng dụng',
-        gallery_sub: 'Chạm vào bất kỳ ảnh nào để phóng to toàn màn hình trên cả máy tính và điện thoại.',
-        guide_1_title: 'Cài đặt & cập nhật 1 dòng lệnh',
-        guide_1_sub: 'Tự động tải Stable mới nhất, kiểm tra SHA-256',
-        guide_step_1: 'Thoát phiên bản ứng dụng cũ (nếu đang mở).',
-        guide_step_2: 'Chọn đúng tab <strong>macOS</strong> hoặc <strong>Windows</strong> trên thẻ ứng dụng rồi bấm <strong>Sao chép</strong>.',
-        guide_step_3: 'Mở <strong>Terminal</strong> (macOS) hoặc <strong>PowerShell / CMD</strong> (Windows), dán lệnh và nhấn Enter. Không cần Xcode, Homebrew hay tài khoản GitHub.',
-        guide_2_title: 'Lưu ý Gatekeeper trên macOS',
-        guide_2_sub: 'Khi macOS báo "is damaged" hoặc nhà phát triển chưa xác minh',
-        guide_2_desc: 'Vào <strong>System Settings → Privacy &amp; Security → Open Anyway</strong>. Nếu vẫn gặp cảnh báo quarantine sau khi đã xác minh SHA-256 từ GitHub Releases chính thức, chạy lệnh gỡ quarantine cho đúng ứng dụng (ví dụ Open IPTV Pro):',
-        btn_copy: 'Sao chép',
-        btn_copied: 'Đã chép!',
-        btn_releases: 'Tải Stable',
-        btn_source: 'Mã nguồn',
+        search_placeholder: 'Tìm ứng dụng...',
+        empty_search: 'Không tìm thấy ứng dụng phù hợp.',
+        view_detail: 'Xem chi tiết',
+        back_home: 'Tất cả ứng dụng',
+        install_title: 'Cài đặt / Cập nhật bản Stable',
+        install_note: 'Mở Terminal (macOS) hoặc PowerShell / CMD (Windows), dán lệnh và nhấn Enter. Tự tải bản Stable mới nhất & kiểm tra SHA-256.',
+        copy_btn: 'Sao chép',
+        toast_copied: 'Đã sao chép lệnh!',
+        features_title: 'Tất cả tính năng',
+        shots_title: 'Ảnh chụp giao diện',
+        zoom_tip: 'Chạm ảnh để phóng to',
+        specs_title: 'Thông tin phát hành',
+        spec_version: 'Phiên bản Stable',
+        spec_date: 'Cập nhật gần nhất',
+        spec_platforms: 'Nền tảng hỗ trợ',
+        spec_repo: 'Mã nguồn GitHub',
+        spec_verify: 'Kiểm tra file cài',
+        spec_verify_val: 'Tự động xác thực SHA-256',
+        btn_download: 'Tải từ Releases',
+        btn_source: 'Xem mã nguồn',
         btn_web: 'Mở bản Web',
-        install_label: 'Lệnh cài / cập nhật bản Stable',
-        footer_note: 'Phần mềm mã nguồn mở miễn phí cho macOS, Windows & Web.',
-        toast_copied: 'Đã sao chép lệnh vào khay nhớ tạm!',
-        gallery_all: 'Tất cả ảnh',
-        zoom_hint: 'Phóng to'
+        more_apps: 'Ứng dụng khác',
+        support_link: 'Ủng hộ dự án',
+        gatekeeper_note: 'Mẹo macOS: Nếu báo "is damaged", vào System Settings → Privacy & Security → Open Anyway.',
+        files_title: 'Danh sách file tải bản Stable mới nhất',
+        files_sub: 'Tải trực tiếp từ GitHub Releases chính thức',
+        btn_file_dl: 'Tải về',
+        nav_donate: 'Ủng hộ',
+        donate_title: 'Ủng hộ Open Projects',
+        donate_intro: 'Cảm ơn bạn đã dùng những ứng dụng mình viết. Từ tìm lại dòng vừa sao chép, theo dõi mạng & quạt, nghe nhạc lossless đến giữ màn hình sáng — tất cả đều miễn phí và mở mã nguồn.',
+        donate_apps_title: 'Bạn đang dùng ứng dụng nào?',
+        donate_issue: 'Gửi góp ý',
+        donate_star: 'Tặng Star',
+        donate_help_title: 'Đóng góp không cần chi phí',
+        donate_help_1: 'Tặng ⭐ Star trên GitHub cho các ứng dụng bạn yêu thích.',
+        donate_help_2: 'Báo lỗi kèm phiên bản ứng dụng, hệ điều hành và bước tái hiện.',
+        donate_help_3: 'Góp ý bản dịch tự nhiên hơn hoặc đề xuất tính năng mới qua Issues.',
+        donate_fund_title: 'Ủng hộ kinh phí phát triển',
+        donate_fund_desc: 'Các ứng dụng luôn miễn phí và mã nguồn mở. Đường dẫn ủng hộ / mã QR chính thức sẽ được cập nhật ngay tại đây sau khi xác minh tài khoản nhận. Mọi sự đóng góp giúp mình có thêm thời gian sửa lỗi, kiểm thử trên nhiều máy và viết hướng dẫn.',
+        donate_fund_status: 'Đang chờ xác minh tài khoản nhận — chưa có link chuyển khoản công khai'
       },
       en: {
-        nav_apps: 'Apps',
-        nav_screenshots: 'Screenshots',
-        nav_guide: 'Install Guide',
-        hero_badge: 'Synced with latest Stable releases · Updated Dec 29, 2026',
-        hero_title_1: 'Open-source apps.',
-        hero_title_2: 'Native, fast & free.',
-        hero_subtitle: 'Cross-platform clipboard manager, network speed & fan telemetry, lossless media & IPTV player, screen awake scheduler, and BOOM speaker controller — 1-line Stable installers for Windows & macOS.',
-        cta_explore: 'Explore 6 Apps',
-        cta_gallery: 'View Screenshots',
-        cta_support: 'Support Projects',
-        stat_apps: 'Stable Apps',
-        stat_free: 'Free & Open Source',
-        stat_verified: 'Auto Verified',
-        stat_install: 'Win & Mac Installers',
-        apps_kicker: 'Software Directory',
-        apps_heading: 'All Apps & Latest Stable Install Commands',
+        hero_title: 'Open-source apps, fast & free.',
+        hero_sub: 'Select any app below to inspect detailed features, interface screenshots, and latest Stable install commands.',
         filter_all: 'All (6)',
-        search_placeholder: 'Search apps, features...',
-        no_results: 'No apps match your current filter.',
-        gallery_kicker: 'Real Interface Captures',
-        gallery_heading: 'Screenshots for Every App',
-        gallery_sub: 'Tap any image to open fullscreen lightbox on desktop or mobile.',
-        guide_1_title: '1-Line Stable Install & Update',
-        guide_1_sub: 'Downloads latest Stable automatically with SHA-256 verification',
-        guide_step_1: 'Quit any running older version of the app first.',
-        guide_step_2: 'Select the <strong>macOS</strong> or <strong>Windows</strong> tab on any app card and click <strong>Copy</strong>.',
-        guide_step_3: 'Open <strong>Terminal</strong> (macOS) or <strong>PowerShell / CMD</strong> (Windows), paste and press Enter. No Xcode, Homebrew, or GitHub login required.',
-        guide_2_title: 'macOS Gatekeeper Note',
-        guide_2_sub: 'If macOS reports "is damaged" or unverified developer',
-        guide_2_desc: 'Open <strong>System Settings → Privacy &amp; Security → Open Anyway</strong>. If quarantine still blocks an app after verifying its SHA-256 from official GitHub Releases, clear quarantine for that app:',
-        btn_copy: 'Copy',
-        btn_copied: 'Copied!',
-        btn_releases: 'Download Stable',
+        search_placeholder: 'Search apps...',
+        empty_search: 'No matching apps found.',
+        view_detail: 'View details',
+        back_home: 'All apps',
+        install_title: 'Stable Install / Update Command',
+        install_note: 'Open Terminal (macOS) or PowerShell / CMD (Windows), paste and press Enter. Downloads latest Stable with SHA-256 check.',
+        copy_btn: 'Copy',
+        toast_copied: 'Command copied!',
+        features_title: 'All Features',
+        shots_title: 'Screenshots',
+        zoom_tip: 'Tap image to zoom',
+        specs_title: 'Release Info',
+        spec_version: 'Stable Version',
+        spec_date: 'Last Updated',
+        spec_platforms: 'Platforms',
+        spec_repo: 'GitHub Repository',
+        spec_verify: 'Integrity Check',
+        spec_verify_val: 'Automatic SHA-256',
+        btn_download: 'Download Releases',
         btn_source: 'Source Code',
         btn_web: 'Open Web Player',
-        install_label: 'Latest Stable Install / Update Command',
-        footer_note: 'Free open-source software for macOS, Windows & Web.',
-        toast_copied: 'Command copied to clipboard!',
-        gallery_all: 'All Screenshots',
-        zoom_hint: 'Zoom'
+        more_apps: 'More Apps',
+        support_link: 'Support Projects',
+        gatekeeper_note: 'macOS tip: If Gatekeeper blocks an app, go to System Settings → Privacy & Security → Open Anyway.',
+        files_title: 'Latest Stable Downloads',
+        files_sub: 'Direct links from official GitHub Releases',
+        btn_file_dl: 'Download',
+        nav_donate: 'Support',
+        donate_title: 'Support Open Projects',
+        donate_intro: 'Thanks for spending time with apps I built — from clipboard sync and network telemetry to lossless media and keeping your screen awake. Everything stays free and open source.',
+        donate_apps_title: 'Which app are you using?',
+        donate_issue: 'Send feedback',
+        donate_star: 'Star on GitHub',
+        donate_help_title: 'Ways to help for free',
+        donate_help_1: 'Give a ⭐ Star on GitHub to apps you find useful.',
+        donate_help_2: 'Report bugs with your app version, OS, and reproduction steps.',
+        donate_help_3: 'Suggest natural translations or feature ideas via GitHub Issues.',
+        donate_fund_title: 'Financial support',
+        donate_fund_desc: 'All apps remain free and open source. Official donation links / QR codes will be posted here once the receiving account is verified. Support helps fund bug fixes, multi-device testing, and documentation.',
+        donate_fund_status: 'Receiving account verification pending — no public transfer link yet'
       }
     };
 
@@ -423,129 +299,265 @@
         name: 'Open Clipboard Pro',
         version: 'v0.3.1',
         date: '2026-12-28',
-        accent: 'from-violet-500 to-fuchsia-500',
-        badgeClass: 'bg-violet-500/15 text-violet-600 dark:text-violet-300 border-violet-500/30',
         icon: 'clipboard-list',
+        accent: 'from-violet-500 to-fuchsia-500',
+        pill: 'bg-violet-500/12 text-violet-600 dark:text-violet-300 border-violet-500/25',
         platforms: ['macos', 'windows'],
         platformLabels: ['macOS', 'Windows'],
+        repo: 'trisanghy/open-clipboard-pro',
         repoUrl: 'https://github.com/trisanghy/open-clipboard-pro',
         releasesUrl: 'https://github.com/trisanghy/open-clipboard-pro/releases/latest',
-        desc: {
-          vi: 'Trình quản lý clipboard native siêu nhẹ cho macOS & Windows. Lưu lịch sử thông minh, ghim mục, ghi chú nổi và đồng bộ LAN giữa Mac và PC chỉ bằng mã 6 số.',
-          en: 'Lightweight native clipboard manager for macOS & Windows. Smart clipboard history, pinned items, floating notes, and 6-digit LAN sync between Mac and PC.'
+        tagline: {
+          vi: 'Quản lý lịch sử clipboard, ghi chú nổi & đồng bộ LAN Mac ↔ PC.',
+          en: 'Clipboard history, floating notes & LAN sync between Mac and PC.'
         },
-        features: {
-          vi: [
-            'Đồng bộ text, ảnh & file nhỏ qua mạng LAN (mã 6 số)',
-            'Lịch sử tìm kiếm nhanh, ghim mục & ghi chú nổi',
-            'Tùy chỉnh phím tắt Copy / Paste / Cut & danh sách riêng tư',
-            'Xác thực SHA-256 tự động khi cài hoặc nâng cấp'
-          ],
-          en: [
-            'Sync text, images & small files over LAN (6-digit code)',
-            'Instant history search, pinned clips & floating notes',
-            'Custom Copy / Paste / Cut shortcuts & Privacy app list',
-            'Automatic SHA-256 verification on install or upgrade'
-          ]
+        description: {
+          vi: 'Open Clipboard Pro là trình quản lý clipboard native siêu nhẹ cho macOS và Windows. Ứng dụng lưu toàn bộ lịch sử sao chép để tìm lại tức thì, ghim các đoạn thường dùng, mở ghi chú nổi nhanh và đồng bộ văn bản, hình ảnh, file nhỏ trực tiếp qua mạng LAN nội bộ bằng mã ghép nối 6 số — không qua máy chủ trung gian.',
+          en: 'Open Clipboard Pro is a lightweight native clipboard manager for macOS and Windows. It keeps searchable clipboard history, pinned snippets, floating quick notes, and direct local-network sync for text, images, and small files using a 6-digit pairing code — no cloud server required.'
         },
-        installs: [
+        features: [
           {
-            key: 'mac',
-            label: 'macOS (Terminal)',
-            cmd: 'curl -fsSL https://raw.githubusercontent.com/trisanghy/open-clipboard-pro/main/install/macos.sh | /bin/bash -s -- --stable'
+            "icon": "wifi",
+            "title": {
+              "vi": "Đồng bộ LAN 2 chiều (mã 6 số)",
+              "en": "2-Way LAN Sync (6-Digit Code)"
+            },
+            "desc": {
+              "vi": "Ghép đôi một lần giữa Mac và Windows, tự kết nối lại qua Wi-Fi/LAN và mã hóa AES-GCM theo phiên.",
+              "en": "Pair Mac and Windows once, auto-reconnect on LAN with per-session AES-GCM encryption."
+            }
           },
           {
-            key: 'win',
-            label: 'Windows (PowerShell)',
-            cmd: 'powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; irm https://raw.githubusercontent.com/trisanghy/open-clipboard-pro/main/install/windows.ps1 | iex"'
+            "icon": "smartphone",
+            "title": {
+              "vi": "Quản lý trên điện thoại qua QR",
+              "en": "Phone Web Manager via QR"
+            },
+            "desc": {
+              "vi": "Truyền file nhanh HTTP Parallel 8 / Streaming 32 MiB và tự dọn file mồ côi trong Phone Imports / LAN Received.",
+              "en": "Fast HTTP Parallel 8 / 32 MiB streaming transfer with automatic orphan cleanup for Phone Imports / LAN Received."
+            }
+          },
+          {
+            "icon": "history",
+            "title": {
+              "vi": "Lịch sử thông minh & tìm không dấu",
+              "en": "Smart History & Fuzzy Search"
+            },
+            "desc": {
+              "vi": "Tìm không dấu, gần đúng, sửa lỗi đảo ký tự; giới hạn tùy chọn 50 / 100 / 250 / 500 / 1.000 / 5.000 / Không giới hạn.",
+              "en": "Accent-free, fuzzy, typo-tolerant search; custom history limit from 50 to Unlimited."
+            }
+          },
+          {
+            "icon": "layers",
+            "title": {
+              "vi": "Dán gộp tới 1.000 mục (1 GiB)",
+              "en": "Batch Paste (Up to 1,000 Items)"
+            },
+            "desc": {
+              "vi": "Chọn nhiều văn bản/ảnh bằng Cmd/Ctrl + Shift (tối đa 1 GiB trên 64-bit, 64 MiB trên Win 32-bit) rồi dán một lần.",
+              "en": "Multi-select text/images (up to 1 GiB on 64-bit, 64 MiB on 32-bit) and paste in one shot."
+            }
+          },
+          {
+            "icon": "pin",
+            "title": {
+              "vi": "Ghim, Yêu thích & Hàng đợi",
+              "en": "Pin, Favorites & Queue"
+            },
+            "desc": {
+              "vi": "Ghim mục lên đầu (không bị xóa khi dọn tự động), sửa văn bản trực tiếp, đổi tên và xóa hàng loạt.",
+              "en": "Pin important clips safely across cleanup, edit text inline, rename, favorite, and bulk delete."
+            }
+          },
+          {
+            "icon": "sticky-note",
+            "title": {
+              "vi": "Ghi chú nổi trên màn hình",
+              "en": "Floating Quick Notes"
+            },
+            "desc": {
+              "vi": "Cửa sổ ghi chú riêng luôn nổi, đổi màu tùy thích, chỉnh sửa nhanh và lưu cục bộ.",
+              "en": "Always-on-top resizable notes with custom colors saved locally."
+            }
+          },
+          {
+            "icon": "volume-2",
+            "title": {
+              "vi": "50 chủ đề âm thanh (250 hiệu ứng)",
+              "en": "50 Sound Themes (250 SFX)"
+            },
+            "desc": {
+              "vi": "Âm tổng hợp ngoại tuyến riêng cho Copy, Paste, Direct Paste, Select All & Cut kèm nút nghe thử.",
+              "en": "Offline synthesized effects for Copy, Paste, Direct Paste, Select All & Cut with preview."
+            }
+          },
+          {
+            "icon": "shield",
+            "title": {
+              "vi": "Quyền riêng tư & phím tắt tùy chỉnh",
+              "en": "Privacy List & Custom Shortcuts"
+            },
+            "desc": {
+              "vi": "Loại trừ app nhạy cảm, tạm dừng ghi nhận, sao lưu/khôi phục, tùy chỉnh phím tắt & giữ chữ ký macOS.",
+              "en": "Exclude sensitive apps, pause capture, backup/restore, custom shortcuts & signing identity preservation."
+            }
+          },
+          {
+            "icon": "palette",
+            "title": {
+              "vi": "Cá nhân hóa & 8 ngôn ngữ",
+              "en": "Customization & 8 Languages"
+            },
+            "desc": {
+              "vi": "Màu nhấn tự do, hình nền riêng, Sáng/Tối, ẩn icon tray; native Swift/AppKit & C++/Win32 không Electron.",
+              "en": "Custom accent/wallpaper, Light/Dark, pure native Swift/AppKit & C++/Win32 with zero Electron."
+            }
           }
         ],
+        installs: [
+          { label: 'macOS', cmd: 'curl -fsSL https://raw.githubusercontent.com/trisanghy/open-clipboard-pro/main/install/macos.sh | /bin/bash -s -- --stable' },
+          { label: 'Windows', cmd: 'powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; irm https://raw.githubusercontent.com/trisanghy/open-clipboard-pro/main/install/windows.ps1 | iex"' }
+        ],
         screenshots: [
-          {
-            url: 'https://trisanghy.github.io/assets/projects/clipboard-macos.png',
-            platform: 'macOS',
-            caption: { vi: 'Open Clipboard Pro trên macOS', en: 'Open Clipboard Pro on macOS' }
-          },
-          {
-            url: 'https://github.com/trisanghy/open-clipboard-pro/releases/download/v0.2.8/windows-x86_64.png',
-            platform: 'Windows x64',
-            caption: { vi: 'Open Clipboard Pro trên Windows x64', en: 'Open Clipboard Pro on Windows x64' }
-          }
+          { url: 'https://trisanghy.github.io/assets/projects/clipboard-macos.png', platform: 'macOS', caption: { vi: 'Giao diện chính trên macOS', en: 'Main window on macOS' } },
+          { url: 'https://github.com/trisanghy/open-clipboard-pro/releases/download/v0.2.8/windows-x86_64.png', platform: 'Windows x64', caption: { vi: 'Giao diện chính trên Windows x64', en: 'Main window on Windows x64' } }
         ]
       },
       {
         id: 'netspeed',
-        name: 'NetSpeed (Full & Lite)',
+        name: 'NetSpeed',
         version: 'v2.2.5',
         date: '2026-12-29',
-        accent: 'from-emerald-500 to-cyan-500',
-        badgeClass: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30',
         icon: 'activity',
+        accent: 'from-emerald-500 to-cyan-500',
+        pill: 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border-emerald-500/25',
         platforms: ['windows', 'macos'],
         platformLabels: ['Windows 11', 'macOS 13+'],
+        repo: 'trisanghy/netspeed',
         repoUrl: 'https://github.com/trisanghy/netspeed',
         releasesUrl: 'https://github.com/trisanghy/netspeed/releases',
-        desc: {
-          vi: 'Đo tốc độ mạng native trên Taskbar/Menu Bar kèm cảm biến CPU/GPU/FPS, điều khiển quạt PWM, Keep Awake, Gaming Overlay và tường lửa WFP/PF (có bản Full & Lite).',
-          en: 'Native taskbar & menu-bar network speed meter with CPU/GPU/FPS telemetry, PWM fan control, Keep Awake, Gaming Overlay, and WFP/PF firewall monitor (Full & Lite).'
+        tagline: {
+          vi: 'Đo tốc độ mạng, cảm biến CPU/GPU/FPS, quạt PWM & tường lửa WFP/PF.',
+          en: 'Network speed, CPU/GPU/FPS telemetry, PWM fans & firewall monitor.'
         },
-        features: {
-          vi: [
-            'Hiển thị tốc độ mạng & tải CPU/GPU/RAM/Disk thời gian thực',
-            'Điều khiển tốc độ quạt PWM, theo dõi nhiệt độ & pin',
-            'Gaming Overlay, Keep Awake & chặn kết nối tường lửa WFP/PF',
-            'Tùy chọn bản Full đầy đủ hoặc bản Lite siêu gọn nhẹ'
-          ],
-          en: [
-            'Real-time network speed & CPU/GPU/RAM/Disk telemetry',
-            'PWM fan control, thermal sensors & battery monitoring',
-            'Gaming Overlay, Keep Awake & WFP/PF firewall blocking',
-            'Choose between feature-rich Full or ultra-light Lite'
-          ]
+        description: {
+          vi: 'NetSpeed hiển thị tốc độ mạng trực tiếp trên Taskbar Windows 11 và Menu Bar macOS, tích hợp đầy đủ thông số phần cứng (CPU, GPU, RAM, ổ đĩa, pin, FPS), điều khiển quạt PWM, chế độ Keep Awake, Gaming Overlay và giám sát/chặn kết nối qua tường lửa WFP/PF. Có sẵn cả 2 bản Full và Lite.',
+          en: 'NetSpeed shows live network speed right on the Windows 11 Taskbar and macOS Menu Bar, packed with CPU/GPU/RAM/Disk/Battery/FPS telemetry, PWM fan control, Keep Awake, Gaming Overlay, and WFP/PF firewall monitoring in both Full and Lite editions.'
         },
-        installs: [
+        features: [
           {
-            key: 'win-full',
-            label: 'Win 11 Full',
-            cmd: 'irm https://raw.githubusercontent.com/trisanghy/netspeed/main/windows-full/install.ps1 | iex'
+            "icon": "gauge",
+            "title": {
+              "vi": "Taskbar / Menu Bar tốc độ mạng Pro",
+              "en": "Taskbar / Menu Bar Speed Meter"
+            },
+            "desc": {
+              "vi": "Hiện tốc độ ↑↓, Ping (ms), CPU, GPU, RAM, FPS, Quạt RPM; bỏ viền DWM, cỡ chữ 9–14 pt, tự ẩn khi fullscreen.",
+              "en": "Live ↑↓, Ping, CPU, GPU, RAM, FPS & Fan RPM; borderless DWM, 9–14 pt font, auto-hide in fullscreen."
+            }
           },
           {
-            key: 'win-lite',
-            label: 'Win 11 Lite',
-            cmd: 'irm https://raw.githubusercontent.com/trisanghy/netspeed/main/windows-lite/install.ps1 | iex'
+            "icon": "network",
+            "title": {
+              "vi": "Tab Mạng: ETW, Ping & 7 ngày",
+              "en": "Network: ETW, Ping & 7-Day Log"
+            },
+            "desc": {
+              "vi": "Lưu lượng theo từng ứng dụng, biểu đồ Pro Spline, Ping & % mất gói, định mức tháng, chống đếm trùng VPN.",
+              "en": "Per-app traffic, spline charts, ping/packet-loss, monthly quota, and VPN double-count guard."
+            }
           },
           {
-            key: 'mac-full',
-            label: 'macOS Full',
-            cmd: 'curl -fsSL https://raw.githubusercontent.com/trisanghy/netspeed/main/macos-full/install.sh | bash'
+            "icon": "cpu",
+            "title": {
+              "vi": "CPU & Giữ sáng màn hình tích hợp",
+              "en": "CPU & Built-in Keep Awake"
+            },
+            "desc": {
+              "vi": "Tải từng nhân, xung P-Core/E-Core (GHz), công suất W (Apple SMC M1–M6) kèm 6 preset giữ sáng (15p→∞).",
+              "en": "Per-core load, P/E-Core GHz, real Watt breakdown (Apple SMC M1–M6) + 6 Keep Awake presets."
+            }
           },
           {
-            key: 'mac-lite',
-            label: 'macOS Lite',
-            cmd: 'curl -fsSL https://raw.githubusercontent.com/trisanghy/netspeed/main/macos-lite/install.sh | bash'
+            "icon": "monitor",
+            "title": {
+              "vi": "GPU / FPS ETW (an toàn Anti-Cheat)",
+              "en": "GPU / FPS via ETW (Anti-Cheat Safe)"
+            },
+            "desc": {
+              "vi": "Theo dõi tải GPU, VRAM, nhiệt độ, FPS & 1% Low Frametime bằng DXGI ETW — không tiêm DLL vào game.",
+              "en": "Live GPU, VRAM, thermals, FPS & 1% Low via DXGI ETW without DLL injection."
+            }
+          },
+          {
+            "icon": "fan",
+            "title": {
+              "vi": "Điều khiển quạt PWM / SMC & Dọn RAM",
+              "en": "PWM / SMC Fan Control & RAM Clean"
+            },
+            "desc": {
+              "vi": "5 preset, chỉnh thủ công & đường cong nhiệt độ; helper macOS 1 lần (<2ms); nút Dọn RAM 1 chạm an toàn.",
+              "en": "5 presets, manual & Auto-Temp curves; 1-time macOS helper (<2ms); safe 1-click RAM cleaner."
+            }
+          },
+          {
+            "icon": "hard-drive",
+            "title": {
+              "vi": "Ổ cứng NVMe SMART & Top App",
+              "en": "NVMe SMART & Disk Top Apps"
+            },
+            "desc": {
+              "vi": "Tốc độ đọc/ghi MB/s, sức khỏe %, TBW, giờ chạy trực tiếp qua IONVMeSMARTInterface / SMART.",
+              "en": "Live read/write MB/s, health %, TBW, power-on hours, and top disk-using apps."
+            }
+          },
+          {
+            "icon": "battery-charging",
+            "title": {
+              "vi": "Pin, Giới hạn sạc 80% & Pin Bluetooth",
+              "en": "Battery, 80% Cap & Bluetooth Devices"
+            },
+            "desc": {
+              "vi": "Công suất sạc/xả thực (W/V/A), độ chai, chu kỳ, ETA; macOS có giới hạn sạc 80% & pin AirPods / UE BOOM.",
+              "en": "Live W/V/A charge/discharge, health, cycles, ETA; macOS 80% charge cap & AirPods/UE BOOM battery."
+            }
+          },
+          {
+            "icon": "shield-alert",
+            "title": {
+              "vi": "Socket trực tiếp & Tường lửa WFP / PF",
+              "en": "Live Sockets & Kernel Firewall"
+            },
+            "desc": {
+              "vi": "Xem kết nối TCP/UDP, chặn mạng từng app cấp kernel (Windows WFP / macOS Seatbelt IP + DNS).",
+              "en": "Inspect live sockets and block per-app network access at kernel level (WFP / Seatbelt)."
+            }
+          },
+          {
+            "icon": "sparkles",
+            "title": {
+              "vi": "Gaming Overlay, Full/Lite & 11 ngôn ngữ",
+              "en": "Overlay, Full/Lite & 11 Languages"
+            },
+            "desc": {
+              "vi": "Overlay xuyên chuột (Ctrl+Shift+O), ghim tab nổi, 9 giao diện Acrylic, xuất CSV, tự cập nhật giữ đúng gói.",
+              "en": "Click-through overlay (Ctrl+Shift+O), pinned tabs, 9 Acrylic themes, CSV export & channel-safe updater."
+            }
           }
         ],
+        installs: [
+          { label: 'Win Full', cmd: 'irm https://raw.githubusercontent.com/trisanghy/netspeed/main/windows-full/install.ps1 | iex' },
+          { label: 'Win Lite', cmd: 'irm https://raw.githubusercontent.com/trisanghy/netspeed/main/windows-lite/install.ps1 | iex' },
+          { label: 'Mac Full', cmd: 'curl -fsSL https://raw.githubusercontent.com/trisanghy/netspeed/main/macos-full/install.sh | bash' },
+          { label: 'Mac Lite', cmd: 'curl -fsSL https://raw.githubusercontent.com/trisanghy/netspeed/main/macos-lite/install.sh | bash' }
+        ],
         screenshots: [
-          {
-            url: 'https://raw.githubusercontent.com/trisanghy/netspeed/main/windows-full/screenshots/full_01_taskbar_pro_and_network.png',
-            platform: 'Windows 11 Full',
-            caption: { vi: 'NetSpeed Windows 11 — Taskbar Pro & Mạng', en: 'NetSpeed Windows 11 — Taskbar Pro & Network' }
-          },
-          {
-            url: 'https://raw.githubusercontent.com/trisanghy/netspeed/main/windows-full/screenshots/full_02_cpu_gpu_fps_disk.png',
-            platform: 'Windows 11 Full',
-            caption: { vi: 'NetSpeed Windows 11 — Thông số CPU, GPU, FPS & Ổ đĩa', en: 'NetSpeed Windows 11 — CPU, GPU, FPS & Disk' }
-          },
-          {
-            url: 'https://raw.githubusercontent.com/trisanghy/netspeed/main/macos-full/screenshots/01_network_cpu_widget_dark.png',
-            platform: 'macOS Full',
-            caption: { vi: 'NetSpeed macOS — Widget Mạng & CPU nền tối', en: 'NetSpeed macOS — Dark Network & CPU Widget' }
-          },
-          {
-            url: 'https://raw.githubusercontent.com/trisanghy/netspeed/main/macos-full/screenshots/03_fan_thermal_battery.png',
-            platform: 'macOS Full',
-            caption: { vi: 'NetSpeed macOS — Quạt, Nhiệt độ & Pin', en: 'NetSpeed macOS — Fan, Thermal & Battery' }
-          }
+          { url: 'https://raw.githubusercontent.com/trisanghy/netspeed/main/windows-full/screenshots/full_01_taskbar_pro_and_network.png', platform: 'Windows 11 Full', caption: { vi: 'Taskbar Pro & Theo dõi mạng', en: 'Taskbar Pro & Network Monitor' } },
+          { url: 'https://raw.githubusercontent.com/trisanghy/netspeed/main/windows-full/screenshots/full_02_cpu_gpu_fps_disk.png', platform: 'Windows 11 Full', caption: { vi: 'Thông số CPU, GPU, FPS & Ổ đĩa', en: 'CPU, GPU, FPS & Disk Telemetry' } },
+          { url: 'https://raw.githubusercontent.com/trisanghy/netspeed/main/macos-full/screenshots/01_network_cpu_widget_dark.png', platform: 'macOS Full', caption: { vi: 'Widget Mạng & CPU nền tối', en: 'Dark Network & CPU Widget' } },
+          { url: 'https://raw.githubusercontent.com/trisanghy/netspeed/main/macos-full/screenshots/03_fan_thermal_battery.png', platform: 'macOS Full', caption: { vi: 'Điều khiển quạt, nhiệt độ & pin', en: 'Fan, Thermal & Battery View' } }
         ]
       },
       {
@@ -553,64 +565,132 @@
         name: 'Open Media Player',
         version: 'v0.11.0.82',
         date: '2026-12-21',
-        accent: 'from-sky-500 to-indigo-500',
-        badgeClass: 'bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/30',
         icon: 'music',
+        accent: 'from-sky-500 to-indigo-500',
+        pill: 'bg-sky-500/12 text-sky-700 dark:text-sky-300 border-sky-500/25',
         platforms: ['macos', 'windows'],
         platformLabels: ['macOS', 'Windows'],
+        repo: 'trisanghy/open-media-player',
         repoUrl: 'https://github.com/trisanghy/open-media-player',
         releasesUrl: 'https://github.com/trisanghy/open-media-player/releases',
-        desc: {
-          vi: 'Trình phát đa phương tiện native tất cả trong một: nhạc Lossless, video libVLC, thư viện ảnh và IPTV/HLS hợp lệ với lời bài hát đồng bộ LRC, visualizer & PiP.',
-          en: 'All-in-one native media player for lossless music, libVLC video, photos, and authorized IPTV/HLS with synced LRC lyrics, visualizers, slideshows, and PiP.'
+        tagline: {
+          vi: 'Phát nhạc Lossless, video libVLC, ảnh & IPTV/HLS kèm lời LRC.',
+          en: 'Lossless music, libVLC video, photos & IPTV/HLS with synced LRC lyrics.'
         },
-        features: {
-          vi: [
-            'Phát nhạc Lossless (FLAC/ALAC/WAV) kèm lời bài hát LRC đồng bộ',
-            'Phát video mượt bằng libVLC, hỗ trợ Picture-in-Picture & xuất TV',
-            'Xem ảnh, trình chiếu slideshow & phát luồng IPTV/HLS',
-            'Giao diện đồng nhất, mượt mà trên cả macOS & Windows'
-          ],
-          en: [
-            'Lossless music playback with synchronized LRC lyrics',
-            'Smooth libVLC video engine with Picture-in-Picture & TV output',
-            'Photo gallery slideshows & authorized IPTV/HLS playback',
-            'Unified, stutter-free native UI on macOS & Windows'
-          ]
+        description: {
+          vi: 'Một trình phát đa phương tiện native duy nhất cho mọi nhu cầu giải trí: nghe nhạc Lossless kèm lời bài hát LRC đồng bộ và visualizer, xem video độ phân giải cao bằng nhân libVLC, duyệt ảnh slideshow và phát các luồng IPTV/HLS hợp lệ với Picture-in-Picture & xuất TV.',
+          en: 'One unified native media player for lossless music with synced LRC lyrics and visualizers, high-bitrate libVLC video playback, photo slideshows, and authorized IPTV/HLS streaming with Picture-in-Picture and TV output.'
         },
-        installs: [
+        features: [
           {
-            key: 'mac',
-            label: 'macOS (Terminal)',
-            cmd: `/bin/bash -c 'set -e; p=$(mktemp); trap "rm -f \\"$p\\"" EXIT; curl -fsSL --retry 3 "https://raw.githubusercontent.com/trisanghy/open-media-player/experiment/open-media-player-lab/installers/install-latest-stable-mac.sh?ts=$(date +%s)" -o "$p"; /bin/bash "$p"'`
+            "icon": "film",
+            "title": {
+              "vi": "Video libVLC & Rạp phim tại nhà",
+              "en": "libVLC Video & Home Theater"
+            },
+            "desc": {
+              "vi": "Hỗ trợ đa codec, Fit/Fill/Stretch/100%, zoom theo con trỏ, xoay tự do/90°, pan, ghi nhớ vị trí & tự tiếp tục.",
+              "en": "Wide codec playback, Fit/Fill/Stretch/100%, cursor zoom, free/90° rotate, pan & resume position."
+            }
           },
           {
-            key: 'win',
-            label: 'Windows (PowerShell)',
-            cmd: `powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/trisanghy/open-media-player/experiment/open-media-player-lab/installers/install-latest-stable-windows.ps1').Content))"`
+            "icon": "picture-in-picture-2",
+            "title": {
+              "vi": "PiP nổi & Trình phát TV native",
+              "en": "Floating PiP & Native TV Output"
+            },
+            "desc": {
+              "vi": "Cửa sổ PiP độc lập luôn nổi, nút TV tự hiện khi cắm màn hình ngoài trên Mac, hỗ trợ Cast & tránh tai thỏ.",
+              "en": "Always-on-top PiP window, automatic external TV mode on Mac, Cast & notch-aware fullscreen."
+            }
+          },
+          {
+            "icon": "subtitles",
+            "title": {
+              "vi": "Phụ đề tự động & Prompt AI SRT",
+              "en": "Subtitles & AI SRT Prompts"
+            },
+            "desc": {
+              "vi": "Tìm phụ đề online theo ngôn ngữ, nhập SRT, chỉnh font/cỡ/màu/độ lệch & tạo prompt AI cho phụ đề.",
+              "en": "Search/import subtitles, customize font/color/offset & generate AI SRT translation prompts."
+            }
+          },
+          {
+            "icon": "headphones",
+            "title": {
+              "vi": "Nhạc Lossless, đĩa than & Spectrum",
+              "en": "Lossless Music, Vinyl & Spectrum"
+            },
+            "desc": {
+              "vi": "Phát FLAC/ALAC/WAV, nền blur lấy màu bìa, giao diện đĩa than, nhiều preset spectrum (cột/sóng/tròn), Now Playing & AirPlay.",
+              "en": "Lossless playback, cover-blur backdrop, vinyl disc UI, reactive spectrums, AirPlay & Now Playing."
+            }
+          },
+          {
+            "icon": "music-2",
+            "title": {
+              "vi": "Lời bài hát LRC & công cụ LRCLIB",
+              "en": "Synced LRC Lyrics & LRCLIB Tools"
+            },
+            "desc": {
+              "vi": "Tự tìm lời có/không timestamp, bấm câu để tua, chỉnh offset, nhập/xuất TXT/LRC & chia sẻ lên LRCLIB.",
+              "en": "Auto-fetch LRCLIB lyrics, tap-to-seek lines, timestamp editor, TXT/LRC export & local FFT analysis."
+            }
+          },
+          {
+            "icon": "image",
+            "title": {
+              "vi": "Ảnh HEIC/WebP & cử chỉ kiểu iPhone",
+              "en": "Photos & iPhone-Like Gestures"
+            },
+            "desc": {
+              "vi": "Pinch-to-zoom bám chuột, vuốt hai ngón chuyển ảnh ngay khi đang zoom, thanh filmstrip & ghép 2 ảnh dọc.",
+              "en": "Cursor pinch-zoom, edge swipe while zoomed, filmstrip & side-by-side dual portrait pairing."
+            }
+          },
+          {
+            "icon": "play-square",
+            "title": {
+              "vi": "Slideshow kèm nhạc nền riêng",
+              "en": "Slideshow with Custom Music"
+            },
+            "desc": {
+              "vi": "Tùy chỉnh thời gian chuyển ảnh, hiệu ứng, lặp ngẫu nhiên và phát nhạc nền độc lập khi duyệt ảnh.",
+              "en": "Custom slide intervals, transitions, shuffle & independent background music playlists."
+            }
+          },
+          {
+            "icon": "radio",
+            "title": {
+              "vi": "IPTV / HLS & quản lý danh sách kênh",
+              "en": "IPTV / HLS & Channel Manager"
+            },
+            "desc": {
+              "vi": "Nhập M3U/M3U8/HLS, đổi tên/ẩn/hiện nguồn, yêu thích, phục hồi luồng timeout & xuất playlist M3U.",
+              "en": "Import M3U/HLS sources, rename/hide groups, favorites, timeout recovery & M3U export."
+            }
+          },
+          {
+            "icon": "library",
+            "title": {
+              "vi": "Thư viện thống nhất & Gợi ý Bayesian",
+              "en": "Unified Library & Bayesian Picks"
+            },
+            "desc": {
+              "vi": "Quét thư mục cục bộ, cache thumbnail, tìm không dấu, bộ sưu tập trộn nhiều loại media & lịch sử phát.",
+              "en": "Indexed folders, thumbnail cache, accent-free search, mixed collections & smart local picks."
+            }
           }
         ],
+        installs: [
+          { label: 'macOS', cmd: `/bin/bash -c 'set -e; p=$(mktemp); trap "rm -f \\"$p\\"" EXIT; curl -fsSL --retry 3 "https://raw.githubusercontent.com/trisanghy/open-media-player/experiment/open-media-player-lab/installers/install-latest-stable-mac.sh?ts=$(date +%s)" -o "$p"; /bin/bash "$p"'` },
+          { label: 'Windows', cmd: `powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/trisanghy/open-media-player/experiment/open-media-player-lab/installers/install-latest-stable-windows.ps1').Content))"` }
+        ],
         screenshots: [
-          {
-            url: 'https://raw.githubusercontent.com/trisanghy/open-media-player/experiment/open-media-player-lab/open-media-player/previews/79baa87c2fe99c8325165cd6bec6b117e4af8f6a/gallery/home-real.png',
-            platform: 'macOS',
-            caption: { vi: 'Open Media Player — Màn hình chính macOS', en: 'Open Media Player — macOS Home' }
-          },
-          {
-            url: 'https://raw.githubusercontent.com/trisanghy/open-media-player/experiment/open-media-player-lab/open-media-player/previews/79baa87c2fe99c8325165cd6bec6b117e4af8f6a/gallery/music-real.png',
-            platform: 'macOS',
-            caption: { vi: 'Open Media Player — Trình phát nhạc & lời bài hát', en: 'Open Media Player — Music & Lyrics' }
-          },
-          {
-            url: 'https://raw.githubusercontent.com/trisanghy/open-media-player/experiment/open-media-player-lab/open-media-player/previews/79baa87c2fe99c8325165cd6bec6b117e4af8f6a/gallery/home-win.png',
-            platform: 'Windows',
-            caption: { vi: 'Open Media Player — Giao diện trên Windows', en: 'Open Media Player — Windows Home' }
-          },
-          {
-            url: 'https://raw.githubusercontent.com/trisanghy/open-media-player/experiment/open-media-player-lab/open-media-player/previews/79baa87c2fe99c8325165cd6bec6b117e4af8f6a/gallery/music-fullscreen-win.png',
-            platform: 'Windows',
-            caption: { vi: 'Open Media Player — Phát nhạc toàn màn hình Windows', en: 'Open Media Player — Windows Fullscreen Music' }
-          }
+          { url: 'https://raw.githubusercontent.com/trisanghy/open-media-player/experiment/open-media-player-lab/open-media-player/previews/79baa87c2fe99c8325165cd6bec6b117e4af8f6a/gallery/home-real.png', platform: 'macOS', caption: { vi: 'Màn hình chính trên macOS', en: 'Home view on macOS' } },
+          { url: 'https://raw.githubusercontent.com/trisanghy/open-media-player/experiment/open-media-player-lab/open-media-player/previews/79baa87c2fe99c8325165cd6bec6b117e4af8f6a/gallery/music-real.png', platform: 'macOS', caption: { vi: 'Trình phát nhạc & lời bài hát', en: 'Music player & lyrics' } },
+          { url: 'https://raw.githubusercontent.com/trisanghy/open-media-player/experiment/open-media-player-lab/open-media-player/previews/79baa87c2fe99c8325165cd6bec6b117e4af8f6a/gallery/home-win.png', platform: 'Windows', caption: { vi: 'Màn hình chính trên Windows', en: 'Home view on Windows' } },
+          { url: 'https://raw.githubusercontent.com/trisanghy/open-media-player/experiment/open-media-player-lab/open-media-player/previews/79baa87c2fe99c8325165cd6bec6b117e4af8f6a/gallery/music-fullscreen-win.png', platform: 'Windows', caption: { vi: 'Phát nhạc toàn màn hình Windows', en: 'Fullscreen music on Windows' } }
         ]
       },
       {
@@ -618,75 +698,135 @@
         name: 'Open IPTV Pro',
         version: 'v4.23.76',
         date: '2026-11-21',
-        accent: 'from-blue-500 to-cyan-400',
-        badgeClass: 'bg-blue-500/15 text-blue-700 dark:text-blue-300 border-blue-500/30',
         icon: 'tv',
+        accent: 'from-blue-500 to-cyan-400',
+        pill: 'bg-blue-500/12 text-blue-700 dark:text-blue-300 border-blue-500/25',
         platforms: ['macos', 'windows', 'mobile'],
         platformLabels: ['Web', 'macOS', 'Windows', 'Mobile'],
+        repo: 'trisanghy/open-iptv-pro',
         repoUrl: 'https://github.com/trisanghy/open-iptv-pro',
         releasesUrl: 'https://github.com/trisanghy/open-iptv-pro/releases/latest',
         webUrl: 'https://trisanghy.github.io/open-iptv-pro/',
-        desc: {
-          vi: 'Trình phát IPTV/M3U mã nguồn mở với 2 phiên bản desktop song song (Electron & Rust/Tauri siêu nhẹ) cùng bản Web Online chạy ngay trên điện thoại.',
-          en: 'Open-source IPTV/M3U player with two primary desktop editions (Electron & lightweight Rust/Tauri) plus an instant Web Online player for desktop and mobile.'
+        tagline: {
+          vi: 'Trình phát IPTV/M3U cho Desktop (Electron & Rust) và Web Mobile.',
+          en: 'IPTV/M3U player for Desktop (Electron & Rust) and Mobile Web.'
         },
-        features: {
-          vi: [
-            'Hỗ trợ M3U, HLS/DASH, lịch phát sóng EPG/XMLTV & gộp link dự phòng',
-            '2 bản Desktop: Electron (FFmpeg/DVR/Timeshift) & Rust/Tauri siêu nhẹ',
-            'MultiView, AirPlay, PiP và bố cục riêng cho màn hình điện thoại',
-            'Không kèm kênh bản quyền — người dùng tự thêm nguồn M3U hợp lệ'
-          ],
-          en: [
-            'M3U playlists, HLS/DASH, EPG/XMLTV guide & backup stream merging',
-            'Two Desktop builds: Electron (FFmpeg/DVR/Timeshift) & Rust/Tauri',
-            'MultiView, AirPlay, PiP & dedicated responsive mobile layout',
-            'Player only — bring your own authorized M3U playlists'
-          ]
+        description: {
+          vi: 'Open IPTV Pro là trình phát và quản lý nguồn M3U/IPTV mã nguồn mở, cung cấp 2 phiên bản Desktop song song: Electron (đầy đủ FFmpeg, DVR, Timeshift, MultiView) và Rust/Tauri siêu nhẹ. Ngoài ra còn có bản Web Online chạy ngay trên trình duyệt máy tính, iPhone và Android.',
+          en: 'Open IPTV Pro is an open-source M3U/IPTV player with two desktop editions — Electron (FFmpeg, DVR, Timeshift, MultiView) and lightweight Rust/Tauri — plus an instant Web Online edition for desktop, iOS, and Android.'
         },
-        installs: [
+        features: [
           {
-            key: 'mac-electron',
-            label: 'Mac Electron',
-            cmd: `/bin/bash -c 'set -e; p=$(mktemp); trap "rm -f \\"$p\\"" EXIT; curl -fsSL https://raw.githubusercontent.com/trisanghy/open-iptv-pro/main/scripts/install-mac-stable.sh -o "$p"; chmod u+x "$p"; /bin/bash "$p"'`
+            "icon": "tv",
+            "title": {
+              "vi": "Phát IPTV / M3U / HLS / DASH",
+              "en": "IPTV / M3U / HLS / DASH Player"
+            },
+            "desc": {
+              "vi": "Nhập file hoặc URL M3U, tỷ lệ hình, fullscreen, PiP, tự mở lại kênh gần nhất & tự chuyển link dự phòng.",
+              "en": "M3U files/URLs, aspect ratio, fullscreen, PiP, auto-resume last channel & backup URL failover."
+            }
           },
           {
-            key: 'mac-rust',
-            label: 'Mac Rust/Tauri',
-            cmd: `/bin/bash -c 'set -e; p=$(mktemp); trap "rm -f \\"$p\\"" EXIT; curl -fsSL https://raw.githubusercontent.com/trisanghy/open-iptv-pro/main/scripts/install-mac-stable.sh -o "$p"; chmod u+x "$p"; /bin/bash "$p" rust'`
+            "icon": "list-video",
+            "title": {
+              "vi": "Quản lý kênh & gộp trùng thông minh",
+              "en": "Channel Manager & Smart Merge"
+            },
+            "desc": {
+              "vi": "Nhiều playlist, nhóm/thư mục, tìm không dấu sửa lỗi gõ, yêu thích, gần đây, gợi ý kênh & kéo thả.",
+              "en": "Multi-playlist groups, typo-tolerant search, favorites, recents, drag-reorder & duplicate merging."
+            }
           },
           {
-            key: 'win-electron',
-            label: 'Win Electron',
-            cmd: `powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/trisanghy/open-iptv-pro/main/scripts/install-windows-stable.ps1').Content)) -Edition electron"`
+            "icon": "calendar-clock",
+            "title": {
+              "vi": "Lịch phát sóng EPG / XMLTV",
+              "en": "EPG / XMLTV Program Guide"
+            },
+            "desc": {
+              "vi": "Hiện chương trình đang/sắp phát, mô tả, thanh tiến trình, tìm lịch, ghép kênh & cập nhật nhiều nguồn XMLTV.",
+              "en": "Now/next shows, descriptions, progress bar, schedule search & multi-source XMLTV sync."
+            }
           },
           {
-            key: 'win-rust',
-            label: 'Win Rust/Tauri',
-            cmd: `powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/trisanghy/open-iptv-pro/main/scripts/install-windows-stable.ps1').Content)) -Edition rust"`
+            "icon": "cpu",
+            "title": {
+              "vi": "2 bản Desktop: Electron & Rust/Tauri",
+              "en": "Electron & Rust/Tauri Editions"
+            },
+            "desc": {
+              "vi": "Electron (FFmpeg, DVR, Timeshift, MultiView) và Rust/Tauri siêu nhẹ dùng WebView hệ thống.",
+              "en": "Full Electron build (FFmpeg, DVR, Timeshift, MultiView) or lightweight Rust/Tauri WebView edition."
+            }
+          },
+          {
+            "icon": "wrench",
+            "title": {
+              "vi": "FFmpeg, DVR, Timeshift & MultiView",
+              "en": "FFmpeg, DVR, Timeshift & MultiView"
+            },
+            "desc": {
+              "vi": "Kiểm tra luồng, chụp ảnh màn hình, Smart IPTV Doctor, ghi hình hẹn giờ, tua lại & xem nhiều kênh cùng lúc.",
+              "en": "Stream diagnostics, snapshots, Smart IPTV Doctor, scheduled DVR, timeshift & MultiView."
+            }
+          },
+          {
+            "icon": "captions",
+            "title": {
+              "vi": "Live Caption, Dịch & Đọc phụ đề (TTS)",
+              "en": "Live Caption, Translate & TTS"
+            },
+            "desc": {
+              "vi": "Whisper / PhoWhisper / Qwen3-ASR (ONNX), dịch ngoại tuyến Argos / MLX, đọc phụ đề TTS & chỉnh CC trên video.",
+              "en": "Offline Whisper/PhoWhisper/Qwen3-ASR, Argos/MLX translation, TTS voice & customizable on-video CC."
+            }
+          },
+          {
+            "icon": "cloud",
+            "title": {
+              "vi": "Đồng bộ Supabase & Ghép TV 6 số",
+              "en": "Supabase Sync & 6-Digit TV Cast"
+            },
+            "desc": {
+              "vi": "Sao lưu/khôi phục playlist, đồng bộ tài khoản, ghép TV Web bằng mã 6 số, Cast/AirPlay tùy thiết bị.",
+              "en": "Backup/restore, account sync, 6-digit Web TV pairing, and Cast/AirPlay where supported."
+            }
+          },
+          {
+            "icon": "smartphone",
+            "title": {
+              "vi": "Web Online Borderless & Samsung TV",
+              "en": "Borderless Web & Specialized Branches"
+            },
+            "desc": {
+              "vi": "Bản Web không viền tối ưu điện thoại (iOS/Android); repo còn có nhánh Samsung Tizen WGT & IPTV Studio.",
+              "en": "Borderless responsive Web player for phones plus Samsung Tizen & IPTV Studio source branches."
+            }
+          },
+          {
+            "icon": "palette",
+            "title": {
+              "vi": "AMOLED, Keep Awake & 17 ngôn ngữ",
+              "en": "AMOLED, Keep Awake & 17 Languages"
+            },
+            "desc": {
+              "vi": "Giao diện Sáng/Tối/AMOLED, màu nhấn, tự giữ màn hình khi đang xem TV & 17 ngôn ngữ trên Desktop.",
+              "en": "Light/Dark/AMOLED themes, accent colors, auto keep-awake during playback & 17 desktop languages."
+            }
           }
         ],
+        installs: [
+          { label: 'Mac Electron', cmd: `/bin/bash -c 'set -e; p=$(mktemp); trap "rm -f \\"$p\\"" EXIT; curl -fsSL https://raw.githubusercontent.com/trisanghy/open-iptv-pro/main/scripts/install-mac-stable.sh -o "$p"; chmod u+x "$p"; /bin/bash "$p"'` },
+          { label: 'Mac Rust', cmd: `/bin/bash -c 'set -e; p=$(mktemp); trap "rm -f \\"$p\\"" EXIT; curl -fsSL https://raw.githubusercontent.com/trisanghy/open-iptv-pro/main/scripts/install-mac-stable.sh -o "$p"; chmod u+x "$p"; /bin/bash "$p" rust'` },
+          { label: 'Win Electron', cmd: `powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/trisanghy/open-iptv-pro/main/scripts/install-windows-stable.ps1').Content)) -Edition electron"` },
+          { label: 'Win Rust', cmd: `powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/trisanghy/open-iptv-pro/main/scripts/install-windows-stable.ps1').Content)) -Edition rust"` }
+        ],
         screenshots: [
-          {
-            url: 'https://trisanghy.github.io/assets/gallery/desktop-tv.png',
-            platform: 'Desktop',
-            caption: { vi: 'Open IPTV Pro — Xem TV & Thư viện kênh', en: 'Open IPTV Pro — TV Player & Channel Library' }
-          },
-          {
-            url: 'https://trisanghy.github.io/assets/gallery/desktop-epg.png',
-            platform: 'Desktop',
-            caption: { vi: 'Open IPTV Pro — Lịch phát sóng EPG/XMLTV', en: 'Open IPTV Pro — EPG/XMLTV Schedule' }
-          },
-          {
-            url: 'https://trisanghy.github.io/assets/gallery/ios-tv.png',
-            platform: 'iOS Web',
-            caption: { vi: 'Open IPTV Pro — Giao diện iPhone', en: 'Open IPTV Pro — iPhone Web UI' }
-          },
-          {
-            url: 'https://trisanghy.github.io/assets/gallery/android-tv.png',
-            platform: 'Android Web',
-            caption: { vi: 'Open IPTV Pro — Giao diện Android', en: 'Open IPTV Pro — Android Web UI' }
-          }
+          { url: 'https://trisanghy.github.io/assets/gallery/desktop-tv.png', platform: 'Desktop', caption: { vi: 'Xem TV & danh sách kênh', en: 'TV player & channel list' } },
+          { url: 'https://trisanghy.github.io/assets/gallery/desktop-epg.png', platform: 'Desktop', caption: { vi: 'Lịch phát sóng EPG/XMLTV', en: 'EPG/XMLTV schedule' } },
+          { url: 'https://trisanghy.github.io/assets/gallery/ios-tv.png', platform: 'iOS Web', caption: { vi: 'Giao diện Web trên iPhone', en: 'Web UI on iPhone' } },
+          { url: 'https://trisanghy.github.io/assets/gallery/android-tv.png', platform: 'Android Web', caption: { vi: 'Giao diện Web trên Android', en: 'Web UI on Android' } }
         ]
       },
       {
@@ -694,136 +834,285 @@
         name: 'Open Awake',
         version: 'v2.0.2',
         date: '2026-12-02',
-        accent: 'from-amber-500 to-orange-500',
-        badgeClass: 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30',
         icon: 'sun',
+        accent: 'from-amber-500 to-orange-500',
+        pill: 'bg-amber-500/12 text-amber-700 dark:text-amber-300 border-amber-500/25',
         platforms: ['macos', 'windows'],
         platformLabels: ['macOS', 'Windows'],
+        repo: 'trisanghy/keep-screen-on-apps-schedule',
         repoUrl: 'https://github.com/trisanghy/keep-screen-on-apps-schedule',
         releasesUrl: 'https://github.com/trisanghy/keep-screen-on-apps-schedule/releases/latest',
-        desc: {
-          vi: 'Giữ màn hình luôn sáng và hẹn giờ tự động mở/đóng ứng dụng, ngủ, tắt máy hoặc khởi động lại. Viết hoàn toàn native bằng Swift & Go, không dùng Electron.',
-          en: 'Keep your screen awake and schedule app launches, closures, sleep, shutdown, or restart. Pure native Swift & Go — zero Electron overhead.'
+        tagline: {
+          vi: 'Giữ sáng màn hình & hẹn lịch mở/đóng app, sleep, tắt máy.',
+          en: 'Keep screen awake & schedule app launches, sleep, or shutdown.'
         },
-        features: {
-          vi: [
-            'Giữ màn hình sáng theo mốc đếm ngược hoặc không giới hạn',
-            'Hẹn lịch tự động mở/đóng app, Sleep, Shutdown & Restart',
-            'Chạy native Swift (macOS) & Go/Win32 (Windows), cực ít RAM',
-            'Hỗ trợ giao diện Sáng/Tối & đa ngôn ngữ Việt / Anh'
-          ],
-          en: [
-            'Keep screen awake with quick presets, custom timer, or unlimited',
-            'Schedule app open/close, Sleep, Shutdown & Restart tasks',
-            'Pure native Swift (macOS) & Go/Win32 (Windows) footprint',
-            'Light/Dark themes & Vietnamese / English localization'
-          ]
+        description: {
+          vi: 'Open Awake (Keep Screen On – Apps Schedule) giúp máy không tự tắt màn hình khi tải file, trình chiếu hay chạy tác vụ dài. Ứng dụng còn hỗ trợ hẹn giờ mở/đóng phần mềm, Sleep, Shutdown hoặc Restart tự động — viết hoàn toàn native bằng Swift & Go, không dùng Electron.',
+          en: 'Open Awake keeps your display awake during downloads, presentations, or long jobs, and lets you schedule app launches, closures, sleep, shutdown, or restart. Built in pure native Swift and Go with zero Electron bloat.'
         },
-        installs: [
+        features: [
           {
-            key: 'mac',
-            label: 'macOS (Terminal)',
-            cmd: `/bin/bash -c 'set -e; p=$(mktemp); trap "rm -f \\"$p\\"" EXIT; curl -fsSL https://raw.githubusercontent.com/trisanghy/keep-screen-on-apps-schedule/main/scripts/INSTALL_MAC_STABLE.sh -o "$p"; chmod u+x "$p"; /bin/bash "$p"'`
+            "icon": "sun",
+            "title": {
+              "vi": "Giữ sáng màn hình linh hoạt",
+              "en": "Flexible Screen Awake Timer"
+            },
+            "desc": {
+              "vi": "Preset 15, 30, 60, 120 phút; nhập tùy chỉnh từ 1–10.080 phút hoặc giữ sáng vô hạn kèm thanh tiến trình.",
+              "en": "15/30/60/120m presets, custom 1–10,080 min timer, or unlimited mode with countdown progress."
+            }
           },
           {
-            key: 'win',
-            label: 'Windows (PowerShell)',
-            cmd: `powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/trisanghy/keep-screen-on-apps-schedule/main/scripts/INSTALL_WINDOWS_STABLE.ps1').Content))"`
+            "icon": "app-window",
+            "title": {
+              "vi": "Lịch mở / đóng ứng dụng tự động",
+              "en": "Scheduled App Open / Close"
+            },
+            "desc": {
+              "vi": "Chọn từ app đã cài hoặc đang chạy; lặp một lần, hằng ngày hoặc hằng tuần theo khung giờ chính xác.",
+              "en": "Pick installed or running apps; repeat once, daily, or weekly on exact schedules."
+            }
+          },
+          {
+            "icon": "power",
+            "title": {
+              "vi": "Tác vụ nguồn có cảnh báo 60 giây",
+              "en": "Power Actions with 60s Warning"
+            },
+            "desc": {
+              "vi": "Hẹn giờ Sleep, Shutdown, Restart; tự hiện cảnh báo trước 60 giây kèm nút hủy an toàn.",
+              "en": "Schedule Sleep, Shutdown, or Restart with a 60-second pre-action warning and cancel button."
+            }
+          },
+          {
+            "icon": "search",
+            "title": {
+              "vi": "Quản lý lịch thông minh",
+              "en": "Smart Schedule Management"
+            },
+            "desc": {
+              "vi": "Tìm kiếm không dấu, sắp xếp, sửa/xóa, chạy ngay lập tức, chọn nhiều lịch & thu gọn biểu mẫu.",
+              "en": "Accent-free search, sort, edit/delete, run now, multi-select & collapsible form."
+            }
+          },
+          {
+            "icon": "battery",
+            "title": {
+              "vi": "Cấu hình thời gian chờ Pin & Sạc",
+              "en": "Battery & AC Power Timeouts"
+            },
+            "desc": {
+              "vi": "Xem và chỉnh trực tiếp thời gian tắt màn hình / ngủ riêng cho chế độ dùng pin và cắm sạc.",
+              "en": "View and adjust display/sleep timeouts separately for battery and plugged-in power."
+            }
+          },
+          {
+            "icon": "scroll-text",
+            "title": {
+              "vi": "Nhật ký & sao chép Debug",
+              "en": "History Log & Debug Copy"
+            },
+            "desc": {
+              "vi": "Lưu lịch sử chạy, trạng thái thành công/bỏ lỡ, bộ đếm kết quả và nút sao chép log nhanh.",
+              "en": "Execution history, status counts, missed-task tracking & one-click debug log copy."
+            }
+          },
+          {
+            "icon": "zap",
+            "title": {
+              "vi": "Native Go/Win32 & SwiftUI (không Electron)",
+              "en": "Pure Native Go/Win32 & SwiftUI"
+            },
+            "desc": {
+              "vi": "Bản cài chỉ ~1.2–2.9 MB, chạy nền khay hệ thống/menu bar, khởi động cùng máy & siêu tiết kiệm RAM.",
+              "en": "Tiny 1.2–2.9 MB footprint, tray/menu bar background mode & optional launch at login."
+            }
+          },
+          {
+            "icon": "download",
+            "title": {
+              "vi": "Sao lưu JSON & Windows Legacy",
+              "en": "JSON Backup & Windows Legacy"
+            },
+            "desc": {
+              "vi": "Xuất/nhập JSON giữ nguyên lịch khi cập nhật; có nhánh Legacy riêng cho Windows 7/8/32-bit.",
+              "en": "Export/import JSON with safe restore plus Legacy preview builds for Windows 7/8/32-bit."
+            }
+          },
+          {
+            "icon": "palette",
+            "title": {
+              "vi": "Bố cục rộng tự động & 3 ngôn ngữ",
+              "en": "Adaptive Layout & 3 Languages"
+            },
+            "desc": {
+              "vi": "Dark / Light / System, 5 màu nhấn, tự chia cột khi mở rộng cửa sổ & 3 ngôn ngữ (có Tiếng Việt).",
+              "en": "Dark/Light/System themes, 5 accents, adaptive wide layout & 3 UI languages."
+            }
           }
         ],
+        installs: [
+          { label: 'macOS', cmd: `/bin/bash -c 'set -e; p=$(mktemp); trap "rm -f \\"$p\\"" EXIT; curl -fsSL https://raw.githubusercontent.com/trisanghy/keep-screen-on-apps-schedule/main/scripts/INSTALL_MAC_STABLE.sh -o "$p"; chmod u+x "$p"; /bin/bash "$p"'` },
+          { label: 'Windows', cmd: `powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/trisanghy/keep-screen-on-apps-schedule/main/scripts/INSTALL_WINDOWS_STABLE.ps1').Content))"` }
+        ],
         screenshots: [
-          {
-            url: 'https://trisanghy.github.io/assets/projects/awake-macos.png',
-            platform: 'macOS',
-            caption: { vi: 'Open Awake trên macOS', en: 'Open Awake on macOS' }
-          },
-          {
-            url: 'https://github.com/trisanghy/keep-screen-on-apps-schedule/releases/download/v2.0.2/00-wide-screen.png',
-            platform: 'Windows',
-            caption: { vi: 'Open Awake — Chế độ giữ sáng màn hình', en: 'Open Awake — Screen Awake Mode' }
-          },
-          {
-            url: 'https://github.com/trisanghy/keep-screen-on-apps-schedule/releases/download/v2.0.2/00-wide-schedule.png',
-            platform: 'Windows',
-            caption: { vi: 'Open Awake — Hẹn lịch ứng dụng & nguồn', en: 'Open Awake — App & Power Scheduler' }
-          }
+          { url: 'https://trisanghy.github.io/assets/projects/awake-macos.png', platform: 'macOS', caption: { vi: 'Giao diện chính trên macOS', en: 'Main window on macOS' } },
+          { url: 'https://github.com/trisanghy/keep-screen-on-apps-schedule/releases/download/v2.0.2/00-wide-screen.png', platform: 'Windows', caption: { vi: 'Chế độ giữ sáng màn hình', en: 'Screen awake panel' } },
+          { url: 'https://github.com/trisanghy/keep-screen-on-apps-schedule/releases/download/v2.0.2/00-wide-schedule.png', platform: 'Windows', caption: { vi: 'Bảng hẹn lịch ứng dụng & nguồn', en: 'App & power scheduler' } }
         ]
       },
       {
         id: 'boom-control',
         name: 'BOOM Control',
-        version: 'macos-v0.4.56 · android-v0.4.105',
+        version: 'v0.4.56 / android-v0.4.105',
         date: '2026-12-18',
-        accent: 'from-rose-500 to-pink-500',
-        badgeClass: 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30',
         icon: 'speaker',
+        accent: 'from-rose-500 to-pink-500',
+        pill: 'bg-rose-500/12 text-rose-700 dark:text-rose-300 border-rose-500/25',
         platforms: ['macos', 'mobile'],
         platformLabels: ['macOS', 'Android', 'iOS'],
+        repo: 'trisanghy/ue-boom-control',
         repoUrl: 'https://github.com/trisanghy/ue-boom-control',
         releasesUrl: 'https://github.com/trisanghy/ue-boom-control/releases',
-        desc: {
-          vi: 'Ứng dụng native điều khiển loa Ultimate Ears BOOM 3 từ macOS & di động: bật/tắt nguồn từ xa qua Bluetooth, xem pin, chỉnh âm lượng trực tiếp và đặt lịch.',
-          en: 'Native controller for Ultimate Ears BOOM 3 speakers on macOS & mobile: remote Bluetooth power on/off, battery level, direct volume slider, media & schedules.'
+        tagline: {
+          vi: 'Điều khiển loa Ultimate Ears BOOM 3 từ macOS & điện thoại.',
+          en: 'Control Ultimate Ears BOOM 3 speakers from macOS & mobile.'
         },
-        features: {
-          vi: [
-            'Bật/tắt nguồn loa UE BOOM 3 từ xa ngay trên thanh menu macOS',
-            'Hiển thị chính xác phần trăm pin & trạng thái kết nối',
-            'Điều chỉnh âm lượng trực tiếp & điều khiển phát nhạc',
-            'Có bản Android Stable (v0.4.105) & macOS Stable (v0.4.56)'
-          ],
-          en: [
-            'Remote power on/off for UE BOOM 3 right from macOS',
-            'Live battery percentage & Bluetooth connection status',
-            'Direct hardware volume control & media playback buttons',
-            'Stable builds available for macOS (v0.4.56) & Android (v0.4.105)'
-          ]
+        description: {
+          vi: 'BOOM Control là công cụ native giúp bạn bật/tắt nguồn loa Ultimate Ears BOOM 3 từ xa qua Bluetooth ngay trên macOS hoặc điện thoại Android/iOS, theo dõi phần trăm pin chính xác, chỉnh âm lượng trực tiếp và hẹn giờ bật/tắt tiện lợi.',
+          en: 'BOOM Control is a native remote for Ultimate Ears BOOM 3 speakers on macOS and mobile. Power your speaker on/off over Bluetooth, check battery percentage, adjust hardware volume directly, control media, and set schedules.'
         },
-        installs: [
+        features: [
           {
-            key: 'mac',
-            label: 'macOS (Terminal)',
-            cmd: `/bin/bash -c 'set -e; f=$(mktemp); trap "rm -f \\"$f\\"" EXIT; curl -fsSL --retry 3 https://raw.githubusercontent.com/trisanghy/ue-boom-control/main/ue-boom-control/scripts/install-mac-stable.sh -o "$f"; /bin/bash "$f"'`
-          }
-        ],
-        screenshots: [
-          {
-            url: 'https://raw.githubusercontent.com/trisanghy/ue-boom-control/main/ue-boom-control/screenshots/main-vi.png',
-            platform: 'macOS',
-            caption: { vi: 'BOOM Control — Giao diện điều khiển chính', en: 'BOOM Control — Main Controller UI' }
+            "icon": "power",
+            "title": {
+              "vi": "Bật / Tắt nguồn từ xa (BLE & Classic)",
+              "en": "Remote Power On / Off (BLE & Classic)"
+            },
+            "desc": {
+              "vi": "Đánh thức hoặc tắt loa UE BOOM 3 / MEGABOOM 3 từ macOS & Android/iOS (qua Bluetooth Standby).",
+              "en": "Power UE BOOM 3 / MEGABOOM 3 on or off remotely via BLE with Classic fallback."
+            }
           },
           {
-            url: 'https://raw.githubusercontent.com/trisanghy/ue-boom-control/main/ue-boom-control/screenshots/speaker-vi.png',
-            platform: 'macOS',
-            caption: { vi: 'BOOM Control — Chi tiết loa & cài đặt', en: 'BOOM Control — Speaker Details & Settings' }
+            "icon": "volume-2",
+            "title": {
+              "vi": "Âm lượng trực tiếp 32 nấc & nút +/−",
+              "en": "Direct 32-Step Volume & +/− Buttons"
+            },
+            "desc": {
+              "vi": "Điều khiển thẳng firmware loa qua RFCOMM (Android/Mac), thanh âm lượng hệ thống riêng & mute/unmute.",
+              "en": "Direct hardware RFCOMM volume with read-back, separate system slider & mute toggle."
+            }
+          },
+          {
+            "icon": "battery-charging",
+            "title": {
+              "vi": "Quản lý pin, lịch sử & dự báo mAh",
+              "en": "Battery History & mAh Forecast"
+            },
+            "desc": {
+              "vi": "% pin thời gian thực; Android theo dõi 6g/24g/7 ngày, điện áp V, dòng xả & ước tính thời lượng (fw 1.4.38).",
+              "en": "Live %; Android adds 6h/24h/7d history, voltage curve, discharge current & runtime forecast."
+            }
+          },
+          {
+            "icon": "music",
+            "title": {
+              "vi": "Điều khiển nhạc & Micro truyền giọng",
+              "en": "Media Controls & Live Mic"
+            },
+            "desc": {
+              "vi": "Hiện tên bài, ca sĩ, tua, phát/dừng, chuyển bài (Mac helper / Android MediaSession) & truyền giọng qua micro (Android).",
+              "en": "Track info, seek, play/pause/skip plus live microphone voice passthrough on Android."
+            }
+          },
+          {
+            "icon": "activity",
+            "title": {
+              "vi": "Spectrum 48 dải & 22 hiệu ứng RGB",
+              "en": "48-Band Spectrum & 22 RGB Modes"
+            },
+            "desc": {
+              "vi": "Hiệu ứng phổ âm thanh và nền đổi màu theo ảnh bìa bài hát trên Android (tính năng thử nghiệm).",
+              "en": "Experimental 48-band audio visualizer with 22 RGB presets and cover-art backdrop on Android."
+            }
+          },
+          {
+            "icon": "clock",
+            "title": {
+              "vi": "Hẹn giờ tự động & tự tắt khi ngừng nhạc",
+              "en": "Schedules & Idle Auto-Off"
+            },
+            "desc": {
+              "vi": "Đặt lịch bật/tắt, chỉnh âm lượng, mute, phát nhạc theo ngày/tuần/tháng; tự tắt khi dừng phát.",
+              "en": "Schedule power, volume, mute or media (once/daily/weekdays/weekly/monthly) + auto-off."
+            }
+          },
+          {
+            "icon": "bell",
+            "title": {
+              "vi": "Loa đọc pin & cảnh báo pin 15%",
+              "en": "Voice Battery Readout & 15% Alert"
+            },
+            "desc": {
+              "vi": "Ra lệnh loa đọc mức pin bằng giọng nói, bật/tắt âm báo & tự nhắc khi pin còn 15%.",
+              "en": "Trigger spoken battery readout, toggle chime sounds & automatic 15% low-battery announcement."
+            }
+          },
+          {
+            "icon": "layout-grid",
+            "title": {
+              "vi": "Widget, Quick Settings & Menu Bar",
+              "en": "Widget, Quick Settings & Menu Bar"
+            },
+            "desc": {
+              "vi": "Thêm widget màn hình chính và ô cài đặt nhanh trên Android; icon thanh menu gọn nhẹ trên macOS.",
+              "en": "Home-screen widget & Quick Settings tile on Android; compact menu bar control on macOS."
+            }
+          },
+          {
+            "icon": "info",
+            "title": {
+              "vi": "Đổi tên Bluetooth thật & 20 mẫu ảnh",
+              "en": "Real BT Rename & 20 Speaker Themes"
+            },
+            "desc": {
+              "vi": "Xem model/màu/serial/firmware, đổi tên Bluetooth thật (≤40 byte), 20 mẫu màu/họa tiết & nhập ảnh riêng.",
+              "en": "Inspect model/color/serial/firmware, real BT rename, 20 speaker themes & custom image upload."
+            }
           }
+        ],
+        installs: [
+          { label: 'macOS', cmd: `/bin/bash -c 'set -e; f=$(mktemp); trap "rm -f \\"$f\\"" EXIT; curl -fsSL --retry 3 https://raw.githubusercontent.com/trisanghy/ue-boom-control/main/ue-boom-control/scripts/install-mac-stable.sh -o "$f"; /bin/bash "$f"'` }
+        ],
+        screenshots: [
+          { url: 'https://raw.githubusercontent.com/trisanghy/ue-boom-control/main/ue-boom-control/screenshots/main-vi.png', platform: 'macOS', caption: { vi: 'Bảng điều khiển chính BOOM Control', en: 'Main BOOM Control interface' } },
+          { url: 'https://raw.githubusercontent.com/trisanghy/ue-boom-control/main/ue-boom-control/screenshots/speaker-vi.png', platform: 'macOS', caption: { vi: 'Chi tiết loa & cấu hình', en: 'Speaker details & settings' } }
         ]
       }
     ];
+
+    const LATEST_DOWNLOADS = {"open-clipboard-pro": [{"platform": "macOS Universal", "name": "OpenClipboardPro-universal.dmg", "size": "44.9 MB", "url": "https://github.com/trisanghy/open-clipboard-pro/releases/download/v0.3.1/OpenClipboardPro-universal.dmg"}, {"platform": "Windows x64 Setup", "name": "OpenClipboardPro-x86_64-setup.exe", "size": "880 KB", "url": "https://github.com/trisanghy/open-clipboard-pro/releases/download/v0.3.1/OpenClipboardPro-x86_64-setup.exe"}, {"platform": "Windows x64 Portable", "name": "OpenClipboardPro-x86_64.exe", "size": "3.2 MB", "url": "https://github.com/trisanghy/open-clipboard-pro/releases/download/v0.3.1/OpenClipboardPro-x86_64.exe"}, {"platform": "Windows x64 ZIP", "name": "OpenClipboardPro-x86_64-portable.zip", "size": "945 KB", "url": "https://github.com/trisanghy/open-clipboard-pro/releases/download/v0.3.1/OpenClipboardPro-x86_64-portable.zip"}, {"platform": "Windows x86 (32-bit)", "name": "OpenClipboardPro-i686.exe", "size": "2.9 MB", "url": "https://github.com/trisanghy/open-clipboard-pro/releases/download/v0.3.1/OpenClipboardPro-i686.exe"}, {"platform": "Windows x86 ZIP", "name": "OpenClipboardPro-i686-portable.zip", "size": "944 KB", "url": "https://github.com/trisanghy/open-clipboard-pro/releases/download/v0.3.1/OpenClipboardPro-i686-portable.zip"}], "netspeed": [{"platform": "Win 11 Full · x64 (.exe)", "name": "Win11Netspeed-Full-2.2.5-win-x64.exe", "size": "64.0 MB", "url": "https://github.com/trisanghy/netspeed/releases/download/win11netspeed-full-v2.2.5/Win11Netspeed-Full-2.2.5-win-x64.exe"}, {"platform": "Win 11 Full · x64 (lite-runtime)", "name": "Win11Netspeed-Full-2.2.5-win-x64-lite-runtime.exe", "size": "2.2 MB", "url": "https://github.com/trisanghy/netspeed/releases/download/win11netspeed-full-v2.2.5/Win11Netspeed-Full-2.2.5-win-x64-lite-runtime.exe"}, {"platform": "Win 11 Full · ARM64 (.exe)", "name": "Win11Netspeed-Full-2.2.5-win-arm64.exe", "size": "59.8 MB", "url": "https://github.com/trisanghy/netspeed/releases/download/win11netspeed-full-v2.2.5/Win11Netspeed-Full-2.2.5-win-arm64.exe"}, {"platform": "Win 11 Full · net48 (.exe)", "name": "Win11Netspeed-Full-2.2.5-win-net48.exe", "size": "1.2 MB", "url": "https://github.com/trisanghy/netspeed/releases/download/win11netspeed-full-v2.2.5/Win11Netspeed-Full-2.2.5-win-net48.exe"}, {"platform": "Win 11 Lite · x64 (.exe)", "name": "Win11Netspeed-1.5.4-win-x64.exe", "size": "62.9 MB", "url": "https://github.com/trisanghy/netspeed/releases/download/win11netspeed-v1.5.4/Win11Netspeed-1.5.4-win-x64.exe"}, {"platform": "Win 11 Lite · x64 (lite-runtime)", "name": "Win11Netspeed-1.5.4-win-x64-lite-runtime.exe", "size": "428 KB", "url": "https://github.com/trisanghy/netspeed/releases/download/win11netspeed-v1.5.4/Win11Netspeed-1.5.4-win-x64-lite-runtime.exe"}, {"platform": "macOS Full · Universal (.dmg)", "name": "MacNetspeedFull-2.2.4-universal.dmg", "size": "1.8 MB", "url": "https://github.com/trisanghy/netspeed/releases/download/macnetspeed-full-v2.2.4/MacNetspeedFull-2.2.4-universal.dmg"}, {"platform": "macOS Lite · Universal (.dmg)", "name": "MacNetspeed-1.5.4-universal.dmg", "size": "1.3 MB", "url": "https://github.com/trisanghy/netspeed/releases/download/macnetspeed-v1.5.4/MacNetspeed-1.5.4-universal.dmg"}], "open-media-player": [{"platform": "macOS Apple Silicon (.dmg)", "name": "OpenMediaPlayer-0.11.0.82-mac-arm64-d25edaec.dmg", "size": "23.9 MB", "url": "https://github.com/trisanghy/open-media-player/releases/download/v0.11.0.82/OpenMediaPlayer-0.11.0.82-mac-arm64-d25edaec.dmg"}, {"platform": "Windows x64 Setup", "name": "OpenMediaPlayer-0.11.0.82-windows-x64-setup.exe", "size": "178.8 MB", "url": "https://github.com/trisanghy/open-media-player/releases/download/v0.11.0.82/OpenMediaPlayer-0.11.0.82-windows-x64-setup.exe"}, {"platform": "Windows x64 Portable", "name": "OpenMediaPlayer-0.11.0.82-windows-x64-portable.exe", "size": "84.1 MB", "url": "https://github.com/trisanghy/open-media-player/releases/download/v0.11.0.82/OpenMediaPlayer-0.11.0.82-windows-x64-portable.exe"}, {"platform": "Windows x64 ZIP", "name": "OpenMediaPlayer-0.11.0.82-windows-x64.zip", "size": "145.2 MB", "url": "https://github.com/trisanghy/open-media-player/releases/download/v0.11.0.82/OpenMediaPlayer-0.11.0.82-windows-x64.zip"}], "open-iptv-pro": [{"platform": "macOS Apple Silicon (.dmg)", "name": "Open-IPTV-Pro-4.23.76-mac-arm64.dmg", "size": "144.6 MB", "url": "https://github.com/trisanghy/open-iptv-pro/releases/download/v4.23.76/Open-IPTV-Pro-4.23.76-mac-arm64.dmg"}, {"platform": "macOS Intel x64 (.dmg)", "name": "Open-IPTV-Pro-4.23.76-mac-x64.dmg", "size": "171.2 MB", "url": "https://github.com/trisanghy/open-iptv-pro/releases/download/v4.23.76/Open-IPTV-Pro-4.23.76-mac-x64.dmg"}, {"platform": "Windows x64 Setup", "name": "Open-IPTV-Pro-Setup-4.23.76-x64.exe", "size": "128.7 MB", "url": "https://github.com/trisanghy/open-iptv-pro/releases/download/v4.23.76/Open-IPTV-Pro-Setup-4.23.76-x64.exe"}, {"platform": "Windows x64 Portable", "name": "Open-IPTV-Pro-4.23.76-x64.exe", "size": "128.4 MB", "url": "https://github.com/trisanghy/open-iptv-pro/releases/download/v4.23.76/Open-IPTV-Pro-4.23.76-x64.exe"}, {"platform": "Source Code ZIP", "name": "OpenIPTVPro_Source_v4.23.76.zip", "size": "15.4 MB", "url": "https://github.com/trisanghy/open-iptv-pro/releases/download/v4.23.76/OpenIPTVPro_Source_v4.23.76.zip"}], "open-awake": [{"platform": "macOS Universal (.dmg)", "name": "Keep-Screen-On-2.0.2-mac-universal.dmg", "size": "1.8 MB", "url": "https://github.com/trisanghy/keep-screen-on-apps-schedule/releases/download/v2.0.2/Keep-Screen-On-2.0.2-mac-universal.dmg"}, {"platform": "macOS Universal (.zip)", "name": "Keep-Screen-On-2.0.2-mac-universal.zip", "size": "1.2 MB", "url": "https://github.com/trisanghy/keep-screen-on-apps-schedule/releases/download/v2.0.2/Keep-Screen-On-2.0.2-mac-universal.zip"}, {"platform": "Windows x64 Setup", "name": "Keep-Screen-On-2.0.2-amd64-Setup.exe", "size": "1.3 MB", "url": "https://github.com/trisanghy/keep-screen-on-apps-schedule/releases/download/v2.0.2/Keep-Screen-On-2.0.2-amd64-Setup.exe"}, {"platform": "Windows x64 Portable", "name": "Keep-Screen-On-2.0.2-amd64-Portable.exe", "size": "2.9 MB", "url": "https://github.com/trisanghy/keep-screen-on-apps-schedule/releases/download/v2.0.2/Keep-Screen-On-2.0.2-amd64-Portable.exe"}, {"platform": "Windows ARM64 Setup", "name": "Keep-Screen-On-2.0.2-arm64-Setup.exe", "size": "1.2 MB", "url": "https://github.com/trisanghy/keep-screen-on-apps-schedule/releases/download/v2.0.2/Keep-Screen-On-2.0.2-arm64-Setup.exe"}, {"platform": "Windows ARM64 Portable", "name": "Keep-Screen-On-2.0.2-arm64-Portable.exe", "size": "2.8 MB", "url": "https://github.com/trisanghy/keep-screen-on-apps-schedule/releases/download/v2.0.2/Keep-Screen-On-2.0.2-arm64-Portable.exe"}], "boom-control": [{"platform": "macOS Apple Silicon (.dmg)", "name": "UE-Boom-Control-arm64.dmg", "size": "3.6 MB", "url": "https://github.com/trisanghy/ue-boom-control/releases/download/macos-v0.4.56/UE-Boom-Control-arm64.dmg"}, {"platform": "Android (.apk)", "name": "BOOM-Control-0.4.105.apk", "size": "12.7 MB", "url": "https://github.com/trisanghy/ue-boom-control/releases/download/android-v0.4.105/BOOM-Control-0.4.105.apk"}]};
 
     const state = {
       lang: 'vi',
       theme: 'dark',
       platform: 'all',
       search: '',
-      galleryFilter: 'all',
-      selectedInstall: {},
-      selectedShot: {},
-      lightboxItems: [],
-      lightboxIndex: 0
+      activeAppId: null,
+      detailInstallIdx: 0,
+      detailShotIdx: 0,
+      lbItems: [],
+      lbIdx: 0
     };
-
-    APPS.forEach((app) => {
-      state.selectedInstall[app.id] = 0;
-      state.selectedShot[app.id] = 0;
-    });
 
     function loadPrefs() {
       try {
-        const savedTheme = localStorage.getItem('ts_theme');
-        const savedLang = localStorage.getItem('ts_lang');
-        if (savedTheme === 'light' || savedTheme === 'dark') state.theme = savedTheme;
-        if (savedLang === 'vi' || savedLang === 'en') state.lang = savedLang;
+        const th = localStorage.getItem('ts_theme');
+        const lg = localStorage.getItem('ts_lang');
+        if (th === 'light' || th === 'dark') state.theme = th;
+        if (lg === 'vi' || lg === 'en') state.lang = lg;
       } catch (e) {}
     }
 
@@ -834,66 +1123,56 @@
       } catch (e) {}
     }
 
+    function t(key) {
+      return (TEXT[state.lang] && TEXT[state.lang][key]) || key;
+    }
+
+    function esc(s) {
+      return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
     function applyTheme() {
-      const root = document.documentElement;
-      if (state.theme === 'dark') {
-        root.classList.add('dark');
-      } else {
-        root.classList.remove('dark');
-      }
+      document.documentElement.classList.toggle('dark', state.theme === 'dark');
       const icon = document.getElementById('themeIcon');
-      if (icon) {
-        icon.setAttribute('data-lucide', state.theme === 'dark' ? 'sun' : 'moon');
-      }
+      if (icon) icon.setAttribute('data-lucide', state.theme === 'dark' ? 'sun' : 'moon');
       if (window.lucide) window.lucide.createIcons();
     }
 
-    function t(key) {
-      return (I18N[state.lang] && I18N[state.lang][key]) || key;
-    }
-
-    function applyStaticI18n() {
+    function applyI18n() {
       document.documentElement.lang = state.lang;
       document.querySelectorAll('[data-i18n]').forEach((el) => {
-        const key = el.getAttribute('data-i18n');
-        if (I18N[state.lang][key] !== undefined) {
-          el.innerHTML = I18N[state.lang][key];
-        }
+        const k = el.getAttribute('data-i18n');
+        if (TEXT[state.lang][k] !== undefined) el.textContent = TEXT[state.lang][k];
       });
-      const searchInput = document.getElementById('appSearch');
-      if (searchInput) searchInput.placeholder = t('search_placeholder');
-      const langBtn = document.getElementById('langToggle');
-      if (langBtn) langBtn.textContent = state.lang === 'vi' ? 'VI → EN' : 'EN → VI';
+      const input = document.getElementById('searchInput');
+      if (input) input.placeholder = t('search_placeholder');
+      document.getElementById('langToggle').textContent = state.lang === 'vi' ? 'VI → EN' : 'EN → VI';
     }
 
     let toastTimer = null;
     function showToast(msg) {
-      const toast = document.getElementById('toast');
-      const txt = document.getElementById('toastText');
-      if (!toast || !txt) return;
-      txt.textContent = msg;
-      toast.classList.remove('opacity-0', 'translate-y-2');
-      toast.classList.add('opacity-100', 'translate-y-0');
+      const el = document.getElementById('toast');
+      document.getElementById('toastText').textContent = msg;
+      el.classList.remove('opacity-0', 'translate-y-2');
+      el.classList.add('opacity-100', 'translate-y-0');
       clearTimeout(toastTimer);
       toastTimer = setTimeout(() => {
-        toast.classList.add('opacity-0', 'translate-y-2');
-        toast.classList.remove('opacity-100', 'translate-y-0');
-      }, 2200);
+        el.classList.add('opacity-0', 'translate-y-2');
+        el.classList.remove('opacity-100', 'translate-y-0');
+      }, 2000);
     }
 
-    function copyText(text) {
+    function copyText(txt) {
       if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).then(() => {
-          showToast(t('toast_copied'));
-        }).catch(() => fallbackCopy(text));
+        navigator.clipboard.writeText(txt).then(() => showToast(t('toast_copied'))).catch(() => fallbackCopy(txt));
       } else {
-        fallbackCopy(text);
+        fallbackCopy(txt);
       }
     }
 
-    function fallbackCopy(text) {
+    function fallbackCopy(txt) {
       const ta = document.createElement('textarea');
-      ta.value = text;
+      ta.value = txt;
       ta.style.position = 'fixed';
       ta.style.opacity = '0';
       document.body.appendChild(ta);
@@ -905,367 +1184,544 @@
       document.body.removeChild(ta);
     }
 
-    function escapeHtml(str) {
-      return String(str)
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;');
-    }
-
-    function renderApps() {
+    function renderHome() {
       const grid = document.getElementById('appsGrid');
-      const empty = document.getElementById('appsEmpty');
-      if (!grid || !empty) return;
-
+      const empty = document.getElementById('emptyState');
       const q = state.search.trim().toLowerCase();
-      const filtered = APPS.filter((app) => {
-        const matchPlatform = state.platform === 'all' || app.platforms.includes(state.platform);
-        if (!matchPlatform) return false;
+
+      const list = APPS.filter((app) => {
+        if (state.platform !== 'all' && !app.platforms.includes(state.platform)) return false;
         if (!q) return true;
-        const hay = [
-          app.name,
-          app.version,
-          app.platformLabels.join(' '),
-          app.desc[state.lang],
-          app.features[state.lang].join(' ')
-        ].join(' ').toLowerCase();
-        return hay.includes(q);
+        return [app.name, app.version, app.platformLabels.join(' '), app.tagline[state.lang], app.description[state.lang]]
+          .join(' ').toLowerCase().includes(q);
       });
 
-      if (filtered.length === 0) {
+      if (!list.length) {
         grid.innerHTML = '';
         empty.classList.remove('hidden');
         return;
       }
       empty.classList.add('hidden');
 
-      grid.innerHTML = filtered.map((app) => {
-        const shotIdx = state.selectedShot[app.id] || 0;
-        const currentShot = app.screenshots[shotIdx] || app.screenshots[0];
-        const instIdx = state.selectedInstall[app.id] || 0;
-        const currentInst = app.installs[instIdx] || app.installs[0];
-
-        const shotDots = app.screenshots.length > 1
-          ? `<div class="absolute bottom-2.5 left-1/2 -translate-x-1/2 flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-slate-950/75 backdrop-blur-md border border-white/10">
-              ${app.screenshots.map((s, idx) => `
-                <button type="button" data-action="select-shot" data-app="${app.id}" data-idx="${idx}" aria-label="Screenshot ${idx + 1}" class="h-2 rounded-full transition-all ${idx === shotIdx ? 'w-5 bg-sky-400' : 'w-2 bg-white/40 hover:bg-white/75'}"></button>
-              `).join('')}
-            </div>`
-          : '';
-
-        const installTabs = app.installs.map((inst, idx) => `
-          <button type="button" data-action="select-install" data-app="${app.id}" data-idx="${idx}" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold transition whitespace-nowrap ${idx === instIdx ? 'bg-sky-600 text-white shadow-sm' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800'}">
-            ${escapeHtml(inst.label)}
-          </button>
-        `).join('');
-
-        return `
-          <article class="app-card glass-card rounded-3xl overflow-hidden flex flex-col shadow-sm hover:shadow-xl hover:shadow-sky-500/5 hover:border-sky-500/35">
-            <!-- Screenshot Preview Stage -->
-            <div class="relative aspect-[16/10] bg-slate-900/90 overflow-hidden border-b border-slate-200/60 dark:border-slate-800/80">
-              <button type="button" data-action="open-app-lightbox" data-app="${app.id}" data-idx="${shotIdx}" class="shot-trigger block w-full h-full text-left focus:outline-none">
-                <img src="${currentShot.url}" alt="${escapeHtml(currentShot.caption[state.lang])}" loading="lazy" class="shot-img w-full h-full object-cover object-top" />
-                <div class="absolute inset-0 bg-gradient-to-t from-slate-950/60 via-transparent to-transparent pointer-events-none"></div>
-                <span class="absolute top-3 left-3 px-2.5 py-1 rounded-lg bg-slate-950/75 backdrop-blur-md border border-white/10 text-[11px] font-semibold text-white">
-                  ${escapeHtml(currentShot.platform)}
-                </span>
-                <span class="absolute top-3 right-3 px-2.5 py-1 rounded-lg bg-slate-950/75 backdrop-blur-md border border-white/10 text-[11px] font-medium text-slate-200 inline-flex items-center gap-1">
-                  <i data-lucide="maximize-2" class="w-3 h-3"></i>
-                  ${t('zoom_hint')}
-                </span>
-              </button>
-              ${shotDots}
-            </div>
-
-            <!-- Card Body -->
-            <div class="p-5 sm:p-6 flex-1 flex flex-col">
-              <div class="flex items-start justify-between gap-3">
-                <div class="flex items-center gap-3 min-w-0">
-                  <span class="w-10 h-10 rounded-2xl bg-gradient-to-br ${app.accent} text-white flex items-center justify-center shrink-0 shadow-md">
-                    <i data-lucide="${app.icon}" class="w-5 h-5"></i>
-                  </span>
-                  <div class="min-w-0">
-                    <h3 class="text-lg sm:text-xl font-bold text-slate-900 dark:text-white truncate">${escapeHtml(app.name)}</h3>
-                    <div class="flex flex-wrap items-center gap-1.5 mt-0.5">
-                      ${app.platformLabels.map((pl) => `<span class="text-[11px] font-medium text-slate-500 dark:text-slate-400">${escapeHtml(pl)}</span>`).join('<span class="text-slate-400">·</span>')}
-                    </div>
-                  </div>
-                </div>
-                <div class="text-right shrink-0">
-                  <span class="inline-flex items-center px-2.5 py-1 rounded-full border text-[11px] font-mono font-semibold ${app.badgeClass}">
-                    ${escapeHtml(app.version)}
-                  </span>
-                  <div class="text-[10px] text-slate-400 mt-1">${app.date}</div>
-                </div>
-              </div>
-
-              <p class="mt-3.5 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                ${escapeHtml(app.desc[state.lang])}
-              </p>
-
-              <!-- Key Features -->
-              <ul class="mt-4 space-y-1.5 text-xs sm:text-[13px] text-slate-600 dark:text-slate-300">
-                ${app.features[state.lang].map((feat) => `
-                  <li class="flex items-start gap-2">
-                    <i data-lucide="check" class="w-3.5 h-3.5 text-emerald-500 shrink-0 mt-0.5"></i>
-                    <span>${escapeHtml(feat)}</span>
-                  </li>
-                `).join('')}
-              </ul>
-
-              <!-- Stable Install Command Box -->
-              <div class="mt-5 pt-4 border-t border-slate-200/70 dark:border-slate-800/80">
-                <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
-                  <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">${t('install_label')}</span>
-                  <div class="flex flex-wrap items-center gap-1 bg-slate-100/90 dark:bg-slate-900/90 p-1 rounded-xl border border-slate-200/70 dark:border-slate-800">
-                    ${installTabs}
-                  </div>
-                </div>
-
-                <div class="rounded-xl bg-slate-950 border border-slate-800 p-2.5 flex items-center justify-between gap-2">
-                  <code class="font-mono text-[11px] sm:text-xs text-sky-300 overflow-x-auto whitespace-nowrap code-scroll py-0.5">${escapeHtml(currentInst.cmd)}</code>
-                  <button type="button" data-action="copy-install" data-app="${app.id}" class="shrink-0 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition">
-                    <i data-lucide="copy" class="w-3.5 h-3.5"></i>
-                    <span>${t('btn_copy')}</span>
-                  </button>
-                </div>
-              </div>
-
-              <!-- Footer Action Links -->
-              <div class="mt-4 pt-3 flex flex-wrap items-center gap-2">
-                <a href="${app.releasesUrl}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-950 text-xs font-semibold hover:opacity-90 transition">
-                  <i data-lucide="download" class="w-3.5 h-3.5"></i>
-                  <span>${t('btn_releases')}</span>
-                </a>
-                <a href="${app.repoUrl}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-sky-500/60 text-xs font-semibold transition">
-                  <i data-lucide="github" class="w-3.5 h-3.5"></i>
-                  <span>${t('btn_source')}</span>
-                </a>
-                ${app.webUrl ? `
-                  <a href="${app.webUrl}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition">
-                    <i data-lucide="globe" class="w-3.5 h-3.5"></i>
-                    <span>${t('btn_web')}</span>
-                  </a>
-                ` : ''}
+      grid.innerHTML = list.map((app) => `
+        <button type="button" data-open-app="${app.id}" class="app-tile surface rounded-3xl overflow-hidden text-left flex flex-col focus:outline-none focus:ring-2 focus:ring-sky-500/60">
+          <div class="relative aspect-[16/10] w-full bg-slate-900 overflow-hidden border-b border-slate-200/60 dark:border-slate-800/70">
+            <img src="${app.screenshots[0].url}" alt="${esc(app.name)}" loading="lazy" class="tile-img w-full h-full object-cover object-top" />
+          </div>
+          <div class="p-5 flex-1 flex flex-col w-full">
+            <div class="flex items-center gap-3">
+              <span class="w-10 h-10 rounded-2xl bg-gradient-to-br ${app.accent} text-white flex items-center justify-center shrink-0 shadow-sm">
+                <i data-lucide="${app.icon}" class="w-5 h-5"></i>
+              </span>
+              <div class="min-w-0">
+                <h2 class="text-base font-bold text-slate-900 dark:text-white truncate">${esc(app.name)}</h2>
+                <div class="text-[11px] text-slate-500 dark:text-slate-400 truncate">${esc(app.platformLabels.join(' · '))}</div>
               </div>
             </div>
-          </article>
-        `;
-      }).join('');
+
+            <p class="mt-3 text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed line-clamp-2 flex-1">
+              ${esc(app.tagline[state.lang])}
+            </p>
+
+            <div class="mt-4 pt-3.5 border-t border-slate-200/60 dark:border-slate-800/70 flex items-center justify-between gap-2 w-full">
+              <span class="inline-flex items-center px-2.5 py-0.5 rounded-full border text-[11px] font-mono font-semibold ${app.pill}">
+                ${esc(app.version)}
+              </span>
+              <span class="inline-flex items-center gap-1 text-xs font-semibold text-sky-600 dark:text-sky-400">
+                <span>${t('view_detail')}</span>
+                <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
+              </span>
+            </div>
+          </div>
+        </button>
+      `).join('');
 
       if (window.lucide) window.lucide.createIcons();
     }
 
-    function getAllGalleryItems() {
-      const items = [];
-      APPS.forEach((app) => {
-        app.screenshots.forEach((shot) => {
-          items.push({
-            appId: app.id,
-            appName: app.name,
-            url: shot.url,
-            platform: shot.platform,
-            caption: shot.caption[state.lang]
-          });
-        });
-      });
-      return items;
-    }
+    function renderDetail() {
+      const container = document.getElementById('detailView');
+      const app = APPS.find((a) => a.id === state.activeAppId);
+      if (!app) {
+        goHome();
+        return;
+      }
 
-    function renderGallery() {
-      const tabsEl = document.getElementById('galleryTabs');
-      const gridEl = document.getElementById('galleryGrid');
-      if (!tabsEl || !gridEl) return;
+      const shot = app.screenshots[state.detailShotIdx] || app.screenshots[0];
+      const inst = app.installs[state.detailInstallIdx] || app.installs[0];
+      const others = APPS.filter((a) => a.id !== app.id).slice(0, 3);
 
-      const tabs = [{ id: 'all', label: t('gallery_all') }].concat(
-        APPS.map((a) => ({ id: a.id, label: a.name }))
-      );
+      container.innerHTML = `
+        <div class="mb-6">
+          <button type="button" data-action="back-home" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl surface text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 hover:border-sky-500/50 transition">
+            <i data-lucide="arrow-left" class="w-4 h-4"></i>
+            <span>${t('back_home')}</span>
+          </button>
+        </div>
 
-      tabsEl.innerHTML = tabs.map((tab) => `
-        <button type="button" data-action="filter-gallery" data-id="${tab.id}" class="shrink-0 px-3.5 py-2 rounded-xl text-xs font-semibold transition border ${
-          state.galleryFilter === tab.id
-            ? 'bg-indigo-600 text-white border-indigo-500 shadow-md shadow-indigo-600/20'
-            : 'glass-card text-slate-600 dark:text-slate-300 hover:border-indigo-500/50'
-        }">
-          ${escapeHtml(tab.label)}
-        </button>
-      `).join('');
-
-      const allItems = getAllGalleryItems();
-      const visible = state.galleryFilter === 'all'
-        ? allItems
-        : allItems.filter((item) => item.appId === state.galleryFilter);
-
-      gridEl.innerHTML = visible.map((item, idx) => `
-        <button type="button" data-action="open-gallery-lightbox" data-idx="${idx}" class="shot-trigger group glass-card rounded-2xl overflow-hidden text-left hover:border-indigo-500/50 transition flex flex-col">
-          <div class="relative aspect-[16/10] w-full bg-slate-900 overflow-hidden">
-            <img src="${item.url}" alt="${escapeHtml(item.caption)}" loading="lazy" class="shot-img w-full h-full object-cover object-top" />
-            <span class="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-md bg-slate-950/75 text-[10px] font-semibold text-white border border-white/10">
-              ${escapeHtml(item.platform)}
+        <!-- App Hero Header -->
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-6 pb-8 border-b border-slate-200/70 dark:border-slate-800/70">
+          <div class="flex items-start sm:items-center gap-4">
+            <span class="w-16 h-16 sm:w-20 sm:h-20 rounded-3xl bg-gradient-to-br ${app.accent} text-white flex items-center justify-center shrink-0 shadow-lg">
+              <i data-lucide="${app.icon}" class="w-8 h-8 sm:w-9 sm:h-9"></i>
             </span>
+            <div>
+              <div class="flex flex-wrap items-center gap-2">
+                <h1 class="text-2xl sm:text-4xl font-extrabold tracking-tight text-slate-900 dark:text-white">${esc(app.name)}</h1>
+                <span class="inline-flex items-center px-2.5 py-1 rounded-full border text-xs font-mono font-semibold ${app.pill}">
+                  ${esc(app.version)}
+                </span>
+              </div>
+              <p class="mt-1.5 text-sm sm:text-base text-slate-600 dark:text-slate-300 max-w-2xl">${esc(app.tagline[state.lang])}</p>
+              <div class="mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                ${app.platformLabels.map((p) => `<span class="px-2 py-0.5 rounded-md subtle-bg font-medium">${esc(p)}</span>`).join('')}
+                <span>· ${app.date}</span>
+              </div>
+            </div>
           </div>
-          <div class="p-3.5">
-            <div class="text-[11px] font-bold text-indigo-600 dark:text-indigo-400">${escapeHtml(item.appName)}</div>
-            <div class="text-xs sm:text-sm font-medium text-slate-800 dark:text-slate-200 mt-0.5 line-clamp-1">${escapeHtml(item.caption)}</div>
+
+          <div class="flex flex-wrap items-center gap-2.5 shrink-0">
+            <a href="${app.releasesUrl}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-sm font-semibold shadow-sm transition">
+              <i data-lucide="download" class="w-4 h-4"></i>
+              <span>${t('btn_download')}</span>
+            </a>
+            <a href="${app.repoUrl}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl surface text-slate-800 dark:text-slate-100 hover:border-sky-500/50 text-sm font-semibold transition">
+              <i data-lucide="github" class="w-4 h-4"></i>
+              <span>${t('btn_source')}</span>
+            </a>
+            ${app.webUrl ? `
+              <a href="${app.webUrl}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold transition">
+                <i data-lucide="globe" class="w-4 h-4"></i>
+                <span>${t('btn_web')}</span>
+              </a>
+            ` : ''}
           </div>
-        </button>
-      `).join('');
+        </div>
+
+        <!-- Main Screenshot Stage -->
+        <div class="mt-8">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-lg font-bold text-slate-900 dark:text-white">${t('shots_title')}</h2>
+            <span class="text-xs text-slate-500 dark:text-slate-400">${t('zoom_tip')}</span>
+          </div>
+          <button type="button" data-action="open-lightbox" class="group relative block w-full rounded-3xl overflow-hidden bg-slate-950 border border-slate-200/70 dark:border-slate-800/80 shadow-xl focus:outline-none">
+            <img src="${shot.url}" alt="${esc(shot.caption[state.lang])}" class="w-full max-h-[540px] object-contain mx-auto bg-slate-950" />
+            <span class="absolute top-3.5 left-3.5 px-3 py-1 rounded-xl bg-slate-950/80 text-white text-xs font-semibold border border-white/10">
+              ${esc(shot.platform)} — ${esc(shot.caption[state.lang])}
+            </span>
+            <span class="absolute top-3.5 right-3.5 w-9 h-9 rounded-xl bg-slate-950/80 text-white border border-white/10 flex items-center justify-center group-hover:bg-sky-600 transition">
+              <i data-lucide="maximize-2" class="w-4 h-4"></i>
+            </span>
+          </button>
+
+          ${app.screenshots.length > 1 ? `
+            <div class="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-3">
+              ${app.screenshots.map((s, idx) => `
+                <button type="button" data-action="select-shot" data-idx="${idx}" class="rounded-2xl overflow-hidden border-2 transition focus:outline-none ${idx === state.detailShotIdx ? 'border-sky-500 shadow-md' : 'border-transparent opacity-75 hover:opacity-100'}">
+                  <div class="aspect-[16/10] bg-slate-900 overflow-hidden">
+                    <img src="${s.url}" alt="${esc(s.caption[state.lang])}" class="w-full h-full object-cover object-top" />
+                  </div>
+                  <div class="px-2.5 py-1.5 surface text-[11px] font-medium text-slate-700 dark:text-slate-200 truncate text-left">
+                    ${esc(s.platform)}
+                  </div>
+                </button>
+              `).join('')}
+            </div>
+          ` : ''}
+        </div>
+
+        <!-- Description + Specs + Install Grid -->
+        <div class="mt-10 grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <!-- Left 2 Columns -->
+          <div class="lg:col-span-2 space-y-6">
+            <div class="surface rounded-3xl p-6 sm:p-7">
+              <h2 class="text-lg font-bold text-slate-900 dark:text-white mb-3">${esc(app.name)}</h2>
+              <p class="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed">
+                ${esc(app.description[state.lang])}
+              </p>
+            </div>
+
+            <div class="surface rounded-3xl p-6 sm:p-7">
+              <h2 class="text-lg font-bold text-slate-900 dark:text-white mb-4">${t('features_title')}</h2>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                ${app.features.map((f) => `
+                  <div class="rounded-2xl subtle-bg p-4">
+                    <div class="flex items-center gap-2.5 mb-2">
+                      <span class="w-8 h-8 rounded-xl bg-sky-500/15 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
+                        <i data-lucide="${f.icon}" class="w-4 h-4"></i>
+                      </span>
+                      <h3 class="text-sm font-bold text-slate-900 dark:text-white">${esc(f.title[state.lang])}</h3>
+                    </div>
+                    <p class="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">${esc(f.desc[state.lang])}</p>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+            <div class="surface rounded-3xl p-6 sm:p-7">
+              <div class="flex flex-wrap items-baseline justify-between gap-2 mb-4">
+                <div>
+                  <h2 class="text-lg font-bold text-slate-900 dark:text-white">${t('files_title')}</h2>
+                  <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">${t('files_sub')}</p>
+                </div>
+              </div>
+              <div class="space-y-2.5">
+                ${(LATEST_DOWNLOADS[app.id] || []).map((file) => `
+                  <a href="${file.url}" target="_blank" rel="noopener noreferrer" class="group flex items-center justify-between gap-3 rounded-2xl subtle-bg px-4 py-3 border border-transparent hover:border-sky-500/40 transition">
+                    <div class="min-w-0">
+                      <div class="text-xs font-bold text-slate-900 dark:text-white">${esc(file.platform)}</div>
+                      <div class="text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate mt-0.5">${esc(file.name)}</div>
+                    </div>
+                    <div class="flex items-center gap-2.5 shrink-0">
+                      <span class="text-[11px] font-mono text-slate-500 dark:text-slate-400 hidden sm:inline">${esc(file.size)}</span>
+                      <span class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-sky-600 group-hover:bg-sky-500 text-white text-xs font-semibold transition">
+                        <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                        <span>${t('btn_file_dl')}</span>
+                      </span>
+                    </div>
+                  </a>
+                `).join('')}
+              </div>
+            </div>
+          </div>
+
+          <!-- Right Sidebar: Install + Release Info -->
+          <div class="space-y-6">
+            <div class="surface rounded-3xl p-6">
+              <h2 class="text-base font-bold text-slate-900 dark:text-white mb-3">${t('install_title')}</h2>
+              <div class="flex flex-wrap gap-1.5 mb-3">
+                ${app.installs.map((it, idx) => `
+                  <button type="button" data-action="select-install" data-idx="${idx}" class="px-3 py-1.5 rounded-xl text-xs font-semibold transition ${idx === state.detailInstallIdx ? 'bg-sky-600 text-white' : 'subtle-bg text-slate-600 dark:text-slate-300 hover:opacity-80'}">
+                    ${esc(it.label)}
+                  </button>
+                `).join('')}
+              </div>
+              <div class="rounded-2xl bg-slate-950 border border-slate-800 p-3">
+                <code class="block font-mono text-[11px] text-sky-300 overflow-x-auto whitespace-nowrap code-scroll pb-1">${esc(inst.cmd)}</code>
+                <button type="button" data-action="copy-cmd" class="mt-2.5 w-full py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition">
+                  <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                  <span>${t('copy_btn')}</span>
+                </button>
+              </div>
+              <p class="mt-3 text-xs text-slate-500 dark:text-slate-400 leading-relaxed">${t('install_note')}</p>
+              ${app.platforms.includes('macos') ? `<p class="mt-2 text-[11px] text-amber-600 dark:text-amber-400 leading-relaxed">${t('gatekeeper_note')}</p>` : ''}
+            </div>
+
+            <div class="surface rounded-3xl p-6">
+              <h2 class="text-base font-bold text-slate-900 dark:text-white mb-3">${t('specs_title')}</h2>
+              <dl class="space-y-3 text-xs sm:text-sm">
+                <div class="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-200/60 dark:border-slate-800/70">
+                  <dt class="text-slate-500 dark:text-slate-400">${t('spec_version')}</dt>
+                  <dd class="font-mono font-semibold text-slate-900 dark:text-white">${esc(app.version)}</dd>
+                </div>
+                <div class="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-200/60 dark:border-slate-800/70">
+                  <dt class="text-slate-500 dark:text-slate-400">${t('spec_date')}</dt>
+                  <dd class="font-medium text-slate-900 dark:text-white">${esc(app.date)}</dd>
+                </div>
+                <div class="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-200/60 dark:border-slate-800/70">
+                  <dt class="text-slate-500 dark:text-slate-400">${t('spec_platforms')}</dt>
+                  <dd class="font-medium text-slate-900 dark:text-white text-right">${esc(app.platformLabels.join(', '))}</dd>
+                </div>
+                <div class="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-200/60 dark:border-slate-800/70">
+                  <dt class="text-slate-500 dark:text-slate-400">${t('spec_verify')}</dt>
+                  <dd class="font-medium text-emerald-600 dark:text-emerald-400">${t('spec_verify_val')}</dd>
+                </div>
+                <div class="flex items-center justify-between gap-2">
+                  <dt class="text-slate-500 dark:text-slate-400">${t('spec_repo')}</dt>
+                  <dd><a href="${app.repoUrl}" target="_blank" rel="noopener noreferrer" class="font-mono text-xs text-sky-600 dark:text-sky-400 hover:underline">${esc(app.repo)}</a></dd>
+                </div>
+              </dl>
+            </div>
+          </div>
+        </div>
+
+        <!-- Quick Switcher to Other Apps -->
+        <div class="mt-12 pt-8 border-t border-slate-200/70 dark:border-slate-800/70">
+          <h2 class="text-lg font-bold text-slate-900 dark:text-white mb-4">${t('more_apps')}</h2>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            ${others.map((o) => `
+              <button type="button" data-open-app="${o.id}" class="app-tile surface rounded-2xl p-4 flex items-center gap-3 text-left">
+                <span class="w-10 h-10 rounded-xl bg-gradient-to-br ${o.accent} text-white flex items-center justify-center shrink-0">
+                  <i data-lucide="${o.icon}" class="w-5 h-5"></i>
+                </span>
+                <div class="min-w-0">
+                  <div class="text-sm font-bold text-slate-900 dark:text-white truncate">${esc(o.name)}</div>
+                  <div class="text-[11px] text-slate-500 dark:text-slate-400 truncate">${esc(o.version)} · ${esc(o.platformLabels[0])}</div>
+                </div>
+              </button>
+            `).join('')}
+          </div>
+        </div>
+      `;
+
+      if (window.lucide) window.lucide.createIcons();
     }
 
-    function openLightbox(items, index) {
-      state.lightboxItems = items;
-      state.lightboxIndex = index;
+    function openApp(appId) {
+      state.activeAppId = appId;
+      state.view = 'detail';
+      document.getElementById('donateView').classList.add('hidden');
+      state.detailInstallIdx = 0;
+      state.detailShotIdx = 0;
+      window.location.hash = `#/app/${appId}`;
+      document.getElementById('homeView').classList.add('hidden');
+      const dv = document.getElementById('detailView');
+      dv.classList.remove('hidden');
+      renderDetail();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function goHome() {
+      state.activeAppId = null;
+      state.view = 'home';
+      document.getElementById('donateView').classList.add('hidden');
+      if (window.location.hash) window.history.replaceState(null, '', '#');
+      document.getElementById('detailView').classList.add('hidden');
+      const hv = document.getElementById('homeView');
+      hv.classList.remove('hidden');
+      renderHome();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function openLightbox(items, idx) {
+      state.lbItems = items;
+      state.lbIdx = idx;
       updateLightbox();
-      const lb = document.getElementById('lightbox');
-      if (lb) lb.classList.remove('hidden');
+      document.getElementById('lightbox').classList.remove('hidden');
       document.body.style.overflow = 'hidden';
     }
 
     function closeLightbox() {
-      const lb = document.getElementById('lightbox');
-      if (lb) lb.classList.add('hidden');
+      document.getElementById('lightbox').classList.add('hidden');
       document.body.style.overflow = '';
     }
 
     function updateLightbox() {
-      const item = state.lightboxItems[state.lightboxIndex];
-      if (!item) return;
-      document.getElementById('lightboxImg').src = item.url;
-      document.getElementById('lightboxImg').alt = item.caption;
-      document.getElementById('lightboxApp').textContent = `${item.appName} · ${item.platform}`;
-      document.getElementById('lightboxCaption').textContent = item.caption;
-      document.getElementById('lightboxCounter').textContent = `${state.lightboxIndex + 1} / ${state.lightboxItems.length}`;
+      const it = state.lbItems[state.lbIdx];
+      if (!it) return;
+      document.getElementById('lbImg').src = it.url;
+      document.getElementById('lbImg').alt = it.caption[state.lang];
+      document.getElementById('lbTitle').textContent = it.caption[state.lang];
+      document.getElementById('lbMeta').textContent = it.platform;
+      document.getElementById('lbCounter').textContent = `${state.lbIdx + 1} / ${state.lbItems.length}`;
     }
 
     function stepLightbox(delta) {
-      if (!state.lightboxItems.length) return;
-      state.lightboxIndex = (state.lightboxIndex + delta + state.lightboxItems.length) % state.lightboxItems.length;
+      if (!state.lbItems.length) return;
+      state.lbIdx = (state.lbIdx + delta + state.lbItems.length) % state.lbItems.length;
       updateLightbox();
     }
 
-    // Event Wiring
+
+    function renderDonate() {
+      const el = document.getElementById('donateView');
+      if (!el) return;
+      el.innerHTML = `
+        <div class="mb-6">
+          <button type="button" data-action="back-home" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl surface text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 hover:border-sky-500/50 transition">
+            <i data-lucide="arrow-left" class="w-4 h-4"></i>
+            <span>${t('back_home')}</span>
+          </button>
+        </div>
+
+        <div class="max-w-3xl">
+          <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-500/12 text-rose-600 dark:text-rose-300 border border-rose-500/25 text-xs font-semibold mb-4">
+            <i data-lucide="heart" class="w-3.5 h-3.5"></i>
+            <span>TriSang · Open Projects</span>
+          </span>
+          <h1 class="text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-900 dark:text-white">${t('donate_title')}</h1>
+          <p class="mt-3 text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed">${t('donate_intro')} <strong class="text-slate-900 dark:text-white">— Sang</strong></p>
+        </div>
+
+        <div class="mt-8 grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div class="surface rounded-3xl p-6 sm:p-7">
+            <div class="flex items-center gap-2.5 mb-3">
+              <span class="w-9 h-9 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+                <i data-lucide="heart-handshake" class="w-5 h-5"></i>
+              </span>
+              <h2 class="text-lg font-bold text-slate-900 dark:text-white">${t('donate_fund_title')}</h2>
+            </div>
+            <p class="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">${t('donate_fund_desc')}</p>
+            <div class="mt-4 rounded-2xl subtle-bg p-3.5 text-xs font-medium text-amber-700 dark:text-amber-300 flex items-start gap-2 border border-amber-500/25">
+              <i data-lucide="clock" class="w-4 h-4 shrink-0 mt-0.5"></i>
+              <span>${t('donate_fund_status')}</span>
+            </div>
+          </div>
+
+          <div class="surface rounded-3xl p-6 sm:p-7">
+            <div class="flex items-center gap-2.5 mb-3">
+              <span class="w-9 h-9 rounded-xl bg-sky-500/15 text-sky-600 dark:text-sky-400 flex items-center justify-center">
+                <i data-lucide="sparkles" class="w-5 h-5"></i>
+              </span>
+              <h2 class="text-lg font-bold text-slate-900 dark:text-white">${t('donate_help_title')}</h2>
+            </div>
+            <ul class="space-y-3 text-sm text-slate-600 dark:text-slate-300">
+              <li class="flex items-start gap-2.5"><i data-lucide="check" class="w-4 h-4 text-emerald-500 shrink-0 mt-0.5"></i><span>${t('donate_help_1')}</span></li>
+              <li class="flex items-start gap-2.5"><i data-lucide="check" class="w-4 h-4 text-emerald-500 shrink-0 mt-0.5"></i><span>${t('donate_help_2')}</span></li>
+              <li class="flex items-start gap-2.5"><i data-lucide="check" class="w-4 h-4 text-emerald-500 shrink-0 mt-0.5"></i><span>${t('donate_help_3')}</span></li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="mt-8">
+          <h2 class="text-lg font-bold text-slate-900 dark:text-white mb-4">${t('donate_apps_title')}</h2>
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            ${APPS.map((app) => `
+              <div class="surface rounded-2xl p-5 flex flex-col">
+                <div class="flex items-center gap-3">
+                  <span class="w-10 h-10 rounded-xl bg-gradient-to-br ${app.accent} text-white flex items-center justify-center shrink-0">
+                    <i data-lucide="${app.icon}" class="w-5 h-5"></i>
+                  </span>
+                  <div class="min-w-0">
+                    <div class="text-sm font-bold text-slate-900 dark:text-white truncate">${esc(app.name)}</div>
+                    <div class="text-[11px] font-mono text-slate-500 dark:text-slate-400">${esc(app.version)}</div>
+                  </div>
+                </div>
+                <p class="mt-2.5 text-xs text-slate-600 dark:text-slate-300 leading-relaxed flex-1">${esc(app.tagline[state.lang])}</p>
+                <div class="mt-4 pt-3 border-t border-slate-200/60 dark:border-slate-800/70 flex items-center gap-2">
+                  <a href="${app.repoUrl}" target="_blank" rel="noopener noreferrer" class="flex-1 inline-flex items-center justify-center gap-1.5 py-2 rounded-xl subtle-bg hover:opacity-85 text-xs font-semibold text-slate-800 dark:text-slate-100 transition">
+                    <i data-lucide="star" class="w-3.5 h-3.5 text-amber-500"></i>
+                    <span>${t('donate_star')}</span>
+                  </a>
+                  <a href="${app.repoUrl}/issues" target="_blank" rel="noopener noreferrer" class="flex-1 inline-flex items-center justify-center gap-1.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-xs font-semibold text-white transition">
+                    <i data-lucide="message-square" class="w-3.5 h-3.5"></i>
+                    <span>${t('donate_issue')}</span>
+                  </a>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+      if (window.lucide) window.lucide.createIcons();
+    }
+
+    function openDonate() {
+      state.activeAppId = null;
+      state.view = 'donate';
+      window.location.hash = '#/donate';
+      document.getElementById('homeView').classList.add('hidden');
+      document.getElementById('detailView').classList.add('hidden');
+      document.getElementById('donateView').classList.remove('hidden');
+      renderDonate();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function syncRouteFromHash() {
+      const h = window.location.hash;
+      const m = h.match(/^#\/app\/([a-z0-9-]+)$/i);
+      if (h === '#/donate') {
+        state.activeAppId = null;
+        state.view = 'donate';
+        document.getElementById('homeView').classList.add('hidden');
+        document.getElementById('detailView').classList.add('hidden');
+        document.getElementById('donateView').classList.remove('hidden');
+        renderDonate();
+      } else if (m && APPS.some((a) => a.id === m[1])) {
+        state.activeAppId = m[1];
+        state.view = 'detail';
+        state.detailInstallIdx = 0;
+        state.detailShotIdx = 0;
+        document.getElementById('homeView').classList.add('hidden');
+        document.getElementById('donateView').classList.add('hidden');
+        document.getElementById('detailView').classList.remove('hidden');
+        renderDetail();
+      } else {
+        state.activeAppId = null;
+        state.view = 'home';
+        document.getElementById('detailView').classList.add('hidden');
+        document.getElementById('donateView').classList.add('hidden');
+        document.getElementById('homeView').classList.remove('hidden');
+        renderHome();
+      }
+    }
+
     document.addEventListener('DOMContentLoaded', () => {
       loadPrefs();
       applyTheme();
-      applyStaticI18n();
-      renderApps();
-      renderGallery();
+      applyI18n();
+      syncRouteFromHash();
 
-      // Theme toggle
+      document.getElementById('brandHomeBtn').addEventListener('click', goHome);
+      document.getElementById('navDonateBtn').addEventListener('click', openDonate);
+
       document.getElementById('themeToggle').addEventListener('click', () => {
         state.theme = state.theme === 'dark' ? 'light' : 'dark';
         savePrefs();
         applyTheme();
       });
 
-      // Language toggle
       document.getElementById('langToggle').addEventListener('click', () => {
         state.lang = state.lang === 'vi' ? 'en' : 'vi';
         savePrefs();
-        applyStaticI18n();
-        renderApps();
-        renderGallery();
+        applyI18n();
+        if (state.view === 'donate') renderDonate();
+        else if (state.activeAppId) renderDetail();
+        else renderHome();
       });
 
-      // Mobile menu
-      const mobileMenu = document.getElementById('mobileMenu');
-      document.getElementById('mobileMenuBtn').addEventListener('click', () => {
-        mobileMenu.classList.toggle('hidden');
-      });
-      document.querySelectorAll('.mobile-nav-link').forEach((link) => {
-        link.addEventListener('click', () => mobileMenu.classList.add('hidden'));
-      });
-
-      // Platform filters
-      document.getElementById('platformFilters').addEventListener('click', (e) => {
-        const btn = e.target.closest('.platform-btn');
+      document.getElementById('platformBar').addEventListener('click', (e) => {
+        const btn = e.target.closest('.filter-pill');
         if (!btn) return;
         state.platform = btn.getAttribute('data-platform');
-        document.querySelectorAll('.platform-btn').forEach((b) => {
-          const active = b === btn;
-          b.className = active
-            ? 'platform-btn px-3 py-1.5 rounded-lg text-xs font-semibold transition bg-sky-600 text-white'
-            : 'platform-btn px-3 py-1.5 rounded-lg text-xs font-semibold transition text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800';
+        document.querySelectorAll('.filter-pill').forEach((b) => {
+          b.className = b === btn
+            ? 'filter-pill px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition bg-sky-600 text-white'
+            : 'filter-pill px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800';
         });
-        renderApps();
+        renderHome();
       });
 
-      // Search
-      document.getElementById('appSearch').addEventListener('input', (e) => {
+      document.getElementById('searchInput').addEventListener('input', (e) => {
         state.search = e.target.value;
-        renderApps();
+        renderHome();
       });
 
-      // Apps Grid Delegation
-      document.getElementById('appsGrid').addEventListener('click', (e) => {
-        const target = e.target.closest('[data-action]');
-        if (!target) return;
-        const action = target.getAttribute('data-action');
-        const appId = target.getAttribute('data-app');
-        const app = APPS.find((a) => a.id === appId);
-        if (!app) return;
-
-        if (action === 'select-install') {
-          state.selectedInstall[appId] = Number(target.getAttribute('data-idx')) || 0;
-          renderApps();
+      document.body.addEventListener('click', (e) => {
+        const openBtn = e.target.closest('[data-open-app]');
+        if (openBtn) {
+          openApp(openBtn.getAttribute('data-open-app'));
+          return;
+        }
+        const actBtn = e.target.closest('[data-action]');
+        if (!actBtn) return;
+        const action = actBtn.getAttribute('data-action');
+        if (action === 'open-donate') {
+          openDonate();
+        } else if (action === 'back-home') {
+          goHome();
         } else if (action === 'select-shot') {
-          state.selectedShot[appId] = Number(target.getAttribute('data-idx')) || 0;
-          renderApps();
-        } else if (action === 'copy-install') {
-          const inst = app.installs[state.selectedInstall[appId] || 0];
-          if (inst) copyText(inst.cmd);
-        } else if (action === 'open-app-lightbox') {
-          const idx = Number(target.getAttribute('data-idx')) || 0;
-          const items = app.screenshots.map((s) => ({
-            appId: app.id,
-            appName: app.name,
-            url: s.url,
-            platform: s.platform,
-            caption: s.caption[state.lang]
-          }));
-          openLightbox(items, idx);
+          state.detailShotIdx = Number(actBtn.getAttribute('data-idx')) || 0;
+          renderDetail();
+        } else if (action === 'select-install') {
+          state.detailInstallIdx = Number(actBtn.getAttribute('data-idx')) || 0;
+          renderDetail();
+        } else if (action === 'copy-cmd') {
+          const app = APPS.find((a) => a.id === state.activeAppId);
+          if (app && app.installs[state.detailInstallIdx]) copyText(app.installs[state.detailInstallIdx].cmd);
+        } else if (action === 'open-lightbox') {
+          const app = APPS.find((a) => a.id === state.activeAppId);
+          if (app) openLightbox(app.screenshots, state.detailShotIdx);
         }
       });
 
-      // Gallery Delegation
-      document.getElementById('galleryTabs').addEventListener('click', (e) => {
-        const btn = e.target.closest('[data-action="filter-gallery"]');
-        if (!btn) return;
-        state.galleryFilter = btn.getAttribute('data-id');
-        renderGallery();
-      });
-
-      document.getElementById('galleryGrid').addEventListener('click', (e) => {
-        const btn = e.target.closest('[data-action="open-gallery-lightbox"]');
-        if (!btn) return;
-        const idx = Number(btn.getAttribute('data-idx')) || 0;
-        const allItems = getAllGalleryItems();
-        const visible = state.galleryFilter === 'all'
-          ? allItems
-          : allItems.filter((item) => item.appId === state.galleryFilter);
-        openLightbox(visible, idx);
-      });
-
-      // Quarantine copy button
-      document.getElementById('copyQuarantineBtn').addEventListener('click', () => {
-        copyText('xattr -dr com.apple.quarantine "/Applications/Open IPTV Pro.app"');
-      });
-
-      // Lightbox controls
-      document.getElementById('lightboxClose').addEventListener('click', closeLightbox);
-      document.getElementById('lightboxPrev').addEventListener('click', () => stepLightbox(-1));
-      document.getElementById('lightboxNext').addEventListener('click', () => stepLightbox(1));
+      document.getElementById('lbClose').addEventListener('click', closeLightbox);
+      document.getElementById('lbPrev').addEventListener('click', () => stepLightbox(-1));
+      document.getElementById('lbNext').addEventListener('click', () => stepLightbox(1));
       document.getElementById('lightbox').addEventListener('click', (e) => {
         if (e.target.id === 'lightbox') closeLightbox();
       });
+
       document.addEventListener('keydown', (e) => {
-        const lb = document.getElementById('lightbox');
-        if (!lb || lb.classList.contains('hidden')) return;
-        if (e.key === 'Escape') closeLightbox();
-        if (e.key === 'ArrowLeft') stepLightbox(-1);
-        if (e.key === 'ArrowRight') stepLightbox(1);
+        const lbOpen = !document.getElementById('lightbox').classList.contains('hidden');
+        if (e.key === 'Escape') {
+          if (lbOpen) closeLightbox();
+          else if (state.activeAppId) goHome();
+        }
+        if (lbOpen && e.key === 'ArrowLeft') stepLightbox(-1);
+        if (lbOpen && e.key === 'ArrowRight') stepLightbox(1);
       });
+
+      window.addEventListener('hashchange', syncRouteFromHash);
     });
   </script>
 </body>
