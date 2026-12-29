@@ -1,0 +1,125 @@
+name: AI Update Homepage (Hands-off Gemini API)
+
+on:
+  workflow_dispatch:
+    inputs:
+      instruction:
+        description: "Yêu cầu cập nhật giao diện / nội dung (tùy chọn)"
+        required: false
+        default: "Đồng bộ phiên bản Stable mới nhất, lệnh cài và ảnh chụp của tất cả repo công khai vào index.html mà vẫn giữ nguyên thiết kế hiện đại."
+  schedule:
+    - cron: '0 2 * * *' # Tự chạy 09:00 sáng (giờ VN) mỗi ngày
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+jobs:
+  update-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          token: ${{ github.token }}
+
+      - name: Gather latest public repo releases
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request
+
+          headers = {
+              "Authorization": f"Bearer {os.environ['GITHUB_TOKEN']}",
+              "Accept": "application/vnd.github+json",
+              "User-Agent": "trisanghy-homepage-bot"
+          }
+          repos = [
+              "open-clipboard-pro",
+              "netspeed",
+              "open-media-player",
+              "open-iptv-pro",
+              "keep-screen-on-apps-schedule",
+              "ue-boom-control",
+          ]
+          summary = []
+          for r in repos:
+              url = f"https://api.github.com/repos/trisanghy/{r}/releases?per_page=5"
+              req = urllib.request.Request(url, headers=headers)
+              try:
+                  with urllib.request.urlopen(req, timeout=20) as resp:
+                      rels = json.loads(resp.read().decode("utf-8"))
+                  stables = [x for x in rels if not x.get("prerelease") and not x.get("draft")]
+                  latest = stables[0] if stables else (rels[0] if rels else {})
+                  summary.append({
+                      "repo": r,
+                      "tag": latest.get("tag_name", ""),
+                      "published_at": latest.get("published_at", "")[:10],
+                      "url": latest.get("html_url", "")
+                  })
+              except Exception as e:
+                  summary.append({"repo": r, "error": str(e)})
+          with open("/tmp/latest_releases.json", "w", encoding="utf-8") as f:
+              json.dump(summary, f, ensure_ascii=False, indent=2)
+          print(json.dumps(summary, ensure_ascii=False, indent=2))
+          PY
+
+      - name: Update index.html via Gemini API
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          INSTRUCTION: ${{ github.event.inputs.instruction || 'Cập nhật phiên bản Stable mới nhất và ngày cập nhật trong index.html, giữ nguyên toàn bộ layout và CSS/JS.' }}
+        run: |
+          if [ -z "${GEMINI_API_KEY}" ]; then
+            echo "Thiếu secret GEMINI_API_KEY trong Settings -> Secrets and variables -> Actions."
+            exit 0
+          fi
+          python3 - <<'PY'
+          import json, os, pathlib, urllib.request
+
+          html_path = pathlib.Path("index.html")
+          current_html = html_path.read_text(encoding="utf-8")
+          releases = pathlib.Path("/tmp/latest_releases.json").read_text(encoding="utf-8")
+          instruction = os.environ["INSTRUCTION"]
+
+          prompt = (
+              "Bạn là kỹ sư frontend. Hãy cập nhật duy nhất số phiên bản Stable, ngày cập nhật "
+              "và nội dung theo yêu cầu sau trong file index.html, giữ nguyên toàn bộ bố cục responsive, "
+              "CSS, JS, ảnh chụp và lệnh cài.\n\n"
+              f"Yêu cầu: {instruction}\n\n"
+              f"Dữ liệu release mới nhất:\n{releases}\n\n"
+              "Chỉ trả về toàn bộ nội dung HTML hợp lệ bắt đầu bằng <!DOCTYPE html>, không bọc markdown ```."
+          )
+
+          body = json.dumps({
+              "contents": [{"parts": [{"text": prompt + "\n\nHTML hiện tại:\n" + current_html}]}]
+          }).encode("utf-8")
+
+          url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={os.environ['GEMINI_API_KEY']}"
+          req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"})
+          with urllib.request.urlopen(req, timeout=120) as resp:
+              data = json.loads(resp.read().decode("utf-8"))
+
+          text = data["candidates"][0]["content"]["parts"][0]["text"].strip()
+          if text.startswith("```"):
+              lines = text.splitlines()
+              text = "\n".join(lines[1:-1] if lines[-1].strip() == "```" else lines[1:]).strip()
+          if not text.lower().startswith("<!doctype html>"):
+              raise ValueError("Gemini output did not start with <!DOCTYPE html>; aborting overwrite.")
+          html_path.write_text(text, encoding="utf-8")
+          print("Updated index.html successfully via Gemini API.")
+          PY
+
+      - name: Commit & push using built-in GITHUB_TOKEN
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add index.html
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(ai): update homepage Stable versions via Gemini API"
+            git push origin HEAD:main
+          else
+            echo "No changes to commit."
+          fi
