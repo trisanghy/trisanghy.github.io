@@ -42,6 +42,7 @@ jobs:
           shots_root = "assets/screenshots"
           os.makedirs(shots_root, exist_ok=True)
           summary_lines = ["## Sync Lab macOS CI Screenshots", ""]
+          had_auth_err = False
 
           def gh_json(path):
               p = subprocess.run(["gh", "api", path], capture_output=True, text=True)
@@ -82,7 +83,7 @@ jobs:
 
               found_imgs = []
               last_dl_err = ""
-              for a in cands[:10]:
+              for a in cands[:12]:
                   br = (a.get("workflow_run") or {}).get("head_branch", "?")
                   zpath = f"/tmp/{r}-{a['id']}.zip"
                   dl = subprocess.run(
@@ -93,6 +94,8 @@ jobs:
                   )
                   if dl.returncode != 0 or not os.path.exists(zpath) or os.path.getsize(zpath) < 100:
                       last_dl_err = (dl.stderr or "").strip().splitlines()[-1] if dl.stderr else f"rc={dl.returncode}"
+                      if any(c in last_dl_err for c in ["401", "403", "Resource not accessible"]):
+                          had_auth_err = True
                       continue
                   try:
                       with zipfile.ZipFile(zpath) as zf:
@@ -132,6 +135,10 @@ jobs:
                   print(" ", msg)
                   summary_lines.append(msg)
 
+          if had_auth_err:
+              summary_lines.append("\nAUTH_FALLBACK_NEEDED")
+              print("AUTH_FALLBACK_NEEDED")
+
           step_sum = os.environ.get("GITHUB_STEP_SUMMARY")
           if step_sum:
               with open(step_sum, "a", encoding="utf-8") as sf:
@@ -147,5 +154,7 @@ jobs:
             echo "KHONG CO ANH MOI DE CAP NHAT."
           else
             git commit -m "chore(assets): auto-sync lab macOS CI screenshots [skip ci]"
-            git push origin main
+            if ! git push origin main; then
+              git pull --rebase --autostash origin main && git push origin main
+            fi
           fi
