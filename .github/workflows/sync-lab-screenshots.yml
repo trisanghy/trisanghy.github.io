@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       since:
-        description: "Chi lay artifact tao sau moc UTC nay (ISO-8601, rong = tat ca)"
+        description: "Chi lay artifact tao sau moc UTC nay (ISO-8601)"
         required: false
         default: ""
   schedule:
@@ -35,8 +35,7 @@ jobs:
           import json, os, re, shutil, subprocess, zipfile
 
           since_utc = (os.environ.get("SINCE_UTC") or "").strip()
-          print(f"SINCE_UTC filter: {since_utc or '(none)'}")
-
+          tag = "[SYNC]"
           repos = [
               "open-clipboard-pro",
               "open-media-player",
@@ -51,7 +50,13 @@ jobs:
           img_ext = (".png", ".jpg", ".jpeg", ".webp")
           shots_root = "assets/screenshots"
           os.makedirs(shots_root, exist_ok=True)
+          os.makedirs("assets/projects", exist_ok=True)
           summary_lines = [f"## Sync Fresh Lab macOS CI Screenshots (since `{since_utc or 'any'}`)", ""]
+
+          for root, _, files in os.walk(shots_root):
+              for fn in files:
+                  if win_pat.search(fn):
+                      os.remove(os.path.join(root, fn))
 
           def gh_json(path):
               p = subprocess.run(["gh", "api", path], capture_output=True, text=True)
@@ -73,12 +78,11 @@ jobs:
               return "mac" in n or "arm64" in n
 
           for r in repos:
-              print(f"\n=== [{r}] ===")
               arts, err = gh_json(f"repos/trisanghy/{r}/actions/artifacts?per_page=100")
               if not arts or not arts.get("artifacts"):
-                  msg = f"- **{r}**: Khong co artifact ({err or 'rong'})"
-                  print(" ", msg)
-                  summary_lines.append(msg)
+                  line = f"{tag} {r}: KHONG CO ARTIFACT ({err or 'rong'})"
+                  print(line)
+                  summary_lines.append(line)
                   continue
 
               cands = []
@@ -97,16 +101,24 @@ jobs:
               ), reverse=True)
 
               found_imgs = []
+              seen_kinds = set()
               for a in cands[:25]:
                   br = (a.get("workflow_run") or {}).get("head_branch", "?")
+                  aname = a["name"]
+                  aname_low = aname.lower()
+                  kind = "full" if "full" in aname_low else ("lite" if "lite" in aname_low else "main")
+                  if r == "netspeed" and kind in seen_kinds:
+                      continue
                   zpath = f"/tmp/{r}-{a['id']}.zip"
-                  dl = subprocess.run(
-                      ["gh", "api", f"repos/trisanghy/{r}/actions/artifacts/{a['id']}/zip"],
-                      stdout=open(zpath, "wb"),
-                      stderr=subprocess.DEVNULL,
-                  )
+                  with open(zpath, "wb") as zout:
+                      dl = subprocess.run(
+                          ["gh", "api", f"repos/trisanghy/{r}/actions/artifacts/{a['id']}/zip"],
+                          stdout=zout,
+                          stderr=subprocess.DEVNULL,
+                      )
                   if dl.returncode != 0 or not os.path.exists(zpath) or os.path.getsize(zpath) < 100:
                       continue
+                  got_any = False
                   try:
                       with zipfile.ZipFile(zpath) as zf:
                           names = [n for n in zf.namelist() if n.lower().endswith(img_ext) and not is_win(n) and "__MACOSX" not in n]
@@ -119,31 +131,32 @@ jobs:
                               dst = os.path.join(out_sub, base)
                               with zf.open(n) as src, open(dst, "wb") as f:
                                   shutil.copyfileobj(src, f)
-                              found_imgs.append((a["name"], br, a.get("created_at", ""), base, dst))
+                              found_imgs.append((aname, br, a.get("created_at", ""), base, dst))
+                              got_any = True
                   except Exception:
                       continue
-                  if found_imgs:
-                      break
+                  if got_any:
+                      seen_kinds.add(kind)
+                      if r != "netspeed" or len(seen_kinds) >= 2:
+                          break
 
               if found_imgs:
                   used = sorted(set((x[0], x[1], x[2]) for x in found_imgs))
                   if r == "open-clipboard-pro":
                       pref = sorted(found_imgs, key=lambda x: (0 if any(k in x[3].lower() for k in ["history", "main", "all", "01"]) else 1, x[3]))
                       shutil.copy2(pref[0][4], "assets/projects/clipboard-macos.png")
-                      print(f"  -> THAY assets/projects/clipboard-macos.png <- {pref[0][3]}")
+                      print(f"{tag} {r}: THAY assets/projects/clipboard-macos.png <- {pref[0][3]}")
                   elif r == "keep-screen-on-apps-schedule":
                       pref = sorted(found_imgs, key=lambda x: (0 if any(k in x[3].lower() for k in ["00-wide-schedule", "main", "screen", "01"]) else 1, x[3]))
                       shutil.copy2(pref[0][4], "assets/projects/awake-macos.png")
-                      print(f"  -> THAY assets/projects/awake-macos.png <- {pref[0][3]}")
-                  info = ", ".join(f"`{nm}` (`{br}` @ {ts})" for nm, br, ts in used)
-                  msg = f"- **{r}**: {len(found_imgs)} anh MOI macOS CI tu {info}"
-                  print(" ", msg)
-                  summary_lines.append(msg)
+                      print(f"{tag} {r}: THAY assets/projects/awake-macos.png <- {pref[0][3]}")
+                  info = ", ".join(f"{nm} ({br} @ {ts})" for nm, br, ts in used)
+                  line = f"{tag} {r}: OK {len(found_imgs)} anh MOI macOS CI tu {info}"
               else:
-                  top = [f"{a['name']}({(a.get('workflow_run') or {}).get('head_branch','?')})" for a in cands[:8]]
-                  msg = f"- **{r}**: CHUA CO ANH MOI SAU {since_utc or 'moc'} | artifact moi: {top}"
-                  print(" ", msg)
-                  summary_lines.append(msg)
+                  top = [f"{a['name']}({(a.get('workflow_run') or {}).get('head_branch','?')})" for a in cands[:6]]
+                  line = f"{tag} {r}: CHUA CO ANH MOI SAU {since_utc or 'moc'} | candidates: {top}"
+              print(line)
+              summary_lines.append(line)
 
           step_sum = os.environ.get("GITHUB_STEP_SUMMARY")
           if step_sum:
@@ -155,10 +168,11 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add assets/
+          git add -A assets/
           if git diff --cached --quiet; then
-            echo "KHONG CO ANH MOI DE CAP NHAT."
+            echo "[SYNC] KHONG CO ANH MOI DE PUSH."
           else
-            git commit -m "chore(assets): auto-sync fresh lab macOS CI screenshots [skip ci]"
+            git commit -m "chore(assets): sync fresh lab macOS CI screenshots [skip ci]"
             git pull --rebase --autostash origin main && git push origin main
+            echo "[SYNC] DA PUSH ANH MOI LEN MAIN."
           fi
