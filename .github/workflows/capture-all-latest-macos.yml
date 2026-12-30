@@ -1,0 +1,276 @@
+name: Capture All Apps Latest macOS Screenshots (No Rebuild)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: capture-all-latest-macos
+  cancel-in-progress: false
+
+jobs:
+  capture:
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        repo:
+          - open-clipboard-pro
+          - open-media-player
+          - netspeed
+          - keep-screen-on-apps-schedule
+          - ue-boom-control
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      REPO_NAME: ${{ matrix.repo }}
+      FULL_REPO: trisanghy/${{ matrix.repo }}
+    steps:
+      - name: Download latest macOS app (Releases first, Actions artifacts fallback)
+        id: download
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/cap-dl
+          DOWNLOADED=""
+
+          echo "Checking GitHub Releases for ${FULL_REPO}..."
+          RELEASES=$(gh release list --repo "${FULL_REPO}" --limit 10 --json tagName --jq '.[].tagName' 2>/dev/null || true)
+          if [ -n "${RELEASES}" ]; then
+            for TAG in ${RELEASES}; do
+              echo "Inspecting release ${TAG}..."
+              ASSETS=$(gh release view "${TAG}" --repo "${FULL_REPO}" --json assets --jq '.assets[].name' 2>/dev/null || true)
+              TARGET=$(echo "${ASSETS}" | grep -iE '\.(dmg|zip)$' | grep -viE '(win|windows|win11|linux|ubuntu|debian|appimage|exe|msi|deb|rpm|source)' | head -n 1 || true)
+              if [ -n "${TARGET}" ]; then
+                echo "Downloading release asset: ${TARGET} from ${TAG}"
+                if gh release download "${TAG}" --repo "${FULL_REPO}" --pattern "${TARGET}" --dir /tmp/cap-dl --clobber; then
+                  DOWNLOADED="/tmp/cap-dl/${TARGET}"
+                  break
+                fi
+              fi
+            done
+          fi
+
+          if [ -z "${DOWNLOADED}" ]; then
+            echo "No release asset downloaded; falling back to GitHub Actions artifacts..."
+            ARTIFACT_JSON=$(gh api "repos/${FULL_REPO}/actions/artifacts?per_page=100" 2>/dev/null || echo '{"artifacts":[]}')
+            ARTIFACT_ID=$(echo "${ARTIFACT_JSON}" | jq -r '
+              .artifacts
+              | map(select(.expired == false))
+              | map(select(.name | test("win|windows|win11|linux"; "i") | not))
+              | map(select(.name | test("mac|macos|osx|darwin|dmg|app"; "i")))
+              | sort_by(.created_at) | reverse
+              | .[0].id // empty
+            ')
+            if [ -n "${ARTIFACT_ID}" ]; then
+              echo "Downloading artifact ID: ${ARTIFACT_ID}"
+              if gh api "repos/${FULL_REPO}/actions/artifacts/${ARTIFACT_ID}/zip" > /tmp/cap-dl/artifact.zip; then
+                DOWNLOADED="/tmp/cap-dl/artifact.zip"
+              fi
+            fi
+          fi
+
+          if [ -z "${DOWNLOADED}" ] || [ ! -s "${DOWNLOADED}" ]; then
+            echo "found=false" >> "${GITHUB_OUTPUT}"
+            echo "::warning::No macOS DMG or ZIP found for ${FULL_REPO}."
+            exit 0
+          fi
+
+          echo "found=true" >> "${GITHUB_OUTPUT}"
+          echo "file=${DOWNLOADED}" >> "${GITHUB_OUTPUT}"
+          echo "Downloaded: ${DOWNLOADED}"
+
+      - name: Extract app bundle to /tmp/cap-app
+        if: steps.download.outputs.found == 'true'
+        id: extract
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/cap-app /tmp/cap-extract /tmp/cap-mnt
+          mkdir -p /tmp/cap-app /tmp/cap-extract
+          FILE="${{ steps.download.outputs.file }}"
+
+          if [[ "${FILE}" == *.dmg ]]; then
+            MOUNT_POINT="/tmp/cap-mnt"
+            mkdir -p "${MOUNT_POINT}"
+            hdiutil attach "${FILE}" -nobrowse -readonly -mountpoint "${MOUNT_POINT}"
+            SRC_APP=$(find "${MOUNT_POINT}" -maxdepth 2 -name "*.app" -type d | head -n 1 || true)
+            if [ -n "${SRC_APP}" ]; then
+              cp -R "${SRC_APP}" /tmp/cap-app/
+            fi
+            hdiutil detach "${MOUNT_POINT}" -force || true
+          elif [[ "${FILE}" == *.zip ]]; then
+            unzip -q -o "${FILE}" -d /tmp/cap-extract
+            NESTED_DMG=$(find /tmp/cap-extract -maxdepth 3 -name "*.dmg" -type f | head -n 1 || true)
+            if [ -n "${NESTED_DMG}" ]; then
+              MOUNT_POINT="/tmp/cap-mnt"
+              mkdir -p "${MOUNT_POINT}"
+              hdiutil attach "${NESTED_DMG}" -nobrowse -readonly -mountpoint "${MOUNT_POINT}"
+              SRC_APP=$(find "${MOUNT_POINT}" -maxdepth 2 -name "*.app" -type d | head -n 1 || true)
+              if [ -n "${SRC_APP}" ]; then
+                cp -R "${SRC_APP}" /tmp/cap-app/
+              fi
+              hdiutil detach "${MOUNT_POINT}" -force || true
+            else
+              SRC_APP=$(find /tmp/cap-extract -maxdepth 3 -name "*.app" -type d | head -n 1 || true)
+              if [ -n "${SRC_APP}" ]; then
+                cp -R "${SRC_APP}" /tmp/cap-app/
+              fi
+            fi
+          fi
+
+          APP_PATH=$(find /tmp/cap-app -maxdepth 1 -name "*.app" -type d | head -n 1 || true)
+          if [ -z "${APP_PATH}" ]; then
+            echo "found=false" >> "${GITHUB_OUTPUT}"
+            echo "::warning::No .app bundle found inside ${FILE}."
+            exit 0
+          fi
+
+          xattr -cr "${APP_PATH}" || true
+          echo "found=true" >> "${GITHUB_OUTPUT}"
+          echo "app_path=${APP_PATH}" >> "${GITHUB_OUTPUT}"
+          echo "Prepared app: ${APP_PATH}"
+
+      - name: Launch app and capture screenshot
+        if: steps.extract.outputs.found == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP_PATH="${{ steps.extract.outputs.app_path }}"
+          APP_NAME=$(basename "${APP_PATH}" .app)
+          OUT_DIR="captures/${REPO_NAME}"
+          OUT_FILE="${OUT_DIR}/01-main-macos.png"
+          mkdir -p "${OUT_DIR}"
+
+          CLEAN_HOME=$(mktemp -d)
+          echo "Launching ${APP_NAME} with clean HOME=${CLEAN_HOME}"
+          HOME="${CLEAN_HOME}" open -n "${APP_PATH}"
+          sleep 8
+
+          BOUNDS=$(osascript <<EOF 2>/dev/null || true
+          tell application "System Events"
+            set targetProcs to (every process whose name is "${APP_NAME}" or background only is false)
+            repeat with p in targetProcs
+              if name of p is "${APP_NAME}" then
+                if (count of windows of p) > 0 then
+                  set {x, y} to position of window 1 of p
+                  set {w, h} to size of window 1 of p
+                  return (x as string) & "," & (y as string) & "," & (w as string) & "," & (h as string)
+                end if
+              end if
+            end repeat
+          end tell
+          EOF
+          )
+
+          CAPTURED=false
+          if [ -n "${BOUNDS}" ] && [[ "${BOUNDS}" =~ ^-?[0-9]+,-?[0-9]+,[0-9]+,[0-9]+$ ]]; then
+            echo "Capturing window region: ${BOUNDS}"
+            if screencapture -x -o -R"${BOUNDS}" "${OUT_FILE}"; then
+              CAPTURED=true
+            fi
+          fi
+
+          if [ "${CAPTURED}" != "true" ] || [ ! -s "${OUT_FILE}" ]; then
+            echo "Window bounds capture unavailable; falling back to full-screen capture."
+            screencapture -x "${OUT_FILE}" || true
+          fi
+
+          osascript -e "tell application \"${APP_NAME}\" to quit" 2>/dev/null || true
+          sleep 2
+          pkill -f "${APP_PATH}" 2>/dev/null || true
+          rm -rf "${CLEAN_HOME}" /tmp/cap-app /tmp/cap-extract /tmp/cap-dl
+
+          ls -la "${OUT_DIR}" || true
+
+      - name: Upload captured screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: capture-only-${{ matrix.repo }}
+          path: captures/${{ matrix.repo }}/
+          retention-days: 14
+          if-no-files-found: warn
+
+  publish:
+    needs: capture
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Download all capture-only artifacts
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: capture-only-*
+          path: downloaded
+          merge-multiple: false
+
+      - name: Copy screenshots and write summary
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p assets/screenshots assets/projects
+
+          {
+            echo "## Centralized macOS Screenshot Capture Summary"
+            echo ""
+            echo "| Repository | Artifact | Captured PNGs |"
+            echo "| --- | --- | --- |"
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+          FOUND_ANY=false
+          if [ -d downloaded ]; then
+            for DIR in downloaded/capture-only-*; do
+              [ -d "${DIR}" ] || continue
+              ARTIFACT_NAME=$(basename "${DIR}")
+              REPO_SLUG="${ARTIFACT_NAME#capture-only-}"
+              DEST_DIR="assets/screenshots/${REPO_SLUG}"
+              mkdir -p "${DEST_DIR}"
+
+              COUNT=0
+              while IFS= read -r -d '' PNG; do
+                cp -f "${PNG}" "${DEST_DIR}/"
+                COUNT=$((COUNT + 1))
+                FOUND_ANY=true
+              done < <(find "${DIR}" -type f -name '*.png' -print0)
+
+              echo "| \`${REPO_SLUG}\` | \`${ARTIFACT_NAME}\` | ${COUNT} |" >> "${GITHUB_STEP_SUMMARY}"
+            done
+          fi
+
+          if [ -f assets/screenshots/open-clipboard-pro/01-main-macos.png ]; then
+            cp -f assets/screenshots/open-clipboard-pro/01-main-macos.png assets/projects/clipboard-macos.png
+            echo "- Copied \`open-clipboard-pro/01-main-macos.png\` -> \`assets/projects/clipboard-macos.png\`" >> "${GITHUB_STEP_SUMMARY}"
+          fi
+
+          if [ -f assets/screenshots/keep-screen-on-apps-schedule/01-main-macos.png ]; then
+            cp -f assets/screenshots/keep-screen-on-apps-schedule/01-main-macos.png assets/projects/awake-macos.png
+            echo "- Copied \`keep-screen-on-apps-schedule/01-main-macos.png\` -> \`assets/projects/awake-macos.png\`" >> "${GITHUB_STEP_SUMMARY}"
+          fi
+
+          if [ "${FOUND_ANY}" != "true" ]; then
+            echo "| (none) | - | 0 |" >> "${GITHUB_STEP_SUMMARY}"
+          fi
+
+      - name: Commit and push updated assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add assets/
+          if git diff --cached --quiet; then
+            echo "No screenshot changes to commit."
+            exit 0
+          fi
+
+          git commit -m "chore(assets): capture fresh macOS screenshots for all apps [skip ci]"
+          git pull --rebase --autostash origin main
+          git push origin main
