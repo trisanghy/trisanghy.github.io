@@ -2,6 +2,11 @@ name: Sync Lab macOS CI Screenshots
 
 on:
   workflow_dispatch:
+    inputs:
+      since:
+        description: "Chi lay artifact tao sau moc UTC nay (ISO-8601, rong = tat ca)"
+        required: false
+        default: ""
   schedule:
     - cron: "0 */6 * * *"
 
@@ -17,16 +22,20 @@ jobs:
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ secrets.GH_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
+      SINCE_UTC: ${{ github.event.inputs.since || '' }}
     steps:
       - name: Checkout trisanghy.github.io
         uses: actions/checkout@v4
         with:
           ref: main
 
-      - name: Download latest lab macOS CI screenshots
+      - name: Download ONLY fresh lab macOS CI screenshots
         run: |
           python3 - << 'PYEOF'
           import json, os, re, shutil, subprocess, zipfile
+
+          since_utc = (os.environ.get("SINCE_UTC") or "").strip()
+          print(f"SINCE_UTC filter: {since_utc or '(none)'}")
 
           repos = [
               "open-clipboard-pro",
@@ -36,13 +45,13 @@ jobs:
               "ue-boom-control",
               "open-iptv-pro",
           ]
-          win_pat = re.compile(r"(windows|win[-_.]|win32|win64|linux|i686|x86_64)", re.I)
+          win_pat = re.compile(r"(windows|win\d+|win[-_.]|win32|win64|linux|i686|x86_64)", re.I)
           lab_pat = re.compile(r"(lab|experiment|preview|beta|alpha|next|canary|dev)", re.I)
+          shot_pat = re.compile(r"(screenshot|visual|gallery|capture|shots?|ui[-_])", re.I)
           img_ext = (".png", ".jpg", ".jpeg", ".webp")
           shots_root = "assets/screenshots"
           os.makedirs(shots_root, exist_ok=True)
-          summary_lines = ["## Sync Lab macOS CI Screenshots", ""]
-          had_auth_err = False
+          summary_lines = [f"## Sync Fresh Lab macOS CI Screenshots (since `{since_utc or 'any'}`)", ""]
 
           def gh_json(path):
               p = subprocess.run(["gh", "api", path], capture_output=True, text=True)
@@ -53,21 +62,15 @@ jobs:
               except Exception as e:
                   return None, str(e)
 
-          def is_win(s):
-              return bool(win_pat.search(s or ""))
-
+          def is_win(s): return bool(win_pat.search(s or ""))
           def is_lab(a):
               br = ((a.get("workflow_run") or {}).get("head_branch") or "")
               nm = (a.get("name") or "")
               return bool(lab_pat.search(br) or lab_pat.search(nm))
-
-          def kw_score(a):
+          def is_shot(a): return bool(shot_pat.search(a.get("name") or ""))
+          def is_mac(a):
               n = (a.get("name") or "").lower()
-              s = 0
-              for kw, w in [("screenshot", 12), ("visual", 10), ("gallery", 9), ("ui", 6), ("mac", 8), ("arm64", 6), ("universal", 4), ("preview", 5), ("beta", 3), ("lite", 2), ("full", 2)]:
-                  if kw in n:
-                      s += w
-              return s
+              return "mac" in n or "arm64" in n
 
           for r in repos:
               print(f"\n=== [{r}] ===")
@@ -78,28 +81,35 @@ jobs:
                   summary_lines.append(msg)
                   continue
 
-              cands = [a for a in arts["artifacts"] if not a.get("expired") and not is_win(a.get("name", ""))]
-              cands.sort(key=lambda a: (1 if is_lab(a) else 0, a.get("created_at", ""), kw_score(a)), reverse=True)
+              cands = []
+              for a in arts["artifacts"]:
+                  if a.get("expired") or is_win(a.get("name", "")):
+                      continue
+                  if since_utc and a.get("created_at", "") < since_utc:
+                      continue
+                  cands.append(a)
+
+              cands.sort(key=lambda a: (
+                  1 if is_shot(a) else 0,
+                  1 if is_mac(a) else 0,
+                  1 if is_lab(a) else 0,
+                  a.get("created_at", ""),
+              ), reverse=True)
 
               found_imgs = []
-              last_dl_err = ""
-              for a in cands[:12]:
+              for a in cands[:25]:
                   br = (a.get("workflow_run") or {}).get("head_branch", "?")
                   zpath = f"/tmp/{r}-{a['id']}.zip"
                   dl = subprocess.run(
                       ["gh", "api", f"repos/trisanghy/{r}/actions/artifacts/{a['id']}/zip"],
                       stdout=open(zpath, "wb"),
-                      stderr=subprocess.PIPE,
-                      text=True,
+                      stderr=subprocess.DEVNULL,
                   )
                   if dl.returncode != 0 or not os.path.exists(zpath) or os.path.getsize(zpath) < 100:
-                      last_dl_err = (dl.stderr or "").strip().splitlines()[-1] if dl.stderr else f"rc={dl.returncode}"
-                      if any(c in last_dl_err for c in ["401", "403", "Resource not accessible"]):
-                          had_auth_err = True
                       continue
                   try:
                       with zipfile.ZipFile(zpath) as zf:
-                          names = [n for n in zf.namelist() if n.lower().endswith(img_ext) and not is_win(os.path.basename(n)) and "__MACOSX" not in n]
+                          names = [n for n in zf.namelist() if n.lower().endswith(img_ext) and not is_win(n) and "__MACOSX" not in n]
                           if not names:
                               continue
                           out_sub = os.path.join(shots_root, r)
@@ -110,10 +120,9 @@ jobs:
                               with zf.open(n) as src, open(dst, "wb") as f:
                                   shutil.copyfileobj(src, f)
                               found_imgs.append((a["name"], br, a.get("created_at", ""), base, dst))
-                  except Exception as e:
-                      last_dl_err = str(e)
+                  except Exception:
                       continue
-                  if found_imgs and r != "netspeed":
+                  if found_imgs:
                       break
 
               if found_imgs:
@@ -127,17 +136,14 @@ jobs:
                       shutil.copy2(pref[0][4], "assets/projects/awake-macos.png")
                       print(f"  -> THAY assets/projects/awake-macos.png <- {pref[0][3]}")
                   info = ", ".join(f"`{nm}` (`{br}` @ {ts})" for nm, br, ts in used)
-                  msg = f"- **{r}**: {len(found_imgs)} anh macOS CI tu {info}"
+                  msg = f"- **{r}**: {len(found_imgs)} anh MOI macOS CI tu {info}"
                   print(" ", msg)
                   summary_lines.append(msg)
               else:
-                  msg = f"- **{r}**: Chua tai duoc anh macOS CI ({last_dl_err or 'khong co PNG trong artifact'})"
+                  top = [f"{a['name']}({(a.get('workflow_run') or {}).get('head_branch','?')})" for a in cands[:8]]
+                  msg = f"- **{r}**: CHUA CO ANH MOI SAU {since_utc or 'moc'} | artifact moi: {top}"
                   print(" ", msg)
                   summary_lines.append(msg)
-
-          if had_auth_err:
-              summary_lines.append("\nAUTH_FALLBACK_NEEDED")
-              print("AUTH_FALLBACK_NEEDED")
 
           step_sum = os.environ.get("GITHUB_STEP_SUMMARY")
           if step_sum:
@@ -153,8 +159,6 @@ jobs:
           if git diff --cached --quiet; then
             echo "KHONG CO ANH MOI DE CAP NHAT."
           else
-            git commit -m "chore(assets): auto-sync lab macOS CI screenshots [skip ci]"
-            if ! git push origin main; then
-              git pull --rebase --autostash origin main && git push origin main
-            fi
+            git commit -m "chore(assets): auto-sync fresh lab macOS CI screenshots [skip ci]"
+            git pull --rebase --autostash origin main && git push origin main
           fi
