@@ -1,0 +1,627 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>E-Ink Google Maps Navigation Lab & WebBLE Sender (NRF_EPD)</title>
+  <style>
+    :root {
+      --bg: #f4f5f7;
+      --card: #ffffff;
+      --text: #111827;
+      --muted: #6b7280;
+      --border: #e5e7eb;
+      --accent: #111827;
+      --danger: #d61818;
+      --ok: #15803d;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    header {
+      background: #111827;
+      color: #fff;
+      padding: 16px 24px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    header h1 { margin: 0; font-size: 18px; }
+    header p { margin: 2px 0 0; font-size: 12px; color: #9ca3af; }
+    .ble-bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .pill {
+      padding: 5px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      background: #1f2937;
+      color: #d1d5db;
+      border: 1px solid #374151;
+    }
+    .pill.connected { background: #14532d; color: #bbf7d0; border-color: #22c55e; }
+    button {
+      cursor: pointer;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-weight: 600;
+      font-size: 13px;
+      transition: opacity 0.15s;
+    }
+    button.primary { background: #111827; color: #fff; border-color: #111827; }
+    button.danger { background: #d61818; color: #fff; border-color: #d61818; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    main {
+      max-width: 1180px;
+      margin: 20px auto;
+      padding: 0 16px 40px;
+      display: grid;
+      grid-template-columns: minmax(320px, 1.25fr) minmax(300px, 1fr);
+      gap: 18px;
+    }
+    @media (max-width: 860px) {
+      main { grid-template-columns: 1fr; }
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+    }
+    .card h2 { margin: 0 0 12px; font-size: 15px; display: flex; justify-content: space-between; align-items: center; }
+
+    /* Realistic ESL Hardware Bezel inspired by NRF_EPD_AAF3 */
+    .stage {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: #e5e7eb;
+      border-radius: 12px;
+      padding: 26px 16px;
+      min-height: 260px;
+      position: relative;
+      overflow: hidden;
+    }
+    .esl-bezel {
+      background: linear-gradient(145deg, #f9fafb, #e5e7eb);
+      border: 2px solid #d1d5db;
+      border-radius: 14px;
+      padding: 14px 18px;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.14), inset 0 1px 0 #fff;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      max-width: 100%;
+    }
+    .esl-barcode {
+      width: 16px;
+      height: 112px;
+      background: repeating-linear-gradient(
+        to bottom,
+        #111 0px, #111 2px, transparent 2px, transparent 4px,
+        #111 4px, #111 5px, transparent 5px, transparent 8px
+      );
+      opacity: 0.7;
+      border-radius: 2px;
+      flex-shrink: 0;
+    }
+    .esl-screen-wrap {
+      position: relative;
+      border: 2px solid #374151;
+      background: #eceee8;
+      line-height: 0;
+      box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.2);
+    }
+    canvas#epdCanvas {
+      display: block;
+      image-rendering: pixelated;
+      max-width: 100%;
+      height: auto;
+      filter: contrast(1.03) sepia(0.06);
+    }
+    .esl-led {
+      width: 12px;
+      height: 62px;
+      border-radius: 999px;
+      background: #d1d5db;
+      border: 1px solid #9ca3af;
+      flex-shrink: 0;
+      transition: background 0.2s, box-shadow 0.2s;
+    }
+    .esl-led.busy {
+      background: #ef4444;
+      box-shadow: 0 0 10px rgba(239, 68, 68, 0.8);
+    }
+    .esl-led.partial {
+      background: #22c55e;
+      box-shadow: 0 0 8px rgba(34, 197, 94, 0.7);
+    }
+    .refresh-overlay {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      opacity: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      font-size: 12px;
+      color: #fff;
+      text-shadow: 0 1px 2px #000;
+    }
+    .refresh-overlay.flash-full {
+      animation: epdFullFlash 0.65s steps(2, end) infinite;
+      opacity: 1;
+    }
+    .refresh-overlay.flash-partial {
+      background: rgba(0, 0, 0, 0.12);
+      opacity: 1;
+    }
+    @keyframes epdFullFlash {
+      0% { background: rgba(0, 0, 0, 0.82); }
+      35% { background: rgba(255, 255, 255, 0.85); color: #111; }
+      70% { background: rgba(214, 24, 24, 0.62); }
+      100% { background: rgba(0, 0, 0, 0.25); }
+    }
+
+    .controls-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; color: #374151; }
+    select, input[type="range"] {
+      padding: 7px 9px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      font-size: 13px;
+      background: #fff;
+    }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+      margin-top: 12px;
+    }
+    .metric {
+      background: #f9fafb;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 9px 11px;
+    }
+    .metric .k { font-size: 11px; color: var(--muted); }
+    .metric .v { font-size: 15px; font-weight: 800; margin-top: 2px; }
+    .log-box {
+      background: #0f172a;
+      color: #e2e8f0;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11.5px;
+      border-radius: 10px;
+      padding: 10px;
+      height: 170px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+    }
+    .checkbox-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      font-weight: 500;
+      margin-top: 6px;
+      flex-direction: row;
+    }
+    .badge-info {
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: #eef2ff;
+      color: #3730a3;
+      font-weight: 700;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>E-Ink Google Maps Navigation Lab & WebBLE Sender</h1>
+      <p>Mô phỏng chiến lược Refresh (Không màu BW / 3-4-6 màu) & Gửi thử trực tiếp ra thẻ NRF_EPD_xxxx</p>
+    </div>
+    <div class="ble-bar">
+      <span id="bleStatus" class="pill">Chưa kết nối BLE</span>
+      <button id="btnConnect" class="primary">Quét & Kết nối thẻ NRF_EPD</button>
+      <button id="btnSendBle" disabled>Gửi khung hiện tại</button>
+      <button id="btnClockMode" disabled>Trả về Đồng hồ</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="card">
+      <h2>
+        <span>Mô phỏng màn hình thẻ E-Ink thực tế</span>
+        <span id="strategyBadge" class="badge-info">FAST_PARTIAL</span>
+      </h2>
+      <div class="stage">
+        <div class="esl-bezel">
+          <div class="esl-barcode" title="ESL Barcode"></div>
+          <div class="esl-screen-wrap">
+            <canvas id="epdCanvas" width="250" height="128"></canvas>
+            <div id="refreshOverlay" class="refresh-overlay"></div>
+          </div>
+          <div id="eslLed" class="esl-led" title="LED trạng thái refresh"></div>
+        </div>
+      </div>
+
+      <div class="row" style="justify-content: space-between; margin-top: 14px;">
+        <div class="row" style="margin-top: 0;">
+          <button id="btnPlay" class="primary">▶ Chạy mô phỏng tuyến VN</button>
+          <button id="btnStepNext">Bước rẽ kế tiếp ⏭</button>
+          <button id="btnOffRoute" class="danger">Giả lập đi lạc đường</button>
+        </div>
+        <span id="simClock" style="font-family: monospace; font-size: 12px; color: var(--muted);">Tốc độ giả lập: 36 km/h</span>
+      </div>
+
+      <div class="metrics">
+        <div class="metric">
+          <div class="k">Dung lượng sau nén RLE v1.6</div>
+          <div class="v" id="mRle">—</div>
+        </div>
+        <div class="metric">
+          <div class="k">Số gói BLE / Thời gian truyền</div>
+          <div class="v" id="mBle">—</div>
+        </div>
+        <div class="metric">
+          <div class="k">Chế độ Refresh gần nhất</div>
+          <div class="v" id="mRefreshMode">—</div>
+        </div>
+        <div class="metric">
+          <div class="k">Quyết định Smart Throttle</div>
+          <div class="v" id="mReason" style="font-size: 12px; font-weight: 600;">—</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Cấu hình Phần cứng & Thuật toán</h2>
+      <div class="controls-grid">
+        <label>
+          Kích thước màn hình
+          <select id="selScreen">
+            <option value="213" selected>2.13" ESL (250×128)</option>
+            <option value="290">2.9" ESL (296×128)</option>
+            <option value="420">4.2" E-Ink (400×300 + Mini-Map)</option>
+          </select>
+        </label>
+        <label>
+          Hệ màu E-Ink
+          <select id="selColor">
+            <option value="bw" selected>Không màu (BW 1-bit)</option>
+            <option value="bwr">3 màu (BWR Đen-Trắng-Đỏ)</option>
+            <option value="bwry">4 màu (BWRY Đen-Trắng-Đỏ-Vàng)</option>
+            <option value="e6">6 màu (Spectra 6 E6)</option>
+          </select>
+        </label>
+        <label>
+          Góc xoay RAM gửi BLE
+          <select id="selRotation">
+            <option value="90" selected>90° (2.13"/2.9" ngang → RAM dọc)</option>
+            <option value="270">270° (đảo chiều gắn)</option>
+            <option value="0">0° (4.2" ngang chuẩn)</option>
+            <option value="180">180°</option>
+          </select>
+        </label>
+        <label>
+          Khoảng cách thủ công: <span id="lblDist">180 m</span>
+          <input id="rngDist" type="range" min="10" max="620" value="180" step="5" />
+        </label>
+      </div>
+
+      <label class="checkbox-row">
+        <input type="checkbox" id="chkTurboBw" />
+        <span>Bật <b>Turbo BW Mode</b> trên màn 3 màu BWR (ưu tiên Partial ~0.75s khi chạy xe)</span>
+      </label>
+      <label class="checkbox-row">
+        <input type="checkbox" id="chkRealDelay" checked />
+        <span>Mô phỏng độ trễ refresh thật (nhanh 4× để dễ quan sát)</span>
+      </label>
+      <label class="checkbox-row">
+        <input type="checkbox" id="chkAutoBle" />
+        <span>Tự động gửi qua BLE khi Smart Throttle cho phép (cần đã kết nối thẻ)</span>
+      </label>
+
+      <h2 style="margin-top: 16px;">Nhật ký Refresh & BLE Protocol</h2>
+      <div id="logBox" class="log-box"></div>
+    </section>
+  </main>
+
+  <script type="module">
+    import { EpdBleClient, packImageForEpd, buildWriteImagePackets } from './epd-codec.js';
+    import {
+      SCREEN_PROFILES,
+      COLOR_MODES,
+      DEMO_ROUTE_VN,
+      SmartRefreshScheduler,
+      renderNavHudToCanvas,
+    } from './nav-engine.js';
+
+    const canvas = document.getElementById('epdCanvas');
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    const overlay = document.getElementById('refreshOverlay');
+    const led = document.getElementById('eslLed');
+    const logBox = document.getElementById('logBox');
+
+    const selScreen = document.getElementById('selScreen');
+    const selColor = document.getElementById('selColor');
+    const selRotation = document.getElementById('selRotation');
+    const rngDist = document.getElementById('rngDist');
+    const lblDist = document.getElementById('lblDist');
+    const chkTurboBw = document.getElementById('chkTurboBw');
+    const chkRealDelay = document.getElementById('chkRealDelay');
+    const chkAutoBle = document.getElementById('chkAutoBle');
+
+    const btnConnect = document.getElementById('btnConnect');
+    const btnSendBle = document.getElementById('btnSendBle');
+    const btnClockMode = document.getElementById('btnClockMode');
+    const btnPlay = document.getElementById('btnPlay');
+    const btnStepNext = document.getElementById('btnStepNext');
+    const btnOffRoute = document.getElementById('btnOffRoute');
+    const bleStatus = document.getElementById('bleStatus');
+
+    const mRle = document.getElementById('mRle');
+    const mBle = document.getElementById('mBle');
+    const mRefreshMode = document.getElementById('mRefreshMode');
+    const mReason = document.getElementById('mReason');
+    const strategyBadge = document.getElementById('strategyBadge');
+
+    function log(msg) {
+      const ts = new Date().toLocaleTimeString('vi-VN', { hour12: false });
+      logBox.textContent = `[${ts}] ${msg}\n` + logBox.textContent.slice(0, 6000);
+    }
+
+    const ble = new EpdBleClient(log);
+    ble.onDisconnect = () => {
+      bleStatus.textContent = 'Chưa kết nối BLE';
+      bleStatus.classList.remove('connected');
+      btnSendBle.disabled = true;
+      btnClockMode.disabled = true;
+    };
+
+    const scheduler = new SmartRefreshScheduler('bw');
+    let simTimer = null;
+    let simTimeMs = 0;
+    let refreshBusy = false;
+    let stepIdx = 1;
+    let offRoute = false;
+
+    let currentNav = buildNavState(stepIdx, 180, false);
+
+    function buildNavState(idx, distMeters, isOffRoute) {
+      const step = DEMO_ROUTE_VN[idx % DEMO_ROUTE_VN.length];
+      return {
+        stepIndex: step.stepIndex,
+        maneuver: step.maneuver,
+        roundaboutExit: step.roundaboutExit || 2,
+        distanceMeters: distMeters,
+        street: step.street,
+        nextHint: step.nextHint,
+        traffic: step.traffic,
+        polyline: step.polyline,
+        speedKmh: step.traffic === 'heavy' ? 18 : 36,
+        eta: '14:18',
+        remainingKm: Math.max(0.1, (DEMO_ROUTE_VN.length - idx - 1) * 0.45 + distMeters / 1000),
+        voltage: '3.6',
+        offRoute: isOffRoute,
+      };
+    }
+
+    function updateCanvasGeometry() {
+      const prof = SCREEN_PROFILES[selScreen.value];
+      canvas.width = prof.width;
+      canvas.height = prof.height;
+      // Scale up small 2.13" canvas cleanly for desktop preview
+      const scale = prof.width <= 300 ? 1.55 : 1.0;
+      canvas.style.width = `${Math.round(prof.width * scale)}px`;
+      canvas.style.height = `${Math.round(prof.height * scale)}px`;
+      selRotation.value = String(prof.defaultRotation);
+    }
+
+    async function renderAndPack(decision = { mode: 'full', reason: 'Render thủ công', renderAsBw: false }) {
+      const prof = SCREEN_PROFILES[selScreen.value];
+      const colorMode = selColor.value;
+      const colorCfg = COLOR_MODES[colorMode];
+      strategyBadge.textContent =
+        colorMode === 'bwr' && chkTurboBw.checked ? 'HYBRID → TURBO BW' : colorCfg.strategy;
+
+      const imgData = renderNavHudToCanvas(ctx, prof.width, prof.height, currentNav, {
+        colorMode,
+        renderAsBw: decision.renderAsBw,
+      });
+
+      const packedMode = decision.renderAsBw ? 'bw' : colorMode;
+      const packed = packImageForEpd(
+        imgData.data,
+        prof.width,
+        prof.height,
+        packedMode,
+        parseInt(selRotation.value, 10)
+      );
+
+      const mtu = ble.connected ? ble.mtu : 244;
+      const bwBatch = buildWriteImagePackets(packed.bw, { step: 'bw', mtu, rleSupport: true });
+      const colBatch = packed.color
+        ? buildWriteImagePackets(packed.color, { step: 'red', mtu, rleSupport: true })
+        : null;
+
+      const rawTotal = bwBatch.rawBytes + (colBatch ? colBatch.rawBytes : 0);
+      const wireTotal = bwBatch.wireBytes + (colBatch ? colBatch.wireBytes : 0);
+      const pct = Math.round((1 - wireTotal / rawTotal) * 100);
+      const pkts = bwBatch.packetCount + (colBatch ? colBatch.packetCount : 0);
+      const bleMs = bwBatch.estBleTimeMs + (colBatch ? colBatch.estBleTimeMs : 0);
+
+      mRle.textContent = `${wireTotal} B / ${rawTotal} B (-${pct}%)`;
+      mBle.textContent = `${pkts} gói · ~${bleMs} ms`;
+      mRefreshMode.textContent =
+        decision.mode === 'partial'
+          ? `PARTIAL (~${colorCfg.partialRefreshMs || 500} ms)`
+          : `FULL ${packedMode.toUpperCase()} (~${(colorCfg.fullRefreshMs / 1000).toFixed(1)} s)`;
+      mReason.textContent = decision.reason;
+
+      if (chkRealDelay.checked && decision.mode !== 'none') {
+        const realMs = decision.mode === 'partial' ? colorCfg.partialRefreshMs || 480 : colorCfg.fullRefreshMs;
+        const animMs = Math.max(250, Math.round(realMs / 4));
+        refreshBusy = true;
+        led.className = `esl-led ${decision.mode === 'partial' ? 'partial' : 'busy'}`;
+        overlay.className = `refresh-overlay ${decision.mode === 'partial' ? 'flash-partial' : 'flash-full'}`;
+        overlay.textContent =
+          decision.mode === 'partial'
+            ? `Partial ~${realMs}ms`
+            : `Full Refresh ~${(realMs / 1000).toFixed(1)}s (mô phỏng 4×)`;
+        setTimeout(() => {
+          overlay.className = 'refresh-overlay';
+          overlay.textContent = '';
+          led.className = 'esl-led';
+          refreshBusy = false;
+        }, animMs);
+      }
+
+      if (chkAutoBle.checked && ble.connected && decision.mode !== 'none') {
+        try {
+          await ble.sendPackedFrame(packed, { partialMode2: decision.mode === 'partial' });
+        } catch (err) {
+          log(`Lỗi gửi BLE: ${err.message}`);
+        }
+      }
+
+      return { packed, decision };
+    }
+
+    function forcePreview(reason = 'Cập nhật cấu hình') {
+      scheduler.reset(selColor.value, { turboBwOnColor: chkTurboBw.checked });
+      const decision = scheduler.evaluate(currentNav, simTimeMs);
+      renderAndPack({ ...decision, mode: 'full', reason });
+    }
+
+    btnPlay.addEventListener('click', () => {
+      if (simTimer) {
+        clearInterval(simTimer);
+        simTimer = null;
+        btnPlay.textContent = '▶ Chạy mô phỏng tuyến VN';
+        log('Tạm dừng mô phỏng.');
+        return;
+      }
+      btnPlay.textContent = '⏸ Tạm dừng';
+      log(`Bắt đầu mô phỏng tuyến đường (${selColor.value.toUpperCase()})`);
+      simTimer = setInterval(() => {
+        simTimeMs += 1000;
+        if (refreshBusy) return;
+        const speedMps = currentNav.speedKmh / 3.6;
+        let nextDist = Math.max(0, currentNav.distanceMeters - Math.round(speedMps * 2.5));
+        if (nextDist <= 10) {
+          stepIdx = (stepIdx + 1) % DEMO_ROUTE_VN.length;
+          offRoute = false;
+          nextDist = DEMO_ROUTE_VN[stepIdx].totalStepMeters;
+        }
+        currentNav = buildNavState(stepIdx, nextDist, offRoute);
+        rngDist.value = String(Math.min(620, Math.max(10, nextDist)));
+        lblDist.textContent = `${nextDist} m`;
+
+        const decision = scheduler.evaluate(currentNav, simTimeMs);
+        if (decision.shouldRefresh) {
+          log(`[${decision.mode.toUpperCase()}] ${nextDist}m · ${currentNav.street} → ${decision.reason}`);
+          renderAndPack(decision);
+        } else {
+          mReason.textContent = `Bỏ qua (${nextDist}m): ${decision.reason}`;
+        }
+      }, 900);
+    });
+
+    btnStepNext.addEventListener('click', () => {
+      stepIdx = (stepIdx + 1) % DEMO_ROUTE_VN.length;
+      offRoute = false;
+      const d = DEMO_ROUTE_VN[stepIdx].totalStepMeters;
+      currentNav = buildNavState(stepIdx, d, false);
+      rngDist.value = String(Math.min(620, d));
+      lblDist.textContent = `${d} m`;
+      simTimeMs += 3000;
+      const decision = scheduler.evaluate(currentNav, simTimeMs);
+      log(`Chuyển bước #${stepIdx + 1}: ${currentNav.street} (${decision.mode})`);
+      renderAndPack(decision.shouldRefresh ? decision : { ...decision, mode: 'full', reason: 'Chuyển bước thủ công' });
+    });
+
+    btnOffRoute.addEventListener('click', () => {
+      offRoute = !offRoute;
+      currentNav = buildNavState(stepIdx, currentNav.distanceMeters, offRoute);
+      simTimeMs += 6000;
+      const decision = scheduler.evaluate(currentNav, simTimeMs);
+      log(offRoute ? '⚠ Giả lập đi lệch tuyến!' : 'Đã quay lại tuyến đúng.');
+      renderAndPack(decision.shouldRefresh ? decision : { ...decision, mode: 'full', reason: 'Trạng thái lệch tuyến' });
+    });
+
+    rngDist.addEventListener('input', () => {
+      const d = parseInt(rngDist.value, 10);
+      lblDist.textContent = `${d} m`;
+      currentNav = buildNavState(stepIdx, d, offRoute);
+      simTimeMs += 2000;
+      const decision = scheduler.evaluate(currentNav, simTimeMs);
+      renderAndPack(decision.shouldRefresh ? decision : { ...decision, mode: 'partial', reason: 'Kéo thanh khoảng cách thủ công' });
+    });
+
+    selScreen.addEventListener('change', () => {
+      updateCanvasGeometry();
+      forcePreview('Đổi kích thước màn hình');
+    });
+    selColor.addEventListener('change', () => forcePreview('Đổi hệ màu E-Ink'));
+    selRotation.addEventListener('change', () => forcePreview('Đổi góc xoay RAM'));
+    chkTurboBw.addEventListener('change', () => forcePreview('Đổi chế độ Turbo BW'));
+
+    btnConnect.addEventListener('click', async () => {
+      try {
+        if (ble.connected) {
+          ble.disconnect();
+          return;
+        }
+        const info = await ble.connect();
+        bleStatus.textContent = `Đã nối: ${info.name} (MTU ${info.mtu})`;
+        bleStatus.classList.add('connected');
+        btnSendBle.disabled = false;
+        btnClockMode.disabled = false;
+      } catch (err) {
+        log(`Lỗi kết nối BLE: ${err.message}`);
+      }
+    });
+
+    btnSendBle.addEventListener('click', async () => {
+      try {
+        const { packed } = await renderAndPack({ mode: 'full', reason: 'Gửi thủ công lên thẻ BLE', renderAsBw: false });
+        await ble.sendPackedFrame(packed, { partialMode2: false });
+      } catch (err) {
+        log(`Gửi BLE thất bại: ${err.message}`);
+      }
+    });
+
+    btnClockMode.addEventListener('click', async () => {
+      try {
+        await ble.syncClockMode(2);
+      } catch (err) {
+        log(`Lỗi chuyển đồng hồ: ${err.message}`);
+      }
+    });
+
+    updateCanvasGeometry();
+    forcePreview('Khởi tạo Lab mô phỏng 2.13" (250×128)');
+    log('Sẵn sàng! Chọn hệ màu (BW / BWR / BWRY / E6) và bấm ▶ để xem chiến lược Refresh.');
+  </script>
+</body>
+</html>
