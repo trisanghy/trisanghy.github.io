@@ -331,7 +331,20 @@ class NavigationForegroundService : Service() {
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().putLong("partial_interval_ms", clamped).apply()
     }
 
-    fun isSpeedTestRunning(): Boolean = speedTestJob?.isActive == true
+      fun getFastRefreshModeLabel(): String = when (bleManager.fastRefreshMode) {
+        0 -> "Chế độ: OTP 0xFF"
+        1 -> "Chế độ: LUT B1+C7"
+        else -> "Chế độ: Full 0x05"
+    }
+
+    fun cycleFastRefreshMode(): String {
+        bleManager.fastRefreshMode = (bleManager.fastRefreshMode + 1) % 3
+        val label = getFastRefreshModeLabel()
+        _state.value = _state.value.copy(statusMessage = "Đã đổi $label")
+        return label
+    }
+
+  fun isSpeedTestRunning(): Boolean = speedTestJob?.isActive == true
 
     fun toggleMeterSpeedTest(): Boolean {
         if (speedTestJob?.isActive == true) {
