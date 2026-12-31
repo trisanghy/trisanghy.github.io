@@ -10,6 +10,7 @@ import io.github.trisanghy.einknav.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
+import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.File
 import java.io.FileOutputStream
@@ -36,11 +37,11 @@ sealed class UpdateProgress {
 
 /**
  * Fast In-App Self-Updater:
- * - Checks GitHub Releases (eink-nav-v*) on app startup & automatically downloads APK (< 10s).
+ * - Checks CDN android-latest.json on app startup & automatically downloads APK (< 10s).
  * - Immediately triggers the Android Package Installer with FileProvider URI (same permanent signature!).
  */
 object SelfUpdater {
-    private const val RELEASES_API = "https://api.github.com/repos/trisanghy/trisanghy.github.io/releases?per_page=25"
+    private val LATEST_JSON_URL = listOf("https://github.com", "trisanghy/trisanghy.github.io", "releases", "download", "eink-nav-latest", "android-latest.json").joinToString("/")
     private const val TAG_PREFIX = "eink-nav-v"
     private const val APK_ASSET_NAME = "eink-nav-android.apk"
     private const val PREFS_NAME = "eink_nav_updater"
@@ -77,10 +78,25 @@ object SelfUpdater {
     }
 
     /**
-     * Parse GitHub releases JSON array and return the newest eink-nav-v* release > currentVersion.
+     * Parse CDN android-latest.json object or legacy GitHub releases JSON array
+     * and return the newest eink-nav-v* release > currentVersion.
      */
     fun findNewestApkRelease(releasesJson: String, currentVersion: String): ReleaseUpdateInfo? {
-        val arr = JSONArray(releasesJson)
+        val trimmed = releasesJson.trim()
+        if (trimmed.startsWith("{")) {
+            val obj = JSONObject(trimmed)
+            val ver = obj.optString("version", "").removePrefix("v").trim()
+            val tag = obj.optString("tagName", "")
+            val apkUrl = obj.optString("apkDownloadUrl", "")
+            val apkSize = obj.optLong("apkSizeBytes", 0L)
+            return if (compareSemver(ver, currentVersion) > 0 && apkUrl.isNotBlank()) {
+                ReleaseUpdateInfo(ver, tag, apkUrl, apkSize)
+            } else {
+                null
+            }
+        }
+        if (!trimmed.startsWith("[")) return null
+        val arr = JSONArray(trimmed)
         var best: ReleaseUpdateInfo? = null
         for (i in 0 until arr.length()) {
             val rel = arr.getJSONObject(i)
@@ -118,15 +134,45 @@ object SelfUpdater {
         onProgress(UpdateProgress.Checking())
 
         val latest = try {
-            val conn = (URL(RELEASES_API).openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = 5000
-                readTimeout = 6000
-                setRequestProperty("Accept", "application/vnd.github+json")
-                setRequestProperty("User-Agent", "EinkNav-Android/$currentVersion")
-                if (!forceFresh && !cachedEtag.isNullOrBlank()) {
-                    setRequestProperty("If-None-Match", cachedEtag)
+            val baseUrl = if (forceFresh) {
+                "$LATEST_JSON_URL?t=${System.currentTimeMillis()}"
+            } else {
+                LATEST_JSON_URL
+            }
+            var currentUrl = baseUrl
+            var activeConn: HttpURLConnection? = null
+            for (hop in 0..5) {
+                val c = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    instanceFollowRedirects = false
+                    connectTimeout = 5000
+                    readTimeout = 6000
+                    setRequestProperty("Accept", "application/json")
+                    setRequestProperty("User-Agent", "EinkNav-Android/$currentVersion")
+                    if (hop == 0 && !forceFresh && !cachedEtag.isNullOrBlank()) {
+                        setRequestProperty("If-None-Match", cachedEtag)
+                    }
                 }
+                val rc = c.responseCode
+                if (rc == 301 || rc == 302 || rc == 303 || rc == 307 || rc == 308) {
+                    val next = c.getHeaderField("Location")
+                    c.disconnect()
+                    if (next.isNullOrBlank()) {
+                        val err = UpdateProgress.Error("Không kiểm tra được bản mới (Redirect rỗng)")
+                        onProgress(err)
+                        return@withContext err
+                    }
+                    currentUrl = next
+                } else {
+                    activeConn = c
+                    break
+                }
+            }
+            val conn = activeConn
+            if (conn == null) {
+                val err = UpdateProgress.Error("Không kiểm tra được bản mới (Quá nhiều redirect)")
+                onProgress(err)
+                return@withContext err
             }
             val code = conn.responseCode
             if (code == HttpURLConnection.HTTP_NOT_MODIFIED) {
