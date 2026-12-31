@@ -76,6 +76,7 @@ class NavigationForegroundService : Service() {
     private var activeRoute: NavRoute? = null
     private var currentStepIdx = 0
     private var mockJob: Job? = null
+    private var arrivedCleanJob: Job? = null
     private var lastKnownLocation: LatLng = LatLng(21.0285, 105.8542)
     private var bestLocation: Location? = null
     private var lastValidBearingDeg: Double = 0.0
@@ -583,6 +584,8 @@ class NavigationForegroundService : Service() {
     fun stopNavigation(keepRoute: Boolean = false) {
         mockJob?.cancel()
         mockJob = null
+        arrivedCleanJob?.cancel()
+        arrivedCleanJob = null
         try {
             locationManager.removeUpdates(locationListener)
         } catch (_: Exception) {
@@ -692,6 +695,25 @@ class NavigationForegroundService : Service() {
             forceFull = decision.fullRefresh,
             reason = decision.reason
         )
+
+        val stoppedAtDestination = (currentStepIdx >= steps.lastIndex && distToTurn <= 30 && speedKmh <= 3)
+        if (stoppedAtDestination) {
+            if (arrivedCleanJob == null) {
+                arrivedCleanJob = scope.launch {
+                    delay(20_000L)
+                    if (!isActive || activeRoute == null) return@launch
+                    renderAndOptionallySend(
+                        frame = frame.copy(timeText = nowHHMM(), batteryPercent = readBatteryPercent()),
+                        forceSend = true,
+                        forceFull = true,
+                        reason = "Dừng ở đích >20s → Làm mới toàn màn nhanh"
+                    )
+                }
+            }
+        } else if (arrivedCleanJob != null) {
+            arrivedCleanJob?.cancel()
+            arrivedCleanJob = null
+        }
     }
 
     private fun triggerReroute(origin: LatLng, oldRoute: NavRoute) {

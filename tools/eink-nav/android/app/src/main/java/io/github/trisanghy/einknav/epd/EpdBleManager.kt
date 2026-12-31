@@ -335,19 +335,25 @@ class EpdBleManager(private val context: Context) {
             )
             sendPacketListReliably(batch.packets)
 
-            // 3. Bypass RED RAM as 0 (0x21 = 0x40, 0x00) before official CMD_REFRESH (0x05)
+            // 3. Bypass RED RAM as 0 (0x21 = 0x40, 0x00) and refresh cleanly without 20s red flash
+            writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x3C), true)
+            writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x80.toByte()), true)
             writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x21), true)
             writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x40, 0x00), true)
-            writePacket(byteArrayOf(EpdCodec.CMD_REFRESH), withResponse = true)
+            if (fastRefreshMode == 2) {
+                writePacket(byteArrayOf(EpdCodec.CMD_REFRESH), withResponse = true)
+            } else {
+                triggerHemaLutRefresh(isPartial = false)
+            }
 
             lastDisplayedBwPlane = bwPlane.copyOf()
             val elapsed = System.currentTimeMillis() - t0
             val proto = if (rle) "RLE" else "Legacy"
+            val tag = if (fastRefreshMode == 2) "Full 0x05" else "Khử mờ 1.1s"
             _state.value = _state.value.copy(
-                lastTransferInfo = "Full B&W ($proto) · ${batch.wireBytes}B (${elapsed}ms)"
+                lastTransferInfo = "$tag ($proto) · ${batch.wireBytes}B (${elapsed}ms)"
             )
-            // Wait for EPD hardware BUSY cycle to complete so next frame is never dropped
-            delay(3200)
+            delay(if (fastRefreshMode == 2) 3200 else 650)
         } else {
             if (lastDisplayedBwPlane != null && bwPlane.contentEquals(lastDisplayedBwPlane!!)) return
             var initOk = false
@@ -375,27 +381,7 @@ class EpdBleManager(private val context: Context) {
 
             when (fastRefreshMode) {
                 0, 1 -> {
-                    // Hema / Alibaba 10-step (100B) B&W LUT (VSH2=0x00 -> zero red tint!)
-                    val isPartial = fastRefreshMode == 1
-                    val lut = if (isPartial) HEMA_PARTIAL_100 else HEMA_FAST_BW_100
-                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x2C), true)
-                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, if (isPartial) 0x26 else 0x36), true)
-                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x03), true)
-                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x15), true)
-                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x04), true)
-                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x41, 0x00, 0x32), true)
-                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x3A), true)
-                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x30), true)
-                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x3B), true)
-                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x0A), true)
-                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x32), true)
-                    val lutPkt = ByteArray(1 + lut.size)
-                    lutPkt[0] = EpdCodec.CMD_SEND_DATA
-                    lut.copyInto(lutPkt, 1)
-                    writePacket(lutPkt, true)
-                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x22), true)
-                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0xC7.toByte()), true)
-                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x20), true)
+                    triggerHemaLutRefresh(isPartial = (fastRefreshMode == 1))
                 }
                 else -> {
                     // Mode 2: Guaranteed firmware CMD_REFRESH (0x05)
@@ -411,6 +397,28 @@ class EpdBleManager(private val context: Context) {
             // Wait for fast B&W glass update to complete before accepting next frame
             delay(if (fastRefreshMode == 1) 380 else 650)
         }
+    }
+
+    private suspend fun triggerHemaLutRefresh(isPartial: Boolean) {
+        val lut = if (isPartial) HEMA_PARTIAL_100 else HEMA_FAST_BW_100
+        writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x2C), true)
+        writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, if (isPartial) 0x26 else 0x36), true)
+        writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x03), true)
+        writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x15), true)
+        writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x04), true)
+        writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x41, 0x00, 0x32), true)
+        writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x3A), true)
+        writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x30), true)
+        writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x3B), true)
+        writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x0A), true)
+        writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x32), true)
+        val lutPkt = ByteArray(1 + lut.size)
+        lutPkt[0] = EpdCodec.CMD_SEND_DATA
+        lut.copyInto(lutPkt, 1)
+        writePacket(lutPkt, true)
+        writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x22), true)
+        writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0xC7.toByte()), true)
+        writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x20), true)
     }
 
     private suspend fun sendPacketListReliably(packets: List<ByteArray>) {

@@ -384,28 +384,42 @@ object CpuMapRenderer {
         val fillW = ((12f * bat) / 100f).coerceIn(0f, 12f)
         if (fillW > 0.5f) canvas.drawRect(bx + 2f, by + 2f, bx + 2f + fillW, by + 6f, fillP)
 
-        drawManeuverIcon(canvas, rightCenterX, 46f, state.maneuver, state.shortLabel)
+        val hasStreet = !state.offRoute && state.streetName.isNotBlank()
+        drawManeuverIcon(canvas, rightCenterX, if (hasStreet) 41f else 46f, state.maneuver, state.shortLabel)
 
         val distText = if (state.offRoute) "LỆCH" else if (state.shortLabel == "Test 00-100m") String.format("%02dm", state.distanceToTurnMeters) else GeoMath.formatDistanceCompact(state.distanceToTurnMeters)
         val distPaint = Paint().apply {
             color = Color.BLACK
-            textSize = if (distText.length >= 6) 24f else 28f
+            textSize = if (distText.length >= 6) 23f else if (hasStreet) 26f else 28f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
             isAntiAlias = false
         }
-        canvas.drawText(distText, rightCenterX, 94f, distPaint)
+        canvas.drawText(distText, rightCenterX, if (hasStreet) 84f else 94f, distPaint)
 
         val rawLabel = if (state.offRoute) "Tìm lại đường" else state.shortLabel
         val labelPaint = Paint().apply {
             color = Color.BLACK
-            textSize = 13.5f
+            textSize = if (hasStreet) 12.5f else 13.5f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
             isAntiAlias = false
         }
-        val label = trimToWidth(rawLabel, labelPaint, (WIDTH - SPLIT_X - 8).toFloat())
-        canvas.drawText(label, rightCenterX, 115f, labelPaint)
+        val maxW = (WIDTH - SPLIT_X - 8).toFloat()
+        val label = trimToWidth(rawLabel, labelPaint, maxW)
+        canvas.drawText(label, rightCenterX, if (hasStreet) 101f else 115f, labelPaint)
+
+        if (hasStreet) {
+            val streetPaint = Paint().apply {
+                color = Color.BLACK
+                textSize = 11f
+                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                textAlign = Paint.Align.CENTER
+                isAntiAlias = false
+            }
+            val street = trimToWidth(state.streetName.trim(), streetPaint, maxW)
+            canvas.drawText(street, rightCenterX, 117f, streetPaint)
+        }
         canvas.restore()
     }
 
