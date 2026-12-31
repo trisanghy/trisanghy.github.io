@@ -354,60 +354,33 @@ object CpuMapRenderer {
         val rightCenterX = SPLIT_X + (WIDTH - SPLIT_X) / 2f // 189
 
         // Safe vertical margins for physical 250x122 glass inside 250x128 RAM (top 6px, bottom 6px)
-        // 1. Top-right status bar: HH:MM + crisp battery icon
-        val timePaint = Paint().apply {
-            color = Color.BLACK
-            textSize = 11f
-            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-            textAlign = Paint.Align.RIGHT
-            isAntiAlias = false
-        }
-        canvas.drawText(state.timeText, WIDTH - 24f, 17f, timePaint)
-
-        // Battery body (14x8) + nub (2.5x4)
-        val bx = WIDTH - 20f
-        val by = 9f
-        val strokeP = Paint().apply {
-            color = Color.BLACK
-            style = Paint.Style.STROKE
-            strokeWidth = 1.2f
-            isAntiAlias = false
-        }
-        val fillP = Paint().apply {
-            color = Color.BLACK
-            style = Paint.Style.FILL
-            isAntiAlias = false
-        }
-        canvas.drawRect(bx, by, bx + 14f, by + 8f, strokeP)
-        canvas.drawRect(bx + 14f, by + 2f, bx + 16.5f, by + 6f, fillP)
-        val fillW = (11f * (state.batteryPercent.coerceIn(0, 100) / 100f)).coerceAtLeast(1f)
-        canvas.drawRect(bx + 1.5f, by + 1.5f, bx + 1.5f + fillW, by + 6.5f, fillP)
+        // 1. Clock & battery removed (enlarged nav-only HUD)
 
         // 2. Large crisp vector maneuver arrow (centered y = 45)
-        drawManeuverIcon(canvas, rightCenterX, 45f, state.maneuver, state.shortLabel)
+        drawManeuverIcon(canvas, rightCenterX, 34f, state.maneuver, state.shortLabel)
 
         // 3. Giant bold distance text ("150m", "1.2km", or "LỆCH")
         val distText = if (state.offRoute) "LỆCH" else GeoMath.formatDistanceCompact(state.distanceToTurnMeters)
         val distPaint = Paint().apply {
             color = Color.BLACK
-            textSize = if (distText.length >= 6) 23f else 27f
+            textSize = if (distText.length >= 6) 26f else 31f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
             isAntiAlias = false
         }
-        canvas.drawText(distText, rightCenterX, 95f, distPaint)
+        canvas.drawText(distText, rightCenterX, 86f, distPaint)
 
         // 4. Concise Vietnamese instruction label ("Rẽ phải", "Rẽ trái", ...) clipped & trimmed
         val rawLabel = if (state.offRoute) "Tìm lại đường" else state.shortLabel
         val labelPaint = Paint().apply {
             color = Color.BLACK
-            textSize = 13.5f
+            textSize = 15f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
             isAntiAlias = false
         }
         val label = trimToWidth(rawLabel, labelPaint, (WIDTH - SPLIT_X - 8).toFloat())
-        canvas.drawText(label, rightCenterX, 115f, labelPaint)
+        canvas.drawText(label, rightCenterX, 112f, labelPaint)
         canvas.restore()
     }
 
