@@ -472,7 +472,7 @@ object CpuMapRenderer {
         val hasFooter = !state.offRoute && (state.remainingTotalMeters > 0 || state.etaText.isNotBlank()) && state.shortLabel != "Test 00-100m"
 
         // 1. Large crisp turn arrow at top (clock & battery moved to minimap)
-        drawManeuverIcon(canvas, rightCenterX, if (hasStreet && hasFooter) 27f else 32f, state.maneuver, state.shortLabel)
+        drawManeuverIcon(canvas, rightCenterX, if (hasStreet && hasFooter) 24f else 29f, state.maneuver, state.shortLabel)
 
         // 2. Giant bold distance
         val distText = if (state.offRoute) "LỆCH"

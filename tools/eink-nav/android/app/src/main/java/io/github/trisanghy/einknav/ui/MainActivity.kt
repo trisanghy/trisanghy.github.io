@@ -111,6 +111,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var navBottomBar: LinearLayout
     private lateinit var tvEtaDuration: TextView
     private lateinit var tvEtaDetail: TextView
+    private lateinit var btnNavMock: TextView
+    private lateinit var btnNavSend: TextView
     private lateinit var mockSpeedBox: LinearLayout
     private lateinit var tvMockSpeed: TextView
 
@@ -904,15 +906,33 @@ class MainActivity : AppCompatActivity() {
             }
             NavigationForegroundService.instance?.startMockNavigation()
         }
-        btnSendTag = makeActionPill("🕐 Đồng hồ", "#F1F3F4", "#1F1F1F", weight = 1.0f) {
-            NavigationForegroundService.instance?.returnTagToClock()
-            showFloatingNotice("Đã chuyển thẻ E-Ink về Đồng hồ")
+        btnSendTag = TextView(this).apply {
+            text = "🕐"
+            textSize = 18f
+            gravity = Gravity.CENTER
+            setTextColor(Color.parseColor("#1F1F1F"))
+            background = pillDrawable("#F1F3F4", "#DADCE0", 22)
+            layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginStart = dp(6) }
+            setOnClickListener {
+                NavigationForegroundService.instance?.returnTagToClock()
+                showFloatingNotice("Đã chuyển thẻ E-Ink về Đồng hồ")
+            }
         }
-        btnCancelNav = makeActionPill("✕ Huỷ", "#FCE8E6", "#C5221F", weight = 0.85f) {
-            etSearch.setText("")
-            hideSearchResults()
-            NavigationForegroundService.instance?.stopNavigation(keepRoute = false)
-        }.apply { visibility = View.GONE }
+        btnCancelNav = TextView(this).apply {
+            text = "✕"
+            textSize = 17f
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setTextColor(Color.parseColor("#C5221F"))
+            background = pillDrawable("#FCE8E6", "#F6AEA9", 22)
+            layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginStart = dp(6) }
+            visibility = View.GONE
+            setOnClickListener {
+                etSearch.setText("")
+                hideSearchResults()
+                NavigationForegroundService.instance?.stopNavigation(keepRoute = false)
+            }
+        }
 
         actionRow.addView(btnPrimaryStart)
         actionRow.addView(btnMockNav)
@@ -965,7 +985,7 @@ class MainActivity : AppCompatActivity() {
         etaCol.addView(tvEtaDuration)
         etaCol.addView(tvEtaDetail)
 
-        val btnNavMock = TextView(this).apply {
+        btnNavMock = TextView(this).apply {
             text = "▶ Thử"
             textSize = 12f
             setTypeface(null, Typeface.BOLD)
@@ -981,14 +1001,14 @@ class MainActivity : AppCompatActivity() {
                 showFloatingNotice("Đang chạy thử trên tuyến này")
             }
         }
-        val btnNavSend = TextView(this).apply {
-            text = "🕐 Đồng hồ"
-            textSize = 12f
-            setTypeface(null, Typeface.BOLD)
+        btnNavSend = TextView(this).apply {
+            text = "🕐"
+            textSize = 19f
             gravity = Gravity.CENTER
             setTextColor(Color.parseColor("#1F1F1F"))
-            background = pillDrawable("#F1F3F4", "#DADCE0", 18)
-            setPadding(dp(10), dp(9), dp(10), dp(9))
+            background = pillDrawable("#F1F3F4", "#DADCE0", 22)
+            layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
+            visibility = View.GONE
             setOnClickListener {
                 NavigationForegroundService.instance?.stopNavigation(keepRoute = false)
                 NavigationForegroundService.instance?.returnTagToClock()
@@ -1658,6 +1678,8 @@ class MainActivity : AppCompatActivity() {
                         st.frameState.remainingTotalMeters <= 35
                     val dist = GeoMath.formatDistanceCompact(st.frameState.distanceToTurnMeters)
                     tvNavBannerArrow.text = maneuverArrow(st.frameState.maneuver)
+                    btnNavMock.visibility = if (st.isMockMode || isArrived) View.GONE else View.VISIBLE
+                    btnNavSend.visibility = if (isArrived) View.VISIBLE else View.GONE
                     if (isArrived) {
                         tvNavBannerDist.text = "Bạn đã đến nơi"
                         tvNavBannerRoad.text = st.activeRoute?.destinationName ?: ""
