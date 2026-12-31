@@ -338,7 +338,6 @@ class EpdBleManager(private val context: Context) {
 
             lastDisplayedBwPlane = bwPlane.copyOf()
             val elapsed = System.currentTimeMillis() - t0
-            val proto = if (rle) "RLE" else "Legacy"
             _state.value = _state.value.copy(
                 lastTransferInfo = "$modeLabel · ${sentBytes}B (${elapsed}ms)"
             )
