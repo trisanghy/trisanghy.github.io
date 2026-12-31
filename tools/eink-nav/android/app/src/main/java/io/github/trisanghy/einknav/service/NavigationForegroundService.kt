@@ -75,6 +75,19 @@ class NavigationForegroundService : Service() {
     private var currentStepIdx = 0
     private var mockJob: Job? = null
     private var lastKnownLocation: LatLng = LatLng(21.0285, 105.8542)
+    @Volatile var mockSpeedKmh: Int = 40
+    fun setMockSpeedKmh(kmh: Int) { mockSpeedKmh = kmh.coerceIn(10, 250) }
+
+    private val initialLocationListener = object : LocationListener {
+        override fun onLocationChanged(location: Location) {
+            val pos = LatLng(location.latitude, location.longitude)
+            lastKnownLocation = pos
+            if (!_state.value.isNavigating) {
+                _state.value = _state.value.copy(frameState = _state.value.frameState.copy(currentPos = pos))
+            }
+            try { locationManager.removeUpdates(this) } catch (_: Exception) {}
+        }
+    }
     private var currentSettings = AppSettings()
     private var gmapsBridgeEnabled = true
     private var lastGmapsSignature = ""
@@ -121,11 +134,12 @@ class NavigationForegroundService : Service() {
 
         // Render initial desk preview immediately
         renderAndOptionallySend(
-            NavFrameState(timeText = nowHHMM(), batteryPercent = readBatteryPercent()),
+            NavFrameState(currentPos = readLastKnownGps()?.also { lastKnownLocation = it } ?: lastKnownLocation, timeText = nowHHMM(), batteryPercent = readBatteryPercent()),
             forceSend = false,
             forceFull = true,
             reason = "Xem trước 250×128"
         )
+        refreshInitialLocation()
 
         // Auto-reconnect last tag if known
         val savedMac = getSharedPreferences(PREFS, MODE_PRIVATE).getString("last_ble_mac", null)
@@ -376,7 +390,7 @@ class NavigationForegroundService : Service() {
             var segIdx = 0
             var frac = 0.0
             // Comfortable desk-test pace (~16 km/h, ~6.8m per 1.5s tick) so E-Ink Partial updates are crystal clear!
-            val stepMetersPerTick = 6.8
+            // Dynamic speed via mockSpeedKmh (10..250 km/h)
             while (isActive && segIdx < poly.size - 1) {
                 val a = poly[segIdx]
                 val b = poly[segIdx + 1]
@@ -386,9 +400,11 @@ class NavigationForegroundService : Service() {
                     a.lng + (b.lng - a.lng) * frac
                 )
                 val bearing = GeoMath.bearingDegrees(a, b)
-                processPositionUpdate(pos, bearing, 16)
+                val speedKmh = mockSpeedKmh.coerceIn(10, 250)
+                val stepMetersPerTick = speedKmh / 3.6
+                processPositionUpdate(pos, bearing, speedKmh)
 
-                delay(1500L)
+                delay(1000L)
                 frac += stepMetersPerTick / segDist
                 while (frac >= 1.0 && segIdx < poly.size - 1) {
                     frac -= 1.0
@@ -412,13 +428,31 @@ class NavigationForegroundService : Service() {
         if (wakeLock?.isHeld == true) {
             wakeLock?.release()
         }
-        if (!keepRoute) activeRoute = null
-        _state.value = _state.value.copy(
-            isNavigating = false,
-            isMockMode = false,
-            statusMessage = "Đã dừng dẫn đường"
-        )
-        updateNotification("E-Ink Nav · Đã dừng dẫn đường")
+        if (!keepRoute) {
+            activeRoute = null
+            _state.value = _state.value.copy(
+                isNavigating = false,
+                isMockMode = false,
+                activeRoute = null,
+                frameState = _state.value.frameState.copy(
+                    currentPos = lastKnownLocation,
+                    routePolyline = emptyList(),
+                    distanceToTurnMeters = 0,
+                    shortLabel = "Sẵn sàng",
+                    maneuver = "STRAIGHT",
+                    offRoute = false
+                ),
+                statusMessage = "Đã huỷ dẫn đường"
+            )
+            renderAndOptionallySend(_state.value.frameState, forceSend = false, forceFull = false, reason = "Đã huỷ tuyến")
+        } else {
+            _state.value = _state.value.copy(
+                isNavigating = false,
+                isMockMode = false,
+                statusMessage = "Đã dừng dẫn đường"
+            )
+        }
+        updateNotification("E-Ink Nav · ${if (!keepRoute) "Đã huỷ dẫn đường" else "Đã dừng dẫn đường"}")
     }
 
     private var frozenMapPos: LatLng? = null
@@ -550,11 +584,31 @@ class NavigationForegroundService : Service() {
     @SuppressLint("MissingPermission")
     private fun readLastKnownGps(): LatLng? {
         return try {
-            val loc = locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER)
-                ?: locationManager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
-            loc?.let { LatLng(it.latitude, it.longitude) }
+            val candidates = listOf(
+                LocationManager.GPS_PROVIDER,
+                LocationManager.NETWORK_PROVIDER,
+                LocationManager.PASSIVE_PROVIDER
+            ).mapNotNull { provider ->
+                try { locationManager.getLastKnownLocation(provider) } catch (_: Exception) { null }
+            }
+            val best = candidates.maxByOrNull { it.time }
+            best?.let { LatLng(it.latitude, it.longitude) }
         } catch (_: Exception) {
             null
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    fun refreshInitialLocation() {
+        readLastKnownGps()?.let { pos ->
+            lastKnownLocation = pos
+            if (!_state.value.isNavigating) {
+                _state.value = _state.value.copy(frameState = _state.value.frameState.copy(currentPos = pos))
+            }
+        }
+        if (!_state.value.isNavigating) {
+            try { locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 1f, initialLocationListener) } catch (_: Exception) {}
+            try { locationManager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 1000L, 1f, initialLocationListener) } catch (_: Exception) {}
         }
     }
 
