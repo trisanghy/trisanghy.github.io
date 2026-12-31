@@ -263,9 +263,9 @@ object CpuMapRenderer {
         val anchorDist = state.mapAnchorDistanceMeters ?: state.distanceToTurnMeters
 
         val originX = SPLIT_X / 2f // 64
-        val originY = 98f          // Vehicle anchor near bottom-center
+        val originY = 92f          // Vehicle anchor near bottom-center
         // Zoom wide enough so the upcoming turn corner is ALWAYS clearly visible ahead!
-        val lookaheadMeters = (anchorDist * 1.35).coerceIn(260.0, 1400.0)
+        val lookaheadMeters = (anchorDist * 1.85).coerceIn(550.0, 2600.0)
         val scalePxPerMeter = (82.0 / lookaheadMeters).toFloat()
 
         val bearingRad = Math.toRadians(anchorBearing)
