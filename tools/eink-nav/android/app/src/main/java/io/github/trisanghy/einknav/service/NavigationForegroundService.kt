@@ -162,7 +162,7 @@ class NavigationForegroundService : Service() {
 
     private val locationListener = object : LocationListener {
         override fun onLocationChanged(location: Location) {
-            if (_state.value.isMockMode) return
+            if (_state.value.isMockMode || isSpeedTestRunning()) return
             if (!isBetterLocation(location, bestLocation)) return
             val prev = bestLocation
             bestLocation = location
@@ -295,7 +295,7 @@ class NavigationForegroundService : Service() {
     fun onGoogleMapsNotification(data: GmapsNotificationData) {
         if (!gmapsBridgeEnabled) return
         // Do not overwrite if user explicitly started built-in Mock GPS demo
-        if (_state.value.isMockMode) return
+        if (_state.value.isMockMode || isSpeedTestRunning()) return
 
         val nowMs = System.currentTimeMillis()
         val sig = "${data.distanceText}|${data.roadOrInstruction}|${data.inferredManeuver}"
@@ -303,10 +303,13 @@ class NavigationForegroundService : Service() {
         if (sig == lastGmapsSignature && nowMs - lastGmapsSendMs < 4000L) return
         if (!roadChanged && nowMs - lastGmapsSendMs < 1200L) return
 
+        val allowFullAntiGhost = currentSettings.fullRefreshEveryN > 0
         val fullRefresh = !currentSettings.fastPartialRefresh ||
-            roadChanged ||
-            lastGmapsSignature.isEmpty() ||
-            gmapsPartialStreak >= maxOf(currentSettings.fullRefreshEveryN, 2)
+            (allowFullAntiGhost && (
+                roadChanged ||
+                lastGmapsSignature.isEmpty() ||
+                gmapsPartialStreak >= maxOf(currentSettings.fullRefreshEveryN, 2)
+            ))
 
         lastGmapsSignature = sig
         lastGmapsRoad = data.roadOrInstruction
@@ -416,6 +419,13 @@ class NavigationForegroundService : Service() {
 
   fun isSpeedTestRunning(): Boolean = speedTestJob?.isActive == true
 
+    fun stopSpeedTest() {
+        if (speedTestJob?.isActive == true) {
+            speedTestJob?.cancel()
+            speedTestJob = null
+        }
+    }
+
     fun toggleMeterSpeedTest(): Boolean {
         if (speedTestJob?.isActive == true) {
             speedTestJob?.cancel()
@@ -486,6 +496,7 @@ class NavigationForegroundService : Service() {
 
     @SuppressLint("MissingPermission")
     private fun beginRoute(route: NavRoute, mockMode: Boolean) {
+        stopSpeedTest()
         stopNavigation(keepRoute = true)
         activeRoute = route
         currentStepIdx = 0
