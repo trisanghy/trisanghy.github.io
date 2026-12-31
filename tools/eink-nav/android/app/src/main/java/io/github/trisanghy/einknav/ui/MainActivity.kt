@@ -28,6 +28,7 @@ import io.github.trisanghy.einknav.service.GoogleMapsNotificationListener
 import io.github.trisanghy.einknav.service.NavigationForegroundService
 import io.github.trisanghy.einknav.update.SelfUpdater
 import io.github.trisanghy.einknav.update.UpdateProgress
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -39,6 +40,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvUpdateBanner: TextView
     private lateinit var btnUpdateAction: Button
     private lateinit var updateCard: LinearLayout
+    private lateinit var swAutoUpdate: Switch
+    private lateinit var tvAutoUpdateHint: TextView
     private lateinit var tvBleStatus: TextView
     private lateinit var tvTransferInfo: TextView
     private lateinit var tvNavStatus: TextView
@@ -56,6 +59,8 @@ class MainActivity : AppCompatActivity() {
 
     private var pendingInstallApk: File? = null
     private var isUpdateCheckRunning = false
+    private var autoUpdateJob: Job? = null
+    private var lastLaunchedVersion: String? = null
 
     private val permLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -70,7 +75,7 @@ class MainActivity : AppCompatActivity() {
         startAndBindService()
         observeServiceState()
         handleIncomingShareIntent(intent)
-        startAutoUpdateLoop()
+        syncAutoUpdateListener()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -91,23 +96,41 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun startAutoUpdateLoop() {
-        lifecycleScope.launch {
-            delay(1200) // Start auto-check within ~1.2s of app launch so update finishes well inside 10s!
-            triggerAutoUpdateCheck(silentIfUpToDate = true)
-            while (isActive) {
-                delay(5 * 60 * 1000L)
-                triggerAutoUpdateCheck(silentIfUpToDate = true)
+    override fun onDestroy() {
+        autoUpdateJob?.cancel()
+        super.onDestroy()
+    }
+
+    private fun syncAutoUpdateListener() {
+        autoUpdateJob?.cancel()
+        val enabled = SelfUpdater.isAutoUpdateEnabled(this)
+        updateAutoUpdateHintText(enabled)
+        if (!enabled) return
+
+        autoUpdateJob = lifecycleScope.launch {
+            delay(1000) // Start checking within ~1s of launch/toggle so updates land within 10s
+            while (isActive && SelfUpdater.isAutoUpdateEnabled(this@MainActivity)) {
+                triggerAutoUpdateCheck(silentIfUpToDate = true, forceFresh = false)
+                delay(8_000L) // Safe 8s polling using GitHub If-None-Match ETag (304 = 0 rate-limit cost)
             }
         }
     }
 
-    private fun triggerAutoUpdateCheck(silentIfUpToDate: Boolean) {
+    private fun updateAutoUpdateHintText(enabled: Boolean) {
+        if (!::tvAutoUpdateHint.isInitialized) return
+        tvAutoUpdateHint.text = if (enabled) {
+            "Đang tự nghe bản mới mỗi 8s · Bản hiện tại: v${BuildConfig.VERSION_NAME}"
+        } else {
+            "Đang tắt tự động cập nhật · Bản hiện tại: v${BuildConfig.VERSION_NAME}"
+        }
+    }
+
+    private fun triggerAutoUpdateCheck(silentIfUpToDate: Boolean, forceFresh: Boolean = false) {
         if (isUpdateCheckRunning) return
         isUpdateCheckRunning = true
         lifecycleScope.launch {
             try {
-                SelfUpdater.checkAndAutoDownload(this@MainActivity) { progress ->
+                SelfUpdater.checkAndAutoDownload(this@MainActivity, forceFresh = forceFresh) { progress ->
                     runOnUiThread { renderUpdateProgress(progress, silentIfUpToDate) }
                 }
             } finally {
@@ -124,6 +147,7 @@ class MainActivity : AppCompatActivity() {
                     updateCard.visibility = View.VISIBLE
                     tvUpdateBanner.text = progress.message
                     btnUpdateAction.visibility = View.GONE
+                    tvAutoUpdateHint.text = progress.message
                 }
             }
             is UpdateProgress.UpToDate -> {
@@ -131,39 +155,56 @@ class MainActivity : AppCompatActivity() {
                     updateCard.visibility = View.VISIBLE
                     tvUpdateBanner.text = "✓ Đang dùng bản mới nhất (v${progress.currentVersion})"
                     btnUpdateAction.visibility = View.GONE
+                    tvAutoUpdateHint.text = "✓ Đang dùng bản mới nhất (v${progress.currentVersion})"
                 } else {
                     updateCard.visibility = View.GONE
+                    updateAutoUpdateHintText(SelfUpdater.isAutoUpdateEnabled(this))
                 }
             }
             is UpdateProgress.Downloading -> {
                 updateCard.visibility = View.VISIBLE
-                tvUpdateBanner.text = "⬇ Đang tự tải bản mới v${progress.version}... ${progress.percent}%"
+                val msg = "⬇ Đang tự tải bản mới v${progress.version}... ${progress.percent}%"
+                tvUpdateBanner.text = msg
+                tvAutoUpdateHint.text = msg
                 btnUpdateAction.visibility = View.GONE
             }
             is UpdateProgress.ReadyToInstall -> {
                 updateCard.visibility = View.VISIBLE
-                tvUpdateBanner.text = "✓ Đã tải xong v${progress.version} — Đang mở trình cài đặt..."
+                val msg = "✓ Đã tải xong v${progress.version} — Đang mở trình cài đặt..."
+                tvUpdateBanner.text = msg
+                tvAutoUpdateHint.text = msg
                 btnUpdateAction.visibility = View.VISIBLE
                 btnUpdateAction.text = "Cài ngay v${progress.version}"
                 btnUpdateAction.setOnClickListener { SelfUpdater.launchApkInstaller(this, progress.apkFile) }
-                SelfUpdater.launchApkInstaller(this, progress.apkFile)
+                if (!silentIfUpToDate || lastLaunchedVersion != progress.version) {
+                    lastLaunchedVersion = progress.version
+                    SelfUpdater.launchApkInstaller(this, progress.apkFile)
+                }
             }
             is UpdateProgress.NeedsInstallPermission -> {
                 pendingInstallApk = progress.apkFile
                 updateCard.visibility = View.VISIBLE
-                tvUpdateBanner.text = "✓ Đã tải xong v${progress.version}! Bật quyền cài đặt 1 lần để tự cập nhật:"
+                val msg = "✓ Đã tải xong v${progress.version}! Bật quyền cài đặt 1 lần để tự cập nhật:"
+                tvUpdateBanner.text = msg
+                tvAutoUpdateHint.text = msg
                 btnUpdateAction.visibility = View.VISIBLE
                 btnUpdateAction.text = "Cấp quyền & Cài v${progress.version}"
                 btnUpdateAction.setOnClickListener { SelfUpdater.openInstallPermissionSettings(this) }
-                SelfUpdater.openInstallPermissionSettings(this)
+                if (!silentIfUpToDate || lastLaunchedVersion != progress.version) {
+                    lastLaunchedVersion = progress.version
+                    SelfUpdater.openInstallPermissionSettings(this)
+                }
             }
             is UpdateProgress.Error -> {
                 if (!silentIfUpToDate) {
                     updateCard.visibility = View.VISIBLE
                     tvUpdateBanner.text = "⚠ ${progress.message}"
+                    tvAutoUpdateHint.text = "⚠ ${progress.message}"
                     btnUpdateAction.visibility = View.VISIBLE
                     btnUpdateAction.text = "Thử lại"
-                    btnUpdateAction.setOnClickListener { triggerAutoUpdateCheck(silentIfUpToDate = false) }
+                    btnUpdateAction.setOnClickListener {
+                        triggerAutoUpdateCheck(silentIfUpToDate = false, forceFresh = true)
+                    }
                 }
             }
         }
@@ -449,10 +490,52 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "Đã lưu & gửi lại khung hình", Toast.LENGTH_SHORT).show()
         })
         quickBtnRow.addView(makeButton("Tắt tối ưu pin") { requestBatteryExemption() })
-        quickBtnRow.addView(makeButton("Cập nhật app") {
-            triggerAutoUpdateCheck(silentIfUpToDate = false)
-        })
         cfgCard.addView(quickBtnRow)
+
+        // 5. Dedicated App Update Card (Auto-Update Switch + Manual Scan Button directly underneath)
+        val appUpdateCard = makeCard("5. Cập nhật ứng dụng (v${BuildConfig.VERSION_NAME})")
+        swAutoUpdate = Switch(this).apply {
+            text = "Cập nhật tự động (tự nghe bản mới & tải ngay)"
+            textSize = 13.5f
+            setTextColor(Color.parseColor("#111827"))
+            isChecked = SelfUpdater.isAutoUpdateEnabled(this@MainActivity)
+            setPadding(0, dp(4), 0, dp(4))
+            setOnCheckedChangeListener { _, checked ->
+                SelfUpdater.setAutoUpdateEnabled(this@MainActivity, checked)
+                syncAutoUpdateListener()
+                Toast.makeText(
+                    this@MainActivity,
+                    if (checked) "Đã bật tự nghe & tự tải bản mới" else "Đã tắt cập nhật tự động",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+        appUpdateCard.addView(swAutoUpdate)
+
+        tvAutoUpdateHint = TextView(this).apply {
+            textSize = 12f
+            setTextColor(Color.parseColor("#4B5563"))
+            setPadding(0, dp(2), 0, dp(8))
+        }
+        updateAutoUpdateHintText(SelfUpdater.isAutoUpdateEnabled(this))
+        appUpdateCard.addView(tvAutoUpdateHint)
+
+        val btnManualScan = Button(this).apply {
+            text = "Quét bản mới thủ công"
+            isAllCaps = false
+            textSize = 13.5f
+            setTextColor(Color.WHITE)
+            background = roundedBox("#111827", "#111827", 8)
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            setOnClickListener {
+                triggerAutoUpdateCheck(silentIfUpToDate = false, forceFresh = true)
+            }
+        }
+        appUpdateCard.addView(btnManualScan)
 
         // Collapsible Advanced Proxy section (hidden by default for everyday users!)
         val btnToggleAdv = Button(this).apply {
@@ -475,7 +558,7 @@ class MainActivity : AppCompatActivity() {
         etProxyUrl = EditText(this).apply {
             hint = "https://eink-nav-proxy.xxx.workers.dev"
             setTextColor(Color.parseColor("#111827"))
-            setHintTextColor(Color.parseColor("#6B7280"))
+            setHintTextColor(Color.parseColor("#6B5560"))
             isSingleLine = true
             textSize = 13f
         }
@@ -499,6 +582,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         col.addView(cfgCard)
+        col.addView(appUpdateCard)
         setContentView(root)
     }
 

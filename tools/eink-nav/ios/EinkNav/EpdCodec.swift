@@ -121,7 +121,8 @@ enum EpdCodec {
     static func buildWriteImagePackets(
         bwPlane: Data,
         mtu: Int = 185,
-        rleSupport: Bool = true
+        rleSupport: Bool = false,
+        isBlack: Bool = true
     ) -> PacketBatch {
         let maxChunk = max(mtu - 2, 18)
         let rleChunks = rleSupport ? rleCompressMTU(bwPlane, maxChunkSize: maxChunk) : []
@@ -142,10 +143,14 @@ enum EpdCodec {
             chunks = list
         }
 
-        // EPD-nRF5 v1.6 flags: BIT0=0(BW RAM1), BIT1=begin(0x02), BIT2=rle(0x04)
-        // NEVER send legacy 0x0F/0xFF on nRF52 because BIT0=1 writes into RED RAM & BIT2=1 corrupts raw bytes!
+        // Exact official tsl0922/EPD-nRF5 protocol (pre-RLE & RLE)
         let packets: [Data] = chunks.enumerated().map { idx, chunk in
-            let flags = UInt8((idx == 0 ? 0x02 : 0x00) | (useRle ? 0x04 : 0x00))
+            let flags: UInt8
+            if rleSupport {
+                flags = UInt8((isBlack ? 0x00 : 0x01) | (idx == 0 ? 0x02 : 0x00) | (useRle ? 0x04 : 0x00))
+            } else {
+                flags = UInt8((isBlack ? 0x0F : 0x00) | (idx == 0 ? 0x00 : 0xF0))
+            }
             var pkt = Data(capacity: 2 + chunk.count)
             pkt.append(cmdWriteImg)
             pkt.append(flags)

@@ -43,6 +43,23 @@ object SelfUpdater {
     private const val RELEASES_API = "https://api.github.com/repos/trisanghy/trisanghy.github.io/releases?per_page=25"
     private const val TAG_PREFIX = "eink-nav-v"
     private const val APK_ASSET_NAME = "eink-nav-android.apk"
+    private const val PREFS_NAME = "eink_nav_updater"
+    private const val KEY_AUTO_UPDATE = "auto_update_enabled"
+
+    @Volatile
+    private var cachedEtag: String? = null
+
+    fun isAutoUpdateEnabled(context: Context): Boolean {
+        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_AUTO_UPDATE, true)
+    }
+
+    fun setAutoUpdateEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_AUTO_UPDATE, enabled)
+            .apply()
+    }
 
     /**
      * Compare two semver strings (e.g. "1.0.4" vs "1.0.3"). Returns > 0 if remote > local.
@@ -94,6 +111,7 @@ object SelfUpdater {
 
     suspend fun checkAndAutoDownload(
         context: Context,
+        forceFresh: Boolean = false,
         onProgress: (UpdateProgress) -> Unit
     ): UpdateProgress = withContext(Dispatchers.IO) {
         val currentVersion = BuildConfig.VERSION_NAME
@@ -106,15 +124,27 @@ object SelfUpdater {
                 readTimeout = 6000
                 setRequestProperty("Accept", "application/vnd.github+json")
                 setRequestProperty("User-Agent", "EinkNav-Android/$currentVersion")
+                if (!forceFresh && !cachedEtag.isNullOrBlank()) {
+                    setRequestProperty("If-None-Match", cachedEtag)
+                }
             }
             val code = conn.responseCode
-            val body = BufferedReader(InputStreamReader((if (code in 200..299) conn.inputStream else conn.errorStream), Charsets.UTF_8)).use { it.readText() }
+            if (code == HttpURLConnection.HTTP_NOT_MODIFIED) {
+                conn.disconnect()
+                val ok = UpdateProgress.UpToDate(currentVersion)
+                onProgress(ok)
+                return@withContext ok
+            }
+            val newEtag = conn.getHeaderField("ETag")
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val body = stream?.let { BufferedReader(InputStreamReader(it, Charsets.UTF_8)).use { r -> r.readText() } } ?: ""
             conn.disconnect()
             if (code !in 200..299) {
                 val err = UpdateProgress.Error("Không kiểm tra được bản mới (HTTP $code)")
                 onProgress(err)
                 return@withContext err
             }
+            if (!newEtag.isNullOrBlank()) cachedEtag = newEtag
             findNewestApkRelease(body, currentVersion)
         } catch (e: Exception) {
             val err = UpdateProgress.Error("Không kết nối được GitHub: ${e.message}")
@@ -127,6 +157,9 @@ object SelfUpdater {
             onProgress(ok)
             return@withContext ok
         }
+
+        // Clear ETag when an update is found so future checks stay fresh if user cancels install
+        cachedEtag = null
 
         // Auto-download immediately into cache/updates/
         val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }

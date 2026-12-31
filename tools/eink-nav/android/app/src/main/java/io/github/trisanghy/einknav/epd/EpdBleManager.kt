@@ -250,38 +250,61 @@ class EpdBleManager(private val context: Context) {
             delay(35)
             hasInitializedEpdInSession = true
 
-            // 1. Clear RAM2 (0x26 RED RAM) to 0xFF (ZERO RED!) so a 3-color BWR tag can NEVER show red
+            // 1. Clear RED RAM2 (0x26) to all 0xFF FIRST via official CMD_WRITE_IMG (isBlack=false)
+            //    -> Zero red on 3-color BWR tags; safely overwritten by BW step on 2-color B&W tags!
             val allWhite = ByteArray(bwPlane.size) { 0xFF.toByte() }
-            writeRam2Raw(allWhite, mtu)
+            val redClearBatch = EpdCodec.buildWriteImagePackets(
+                bwPlane = allWhite,
+                mtu = mtu,
+                rleSupport = rle,
+                isBlack = false
+            )
+            sendPacketListReliably(redClearBatch.packets)
 
-            // 2. Write new B&W frame to RAM1 (0x24)
-            val batch = EpdCodec.buildWriteImagePackets(bwPlane, mtu = mtu, rleSupport = rle)
+            // 2. Write B&W image to RAM1 (0x24) SECOND via official CMD_WRITE_IMG (isBlack=true)
+            //    -> Firmware automatically resets SetWindow(0,0,W,H) on begin && black!
+            val batch = EpdCodec.buildWriteImagePackets(
+                bwPlane = bwPlane,
+                mtu = mtu,
+                rleSupport = rle,
+                isBlack = true
+            )
             sendPacketListReliably(batch.packets)
 
-            // 3. Trigger pure B&W Full Refresh: 0x21=[0x40, 0x00] BYPASSES RED RAM AS 0!
-            writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x3C), true)
-            writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x01), true)
-            writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x21), true)
-            writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x40, 0x00), true)
-            writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x22), true)
-            writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0xF7.toByte()), true)
-            writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x20), true)
+            // 3. Official firmware CMD_REFRESH (0x05) — 100% crisp pure B&W on SSD16xx & UC81xx!
+            writePacket(byteArrayOf(EpdCodec.CMD_REFRESH), withResponse = true)
 
             lastDisplayedBwPlane = bwPlane.copyOf()
             val elapsed = System.currentTimeMillis() - t0
+            val proto = if (rle) "RLE" else "Legacy"
             _state.value = _state.value.copy(
-                lastTransferInfo = "Full B&W · ${batch.wireBytes}B (${elapsed}ms)"
+                lastTransferInfo = "Full B&W ($proto) · ${batch.wireBytes}B (${elapsed}ms)"
             )
             // Wait for EPD hardware BUSY cycle to complete so next frame is never dropped
             delay(3200)
         } else {
             val prevPlane = lastDisplayedBwPlane!!
 
-            // 1. Write EXACT previous B&W frame to RAM2 (0x26) so Display Mode 2 diffs cleanly (ZERO gray noise, ZERO red!)
-            writeRam2Raw(prevPlane, mtu)
+            // 1. Reset RAM X/Y counter to (0,0) and write EXACT previous B&W frame to RAM2 (0x26) via official CMD_WRITE_IMG
+            writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x4E), true)
+            writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x00), true)
+            writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x4F), true)
+            writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x00, 0x00), true)
+            val prevBatch = EpdCodec.buildWriteImagePackets(
+                bwPlane = prevPlane,
+                mtu = mtu,
+                rleSupport = rle,
+                isBlack = false
+            )
+            sendPacketListReliably(prevBatch.packets)
 
-            // 2. Write NEW B&W frame to RAM1 (0x24)
-            val batch = EpdCodec.buildWriteImagePackets(bwPlane, mtu = mtu, rleSupport = rle)
+            // 2. Write NEW B&W frame to RAM1 (0x24) via official CMD_WRITE_IMG (auto-resets SetWindow)
+            val batch = EpdCodec.buildWriteImagePackets(
+                bwPlane = bwPlane,
+                mtu = mtu,
+                rleSupport = rle,
+                isBlack = true
+            )
             sendPacketListReliably(batch.packets)
 
             // 3. Trigger SSD16xx Display Mode 2 Partial Refresh (ONLY changed distance pixels drive!)
@@ -295,27 +318,13 @@ class EpdBleManager(private val context: Context) {
 
             lastDisplayedBwPlane = bwPlane.copyOf()
             val elapsed = System.currentTimeMillis() - t0
+            val proto = if (rle) "RLE" else "Legacy"
             _state.value = _state.value.copy(
-                lastTransferInfo = "Partial B&W · ${batch.wireBytes}B (${elapsed}ms)"
+                lastTransferInfo = "Partial B&W ($proto) · ${batch.wireBytes}B (${elapsed}ms)"
             )
             // Wait for fast partial glass update (~0.6-0.9s) to finish before accepting next frame
             delay(1100)
         }
-    }
-
-    /**
-     * Resets SSD16xx RAM address pointers to (0,0) and streams raw bytes into RAM2 (0x26).
-     */
-    private suspend fun writeRam2Raw(plane: ByteArray, mtu: Int) {
-        writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x11), true)
-        writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x03), true)
-        writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x4E), true)
-        writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x00), true)
-        writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x4F), true)
-        writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x00, 0x00), true)
-        writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x26), true)
-        val rawPackets = EpdCodec.buildRawSendDataPackets(plane, mtu)
-        sendPacketListReliably(rawPackets)
     }
 
     private suspend fun sendPacketListReliably(packets: List<ByteArray>) {

@@ -182,10 +182,6 @@ struct ContentView: View {
                         nav.sendTestFrameNow()
                     }
 
-                    Button("Kiểm tra cập nhật (v\(updater.currentVersion))") {
-                        Task { await updater.checkAndAutoDownload(silentIfUpToDate: false) }
-                    }
-
                     DisclosureGroup("Cài đặt nâng cao (Google Proxy riêng)") {
                         Text("Để trống = dùng tìm kiếm & định tuyến miễn phí tích hợp sẵn.")
                             .font(.caption2)
@@ -200,10 +196,20 @@ struct ContentView: View {
                             .font(.footnote.monospaced())
                     }
                 }
+
+                Section("Cập nhật ứng dụng (v\(updater.currentVersion))") {
+                    Toggle("Cập nhật tự động (tự nghe bản mới)", isOn: $updater.autoUpdateEnabled)
+                    Text(updater.hintText)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    Button("Quét bản mới thủ công") {
+                        Task { await updater.checkAndAutoDownload(silentIfUpToDate: false, forceFresh: true) }
+                    }
+                }
             }
             .navigationTitle("E-Ink Nav v\(updater.currentVersion)")
             .onAppear {
-                updater.startAutoCheckLoop()
+                updater.syncAutoListener()
             }
             .sheet(isPresented: $showBleSheet) {
                 NavigationStack {

@@ -149,38 +149,59 @@ final class EpdBleManager: NSObject, ObservableObject {
             try? await Task.sleep(nanoseconds: 35_000_000)
             hasInitializedEpdInSession = true
 
-            // 1. Clear RAM2 (0x26 RED RAM) to 0xFF (ZERO RED!) so a 3-color BWR tag can NEVER show red
+            // 1. Clear RED RAM2 (0x26) to all 0xFF FIRST via official CMD_WRITE_IMG (isBlack=false)
             let allWhite = Data(repeating: 0xFF, count: bwPlane.count)
-            await writeRam2Raw(allWhite, to: p, char: ch, mtu: effectiveMtu)
+            let redClearBatch = EpdCodec.buildWriteImagePackets(
+                bwPlane: allWhite,
+                mtu: effectiveMtu,
+                rleSupport: rleSupport,
+                isBlack: false
+            )
+            await sendPacketListReliably(redClearBatch.packets, to: p, char: ch)
 
-            // 2. Write new B&W frame to RAM1 (0x24)
-            let batch = EpdCodec.buildWriteImagePackets(bwPlane: bwPlane, mtu: effectiveMtu, rleSupport: rleSupport)
+            // 2. Write B&W image to RAM1 (0x24) SECOND via official CMD_WRITE_IMG (isBlack=true)
+            let batch = EpdCodec.buildWriteImagePackets(
+                bwPlane: bwPlane,
+                mtu: effectiveMtu,
+                rleSupport: rleSupport,
+                isBlack: true
+            )
             await sendPacketListReliably(batch.packets, to: p, char: ch)
 
-            // 3. Trigger pure B&W Full Refresh: 0x21=[0x40, 0x00] BYPASSES RED RAM AS 0!
-            _ = await writeAndWait(Data([EpdCodec.cmdSendCmd, 0x3C]), to: p, char: ch, withResponse: true)
-            _ = await writeAndWait(Data([EpdCodec.cmdSendData, 0x01]), to: p, char: ch, withResponse: true)
-            _ = await writeAndWait(Data([EpdCodec.cmdSendCmd, 0x21]), to: p, char: ch, withResponse: true)
-            _ = await writeAndWait(Data([EpdCodec.cmdSendData, 0x40, 0x00]), to: p, char: ch, withResponse: true)
-            _ = await writeAndWait(Data([EpdCodec.cmdSendCmd, 0x22]), to: p, char: ch, withResponse: true)
-            _ = await writeAndWait(Data([EpdCodec.cmdSendData, 0xF7]), to: p, char: ch, withResponse: true)
-            _ = await writeAndWait(Data([EpdCodec.cmdSendCmd, 0x20]), to: p, char: ch, withResponse: true)
+            // 3. Official firmware CMD_REFRESH (0x05)
+            _ = await writeAndWait(Data([EpdCodec.cmdRefresh]), to: p, char: ch, withResponse: true)
 
             lastDisplayedBwPlane = bwPlane
             let elapsedMs = Int(Date().timeIntervalSince(t0) * 1000.0)
-            lastTransferInfo = "Full B&W · \(batch.wireBytes)B (\(elapsedMs)ms)"
+            let proto = rleSupport ? "RLE" : "Legacy"
+            lastTransferInfo = "Full B&W (\(proto)) · \(batch.wireBytes)B (\(elapsedMs)ms)"
             try? await Task.sleep(nanoseconds: 3_200_000_000)
         } else {
             let prevPlane = lastDisplayedBwPlane!
 
-            // 1. Write EXACT previous B&W frame to RAM2 (0x26) so Display Mode 2 diffs cleanly
-            await writeRam2Raw(prevPlane, to: p, char: ch, mtu: effectiveMtu)
+            // 1. Reset X/Y counter and write previous B&W frame to RAM2 (0x26) via official CMD_WRITE_IMG
+            _ = await writeAndWait(Data([EpdCodec.cmdSendCmd, 0x4E]), to: p, char: ch, withResponse: true)
+            _ = await writeAndWait(Data([EpdCodec.cmdSendData, 0x00]), to: p, char: ch, withResponse: true)
+            _ = await writeAndWait(Data([EpdCodec.cmdSendCmd, 0x4F]), to: p, char: ch, withResponse: true)
+            _ = await writeAndWait(Data([EpdCodec.cmdSendData, 0x00, 0x00]), to: p, char: ch, withResponse: true)
+            let prevBatch = EpdCodec.buildWriteImagePackets(
+                bwPlane: prevPlane,
+                mtu: effectiveMtu,
+                rleSupport: rleSupport,
+                isBlack: false
+            )
+            await sendPacketListReliably(prevBatch.packets, to: p, char: ch)
 
             // 2. Write NEW B&W frame to RAM1 (0x24)
-            let batch = EpdCodec.buildWriteImagePackets(bwPlane: bwPlane, mtu: effectiveMtu, rleSupport: rleSupport)
+            let batch = EpdCodec.buildWriteImagePackets(
+                bwPlane: bwPlane,
+                mtu: effectiveMtu,
+                rleSupport: rleSupport,
+                isBlack: true
+            )
             await sendPacketListReliably(batch.packets, to: p, char: ch)
 
-            // 3. Trigger SSD16xx Display Mode 2 Partial Refresh (ONLY changed distance pixels drive!)
+            // 3. Trigger SSD16xx Display Mode 2 Partial Refresh
             _ = await writeAndWait(Data([EpdCodec.cmdSendCmd, 0x3C]), to: p, char: ch, withResponse: true)
             _ = await writeAndWait(Data([EpdCodec.cmdSendData, 0x80]), to: p, char: ch, withResponse: true)
             _ = await writeAndWait(Data([EpdCodec.cmdSendCmd, 0x21]), to: p, char: ch, withResponse: true)
@@ -191,22 +212,10 @@ final class EpdBleManager: NSObject, ObservableObject {
 
             lastDisplayedBwPlane = bwPlane
             let elapsedMs = Int(Date().timeIntervalSince(t0) * 1000.0)
-            lastTransferInfo = "Partial B&W · \(batch.wireBytes)B (\(elapsedMs)ms)"
+            let proto = rleSupport ? "RLE" : "Legacy"
+            lastTransferInfo = "Partial B&W (\(proto)) · \(batch.wireBytes)B (\(elapsedMs)ms)"
             try? await Task.sleep(nanoseconds: 1_100_000_000)
         }
-    }
-
-    @MainActor
-    private func writeRam2Raw(_ plane: Data, to p: CBPeripheral, char: CBCharacteristic, mtu: Int) async {
-        _ = await writeAndWait(Data([EpdCodec.cmdSendCmd, 0x11]), to: p, char: char, withResponse: true)
-        _ = await writeAndWait(Data([EpdCodec.cmdSendData, 0x03]), to: p, char: char, withResponse: true)
-        _ = await writeAndWait(Data([EpdCodec.cmdSendCmd, 0x4E]), to: p, char: char, withResponse: true)
-        _ = await writeAndWait(Data([EpdCodec.cmdSendData, 0x00]), to: p, char: char, withResponse: true)
-        _ = await writeAndWait(Data([EpdCodec.cmdSendCmd, 0x4F]), to: p, char: char, withResponse: true)
-        _ = await writeAndWait(Data([EpdCodec.cmdSendData, 0x00, 0x00]), to: p, char: char, withResponse: true)
-        _ = await writeAndWait(Data([EpdCodec.cmdSendCmd, 0x26]), to: p, char: char, withResponse: true)
-        let rawPackets = EpdCodec.buildRawSendDataPackets(plane, mtu: mtu)
-        await sendPacketListReliably(rawPackets, to: p, char: char)
     }
 
     @MainActor

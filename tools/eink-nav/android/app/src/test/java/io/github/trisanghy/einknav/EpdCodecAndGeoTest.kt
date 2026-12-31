@@ -26,10 +26,17 @@ class EpdCodecAndGeoTest {
         assertEquals(0x06.toByte(), batch.packets[0][1])
         batch.packets.forEach { assertTrue(it.size <= 244) }
 
-        val rawBatch = EpdCodec.buildWriteImagePackets(raw, mtu = 244, rleSupport = false)
-        assertFalse(rawBatch.usedRle)
-        assertEquals(0x02.toByte(), rawBatch.packets[0][1]) // BW RAM1 begin, never 0x0F!
-        assertEquals(0x00.toByte(), rawBatch.packets[1][1]) // BW RAM1 cont, never 0xFF!
+        val rawBwBatch = EpdCodec.buildWriteImagePackets(raw, mtu = 244, rleSupport = false, isBlack = true)
+        assertFalse(rawBwBatch.usedRle)
+        assertEquals(0x0F.toByte(), rawBwBatch.packets[0][1]) // Pre-RLE BW RAM1 begin
+        assertEquals(0xFF.toByte(), rawBwBatch.packets[1][1]) // Pre-RLE BW RAM1 cont
+
+        val rawRedBatch = EpdCodec.buildWriteImagePackets(raw, mtu = 244, rleSupport = false, isBlack = false)
+        assertEquals(0x00.toByte(), rawRedBatch.packets[0][1]) // Pre-RLE RED RAM2 begin
+        assertEquals(0xF0.toByte(), rawRedBatch.packets[1][1]) // Pre-RLE RED RAM2 cont
+
+        val rleRedBatch = EpdCodec.buildWriteImagePackets(raw, mtu = 244, rleSupport = true, isBlack = false)
+        assertEquals(0x07.toByte(), rleRedBatch.packets[0][1]) // RLE RED RAM2 begin (0x01|0x02|0x04)
     }
 
     @Test

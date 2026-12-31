@@ -3,28 +3,62 @@ import UIKit
 
 @MainActor
 final class SelfUpdater: ObservableObject {
+    @Published var autoUpdateEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(autoUpdateEnabled, forKey: Self.autoUpdateKey)
+            syncAutoListener()
+        }
+    }
     @Published var statusText: String? = nil
     @Published var availableVersion: String? = nil
     @Published var downloadedIpaURL: URL? = nil
     @Published var remoteIpaURLString: String? = nil
     @Published var isChecking = false
 
+    private static let autoUpdateKey = "eink_nav_auto_update_enabled"
     private let releasesApi = "https://api.github.com/repos/trisanghy/trisanghy.github.io/releases?per_page=25"
     private let tagPrefix = "eink-nav-v"
     private let ipaAssetName = "eink-nav-ios-unsigned.ipa"
 
-    var currentVersion: String {
-        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.0.3"
-    }
+    private var cachedEtag: String? = nil
+    private var listenerTask: Task<Void, Never>? = nil
+    private var lastLaunchedVersion: String? = nil
 
-    func startAutoCheckLoop() {
-        Task {
-            try? await Task.sleep(nanoseconds: 1_200_000_000)
-            await checkAndAutoDownload(silentIfUpToDate: true)
+    init() {
+        if UserDefaults.standard.object(forKey: Self.autoUpdateKey) == nil {
+            self.autoUpdateEnabled = true
+        } else {
+            self.autoUpdateEnabled = UserDefaults.standard.bool(forKey: Self.autoUpdateKey)
         }
     }
 
-    func checkAndAutoDownload(silentIfUpToDate: Bool) async {
+    var currentVersion: String {
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.0.4"
+    }
+
+    var hintText: String {
+        if let msg = statusText, !msg.isEmpty { return msg }
+        return autoUpdateEnabled
+            ? "Đang tự nghe bản mới mỗi 8s · Bản hiện tại: v\(currentVersion)"
+            : "Đang tắt tự động cập nhật · Bản hiện tại: v\(currentVersion)"
+    }
+
+    func syncAutoListener() {
+        listenerTask?.cancel()
+        listenerTask = nil
+        guard autoUpdateEnabled else { return }
+
+        listenerTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            while !Task.isCancelled {
+                guard let self, self.autoUpdateEnabled else { break }
+                await self.checkAndAutoDownload(silentIfUpToDate: true, forceFresh: false)
+                try? await Task.sleep(nanoseconds: 8_000_000_000)
+            }
+        }
+    }
+
+    func checkAndAutoDownload(silentIfUpToDate: Bool, forceFresh: Bool = false) async {
         guard !isChecking else { return }
         isChecking = true
         defer { isChecking = false }
@@ -37,13 +71,29 @@ final class SelfUpdater: ObservableObject {
             var req = URLRequest(url: URL(string: releasesApi)!, timeoutInterval: 6)
             req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
             req.setValue("EinkNav-iOS/\(currentVersion)", forHTTPHeaderField: "User-Agent")
+            if !forceFresh, let etag = cachedEtag, !etag.isEmpty {
+                req.setValue(etag, forHTTPHeaderField: "If-None-Match")
+            }
 
             let (data, resp) = try await URLSession.shared.data(for: req)
-            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            let http = resp as? HTTPURLResponse
+            let code = http?.statusCode ?? 0
+
+            if code == 304 {
+                if !silentIfUpToDate {
+                    statusText = "✓ Đang dùng bản mới nhất (v\(currentVersion))"
+                }
+                return
+            }
+
             guard (200...299).contains(code),
                   let list = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
                 if !silentIfUpToDate { statusText = "Không kiểm tra được GitHub (HTTP \(code))" }
                 return
+            }
+
+            if let etag = http?.value(forHTTPHeaderField: "ETag"), !etag.isEmpty {
+                cachedEtag = etag
             }
 
             var bestVer: String?
@@ -67,18 +117,24 @@ final class SelfUpdater: ObservableObject {
                 return
             }
 
+            cachedEtag = nil
             availableVersion = newVer
             remoteIpaURLString = dlUrlStr
-            statusText = "⬇ Đang tự tải bản mới v\(newVer)..."
 
-            let (tmpFile, _) = try await URLSession.shared.download(from: dlUrl)
             let dest = FileManager.default.temporaryDirectory.appendingPathComponent("eink-nav-v\(newVer).ipa")
-            try? FileManager.default.removeItem(at: dest)
-            try FileManager.default.moveItem(at: tmpFile, to: dest)
+            if !FileManager.default.fileExists(atPath: dest.path) {
+                statusText = "⬇ Đang tự tải bản mới v\(newVer)..."
+                let (tmpFile, _) = try await URLSession.shared.download(from: dlUrl)
+                try? FileManager.default.removeItem(at: dest)
+                try FileManager.default.moveItem(at: tmpFile, to: dest)
+            }
 
             downloadedIpaURL = dest
             statusText = "✓ Đã tải xong v\(newVer) — Bấm cập nhật qua LiveContainer!"
-            triggerLiveContainerInstall()
+            if !silentIfUpToDate || lastLaunchedVersion != newVer {
+                lastLaunchedVersion = newVer
+                triggerLiveContainerInstall()
+            }
         } catch {
             if !silentIfUpToDate {
                 statusText = "⚠ Lỗi kiểm tra cập nhật: \(error.localizedDescription)"
@@ -86,7 +142,6 @@ final class SelfUpdater: ObservableObject {
         }
     }
 
-    /// Attempts direct LiveContainer install URL scheme; falls back to opening the direct IPA URL.
     func triggerLiveContainerInstall() {
         guard let urlStr = remoteIpaURLString,
               let encoded = urlStr.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),

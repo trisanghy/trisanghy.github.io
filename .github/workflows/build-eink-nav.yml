@@ -113,14 +113,13 @@ jobs:
           sha256sum eink-nav-android.apk eink-nav-ios-unsigned.ipa > SHA256SUMS.txt
           ls -lh
           TAG="eink-nav-v${VER}"
-          TITLE="E-Ink Google Maps Nav v${VER} (Permanent Keystore + Auto-Update)"
+          TITLE="E-Ink Google Maps Nav v${VER} (Crisp Pre-RLE/RLE B&W + Auto-Update Toggle)"
           NOTES=$(cat <<EOF
-          ### E-Ink Google Maps Navigator v${VER} — Chữ ký vĩnh cửu & Tự động cập nhật trong 10s
+          ### E-Ink Google Maps Navigator v${VER} — Khắc phục nhiễu thẻ Pre-RLE & Công tắc Tự cập nhật
 
-          - **Chữ ký Android vĩnh cửu (hạn tới năm 2054, SHA-256 cố định)**: Cài 1 lần duy nhất bản v1.0.3 này, mọi bản cập nhật sau tự cài đè mượt mà không bao giờ còn lỗi xung đột chữ ký!
-          - **Tự động cập nhật trong app (< 10 giây)**: Vừa mở app (~1.2s) tự kiểm tra GitHub Releases mới nhất → có bản mới lập tức **tự tải APK/IPA** và **tự bật trình cài đặt** (Android qua FileProvider; iOS qua LiveContainer URL scheme + nút chia sẻ `.ipa`).
-          - **Đen/Trắng thuần 100% + Partial Refresh chuẩn SSD16xx**: Không loang đỏ trên thẻ 3 màu BWR, bản đồ rộng đứng yên khi xa lối rẽ, chỉ cập nhật 1 phần số mét/km.
-          - **Cài là dùng ngay 100%**: Tìm kiếm tiếng Việt + OSRM tích hợp sẵn & Chế độ đọc thông báo app Google Maps gốc trên Android.
+          - **Khôi phục cờ giao thức \`EPD-nRF5\` chuẩn cho cả firmware Pre-RLE (\`0x0F/0xFF\` BW, \`0x00/0xF0\` RED — đúng thẻ \`NRF_EPD_AAF3\`) và RLE (\`rle=1\`)**: Hết hoàn toàn lỗi nhiễu hạt khi bấm "Gửi test", nét đen/trắng sắc lẹm như bản đầu \`v1.0.0\` nhưng xoay đúng chiều đứng (\`270°\`) và **xóa sạch RAM đỏ (\`0xFF\`)** trước khi \`CMD_REFRESH (0x05)\`!
+          - **Công tắc gạt "Cập nhật tự động" + Nút "Quét bản mới thủ công"**: Khi gạt bật, app tự lắng nghe bản mới mỗi 8 giây (ETag không tốn quota GitHub), có bản mới tự tải & tự bật cài đặt trong \`< 10 giây\`; bên dưới có nút quét thủ công bất cứ lúc nào.
+          - **Chữ ký Android vĩnh cửu (hạn 2054)**: Máy đang cài \`v1.0.3\` sẽ tự tải và cài đè \`v${VER}\` mượt mà không xung đột chữ ký.
           EOF
           )
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then

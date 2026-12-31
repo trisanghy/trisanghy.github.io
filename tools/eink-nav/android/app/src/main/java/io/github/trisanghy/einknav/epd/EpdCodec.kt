@@ -159,7 +159,8 @@ object EpdCodec {
     fun buildWriteImagePackets(
         bwPlane: ByteArray,
         mtu: Int = 244,
-        rleSupport: Boolean = true
+        rleSupport: Boolean = false,
+        isBlack: Boolean = true
     ): PacketBatch {
         val maxChunk = maxOf(mtu - 2, 18)
         val rleChunks = if (rleSupport) rleCompressMtu(bwPlane, maxChunk) else emptyList()
@@ -179,10 +180,15 @@ object EpdCodec {
             list
         }
 
-        // EPD-nRF5 v1.6 flags: BIT0=0(BW RAM1), BIT1=begin(0x02), BIT2=rle(0x04)
-        // NEVER send legacy 0x0F/0xFF on nRF52 because BIT0=1 writes into RED RAM & BIT2=1 corrupts raw bytes!
+        // Exact official tsl0922/EPD-nRF5 protocol:
+        // - RLE firmware (mtu=... rle=1): BIT0=0(BW)/1(RED), BIT1=begin(0x02), BIT2=rle(0x04)
+        // - Pre-RLE firmware (e.g. NRF_EPD_AAF3): low nibble 0x0F(BW)/0x00(RED), high nibble 0x00(begin)/0xF0(cont)
         val packets = chunks.mapIndexed { idx, chunk ->
-            val flags = (if (idx == 0) 0x02 else 0x00) or (if (useRle) 0x04 else 0x00)
+            val flags = if (rleSupport) {
+                (if (isBlack) 0x00 else 0x01) or (if (idx == 0) 0x02 else 0x00) or (if (useRle) 0x04 else 0x00)
+            } else {
+                (if (isBlack) 0x0F else 0x00) or (if (idx == 0) 0x00 else 0xF0)
+            }
             ByteArray(2 + chunk.size).apply {
                 this[0] = CMD_WRITE_IMG
                 this[1] = flags.toByte()
