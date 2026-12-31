@@ -56,7 +56,8 @@ data class AppSettings(
     val fastPartialRefresh: Boolean = true,
     val fullRefreshEveryN: Int = 6,
     val rotationDeg: Int = 270,
-    val travelMode: String = "TWO_WHEELER"
+    val travelMode: String = "TWO_WHEELER",
+    val partialIntervalMs: Long = 2000L
 ) {
     companion object {
         const val DEFAULT_PROXY_URL = "https://eink-nav-proxy-1059329409677.asia-south1.run.app"
