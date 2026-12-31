@@ -204,13 +204,13 @@ class PhoneMapView(
         rightControls.addView(btnMyLocation)
         addView(rightControls)
 
-        // Bottom-left Pin Mode toggle pill above the bottom sheet
+        // Top-left Pin Mode toggle pill (keeps bottom-left completely free for E-Ink LiveView PiP)
         btnPinMode = makePillButton("📌 Ghim điểm", textColor = "#1F1F1F") {
             setPinMode(!pinModeActive)
         }.apply {
             layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-                gravity = Gravity.BOTTOM or Gravity.START
-                setMargins(dp(12), 0, 0, safeBottomPx)
+                gravity = Gravity.TOP or Gravity.START
+                setMargins(dp(12), safeTopPx, 0, 0)
             }
         }
         addView(btnPinMode)
@@ -282,7 +282,7 @@ class PhoneMapView(
         (navBanner.layoutParams as LayoutParams).topMargin = topPx
         (tvGpsBadge.layoutParams as LayoutParams).topMargin = topPx
         (rightControls.layoutParams as LayoutParams).bottomMargin = bottomPx
-        (btnPinMode.layoutParams as LayoutParams).bottomMargin = bottomPx
+        (btnPinMode.layoutParams as LayoutParams).topMargin = topPx
         (pinConfirmBar.layoutParams as LayoutParams).bottomMargin = bottomPx
         navBanner.requestLayout()
         tvGpsBadge.requestLayout()

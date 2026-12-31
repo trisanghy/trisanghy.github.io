@@ -76,6 +76,10 @@ class NavigationForegroundService : Service() {
     private var activeRoute: NavRoute? = null
     @Volatile private var cachedNearbyRoads: List<List<LatLng>> = emptyList()
     private var nearbyRoadsJob: Job? = null
+    @Volatile private var lastRoadsFetchPos: LatLng? = null
+    @Volatile private var lastRoadsFetchMs: Long = 0L
+    @Volatile private var lastRerouteMs: Long = 0L
+    @Volatile private var currentGpsAccuracyMeters: Float = 999f
     private var currentStepIdx = 0
     private var mockJob: Job? = null
     private var arrivedCleanJob: Job? = null
@@ -173,6 +177,7 @@ class NavigationForegroundService : Service() {
             lastKnownLocation = pos
             val bearing = resolveSmoothBearing(location, pos, prev)
             val speedKmh = (location.speed * 3.6f).toInt().coerceAtLeast(0)
+            currentGpsAccuracyMeters = location.accuracy
             _state.value = _state.value.copy(
                 gpsAccuracyMeters = location.accuracy,
                 hasGpsFix = true
@@ -542,22 +547,11 @@ class NavigationForegroundService : Service() {
         stopNavigation(keepRoute = true)
         activeRoute = route
         cachedNearbyRoads = emptyList()
-        nearbyRoadsJob?.cancel()
-        nearbyRoadsJob = scope.launch {
-            val roads = apiClient.fetchNearbyBranchRoads(route.polyline, route.polyline.firstOrNull())
-            if (isActive && activeRoute === route && roads.isNotEmpty()) {
-                cachedNearbyRoads = roads
-                val cur = _state.value.frameState
-                if (_state.value.isNavigating) {
-                    renderAndOptionallySend(
-                        frame = cur.copy(nearbyRoads = roads),
-                        forceSend = true,
-                        forceFull = false,
-                        reason = "Đã tải ${roads.size} đường nhánh"
-                    )
-                }
-            }
-        }
+        lastRoadsFetchPos = null
+        lastRoadsFetchMs = 0L
+        lastRerouteMs = System.currentTimeMillis()
+        val initialCenter = if (mockMode) (route.polyline.firstOrNull() ?: lastKnownLocation) else lastKnownLocation
+        ensureNearbyRoadsAround(initialCenter, route, force = true)
         currentStepIdx = 0
         frozenMapPos = null
         frozenMapBearing = null
@@ -694,14 +688,25 @@ class NavigationForegroundService : Service() {
         val fallbackEnd = route.polyline.lastOrNull(); val distToTurn = if (hasValidStepEnd) GeoMath.distanceMeters(pos, step.end).toInt() else if (fallbackEnd != null) GeoMath.distanceMeters(pos, fallbackEnd).toInt() else step.distanceMeters.coerceAtLeast(0)
         val remainingTotal = distToTurn + steps.drop(currentStepIdx + 1).sumOf { it.distanceMeters }
 
-        // Check off-route (>40m continuously for >5s) only in live GPS mode
+        // Refresh nearby branch roads dynamically around live position (supports 300km+ long routes!)
+        ensureNearbyRoadsAround(pos, route, force = false)
+
+        // Guarded off-route detection: never reroute when stationary/indoors or when GPS accuracy is noisy
         val nowMs = System.currentTimeMillis()
         var isOffRoute = false
         if (!_state.value.isMockMode && route.polyline.size >= 2) {
             val devMeters = GeoMath.minDistanceToPolylineMeters(pos, route.polyline)
-            isOffRoute = devMeters > 40.0
-            if (offRouteDetector.update(devMeters, nowMs)) {
-                triggerReroute(pos, route)
+            val goodFix = currentGpsAccuracyMeters in 0.1f..25f
+            val moving = speedKmh >= 8
+            val dynamicThresh = maxOf(65.0, currentGpsAccuracyMeters.toDouble() * 2.5)
+            if (goodFix && moving && devMeters > dynamicThresh) {
+                isOffRoute = true
+                if (offRouteDetector.update(devMeters, nowMs) && (nowMs - lastRerouteMs) >= 25_000L) {
+                    lastRerouteMs = nowMs
+                    triggerReroute(pos, route)
+                }
+            } else {
+                offRouteDetector.reset()
             }
         }
 
@@ -786,6 +791,34 @@ class NavigationForegroundService : Service() {
         } else if (arrivedCleanJob != null) {
             arrivedCleanJob?.cancel()
             arrivedCleanJob = null
+        }
+    }
+
+    private fun ensureNearbyRoadsAround(pos: LatLng, route: NavRoute, force: Boolean) {
+        val nowMs = System.currentTimeMillis()
+        val prevPos = lastRoadsFetchPos
+        val movedFar = prevPos == null || GeoMath.distanceMeters(prevPos, pos) >= 800.0
+        val retryEmpty = cachedNearbyRoads.isEmpty() && (nowMs - lastRoadsFetchMs) >= 12_000L
+        if (!force && !movedFar && !retryEmpty) return
+        if (nearbyRoadsJob?.isActive == true) return
+
+        lastRoadsFetchPos = pos
+        lastRoadsFetchMs = nowMs
+        nearbyRoadsJob = scope.launch {
+            val rad = currentSettings.minimapRadiusMeters.coerceIn(300, 2200)
+            val roads = apiClient.fetchNearbyBranchRoads(route.polyline, pos, rad)
+            if (isActive && activeRoute === route && roads.isNotEmpty()) {
+                cachedNearbyRoads = roads
+                val cur = _state.value.frameState
+                if (_state.value.isNavigating) {
+                    renderAndOptionallySend(
+                        frame = cur.copy(nearbyRoads = roads),
+                        forceSend = true,
+                        forceFull = false,
+                        reason = "Đã tải ${roads.size} đường nhánh"
+                    )
+                }
+            }
         }
     }
 

@@ -69,6 +69,8 @@ class MainActivity : AppCompatActivity() {
     // Translucent top-notch notification pill (replaces dark system Android Toast)
     private lateinit var tvFloatingNotice: TextView
     private var noticeHideJob: Job? = null
+    private var liveSearchJob: Job? = null
+    private var suppressLiveSearch = false
 
     // Google Maps Navigation Mode top banner ("về hướng ..." + "Sau đó ↰")
     private lateinit var navTopContainer: LinearLayout
@@ -387,6 +389,7 @@ class MainActivity : AppCompatActivity() {
         // LAYER 2: Top overlay (Explore Search Pill OR Google Maps Emerald Navigation Banner + Auto-update + Search Dropdown)
         topOverlayContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            elevation = dp(12).toFloat()
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT
@@ -436,7 +439,18 @@ class MainActivity : AppCompatActivity() {
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                    btnClearSearch.visibility = if (s.isNullOrEmpty()) View.GONE else View.VISIBLE
+                    val text = s?.toString()?.trim() ?: ""
+                    btnClearSearch.visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
+                    if (suppressLiveSearch) return
+                    liveSearchJob?.cancel()
+                    if (text.length < 2) {
+                        hideSearchResults()
+                        return
+                    }
+                    liveSearchJob = lifecycleScope.launch {
+                        delay(420L)
+                        performSearch(autoStartIfSingle = false, silent = true)
+                    }
                 }
                 override fun afterTextChanged(s: Editable?) {}
             })
@@ -645,8 +659,8 @@ class MainActivity : AppCompatActivity() {
             elevation = dp(8).toFloat()
             setPadding(dp(6), dp(6), dp(6), dp(5))
             layoutParams = FrameLayout.LayoutParams(dp(186), FrameLayout.LayoutParams.WRAP_CONTENT).apply {
-                gravity = Gravity.TOP or Gravity.START
-                setMargins(dp(12), dp(74), dp(12), 0)
+                gravity = Gravity.BOTTOM or Gravity.START
+                setMargins(dp(12), 0, dp(12), dp(156))
             }
         }
 
@@ -1058,11 +1072,13 @@ class MainActivity : AppCompatActivity() {
         } else {
             topBarInsetPx + dp(70)
         }
-        (einkPipCard.layoutParams as FrameLayout.LayoutParams).topMargin = topBarH
-        einkPipCard.requestLayout()
 
         val sheetH = if (bottomContainer.height > 0) bottomContainer.height else (navBarInsetPx + dp(146))
-        (speedBadge.layoutParams as FrameLayout.LayoutParams).bottomMargin = sheetH + dp(12)
+        (einkPipCard.layoutParams as FrameLayout.LayoutParams).bottomMargin = sheetH + dp(10)
+        einkPipCard.requestLayout()
+
+        val pipH = if (einkPipCard.height > 0) einkPipCard.height else dp(126)
+        (speedBadge.layoutParams as FrameLayout.LayoutParams).bottomMargin = sheetH + pipH + dp(18)
         speedBadge.requestLayout()
 
         phoneMapView.setSafeInsets(topBarH, sheetH + dp(10))
@@ -1085,6 +1101,7 @@ class MainActivity : AppCompatActivity() {
         val imgLp = previewImage.layoutParams as FrameLayout.LayoutParams
         imgLp.height = if (pipExpanded) dp(184) else dp(88)
         previewImage.layoutParams = imgLp
+        einkPipCard.post { updateOverlayPositions() }
     }
 
     private fun openSettingsDialog() {
@@ -1723,24 +1740,36 @@ class MainActivity : AppCompatActivity() {
         dialog.show()
     }
 
-    private fun performSearch(autoStartIfSingle: Boolean) {
+    private fun performSearch(autoStartIfSingle: Boolean, silent: Boolean = false) {
         val q = etSearch.text.toString().trim()
         if (q.length < 2) {
-            showFloatingNotice("Nhập ít nhất 2 ký tự để tìm")
+            if (!silent) showFloatingNotice("Nhập ít nhất 2 ký tự để tìm")
             return
         }
-        hideKeyboard()
+        if (!silent) {
+            liveSearchJob?.cancel()
+            hideKeyboard()
+        }
         val svc = NavigationForegroundService.instance ?: return
-        resultsCard.visibility = View.VISIBLE
-        resultsContainer.removeAllViews()
-        resultsContainer.addView(makeLabel("Đang tìm \"$q\"..."))
+        if (!silent) {
+            resultsCard.visibility = View.VISIBLE
+            resultsContainer.removeAllViews()
+            resultsContainer.addView(makeLabel("Đang tìm \"$q\"..."))
+        }
 
         lifecycleScope.launch {
             val res = svc.searchPlaces(q)
+            // Drop stale live results if user already typed something else
+            if (silent && etSearch.text.toString().trim() != q) return@launch
             resultsContainer.removeAllViews()
             res.onSuccess { places ->
                 if (places.isEmpty()) {
-                    resultsContainer.addView(makeLabel("Không tìm thấy địa điểm. Thử ghi rõ tên huyện/tỉnh hoặc dán link Google Maps."))
+                    if (!silent) {
+                        resultsCard.visibility = View.VISIBLE
+                        resultsContainer.addView(makeLabel("Không tìm thấy địa điểm. Thử ghi rõ tên huyện/tỉnh hoặc dán link Google Maps."))
+                    } else {
+                        resultsCard.visibility = View.GONE
+                    }
                 } else {
                     if (autoStartIfSingle && places.size == 1) {
                         hideSearchResults()
@@ -1748,11 +1777,15 @@ class MainActivity : AppCompatActivity() {
                             showFloatingNotice(msg, 3000L)
                         }
                     } else {
-                        places.take(6).forEach { place -> addPlaceRow(place) }
+                        resultsCard.visibility = View.VISIBLE
+                        places.take(5).forEach { place -> addPlaceRow(place) }
                     }
                 }
             }.onFailure { err ->
-                resultsContainer.addView(makeLabel("Lỗi mạng tìm kiếm: ${err.message}"))
+                if (!silent) {
+                    resultsCard.visibility = View.VISIBLE
+                    resultsContainer.addView(makeLabel("Lỗi mạng tìm kiếm: ${err.message}"))
+                }
             }
         }
     }
@@ -1790,6 +1823,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startNavToPlace(place: PlaceResult) {
+        liveSearchJob?.cancel()
+        suppressLiveSearch = true
+        etSearch.setText(place.name)
+        suppressLiveSearch = false
         hideSearchResults()
         hideKeyboard()
         showFloatingNotice("Đang tính đường tới ${place.name}...")
