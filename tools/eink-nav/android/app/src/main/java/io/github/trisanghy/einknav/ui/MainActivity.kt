@@ -57,8 +57,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvPartialInterval: TextView
     private lateinit var sbPartialInterval: android.widget.SeekBar
     private lateinit var spFullEveryN: Spinner
+    private val fullRefreshOptions = listOf(0, 5, 6, 7, 8, 10, 15, 20, 30, 50, 75, 100)
     private lateinit var spRotation: Spinner
     private lateinit var spTravelMode: Spinner
+    private lateinit var btnSpeedTest: Button
+    private lateinit var btnMode: Button
 
     private var pendingInstallApk: File? = null
     private var isUpdateCheckRunning = false
@@ -367,15 +370,13 @@ class MainActivity : AppCompatActivity() {
         })
         bleCard.addView(bleBtnRow)
         val testSpeedRow = makeButtonRow()
-        lateinit var btnSpeedTest: Button
         btnSpeedTest = makeButton("▶ Test chạy số 00-100m") {
             val running = NavigationForegroundService.instance?.toggleMeterSpeedTest() == true
             btnSpeedTest.text = if (running) "⏹ Dừng test 00-100m" else "▶ Test chạy số 00-100m"
         }
         testSpeedRow.addView(btnSpeedTest)
-          lateinit var btnMode: Button
-        btnMode = makeButton(NavigationForegroundService.instance?.getFastRefreshModeLabel() ?: "Chế độ: OTP 0xFF") {
-            btnMode.text = NavigationForegroundService.instance?.cycleFastRefreshMode() ?: "Chế độ: OTP 0xFF"
+        btnMode = makeButton(NavigationForegroundService.instance?.getFastRefreshModeLabel() ?: "Chế độ: Nhanh 1.4s") {
+            btnMode.text = NavigationForegroundService.instance?.cycleFastRefreshMode() ?: "Chế độ: Nhanh 1.4s"
         }
         testSpeedRow.addView(btnMode)
       bleCard.addView(testSpeedRow)
@@ -530,9 +531,15 @@ class MainActivity : AppCompatActivity() {
             adapter = ArrayAdapter(
                 this@MainActivity,
                 android.R.layout.simple_spinner_dropdown_item,
-                listOf("5 lần", "6 lần (khuyên dùng)", "7 lần", "8 lần")
+                fullRefreshOptions.map { n ->
+                    when (n) {
+                        0 -> "Không khử bóng mờ (Tắt)"
+                        6 -> "6 lần (khuyên dùng)"
+                        else -> "$n lần"
+                    }
+                }
             )
-            setSelection(1)
+            setSelection(2)
         }
         cfgCard.addView(spFullEveryN)
 
@@ -664,6 +671,14 @@ class MainActivity : AppCompatActivity() {
     private fun observeServiceState() {
         lifecycleScope.launch {
             NavigationForegroundService.state.collect { st ->
+                NavigationForegroundService.instance?.let { svc ->
+                    if (::btnSpeedTest.isInitialized) {
+                        btnSpeedTest.text = if (svc.isSpeedTestRunning()) "⏹ Dừng test 00-100m" else "▶ Test chạy số 00-100m"
+                    }
+                    if (::btnMode.isInitialized) {
+                        btnMode.text = svc.getFastRefreshModeLabel()
+                    }
+                }
                 st.previewBitmap?.let { previewImage.setImageBitmap(it) }
                 phoneMapView.updateState(st.isNavigating, st.activeRoute, st.frameState, st.gpsAccuracyMeters, st.hasGpsFix)
                 val ble = st.ble
@@ -698,6 +713,14 @@ class MainActivity : AppCompatActivity() {
         var currentList = emptyList<io.github.trisanghy.einknav.epd.ScannedEpdDevice>()
         val job = lifecycleScope.launch {
             NavigationForegroundService.state.collect { st ->
+                NavigationForegroundService.instance?.let { svc ->
+                    if (::btnSpeedTest.isInitialized) {
+                        btnSpeedTest.text = if (svc.isSpeedTestRunning()) "⏹ Dừng test 00-100m" else "▶ Test chạy số 00-100m"
+                    }
+                    if (::btnMode.isInitialized) {
+                        btnMode.text = svc.getFastRefreshModeLabel()
+                    }
+                }
                 currentList = st.ble.devices
                 adapter.clear()
                 if (currentList.isEmpty()) {
@@ -801,16 +824,18 @@ class MainActivity : AppCompatActivity() {
         etAppToken.setText(cfg.appToken)
         swFastPartial.isChecked = cfg.fastPartialRefresh
         swGmapsBridge.isChecked = NavigationForegroundService.state.value.gmapsBridgeEnabled
-        spFullEveryN.setSelection((cfg.fullRefreshEveryN - 5).coerceIn(0, 3))
+        spFullEveryN.setSelection(fullRefreshOptions.indexOf(cfg.fullRefreshEveryN).let { if (it >= 0) it else 2 })
         spRotation.setSelection(when (cfg.rotationDeg) { 270 -> 0; 90 -> 1; 0 -> 2; 180 -> 3; else -> 0 })
         spTravelMode.setSelection(if (cfg.travelMode == "DRIVE") 1 else 0)
         sbPartialInterval.progress = ((cfg.partialIntervalMs / 500L) - 1L).toInt().coerceIn(0, 19)
         tvPartialInterval.text = "Nhịp cập nhật nhanh: ${String.format("%.1f", cfg.partialIntervalMs / 1000.0)} giây"
+        btnMode.text = svc.getFastRefreshModeLabel()
+        btnSpeedTest.text = if (svc.isSpeedTestRunning()) "⏹ Dừng test 00-100m" else "▶ Test chạy số 00-100m"
     }
 
     private fun saveSettingsFromUi() {
         val svc = NavigationForegroundService.instance ?: return
-        val fullN = 5 + spFullEveryN.selectedItemPosition
+        val fullN = fullRefreshOptions.getOrElse(spFullEveryN.selectedItemPosition) { 6 }
         val rot = when (spRotation.selectedItemPosition) { 0 -> 270; 1 -> 90; 2 -> 0; 3 -> 180; else -> 270 }
         val mode = if (spTravelMode.selectedItemPosition == 1) "DRIVE" else "TWO_WHEELER"
         svc.updateSettings(
