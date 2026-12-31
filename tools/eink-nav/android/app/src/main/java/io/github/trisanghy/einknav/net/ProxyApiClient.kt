@@ -400,17 +400,17 @@ class ProxyApiClient(
         if (rawStreet.isNotBlank() && !rawStreet.equals("Đường phía trước", ignoreCase = true)) {
             return rawStreet
         }
-        val clean = instruction.replace(Regex("<[^>]+>"), " ").replace(Regex("\s+"), " ").trim()
+        val clean = instruction.replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ").trim()
         if (clean.isBlank()) return ""
         val patterns = listOf(
-            Regex("(?:vào|trên|theo|tại|qua|về hướng)\s+([^,.;/]+)", RegexOption.IGNORE_CASE),
-            Regex("(?:onto|on|toward|via)\s+([^,.;/]+)", RegexOption.IGNORE_CASE)
+            Regex("(?:vào|trên|theo|tại|qua|về hướng)\\s+([^,.;/]+)", RegexOption.IGNORE_CASE),
+            Regex("(?:onto|on|toward|via)\\s+([^,.;/]+)", RegexOption.IGNORE_CASE)
         )
         for (rx in patterns) {
             val m = rx.find(clean)
             if (m != null) {
                 var candidate = m.groupValues[1].trim()
-                candidate = candidate.replace(Regex("\s+(?:về hướng|đi qua|tiếp tục|tại).*$", RegexOption.IGNORE_CASE), "").trim()
+                candidate = candidate.replace(Regex("\\s+(?:về hướng|đi qua|tiếp tục|tại).*$", RegexOption.IGNORE_CASE), "").trim()
                 if (candidate.length >= 2) return candidate
             }
         }
