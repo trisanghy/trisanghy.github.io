@@ -174,12 +174,7 @@ class NavRefreshScheduler(
         stepChangedMs = Long.MIN_VALUE / 2
     }
 
-    private fun distanceBucket(meters: Int): String = when {
-        meters > 500 -> "far_${meters / 100}"
-        meters >= 150 -> "mid_${meters / 50}"
-        meters > 20 -> "near_${meters / 20}"
-        else -> "now"
-    }
+    private fun distanceBucket(meters: Int): String = GeoMath.formatDistanceCompact(meters)
 
     private fun angleDelta(a: Double, b: Double): Double {
         if (a.isNaN() || b.isNaN()) return 0.0
