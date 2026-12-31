@@ -331,9 +331,9 @@ class NavigationForegroundService : Service() {
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().putLong("partial_interval_ms", clamped).apply()
     }
 
-      fun getFastRefreshModeLabel(): String = when (bleManager.fastRefreshMode) {
-        0 -> "Chế độ: OTP 0xFF"
-        1 -> "Chế độ: LUT B1+C7"
+    fun getFastRefreshModeLabel(): String = when (bleManager.fastRefreshMode) {
+        0 -> "Chế độ: Nhanh 1.4s"
+        1 -> "Chế độ: Cục bộ 0.5s"
         else -> "Chế độ: Full 0x05"
     }
 
