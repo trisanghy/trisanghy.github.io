@@ -517,6 +517,66 @@ class NavigationForegroundService : Service() {
         return true
     }
 
+    fun previewRoute(destination: PlaceResult, onError: (String) -> Unit) {
+        scope.launch {
+            _state.value = _state.value.copy(statusMessage = "Đang tính tuyến tới ${destination.name}...")
+            val origin = readLastKnownGps() ?: lastKnownLocation
+            val res = apiClient.computeRoute(
+                origin = origin,
+                destination = LatLng(destination.lat, destination.lng),
+                destinationName = destination.name,
+                travelMode = currentSettings.travelMode
+            )
+            res.onSuccess { route ->
+                stopSpeedTest()
+                stopNavigation(keepRoute = true)
+                activeRoute = route
+                currentStepIdx = 0
+                frozenMapPos = origin
+                frozenMapBearing = computeRouteBearing(origin)
+                cachedNearbyRoads = emptyList()
+                lastRoadsFetchPos = null
+                ensureNearbyRoadsAround(origin, route, force = true)
+                val firstStep = route.steps.firstOrNull()
+                val previewFrame = NavFrameState(
+                    stepIndex = 0,
+                    maneuver = firstStep?.maneuver ?: "STRAIGHT",
+                    shortLabel = firstStep?.shortLabel ?: "Đi thẳng",
+                    streetName = firstStep?.streetName ?: route.destinationName,
+                    distanceToTurnMeters = firstStep?.distanceMeters ?: route.distanceMeters,
+                    remainingTotalMeters = route.distanceMeters,
+                    speedKmh = 0,
+                    bearingDeg = computeRouteBearing(origin),
+                    currentPos = origin,
+                    mapAnchorPos = origin,
+                    mapAnchorBearing = computeRouteBearing(origin),
+                    routePolyline = route.polyline,
+                    nearbyRoads = cachedNearbyRoads,
+                    minimapRadiusMeters = currentSettings.minimapRadiusMeters.coerceIn(100, 5000),
+                    timeText = nowHHMM(),
+                    batteryPercent = readBatteryPercent(),
+                    offRoute = false
+                )
+                _state.value = _state.value.copy(
+                    isNavigating = false,
+                    isMockMode = false,
+                    activeRoute = route,
+                    statusMessage = route.destinationName
+                )
+                renderAndOptionallySend(previewFrame, forceSend = false, forceFull = false, reason = "Xem trước tuyến")
+            }.onFailure { err ->
+                _state.value = _state.value.copy(statusMessage = "Lỗi tuyến: ${err.message}")
+                onError(err.message ?: "Không tính được tuyến đường")
+            }
+        }
+    }
+
+    fun startActiveRouteReal(): Boolean {
+        val route = activeRoute ?: return false
+        beginRoute(route, mockMode = false)
+        return true
+    }
+
     fun startRealNavigation(destination: PlaceResult, onError: (String) -> Unit) {
         scope.launch {
             _state.value = _state.value.copy(statusMessage = "Đang tính tuyến...")

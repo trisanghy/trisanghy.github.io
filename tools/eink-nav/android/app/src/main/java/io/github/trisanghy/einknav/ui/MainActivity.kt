@@ -885,13 +885,10 @@ class MainActivity : AppCompatActivity() {
             val q = etSearch.text.toString().trim()
             val st = NavigationForegroundService.state.value
             when {
-                q.length >= 2 -> performSearch(autoStartIfSingle = true)
                 st.activeRoute != null && !st.isNavigating -> {
-                    val last = st.activeRoute.polyline.lastOrNull()
-                    if (last != null) {
-                        startNavToPlace(PlaceResult(st.activeRoute.destinationName, "", last.lat, last.lng))
-                    }
+                    NavigationForegroundService.instance?.startActiveRouteReal()
                 }
+                q.length >= 2 -> performSearch(autoStartIfSingle = true)
                 else -> {
                     etSearch.requestFocus()
                     showFloatingNotice("Nhập điểm đến hoặc chạm trực tiếp lên bản đồ")
@@ -967,14 +964,30 @@ class MainActivity : AppCompatActivity() {
         etaCol.addView(tvEtaDuration)
         etaCol.addView(tvEtaDetail)
 
-        val btnNavSend = TextView(this).apply {
-            text = "Gửi thẻ"
-            textSize = 12.5f
+        val btnNavMock = TextView(this).apply {
+            text = "▶ Thử"
+            textSize = 12f
             setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER
             setTextColor(Color.parseColor("#1967D2"))
-            background = pillDrawable("#E8F0FE", "#D2E3FC", 20)
-            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = pillDrawable("#E8F0FE", "#D2E3FC", 18)
+            setPadding(dp(10), dp(9), dp(10), dp(9))
+            val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            lp.marginEnd = dp(6)
+            layoutParams = lp
+            setOnClickListener {
+                NavigationForegroundService.instance?.startMockNavigation()
+                showFloatingNotice("Đang chạy thử trên tuyến này")
+            }
+        }
+        val btnNavSend = TextView(this).apply {
+            text = "Gửi thẻ"
+            textSize = 12f
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setTextColor(Color.parseColor("#1F1F1F"))
+            background = pillDrawable("#F1F3F4", "#DADCE0", 18)
+            setPadding(dp(10), dp(9), dp(10), dp(9))
             setOnClickListener {
                 NavigationForegroundService.instance?.sendTestFrameNow()
                 showFloatingNotice("Đã đẩy khung hình lên thẻ E-Ink")
@@ -982,6 +995,7 @@ class MainActivity : AppCompatActivity() {
         }
         navBottomBar.addView(btnExitNav)
         navBottomBar.addView(etaCol)
+        navBottomBar.addView(btnNavMock)
         navBottomBar.addView(btnNavSend)
         bottomContainer.addView(navBottomBar)
 
@@ -1830,7 +1844,7 @@ class MainActivity : AppCompatActivity() {
         hideSearchResults()
         hideKeyboard()
         showFloatingNotice("Đang tính đường tới ${place.name}...")
-        NavigationForegroundService.instance?.startRealNavigation(place) { msg ->
+        NavigationForegroundService.instance?.previewRoute(place) { msg ->
             showFloatingNotice(msg, 3000L)
         }
     }
