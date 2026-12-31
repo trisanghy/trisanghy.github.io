@@ -213,7 +213,7 @@ class NavRefreshScheduler(
         if (!bucketChanged && !shouldUpdateMap) {
             return RefreshDecision(false, false, false, "Giữ khung hình")
         }
-        if (nowMs - lastSendMs < 1100L) {
+        if (nowMs - lastSendMs < 2200L) {
             return RefreshDecision(false, false, false, "Chờ chống nghẽn BLE")
         }
 
