@@ -26,6 +26,8 @@ jobs:
   build-android:
     name: Build Android APK
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -47,10 +49,53 @@ jobs:
           name: eink-nav-android.apk
           path: eink-nav-android.apk
           if-no-files-found: error
+      - name: Publish Android APK immediately
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VER=$(grep -oE 'versionName\s*=\s*"[^"]+"' tools/eink-nav/android/app/build.gradle.kts | head -n1 | cut -d'"' -f2)
+          TAG="eink-nav-v${VER}"
+          SIZE=$(stat -c%s eink-nav-android.apk)
+          SHA=$(sha256sum eink-nav-android.apk | awk '{print $1}')
+          APK_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/eink-nav-android.apk"
+          cat <<EOF > android-latest.json
+          {
+            "version": "${VER}",
+            "tagName": "${TAG}",
+            "apkDownloadUrl": "${APK_URL}",
+            "apkSizeBytes": ${SIZE},
+            "sha256": "${SHA}"
+          }
+          EOF
+          cat android-latest.json
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" eink-nav-android.apk --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" eink-nav-android.apk \
+              --target "$GITHUB_SHA" \
+              --title "E-Ink Google Maps Nav v${VER}" \
+              --notes "Automated release v${VER} for E-Ink Google Maps Navigator." \
+              --latest=false \
+              --repo "$GITHUB_REPOSITORY" || \
+            gh release upload "$TAG" eink-nav-android.apk --clobber --repo "$GITHUB_REPOSITORY"
+          fi
+          if gh release view "eink-nav-latest" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "eink-nav-latest" android-latest.json eink-nav-android.apk --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "eink-nav-latest" android-latest.json eink-nav-android.apk \
+              --target "$GITHUB_SHA" \
+              --title "E-Ink Google Maps Nav (Latest)" \
+              --notes "Rolling latest release assets for zero-403 CDN SelfUpdater." \
+              --latest=false \
+              --repo "$GITHUB_REPOSITORY" || \
+            gh release upload "eink-nav-latest" android-latest.json eink-nav-android.apk --clobber --repo "$GITHUB_REPOSITORY"
+          fi
 
   build-ios:
     name: Build iOS Unsigned IPA (LiveContainer)
     runs-on: macos-15
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - name: Install XcodeGen
@@ -81,55 +126,44 @@ jobs:
           name: eink-nav-ios-unsigned.ipa
           path: eink-nav-ios-unsigned.ipa
           if-no-files-found: error
-
-  publish-release:
-    name: Publish GitHub Release (Direct APK & IPA Links)
-    needs: [test-worker-and-codec, build-android, build-ios]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Download Android APK artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: eink-nav-android.apk
-          path: dist
-
-      - name: Download iOS Unsigned IPA artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: eink-nav-ios-unsigned.ipa
-          path: dist
-
-      - name: Generate SHA256SUMS and publish dynamic versioned release
+      - name: Publish iOS IPA immediately
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           VER=$(grep -oE 'versionName\s*=\s*"[^"]+"' tools/eink-nav/android/app/build.gradle.kts | head -n1 | cut -d'"' -f2)
-          echo "Detected version: $VER"
-          cd dist
-          sha256sum eink-nav-android.apk eink-nav-ios-unsigned.ipa > SHA256SUMS.txt
-          ls -lh
           TAG="eink-nav-v${VER}"
-          TITLE="E-Ink Google Maps Nav v${VER} (Interactive Phone Map + Cloud Run Proxy)"
-          NOTES=$(cat <<EOF
-          ### E-Ink Google Maps Navigator v${VER} — Bản đồ trực tiếp trên ĐT + Proxy Cloud Run + Sửa danh sách tìm kiếm
-
-          - **Bản đồ dẫn đường tương tác ngay trên điện thoại (như Google Maps)**: Xem đường xanh dương, mũi tên xe di chuyển xoay theo hướng, ghim đích đỏ, thanh chỉ dẫn rẽ xanh lá nổi phía trên, nút "◎ Theo xe" và chạm trực tiếp lên bản đồ để chọn điểm đi (Android dùng bản đồ đường phố tương tác, iOS dùng Apple MapKit; renderer 250×128 đẩy ra thẻ E-Ink vẫn 100% CPU thuần chạy nền tắt màn hình!).
-          - **Sửa lỗi danh sách tìm kiếm bị giãn rộng & không bấm chọn được** trên Android: mỗi kết quả gọn gàng, bấm vào cả thẻ hoặc nút xanh \`▶ Bắt đầu đi tới đây\` là dẫn đường ngay.
-          - **Tích hợp sẵn Google Cloud Run Proxy live** (\`asia-south1\`) + giữ nguyên sửa lỗi hiển thị Pre-RLE/RLE sắc nét không đỏ và công tắc Tự cập nhật 8s.
+          SIZE=$(stat -f%z eink-nav-ios-unsigned.ipa)
+          SHA=$(shasum -a 256 eink-nav-ios-unsigned.ipa | awk '{print $1}')
+          IPA_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/eink-nav-ios-unsigned.ipa"
+          cat <<EOF > ios-latest.json
+          {
+            "version": "${VER}",
+            "tagName": "${TAG}",
+            "ipaDownloadUrl": "${IPA_URL}",
+            "ipaSizeBytes": ${SIZE},
+            "sha256": "${SHA}"
+          }
           EOF
-          )
+          cat ios-latest.json
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG" eink-nav-android.apk eink-nav-ios-unsigned.ipa SHA256SUMS.txt --clobber --repo "$GITHUB_REPOSITORY"
-            gh release edit "$TAG" --title "$TITLE" --notes "$NOTES" --latest=false --repo "$GITHUB_REPOSITORY"
+            gh release upload "$TAG" eink-nav-ios-unsigned.ipa --clobber --repo "$GITHUB_REPOSITORY"
           else
-            gh release create "$TAG" eink-nav-android.apk eink-nav-ios-unsigned.ipa SHA256SUMS.txt \
+            gh release create "$TAG" eink-nav-ios-unsigned.ipa \
               --target "$GITHUB_SHA" \
-              --title "$TITLE" \
-              --notes "$NOTES" \
+              --title "E-Ink Google Maps Nav v${VER}" \
+              --notes "Automated release v${VER} for E-Ink Google Maps Navigator." \
               --latest=false \
-              --repo "$GITHUB_REPOSITORY"
+              --repo "$GITHUB_REPOSITORY" || \
+            gh release upload "$TAG" eink-nav-ios-unsigned.ipa --clobber --repo "$GITHUB_REPOSITORY"
+          fi
+          if gh release view "eink-nav-latest" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "eink-nav-latest" ios-latest.json eink-nav-ios-unsigned.ipa --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "eink-nav-latest" ios-latest.json eink-nav-ios-unsigned.ipa \
+              --target "$GITHUB_SHA" \
+              --title "E-Ink Google Maps Nav (Latest)" \
+              --notes "Rolling latest release assets for zero-403 CDN SelfUpdater." \
+              --latest=false \
+              --repo "$GITHUB_REPOSITORY" || \
+            gh release upload "eink-nav-latest" ios-latest.json eink-nav-ios-unsigned.ipa --clobber --repo "$GITHUB_REPOSITORY"
           fi
