@@ -197,18 +197,20 @@ class NavRefreshScheduler(
     ): RefreshDecision {
         val bucket = distanceBucket(distanceMeters)
 
+        val allowAntiGhostFull = fullRefreshEveryN > 0
         if (lastStepIndex == -1) {
             enteredCloseUpForStep = distanceMeters < 150
-            return commit(full = true, updateMap = true, stepIndex, bucket, nowMs, bearingDeg, "Khởi tạo bản đồ & số mét")
+            return commit(full = !preferPartial || allowAntiGhostFull, updateMap = true, stepIndex, bucket, nowMs, bearingDeg, "Khởi tạo bản đồ & số mét")
         }
         if (stepIndex != lastStepIndex) {
             enteredCloseUpForStep = distanceMeters < 150
             postTurnMapPending = true
             stepChangedMs = nowMs
-            return commit(full = true, updateMap = true, stepIndex, bucket, nowMs, bearingDeg, "Đổi bước rẽ → Full Refresh")
+            val useFull = !preferPartial || allowAntiGhostFull
+            return commit(full = useFull, updateMap = true, stepIndex, bucket, nowMs, bearingDeg, if (useFull) "Đổi bước rẽ → Full Refresh" else "Đổi bước rẽ → Cập nhật nhanh")
         }
         if (offRoute && nowMs - lastSendMs >= 3000L) {
-            return commit(full = true, updateMap = true, stepIndex, bucket, nowMs, bearingDeg, "Lệch tuyến → Cập nhật ngay")
+            return commit(full = !preferPartial || allowAntiGhostFull, updateMap = true, stepIndex, bucket, nowMs, bearingDeg, "Lệch tuyến → Cập nhật ngay")
         }
 
         val bucketChanged = bucket != lastBucket
@@ -225,7 +227,7 @@ class NavRefreshScheduler(
             return RefreshDecision(false, false, false, "Chờ chống nghẽn BLE")
         }
 
-        val needAntiGhostFull = !preferPartial || partialStreak >= maxOf(fullRefreshEveryN, 2)
+        val needAntiGhostFull = !preferPartial || (allowAntiGhostFull && partialStreak >= maxOf(fullRefreshEveryN, 2))
         val finalUpdateMap = shouldUpdateMap || needAntiGhostFull
         if (justEnteredCloseUp) enteredCloseUpForStep = true
         if (postTurnMapReady) postTurnMapPending = false
