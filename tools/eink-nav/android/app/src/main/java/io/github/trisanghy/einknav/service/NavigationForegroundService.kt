@@ -41,7 +41,9 @@ data class NavServiceState(
     val frameState: NavFrameState = NavFrameState(),
     val previewBitmap: Bitmap? = null,
     val lastRefreshReason: String = "Khởi tạo",
-    val ble: BleUiState = BleUiState()
+    val ble: BleUiState = BleUiState(),
+    val gpsAccuracyMeters: Float = 0f,
+    val hasGpsFix: Boolean = false
 )
 
 /**
@@ -75,17 +77,78 @@ class NavigationForegroundService : Service() {
     private var currentStepIdx = 0
     private var mockJob: Job? = null
     private var lastKnownLocation: LatLng = LatLng(21.0285, 105.8542)
+    private var bestLocation: Location? = null
+    private var lastValidBearingDeg: Double = 0.0
     @set:JvmName("assignMockSpeedKmh") @Volatile var mockSpeedKmh: Int = 40
     fun setMockSpeedKmh(kmh: Int) { mockSpeedKmh = kmh.coerceIn(10, 250) }
 
+    private fun isBetterLocation(candidate: Location, current: Location?): Boolean {
+        if (candidate.latitude == 0.0 && candidate.longitude == 0.0) return false
+        if (current == null) return true
+        val timeDelta = candidate.time - current.time
+        val isSignificantlyNewer = timeDelta > 15_000L
+        val isSignificantlyOlder = timeDelta < -15_000L
+        if (isSignificantlyNewer) return true
+        if (isSignificantlyOlder) return false
+
+        // Reject wild teleport spikes (> 300 km/h in < 5s) from low-accuracy fixes
+        if (timeDelta in 1..5000L && candidate.accuracy > 25f) {
+            val jumpM = GeoMath.distanceMeters(
+                LatLng(current.latitude, current.longitude),
+                LatLng(candidate.latitude, candidate.longitude)
+            )
+            val speedMs = jumpM / (timeDelta / 1000.0)
+            if (speedMs > 85.0) return false
+        }
+
+        val accDelta = (candidate.accuracy - current.accuracy).toInt()
+        val isMoreAccurate = accDelta < 0
+        val isSignificantlyLessAccurate = accDelta > 45
+        val isSameProvider = candidate.provider == current.provider
+        if (isMoreAccurate) return true
+        if (timeDelta > 0 && !isSignificantlyLessAccurate) return true
+        if (timeDelta > 0 && isSameProvider && candidate.accuracy <= 65f) return true
+        return false
+    }
+
+    private fun resolveSmoothBearing(location: Location, pos: LatLng, prev: Location?): Double {
+        if (location.hasBearing() && location.speed >= 1.5f) {
+            lastValidBearingDeg = location.bearing.toDouble()
+            return lastValidBearingDeg
+        }
+        if (prev != null && location.accuracy <= 30f) {
+            val prevPos = LatLng(prev.latitude, prev.longitude)
+            if (GeoMath.distanceMeters(prevPos, pos) >= 4.0) {
+                lastValidBearingDeg = GeoMath.bearingDegrees(prevPos, pos)
+                return lastValidBearingDeg
+            }
+        }
+        return if (_state.value.isNavigating && lastValidBearingDeg == 0.0) {
+            computeRouteBearing(pos)
+        } else {
+            lastValidBearingDeg
+        }
+    }
+
     private val initialLocationListener = object : LocationListener {
         override fun onLocationChanged(location: Location) {
+            if (!isBetterLocation(location, bestLocation)) return
+            val prev = bestLocation
+            bestLocation = location
             val pos = LatLng(location.latitude, location.longitude)
             lastKnownLocation = pos
+            val bearing = resolveSmoothBearing(location, pos, prev)
             if (!_state.value.isNavigating) {
-                _state.value = _state.value.copy(frameState = _state.value.frameState.copy(currentPos = pos))
+                _state.value = _state.value.copy(
+                    frameState = _state.value.frameState.copy(currentPos = pos, bearingDeg = bearing),
+                    gpsAccuracyMeters = location.accuracy,
+                    hasGpsFix = true
+                )
             }
-            try { locationManager.removeUpdates(this) } catch (_: Exception) {}
+            // Keep refining until we lock onto a crisp <= 15m fix
+            if (location.accuracy <= 15f) {
+                try { locationManager.removeUpdates(this) } catch (_: Exception) {}
+            }
         }
     }
     private var currentSettings = AppSettings()
@@ -100,10 +163,17 @@ class NavigationForegroundService : Service() {
     private val locationListener = object : LocationListener {
         override fun onLocationChanged(location: Location) {
             if (_state.value.isMockMode) return
+            if (!isBetterLocation(location, bestLocation)) return
+            val prev = bestLocation
+            bestLocation = location
             val pos = LatLng(location.latitude, location.longitude)
             lastKnownLocation = pos
-            val bearing = if (location.hasBearing()) location.bearing.toDouble() else computeRouteBearing(pos)
+            val bearing = resolveSmoothBearing(location, pos, prev)
             val speedKmh = (location.speed * 3.6f).toInt().coerceAtLeast(0)
+            _state.value = _state.value.copy(
+                gpsAccuracyMeters = location.accuracy,
+                hasGpsFix = true
+            )
             processPositionUpdate(pos, bearing, speedKmh)
         }
     }
@@ -441,11 +511,16 @@ class NavigationForegroundService : Service() {
             launchMockTrip(route)
         } else {
             try {
+                try { locationManager.removeUpdates(initialLocationListener) } catch (_: Exception) {}
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    locationManager.allProviders.contains(LocationManager.FUSED_PROVIDER)) {
+                    locationManager.requestLocationUpdates(LocationManager.FUSED_PROVIDER, 600L, 1f, locationListener, Looper.getMainLooper())
+                }
                 if (locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
-                    locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 1f, locationListener, Looper.getMainLooper())
+                    locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 500L, 1f, locationListener, Looper.getMainLooper())
                 }
                 if (locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
-                    locationManager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 2500L, 3f, locationListener, Looper.getMainLooper())
+                    locationManager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 2500L, 5f, locationListener, Looper.getMainLooper())
                 }
             } catch (e: SecurityException) {
                 _state.value = _state.value.copy(statusMessage = "Thiếu quyền GPS: ${e.message}")
@@ -654,33 +729,59 @@ class NavigationForegroundService : Service() {
     }
 
     @SuppressLint("MissingPermission")
-    private fun readLastKnownGps(): LatLng? {
+    private fun readLastKnownLocationObj(): Location? {
         return try {
-            val candidates = listOf(
+            val providers = mutableListOf(
                 LocationManager.GPS_PROVIDER,
                 LocationManager.NETWORK_PROVIDER,
                 LocationManager.PASSIVE_PROVIDER
-            ).mapNotNull { provider ->
-                try { locationManager.getLastKnownLocation(provider) } catch (_: Exception) { null }
+            )
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                locationManager.allProviders.contains(LocationManager.FUSED_PROVIDER)) {
+                providers.add(0, LocationManager.FUSED_PROVIDER)
             }
-            val best = candidates.maxByOrNull { it.time }
-            best?.let { LatLng(it.latitude, it.longitude) }
+            var chosen: Location? = null
+            for (provider in providers) {
+                val loc = try { locationManager.getLastKnownLocation(provider) } catch (_: Exception) { null }
+                if (loc != null && isBetterLocation(loc, chosen)) {
+                    chosen = loc
+                }
+            }
+            chosen
         } catch (_: Exception) {
             null
         }
     }
 
     @SuppressLint("MissingPermission")
+    private fun readLastKnownGps(): LatLng? {
+        val loc = readLastKnownLocationObj() ?: return null
+        if (isBetterLocation(loc, bestLocation)) bestLocation = loc
+        return LatLng(loc.latitude, loc.longitude)
+    }
+
+    @SuppressLint("MissingPermission")
     fun refreshInitialLocation() {
-        readLastKnownGps()?.let { pos ->
+        readLastKnownLocationObj()?.let { loc ->
+            if (isBetterLocation(loc, bestLocation)) bestLocation = loc
+            val pos = LatLng(loc.latitude, loc.longitude)
             lastKnownLocation = pos
             if (!_state.value.isNavigating) {
-                _state.value = _state.value.copy(frameState = _state.value.frameState.copy(currentPos = pos))
+                _state.value = _state.value.copy(
+                    frameState = _state.value.frameState.copy(currentPos = pos),
+                    gpsAccuracyMeters = loc.accuracy,
+                    hasGpsFix = true
+                )
             }
         }
         if (!_state.value.isNavigating) {
-            try { locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 1f, initialLocationListener) } catch (_: Exception) {}
-            try { locationManager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 1000L, 1f, initialLocationListener) } catch (_: Exception) {}
+            try { locationManager.removeUpdates(initialLocationListener) } catch (_: Exception) {}
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                locationManager.allProviders.contains(LocationManager.FUSED_PROVIDER)) {
+                try { locationManager.requestLocationUpdates(LocationManager.FUSED_PROVIDER, 1000L, 1f, initialLocationListener, Looper.getMainLooper()) } catch (_: Exception) {}
+            }
+            try { locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 1f, initialLocationListener, Looper.getMainLooper()) } catch (_: Exception) {}
+            try { locationManager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 1500L, 3f, initialLocationListener, Looper.getMainLooper()) } catch (_: Exception) {}
         }
     }
 

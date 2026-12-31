@@ -428,16 +428,22 @@ class MainActivity : AppCompatActivity() {
 
         // 4. Mode B: Full Interactive Phone Map + Turn-by-Turn Navigation
         val navCard = makeCard("3. Bản đồ dẫn đường & Tìm địa điểm")
-        phoneMapView = PhoneMapView(this) { lat, lng ->
-            val picked = PlaceResult(
-                name = "Điểm chọn trên bản đồ",
-                address = "%.5f, %.5f".format(lat, lng),
-                lat = lat,
-                lng = lng
-            )
-            startNavToPlace(picked)
-        }.apply {
-            val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(300))
+        phoneMapView = PhoneMapView(
+            context = this,
+            onMapLongPressOrTapRoute = { lat, lng ->
+                val picked = PlaceResult(
+                    name = "Điểm ghim trên bản đồ",
+                    address = "%.5f, %.5f".format(lat, lng),
+                    lat = lat,
+                    lng = lng
+                )
+                startNavToPlace(picked)
+            },
+            onRequestMyLocation = {
+                NavigationForegroundService.instance?.refreshInitialLocation()
+            }
+        ).apply {
+            val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(380))
             lp.bottomMargin = dp(8)
             layoutParams = lp
         }
@@ -659,7 +665,7 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             NavigationForegroundService.state.collect { st ->
                 st.previewBitmap?.let { previewImage.setImageBitmap(it) }
-                phoneMapView.updateState(st.isNavigating, st.activeRoute, st.frameState)
+                phoneMapView.updateState(st.isNavigating, st.activeRoute, st.frameState, st.gpsAccuracyMeters, st.hasGpsFix)
                 val ble = st.ble
                 tvBleStatus.text = if (ble.isConnected) {
                     "✓ Đã nối: ${ble.connectedName} (MTU ${ble.mtu})"
