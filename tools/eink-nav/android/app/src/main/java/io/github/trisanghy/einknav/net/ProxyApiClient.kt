@@ -351,6 +351,16 @@ class ProxyApiClient(
         val steps = buildList {
             for (i in 0 until stepsArr.length()) {
                 val s = stepsArr.getJSONObject(i)
+                val stepPolyStr = s.optString("encodedPolyline", "")
+                val stepPoly = if (stepPolyStr.isNotBlank()) PolylineDecoder.decode(stepPolyStr) else emptyList()
+                val startObj = s.optJSONObject("start")
+                val endObj = s.optJSONObject("end")
+                val startLat = s.optDouble("startLat", startObj?.optDouble("lat", 0.0) ?: 0.0)
+                val startLng = s.optDouble("startLng", startObj?.optDouble("lng", 0.0) ?: 0.0)
+                val resolvedStart = if (kotlin.math.abs(startLat) < 0.001 && kotlin.math.abs(startLng) < 0.001) stepPoly.firstOrNull() ?: if (i == 0) origin else fullPoly.firstOrNull() ?: origin else LatLng(startLat, startLng)
+                val endLat = s.optDouble("endLat", endObj?.optDouble("lat", 0.0) ?: 0.0)
+                val endLng = s.optDouble("endLng", endObj?.optDouble("lng", 0.0) ?: 0.0)
+                val resolvedEnd = if (kotlin.math.abs(endLat) < 0.001 && kotlin.math.abs(endLng) < 0.001) stepPoly.lastOrNull() ?: if (i == stepsArr.length() - 1) (fullPoly.lastOrNull() ?: destination) else fullPoly.getOrNull(((i + 1) * fullPoly.lastIndex) / stepsArr.length().coerceAtLeast(1)) ?: destination else LatLng(endLat, endLng)
                 add(
                     RouteStep(
                         index = s.optInt("index", i),
@@ -359,8 +369,8 @@ class ProxyApiClient(
                         shortLabel = s.optString("shortLabel", "Đi thẳng"),
                         streetName = s.optString("streetName", ""),
                         distanceMeters = s.optInt("distanceMeters", 0),
-                        start = LatLng(s.optDouble("startLat", 0.0), s.optDouble("startLng", 0.0)),
-                        end = LatLng(s.optDouble("endLat", 0.0), s.optDouble("endLng", 0.0)),
+                        start = resolvedStart,
+                        end = resolvedEnd,
                         encodedPolyline = s.optString("encodedPolyline", "")
                     )
                 )
