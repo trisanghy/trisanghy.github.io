@@ -48,6 +48,7 @@ data class NavFrameState(
     val nearbyRoads: List<List<LatLng>> = emptyList(),
     val minimapRadiusMeters: Int = 260,
     val timeText: String = "14:08",
+    val etaText: String = "",
     val batteryPercent: Int = 85,
     val offRoute: Boolean = false
 )

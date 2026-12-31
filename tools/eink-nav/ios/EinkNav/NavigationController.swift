@@ -210,6 +210,7 @@ final class NavigationController: NSObject, ObservableObject {
         isNavigating = false
         isMockMode = false
         statusMessage = "Đã dừng dẫn đường"
+        EinkNavLiveActivityManager.shared.end()
     }
 
     private func processPositionUpdate(pos: LatLng, bearingDeg: Double, speedKmh: Int) {
@@ -269,6 +270,20 @@ final class NavigationController: NSObject, ObservableObject {
             timeText: nowHHMM(),
             batteryPercent: readBatteryPercent(),
             offRoute: isOffRoute
+        )
+
+        let totalDist = max(1.0, Double(route.distanceMeters))
+        let remTotal = distToTurn + remainingAfter
+        let progress = max(0.0, min(1.0, (totalDist - Double(remTotal)) / totalDist))
+        EinkNavLiveActivityManager.shared.startOrUpdate(
+            destinationName: route.destinationName,
+            maneuver: step.maneuver,
+            distanceText: GeoMath.formatDistanceCompact(distToTurn),
+            shortLabel: step.shortLabel,
+            streetName: step.streetName,
+            remainingText: GeoMath.formatDistanceCompact(remTotal),
+            etaText: nowHHMM(),
+            progress: progress
         )
 
         renderAndOptionallySend(

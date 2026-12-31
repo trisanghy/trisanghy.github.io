@@ -380,10 +380,59 @@ object CpuMapRenderer {
         canvas.drawPath(haloTri, Paint().apply { color = Color.WHITE; style = Paint.Style.FILL; isAntiAlias = false })
         canvas.drawPath(carTri, Paint().apply { color = Color.BLACK; style = Paint.Style.FILL; isAntiAlias = false })
         canvas.restore()
+        // Compass letters (B/Đ/N/T) kept clear of top clock & battery corners
         val compassBg = Paint().apply { color = Color.WHITE; style = Paint.Style.FILL; isAntiAlias = false }
-        val compassText = Paint().apply { color = Color.BLACK; textSize = 10.5f; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD); textAlign = Paint.Align.CENTER; isAntiAlias = false }
-        val boxCx = SPLIT_X / 2f; val boxCy = HEIGHT / 2f; val halfW = (SPLIT_X / 2f) - 11f; val halfH = (HEIGHT / 2f) - 15f
-        for ((lbl, worldDeg) in listOf("B" to 0.0, "Đ" to 90.0, "N" to 180.0, "T" to 270.0)) { val relRad = Math.toRadians(worldDeg - anchorBearing); val dx = sin(relRad); val dy = -cos(relRad); val scale = minOf(if (abs(dx) > 1e-4) halfW / abs(dx) else 1e6, if (abs(dy) > 1e-4) halfH / abs(dy) else 1e6); val lx = (boxCx + dx * scale).toFloat(); val ly = (boxCy + dy * scale).toFloat(); canvas.drawCircle(lx, ly, 6.5f, compassBg); canvas.drawText(lbl, lx, ly + 3.5f, compassText) }
+        val compassText = Paint().apply { color = Color.BLACK; textSize = 10f; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD); textAlign = Paint.Align.CENTER; isAntiAlias = false }
+        val boxCx = SPLIT_X / 2f; val boxCy = 70f; val halfW = (SPLIT_X / 2f) - 10f; val halfH = 44f
+        for ((lbl, worldDeg) in listOf("B" to 0.0, "Đ" to 90.0, "N" to 180.0, "T" to 270.0)) {
+            val relRad = Math.toRadians(worldDeg - anchorBearing)
+            val dx = sin(relRad)
+            val dy = -cos(relRad)
+            val scale = minOf(if (abs(dx) > 1e-4) halfW / abs(dx) else 1e6, if (abs(dy) > 1e-4) halfH / abs(dy) else 1e6)
+            val lx = (boxCx + dx * scale).toFloat()
+            val ly = (boxCy + dy * scale).toFloat()
+            canvas.drawCircle(lx, ly, 6f, compassBg)
+            canvas.drawText(lbl, lx, ly + 3.5f, compassText)
+        }
+
+        // Seamless clock (top-left) & battery (top-right) floating directly over the minimap (no divider bar)
+        val haloBg = Paint().apply { color = Color.WHITE; style = Paint.Style.FILL; isAntiAlias = false }
+        val clockPaint = Paint().apply {
+            color = Color.BLACK
+            textSize = 10.5f
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            textAlign = Paint.Align.LEFT
+            isAntiAlias = false
+        }
+        val clockW = clockPaint.measureText(state.timeText)
+        canvas.drawRoundRect(2f, 5f, 6f + clockW, 18f, 3f, 3f, haloBg)
+        canvas.drawText(state.timeText, 4f, 15.5f, clockPaint)
+
+        val bat = state.batteryPercent.coerceIn(0, 100)
+        val batText = "${bat}%"
+        val pctPaint = Paint().apply {
+            color = Color.BLACK
+            textSize = 10f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textAlign = Paint.Align.RIGHT
+            isAntiAlias = false
+        }
+        val pctW = pctPaint.measureText(batText)
+        val batTotalW = pctW + 19f
+        val batRight = (SPLIT_X - 4).toFloat()
+        val batLeft = (batRight - batTotalW).coerceAtLeast(clockW + 10f)
+        canvas.drawRoundRect(batLeft - 2f, 5f, batRight + 2f, 18f, 3f, 3f, haloBg)
+        canvas.drawText(batText, batRight, 15.5f, pctPaint)
+
+        val bx = batLeft
+        val by = 8f
+        val strokeP = Paint().apply { color = Color.BLACK; style = Paint.Style.STROKE; strokeWidth = 1.2f; isAntiAlias = false }
+        val fillP = Paint().apply { color = Color.BLACK; style = Paint.Style.FILL; isAntiAlias = false }
+        canvas.drawRect(bx, by, bx + 13f, by + 7.5f, strokeP)
+        canvas.drawRect(bx + 13f, by + 2f, bx + 15f, by + 5.5f, fillP)
+        val fillW = ((9.5f * bat) / 100f).coerceIn(0f, 9.5f)
+        if (fillW > 0.5f) canvas.drawRect(bx + 1.8f, by + 1.8f, bx + 1.8f + fillW, by + 5.8f, fillP)
+
         canvas.restore()
     }
 
@@ -391,63 +440,75 @@ object CpuMapRenderer {
         canvas.save()
         canvas.clipRect(SPLIT_X + 2, 0, WIDTH, HEIGHT)
         val rightCenterX = SPLIT_X + (WIDTH - SPLIT_X) / 2f // 189
+        val maxW = (WIDTH - SPLIT_X - 8).toFloat()
 
-        // Safe vertical margins for physical 250x122 glass inside 250x128 RAM (top 6px, bottom 6px)
-            // 1. Top status bar: Digital clock (left) + Battery icon & percentage (right)
-        val clockPaint = Paint().apply {
-            color = Color.BLACK
-            textSize = 11.5f
-            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-            textAlign = Paint.Align.LEFT
-            isAntiAlias = false
-        }
-        canvas.drawText(state.timeText, (SPLIT_X + 6).toFloat(), 17f, clockPaint)
+        val isArrived = !state.offRoute &&
+            state.maneuver.equals("ARRIVE", ignoreCase = true) &&
+            state.distanceToTurnMeters <= 35 &&
+            state.remainingTotalMeters <= 35
 
-        val bat = state.batteryPercent.coerceIn(0, 100)
-        val batText = "${bat}%"
-        val pctPaint = Paint().apply {
-            color = Color.BLACK
-            textSize = 10.5f
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-            textAlign = Paint.Align.RIGHT
-            isAntiAlias = false
+        if (isArrived) {
+            // Clean arrival screen: destination pin + "Bạn đã đến nơi" only
+            drawManeuverIcon(canvas, rightCenterX, 46f, "ARRIVE", "Đến đích")
+            val arrivePaint = Paint().apply {
+                color = Color.BLACK
+                textSize = 14.5f
+                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                textAlign = Paint.Align.CENTER
+                isAntiAlias = false
+            }
+            val msg = "Bạn đã đến nơi"
+            if (arrivePaint.measureText(msg) <= maxW) {
+                canvas.drawText(msg, rightCenterX, 94f, arrivePaint)
+            } else {
+                canvas.drawText("Bạn đã", rightCenterX, 86f, arrivePaint)
+                canvas.drawText("đến nơi", rightCenterX, 105f, arrivePaint)
+            }
+            canvas.restore()
+            return
         }
-        canvas.drawText(batText, (WIDTH - 5).toFloat(), 17f, pctPaint)
-        val pctW = pctPaint.measureText(batText)
-        val bx = (WIDTH - 5f - pctW - 21f).coerceAtLeast(SPLIT_X + 46f)
-        val by = 9f
-        val strokeP = Paint().apply { color = Color.BLACK; style = Paint.Style.STROKE; strokeWidth = 1.3f; isAntiAlias = false }
-        val fillP = Paint().apply { color = Color.BLACK; style = Paint.Style.FILL; isAntiAlias = false }
-        canvas.drawRect(bx, by, bx + 16f, by + 8f, strokeP)
-        canvas.drawRect(bx + 16f, by + 2f, bx + 18f, by + 6f, fillP)
-        val fillW = ((12f * bat) / 100f).coerceIn(0f, 12f)
-        if (fillW > 0.5f) canvas.drawRect(bx + 2f, by + 2f, bx + 2f + fillW, by + 6f, fillP)
 
         val hasStreet = !state.offRoute && state.streetName.isNotBlank()
-        drawManeuverIcon(canvas, rightCenterX, if (hasStreet) 41f else 46f, state.maneuver, state.shortLabel)
+        val hasFooter = !state.offRoute && (state.remainingTotalMeters > 0 || state.etaText.isNotBlank()) && state.shortLabel != "Test 00-100m"
 
-        val distText = if (state.offRoute) "LỆCH" else if (state.shortLabel == "Test 00-100m") String.format("%02dm", state.distanceToTurnMeters) else GeoMath.formatDistanceCompact(state.distanceToTurnMeters)
+        // 1. Large crisp turn arrow at top (clock & battery moved to minimap)
+        drawManeuverIcon(canvas, rightCenterX, if (hasStreet && hasFooter) 27f else 32f, state.maneuver, state.shortLabel)
+
+        // 2. Giant bold distance
+        val distText = if (state.offRoute) "LỆCH"
+        else if (state.shortLabel == "Test 00-100m") String.format("%02dm", state.distanceToTurnMeters)
+        else GeoMath.formatDistanceCompact(state.distanceToTurnMeters)
         val distPaint = Paint().apply {
             color = Color.BLACK
-            textSize = if (distText.length >= 6) 23f else if (hasStreet) 26f else 28f
+            textSize = if (distText.length >= 6) 22f else 25f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
             isAntiAlias = false
         }
-        canvas.drawText(distText, rightCenterX, if (hasStreet) 84f else 94f, distPaint)
+        val distY = when {
+            hasStreet && hasFooter -> 66f
+            hasStreet || hasFooter -> 73f
+            else -> 82f
+        }
+        canvas.drawText(distText, rightCenterX, distY, distPaint)
 
+        // 3. Action label ("Rẽ phải", "Đi thẳng", ...)
         val rawLabel = if (state.offRoute) "Tìm lại đường" else state.shortLabel
         val labelPaint = Paint().apply {
             color = Color.BLACK
-            textSize = if (hasStreet) 12.5f else 13.5f
+            textSize = 12.5f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
             isAntiAlias = false
         }
-        val maxW = (WIDTH - SPLIT_X - 8).toFloat()
-        val label = trimToWidth(rawLabel, labelPaint, maxW)
-        canvas.drawText(label, rightCenterX, if (hasStreet) 101f else 115f, labelPaint)
+        val labelY = when {
+            hasStreet && hasFooter -> 82f
+            hasStreet || hasFooter -> 91f
+            else -> 104f
+        }
+        canvas.drawText(trimToWidth(rawLabel, labelPaint, maxW), rightCenterX, labelY, labelPaint)
 
+        // 4. Real street name
         if (hasStreet) {
             val streetPaint = Paint().apply {
                 color = Color.BLACK
@@ -456,8 +517,33 @@ object CpuMapRenderer {
                 textAlign = Paint.Align.CENTER
                 isAntiAlias = false
             }
-            val street = trimToWidth(state.streetName.trim(), streetPaint, maxW)
-            canvas.drawText(street, rightCenterX, 117f, streetPaint)
+            val streetY = if (hasFooter) 98f else 112f
+            canvas.drawText(trimToWidth(state.streetName.trim(), streetPaint, maxW), rightCenterX, streetY, streetPaint)
+        }
+
+        // 5. Bottom footer: remaining km · ETA (e.g. "4,4km · 03:10")
+        if (hasFooter) {
+            canvas.drawLine(
+                (SPLIT_X + 6).toFloat(),
+                104f,
+                (WIDTH - 6).toFloat(),
+                104f,
+                Paint().apply { color = Color.BLACK; strokeWidth = 1f; isAntiAlias = false }
+            )
+            val remStr = if (state.remainingTotalMeters > 0) GeoMath.formatDistanceCompact(state.remainingTotalMeters) else ""
+            val footerRaw = when {
+                remStr.isNotBlank() && state.etaText.isNotBlank() -> "$remStr · ${state.etaText}"
+                remStr.isNotBlank() -> remStr
+                else -> state.etaText
+            }
+            val footerPaint = Paint().apply {
+                color = Color.BLACK
+                textSize = 10.5f
+                typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+                textAlign = Paint.Align.CENTER
+                isAntiAlias = false
+            }
+            canvas.drawText(trimToWidth(footerRaw, footerPaint, maxW), rightCenterX, 118f, footerPaint)
         }
         canvas.restore()
     }

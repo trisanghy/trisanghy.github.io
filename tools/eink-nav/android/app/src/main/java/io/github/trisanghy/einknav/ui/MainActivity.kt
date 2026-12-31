@@ -139,6 +139,7 @@ class MainActivity : AppCompatActivity() {
         ActivityResultContracts.RequestMultiplePermissions()
     ) {
         startAndBindService()
+        NavigationForegroundService.instance?.refreshForegroundNotification()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -1652,13 +1653,21 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 if (st.isNavigating) {
+                    val isArrived = st.frameState.maneuver.equals("ARRIVE", ignoreCase = true) &&
+                        st.frameState.distanceToTurnMeters <= 35 &&
+                        st.frameState.remainingTotalMeters <= 35
                     val dist = GeoMath.formatDistanceCompact(st.frameState.distanceToTurnMeters)
                     tvNavBannerArrow.text = maneuverArrow(st.frameState.maneuver)
-                    tvNavBannerDist.text = "$dist · ${st.frameState.shortLabel}"
-                    tvNavBannerRoad.text = if (st.frameState.streetName.isNotBlank()) {
-                        "về hướng ${st.frameState.streetName}"
+                    if (isArrived) {
+                        tvNavBannerDist.text = "Bạn đã đến nơi"
+                        tvNavBannerRoad.text = st.activeRoute?.destinationName ?: ""
                     } else {
-                        st.activeRoute?.destinationName ?: "Đang dẫn đường"
+                        tvNavBannerDist.text = "$dist · ${st.frameState.shortLabel}"
+                        tvNavBannerRoad.text = if (st.frameState.streetName.isNotBlank()) {
+                            "về hướng ${st.frameState.streetName}"
+                        } else {
+                            st.activeRoute?.destinationName ?: "Đang dẫn đường"
+                        }
                     }
 
                     // Next maneuver "Sau đó ↰" badge

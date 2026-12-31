@@ -30,6 +30,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToInt
+import org.json.JSONObject
 
 data class NavServiceState(
     val isNavigating: Boolean = false,
@@ -53,7 +55,7 @@ data class NavServiceState(
 class NavigationForegroundService : Service() {
 
     companion object {
-        private const val CHANNEL_ID = "eink_nav_channel"
+        private const val CHANNEL_ID = "eink_nav_live_v2"
         private const val NOTIF_ID = 250128
         private const val PREFS = "eink_nav_prefs"
 
@@ -194,6 +196,7 @@ class NavigationForegroundService : Service() {
         instance = this
         loadSettings()
         createNotificationChannel()
+        promoteToForeground("E-Ink Nav · Đang chạy nền")
 
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
         wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "EinkNav::NavCpuLock")
@@ -612,7 +615,7 @@ class NavigationForegroundService : Service() {
         lastRerouteMs = System.currentTimeMillis()
         val initialCenter = if (mockMode) (route.polyline.firstOrNull() ?: lastKnownLocation) else lastKnownLocation
         ensureNearbyRoadsAround(initialCenter, route, force = true)
-        currentStepIdx = 0
+        prepareRouteGeometry(route)
         frozenMapPos = null
         frozenMapBearing = null
         frozenMapDist = null
@@ -731,22 +734,164 @@ class NavigationForegroundService : Service() {
     private var frozenMapPos: LatLng? = null
     private var frozenMapBearing: Double? = null
     private var frozenMapDist: Int? = null
+    private var routeCumDistMeters: DoubleArray = DoubleArray(0)
+    private var stepEndPolyIndices: IntArray = IntArray(0)
+    private var currentPolyIdx: Int = 0
+
+    private fun prepareRouteGeometry(route: NavRoute) {
+        val poly = route.polyline
+        val steps = route.steps
+        currentStepIdx = 0
+        currentPolyIdx = 0
+
+        if (poly.size < 2) {
+            routeCumDistMeters = DoubleArray(0)
+            stepEndPolyIndices = IntArray(0)
+            return
+        }
+
+        val cum = DoubleArray(poly.size)
+        cum[0] = 0.0
+        for (i in 1 until poly.size) {
+            cum[i] = cum[i - 1] + GeoMath.distanceMeters(poly[i - 1], poly[i])
+        }
+        routeCumDistMeters = cum
+
+        val endIndices = IntArray(steps.size)
+        var searchStart = 0
+        for (sIdx in steps.indices) {
+            if (sIdx == steps.lastIndex) {
+                endIndices[sIdx] = poly.lastIndex
+                break
+            }
+            val target = steps[sIdx].end
+            val validTarget = kotlin.math.abs(target.lat) > 0.001 || kotlin.math.abs(target.lng) > 0.001
+            if (!validTarget) {
+                endIndices[sIdx] = ((sIdx + 1) * poly.lastIndex / steps.size.coerceAtLeast(1)).coerceIn(searchStart, poly.lastIndex)
+                searchStart = endIndices[sIdx]
+                continue
+            }
+            var bestIdx = searchStart
+            var bestDist = Double.MAX_VALUE
+            for (k in searchStart until poly.size) {
+                val d = GeoMath.distanceMeters(poly[k], target)
+                if (d < bestDist) {
+                    bestDist = d
+                    bestIdx = k
+                }
+                // Stop scanning too far past a tight match so looped routes don't jump ahead
+                if (bestDist < 18.0 && d > 180.0) break
+            }
+            endIndices[sIdx] = bestIdx
+            searchStart = bestIdx
+        }
+        stepEndPolyIndices = endIndices
+    }
+
+    private fun projectOntoSegment(p: LatLng, a: LatLng, b: LatLng): Pair<Double, Double> {
+        val cosLat = kotlin.math.cos(Math.toRadians((a.lat + b.lat) * 0.5))
+        val mPerDegLat = 111132.92
+        val mPerDegLng = 111412.84 * cosLat
+        val ax = 0.0
+        val ay = 0.0
+        val bx = (b.lng - a.lng) * mPerDegLng
+        val by = (b.lat - a.lat) * mPerDegLat
+        val px = (p.lng - a.lng) * mPerDegLng
+        val py = (p.lat - a.lat) * mPerDegLat
+        val lenSq = bx * bx + by * by
+        val t = if (lenSq < 1e-6) 0.0 else ((px * bx + py * by) / lenSq).coerceIn(0.0, 1.0)
+        val dx = px - (ax + bx * t)
+        val dy = py - (ay + by * t)
+        return Pair(t, kotlin.math.hypot(dx, dy))
+    }
+
+    private fun projectPositionOnRoute(pos: LatLng, poly: List<LatLng>): Pair<Int, Double> {
+        if (poly.size < 2 || routeCumDistMeters.size != poly.size) return Pair(0, 0.0)
+        val winStart = (currentPolyIdx - 6).coerceAtLeast(0)
+        val winEnd = (currentPolyIdx + 150).coerceAtMost(poly.size - 2)
+        var bestSeg = winStart
+        var bestT = 0.0
+        var bestErr = Double.MAX_VALUE
+        for (i in winStart..winEnd) {
+            val (t, err) = projectOntoSegment(pos, poly[i], poly[i + 1])
+            if (err < bestErr) {
+                bestErr = err
+                bestSeg = i
+                bestT = t
+            }
+        }
+        // If vehicle jumped outside local window (e.g., tunnel exit or manual jump), scan full polyline
+        if (bestErr > 120.0) {
+            for (i in 0 until poly.size - 1) {
+                val (t, err) = projectOntoSegment(pos, poly[i], poly[i + 1])
+                if (err < bestErr) {
+                    bestErr = err
+                    bestSeg = i
+                    bestT = t
+                }
+            }
+        }
+        if (bestErr <= 150.0) {
+            currentPolyIdx = bestSeg
+        }
+        val segLen = routeCumDistMeters[bestSeg + 1] - routeCumDistMeters[bestSeg]
+        val traveled = routeCumDistMeters[bestSeg] + bestT * segLen
+        return Pair(bestSeg, traveled)
+    }
 
     private fun processPositionUpdate(pos: LatLng, bearingDeg: Double, speedKmh: Int) {
         val route = activeRoute ?: return
         val steps = route.steps
         if (steps.isEmpty()) return
 
-        // Advance step when within 25m of current step end
-        while (currentStepIdx < steps.lastIndex) {
-            val dEnd = GeoMath.distanceMeters(pos, steps[currentStepIdx].end)
-            if (dEnd < 25.0) currentStepIdx++ else break
+        if (route.polyline.size >= 2 && routeCumDistMeters.size != route.polyline.size) {
+            prepareRouteGeometry(route)
+        }
+
+        val totalRouteMeters = routeCumDistMeters.lastOrNull()?.toInt()?.coerceAtLeast(1) ?: route.distanceMeters.coerceAtLeast(1)
+        val distToTurn: Int
+        val remainingTotal: Int
+        val traveledMetersInt: Int
+
+        if (route.polyline.size >= 2 && routeCumDistMeters.size == route.polyline.size && stepEndPolyIndices.size == steps.size) {
+            val (_, traveled) = projectPositionOnRoute(pos, route.polyline)
+            // Automatically advance step whenever vehicle reaches within 12m of or passes step's end along the polyline!
+            while (currentStepIdx < steps.lastIndex) {
+                val stepEndMeters = routeCumDistMeters[stepEndPolyIndices[currentStepIdx]]
+                if (traveled >= stepEndMeters - 12.0) {
+                    currentStepIdx++
+                } else {
+                    break
+                }
+            }
+            val targetMeters = routeCumDistMeters[stepEndPolyIndices[currentStepIdx]]
+            distToTurn = (targetMeters - traveled).roundToInt().coerceAtLeast(0)
+            remainingTotal = (routeCumDistMeters.last() - traveled).roundToInt().coerceAtLeast(0)
+            traveledMetersInt = traveled.roundToInt().coerceIn(0, totalRouteMeters)
+        } else {
+            while (currentStepIdx < steps.lastIndex) {
+                val dEnd = GeoMath.distanceMeters(pos, steps[currentStepIdx].end)
+                if (dEnd < 25.0) currentStepIdx++ else break
+            }
+            val sFallback = steps[currentStepIdx]
+            val hasValidStepEnd = kotlin.math.abs(sFallback.end.lat) > 0.001 || kotlin.math.abs(sFallback.end.lng) > 0.001
+            val fallbackEnd = route.polyline.lastOrNull()
+            distToTurn = if (hasValidStepEnd) GeoMath.distanceMeters(pos, sFallback.end).toInt()
+            else if (fallbackEnd != null) GeoMath.distanceMeters(pos, fallbackEnd).toInt()
+            else sFallback.distanceMeters.coerceAtLeast(0)
+            remainingTotal = distToTurn + steps.drop(currentStepIdx + 1).sumOf { it.distanceMeters }
+            traveledMetersInt = (totalRouteMeters - remainingTotal).coerceIn(0, totalRouteMeters)
         }
 
         val step = steps[currentStepIdx]
-        val hasValidStepEnd = kotlin.math.abs(step.end.lat) > 0.001 || kotlin.math.abs(step.end.lng) > 0.001
-        val fallbackEnd = route.polyline.lastOrNull(); val distToTurn = if (hasValidStepEnd) GeoMath.distanceMeters(pos, step.end).toInt() else if (fallbackEnd != null) GeoMath.distanceMeters(pos, fallbackEnd).toInt() else step.distanceMeters.coerceAtLeast(0)
-        val remainingTotal = distToTurn + steps.drop(currentStepIdx + 1).sumOf { it.distanceMeters }
+        val isArrived = step.maneuver.equals("ARRIVE", ignoreCase = true) && distToTurn <= 35 && remainingTotal <= 35
+        val avgKmh = when {
+            _state.value.isMockMode -> speedKmh.coerceIn(15, 120)
+            speedKmh >= 12 -> speedKmh
+            else -> 32
+        }
+        val etaMins = ((remainingTotal / 1000.0) / avgKmh * 60.0).roundToInt().coerceAtLeast(1)
+        val etaText = if (isArrived) "" else timeFormat.format(Date(System.currentTimeMillis() + etaMins * 60_000L))
 
         // Refresh nearby branch roads dynamically around live position (supports 300km+ long routes!)
         ensureNearbyRoadsAround(pos, route, force = false)
@@ -820,12 +965,30 @@ class NavigationForegroundService : Service() {
             nearbyRoads = cachedNearbyRoads,
             minimapRadiusMeters = currentSettings.minimapRadiusMeters,
             timeText = nowHHMM(),
+            etaText = etaText,
             batteryPercent = readBatteryPercent(),
             offRoute = isOffRoute
         )
 
-        val notifTitle = "${GeoMath.formatDistanceCompact(distToTurn)} · ${step.shortLabel}"
-        updateNotification("$notifTitle (${step.streetName})")
+        val distCompact = GeoMath.formatDistanceCompact(distToTurn)
+        val remCompact = GeoMath.formatDistanceCompact(remainingTotal)
+        val arrowGlyph = maneuverGlyph(step.maneuver)
+        val islandTitle = if (isArrived) "Bạn đã đến nơi" else "$distCompact · ${step.shortLabel}"
+        val islandSub = if (isArrived) {
+            route.destinationName
+        } else {
+            val road = step.streetName.ifBlank { route.destinationName }
+            if (etaText.isNotBlank()) "$road · Còn $remCompact ($etaText)" else "$road · Còn $remCompact"
+        }
+        val islandPill = if (isArrived) "Đã đến" else "$arrowGlyph $distCompact"
+        updateNavIslandNotification(
+            title = islandTitle,
+            subtitle = islandSub,
+            shortPill = islandPill,
+            progressCur = traveledMetersInt,
+            progressMax = totalRouteMeters,
+            isNavigating = true
+        )
 
         renderAndOptionallySend(
             frame = frame,
@@ -889,7 +1052,7 @@ class NavigationForegroundService : Service() {
             apiClient.computeRoute(origin, dest, oldRoute.destinationName, currentSettings.travelMode)
                 .onSuccess { newRoute ->
                     activeRoute = newRoute
-                    currentStepIdx = 0
+                    prepareRouteGeometry(newRoute)
                     scheduler.reset()
                     _state.value = _state.value.copy(
                         activeRoute = newRoute,
@@ -997,48 +1160,170 @@ class NavigationForegroundService : Service() {
         return ((level * 100) / scale.coerceAtLeast(1)).coerceIn(0, 100)
     }
 
+    private fun maneuverGlyph(maneuver: String): String = when (maneuver.uppercase()) {
+        "TURN_LEFT", "TURN_SHARP_LEFT" -> "↰"
+        "TURN_RIGHT", "TURN_SHARP_RIGHT" -> "↱"
+        "TURN_SLIGHT_LEFT", "FORK_LEFT", "RAMP_LEFT" -> "↖"
+        "TURN_SLIGHT_RIGHT", "FORK_RIGHT", "RAMP_RIGHT" -> "↗"
+        "UTURN_LEFT", "UTURN_RIGHT" -> "↶"
+        "ROUNDABOUT_LEFT", "ROUNDABOUT_RIGHT" -> "⟳"
+        "ARRIVE" -> "⚑"
+        else -> "↑"
+    }
+
     private fun createNotificationChannel() {
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val ch = NotificationChannel(CHANNEL_ID, "Dẫn đường E-Ink", NotificationManager.IMPORTANCE_LOW)
+        val ch = NotificationChannel(
+            CHANNEL_ID,
+            "Dẫn đường E-Ink (Island / Chạy nền)",
+            NotificationManager.IMPORTANCE_DEFAULT
+        ).apply {
+            description = "Hiển thị chỉ dẫn rẽ trực tiếp trên Island và giữ app chạy nền ổn định"
+            setSound(null, null)
+            enableVibration(false)
+            setShowBadge(false)
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+        }
         nm.createNotificationChannel(ch)
     }
 
-    private fun buildNotification(text: String): Notification {
-        val openIntent = Intent(this, MainActivity::class.java)
-        val pi = PendingIntent.getActivity(this, 0, openIntent, PendingIntent.FLAG_IMMUTABLE)
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+    private fun buildNavIslandNotification(
+        title: String,
+        subtitle: String,
+        shortPill: String,
+        progressCur: Int,
+        progressMax: Int,
+        isNavigating: Boolean
+    ): Notification {
+        val openIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pi = PendingIntent.getActivity(this, 0, openIntent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+
+        val extras = Bundle().apply {
+            if (isNavigating) {
+                // Android 16+ Live Updates promoted ongoing pill
+                putBoolean("android.requestPromotedOngoing", true)
+                putString("android.shortCriticalText", shortPill.take(12))
+
+                // Xiaomi HyperOS Focus Notification / Super Island payload
+                putBoolean("miui.focus.enable", true)
+                putString("miui.focus.ticker", shortPill)
+                try {
+                    val paramV2 = JSONObject().apply {
+                        put("protocol", 1)
+                        put("enableFloat", false)
+                        put("ticker", shortPill)
+                        put("baseInfo", JSONObject().apply {
+                            put("type", 1)
+                            put("title", title)
+                            put("content", subtitle)
+                        })
+                        if (progressMax > 0) {
+                            val pct = ((progressCur * 100.0) / progressMax).roundToInt().coerceIn(0, 100)
+                            put("progressInfo", JSONObject().apply {
+                                put("progress", pct)
+                                put("colorProgress", "#1A73E8")
+                            })
+                        }
+                    }
+                    putString("miui.focus.param", JSONObject().put("param_v2", paramV2).toString())
+                } catch (_: Exception) {
+                }
+            }
+        }
+
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_nav_notification)
-            .setContentTitle("E-Ink Google Maps Nav")
-            .setContentText(text)
+            .setContentTitle(title)
+            .setContentText(subtitle)
+            .setSubText(if (isNavigating) shortPill else "Chạy nền")
             .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setCategory(if (isNavigating) NotificationCompat.CATEGORY_NAVIGATION else NotificationCompat.CATEGORY_SERVICE)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setContentIntent(pi)
-            .build()
+            .addExtras(extras)
+
+        if (isNavigating && progressMax > 0) {
+            builder.setProgress(progressMax, progressCur.coerceIn(0, progressMax), false)
+        }
+        return builder.build()
     }
+
+    private fun buildNotification(text: String): Notification =
+        buildNavIslandNotification(
+            title = "E-Ink Google Maps Nav",
+            subtitle = text,
+            shortPill = "E-Ink",
+            progressCur = 0,
+            progressMax = 0,
+            isNavigating = false
+        )
 
     private fun promoteToForeground(text: String) {
         val notif = buildNotification(text)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            try {
-                startForeground(
-                    NOTIF_ID,
-                    notif,
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION or ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
-                )
-            } catch (_: SecurityException) {
+            val attempts = listOf(
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION or ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+            )
+            for (svcType in attempts) {
                 try {
-                    startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+                    startForeground(NOTIF_ID, notif, svcType)
+                    return
                 } catch (_: Exception) {
-                    startForeground(NOTIF_ID, notif)
                 }
             }
+            try {
+                startForeground(NOTIF_ID, notif)
+            } catch (_: Exception) {
+            }
         } else {
-            startForeground(NOTIF_ID, notif)
+            try {
+                startForeground(NOTIF_ID, notif)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    fun refreshForegroundNotification() {
+        val st = _state.value
+        if (st.isNavigating) {
+            val f = st.frameState
+            val dist = GeoMath.formatDistanceCompact(f.distanceToTurnMeters)
+            val pill = "${maneuverGlyph(f.maneuver)} $dist"
+            updateNavIslandNotification("$dist · ${f.shortLabel}", f.streetName, pill, 0, 0, true)
+        } else {
+            val bleNote = if (st.ble.isConnected) "Đã nối ${st.ble.connectedName} · Chạy nền" else "Đang chạy nền · Sẵn sàng dẫn đường"
+            promoteToForeground(bleNote)
+        }
+    }
+
+    private fun updateNavIslandNotification(
+        title: String,
+        subtitle: String,
+        shortPill: String,
+        progressCur: Int,
+        progressMax: Int,
+        isNavigating: Boolean
+    ) {
+        try {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.notify(NOTIF_ID, buildNavIslandNotification(title, subtitle, shortPill, progressCur, progressMax, isNavigating))
+        } catch (_: Exception) {
         }
     }
 
     private fun updateNotification(text: String) {
-        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        nm.notify(NOTIF_ID, buildNotification(text))
+        try {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.notify(NOTIF_ID, buildNotification(text))
+        } catch (_: Exception) {
+        }
     }
 
     override fun onDestroy() {

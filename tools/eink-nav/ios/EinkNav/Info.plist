@@ -17,9 +17,9 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.0.5</string>
+	<string>1.0.31</string>
 	<key>CFBundleVersion</key>
-	<string>6</string>
+	<string>32</string>
 	<key>LSApplicationQueriesSchemes</key>
 	<array>
 		<string>livecontainer</string>
@@ -45,5 +45,7 @@
 	<string>E-Ink Nav cần GPS nền để tiếp tục dẫn đường và đẩy ảnh ra thẻ E-Ink ngay cả khi bạn tắt màn hình bỏ điện thoại vào túi.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>E-Ink Nav cần Bluetooth (BLE) để quét, kết nối và gửi khung hình dẫn đường sang thẻ mực điện tử NRF_EPD.</string>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 </dict>
 </plist>

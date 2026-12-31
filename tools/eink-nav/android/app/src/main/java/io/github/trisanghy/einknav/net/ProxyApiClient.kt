@@ -244,24 +244,36 @@ class ProxyApiClient(
                 destination
             }
 
-            // Use next step's maneuver so the HUD tells you what turn is coming AT THE END of this road segment!
-            val upcomingManeuverObj = if (i + 1 < rawSteps.length()) {
-                rawSteps.getJSONObject(i + 1).optJSONObject("maneuver")
+            // Use next step's maneuver & road name so the HUD tells you what turn is coming AT THE END of this segment!
+            val nextStepObj = if (i + 1 < rawSteps.length()) rawSteps.getJSONObject(i + 1) else null
+            val upcomingManeuverObj = nextStepObj?.optJSONObject("maneuver")
+            val (maneuverCode, labelVi) = if (upcomingManeuverObj != null) {
+                val uType = upcomingManeuverObj.optString("type", "continue")
+                val uMod = upcomingManeuverObj.optString("modifier", "")
+                val uExit = upcomingManeuverObj.optInt("exit", 0)
+                mapOsrmManeuver(uType, uMod, uExit)
             } else {
-                m
+                "ARRIVE" to "Đến đích"
             }
-            val uType = upcomingManeuverObj?.optString("type", type) ?: type
-            val uMod = upcomingManeuverObj?.optString("modifier", mod) ?: mod
-            val uExit = upcomingManeuverObj?.optInt("exit", exitNum) ?: exitNum
-            val (maneuverCode, labelVi) = mapOsrmManeuver(uType, uMod, uExit)
+            val nextStreetRaw = nextStepObj?.let { ns ->
+                val nr = ns.optString("ref", "").trim()
+                val nn = ns.optString("name", "").trim()
+                when {
+                    nr.isNotBlank() && nn.isNotBlank() && !nn.contains(nr, ignoreCase = true) -> "$nr · $nn"
+                    nn.isNotBlank() -> nn
+                    nr.isNotBlank() -> nr
+                    else -> ""
+                }
+            }.orEmpty()
+            val displayStreet = nextStreetRaw.ifBlank { street }
 
             steps.add(
                 RouteStep(
                     index = i,
                     maneuver = maneuverCode,
-                    instruction = "$labelVi · $street",
+                    instruction = if (displayStreet.isNotBlank()) "$labelVi · $displayStreet" else labelVi,
                     shortLabel = labelVi,
-                    streetName = street,
+                    streetName = displayStreet,
                     distanceMeters = dist,
                     start = startPt,
                     end = endPt
@@ -384,6 +396,44 @@ class ProxyApiClient(
                         encodedPolyline = s.optString("encodedPolyline", "")
                     )
                 )
+            }
+        }.let { rawList ->
+            // Google Routes steps[i].maneuver is the turn at the START of segment i.
+            // Shift by +1 so step[i] displays the UPCOMING turn at the END of segment i (matching OSRM & Google Maps HUD).
+            if (rawList.size <= 1) {
+                rawList.map { it.copy(maneuver = "ARRIVE", shortLabel = "Đến đích") }
+            } else {
+                val shifted = mutableListOf<RouteStep>()
+                for (idx in rawList.indices) {
+                    val cur = rawList[idx]
+                    val next = rawList.getOrNull(idx + 1)
+                    if (next != null) {
+                        val nextIsArrive = next.maneuver.equals("ARRIVE", ignoreCase = true) ||
+                            next.shortLabel.contains("Đến đích", ignoreCase = true)
+                        shifted.add(
+                            cur.copy(
+                                index = shifted.size,
+                                maneuver = if (nextIsArrive) "ARRIVE" else next.maneuver,
+                                shortLabel = if (nextIsArrive) "Đến đích" else next.shortLabel,
+                                streetName = next.streetName.ifBlank { cur.streetName },
+                                instruction = next.instruction.ifBlank { cur.instruction }
+                            )
+                        )
+                        // Skip redundant 0m trailing ARRIVE stub
+                        if (nextIsArrive && idx + 1 == rawList.lastIndex && next.distanceMeters <= 15) {
+                            break
+                        }
+                    } else {
+                        shifted.add(
+                            cur.copy(
+                                index = shifted.size,
+                                maneuver = "ARRIVE",
+                                shortLabel = "Đến đích"
+                            )
+                        )
+                    }
+                }
+                shifted
             }
         }
         return NavRoute(
