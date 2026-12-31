@@ -158,6 +158,8 @@ class NavRefreshScheduler(
     private var lastMapBearingDeg: Double = Double.NaN
     private var enteredCloseUpForStep: Boolean = false
     private var partialStreak: Int = 0
+    private var postTurnMapPending: Boolean = false
+    private var stepChangedMs: Long = Long.MIN_VALUE / 2
 
     fun reset() {
         lastStepIndex = -1
@@ -167,6 +169,8 @@ class NavRefreshScheduler(
         lastMapBearingDeg = Double.NaN
         enteredCloseUpForStep = false
         partialStreak = 0
+        postTurnMapPending = false
+        stepChangedMs = Long.MIN_VALUE / 2
     }
 
     private fun distanceBucket(meters: Int): String = when {
@@ -198,6 +202,8 @@ class NavRefreshScheduler(
         }
         if (stepIndex != lastStepIndex) {
             enteredCloseUpForStep = distanceMeters < 150
+            postTurnMapPending = true
+            stepChangedMs = nowMs
             return commit(full = true, updateMap = true, stepIndex, bucket, nowMs, bearingDeg, "Đổi bước rẽ → Full Refresh")
         }
         if (offRoute && nowMs - lastSendMs >= 3000L) {
@@ -208,7 +214,8 @@ class NavRefreshScheduler(
         val justEnteredCloseUp = distanceMeters < 150 && !enteredCloseUpForStep
         val headingShifted = angleDelta(bearingDeg, lastMapBearingDeg) > 28.0 && (nowMs - lastMapUpdateMs >= 4500L)
         val closeUpMapTick = distanceMeters < 120 && speedKmh >= 4 && (nowMs - lastMapUpdateMs >= 5000L)
-        val shouldUpdateMap = justEnteredCloseUp || headingShifted || closeUpMapTick
+        val postTurnMapReady = postTurnMapPending && (nowMs - stepChangedMs >= 5000L)
+        val shouldUpdateMap = justEnteredCloseUp || headingShifted || closeUpMapTick || postTurnMapReady
 
         if (!bucketChanged && !shouldUpdateMap) {
             return RefreshDecision(false, false, false, "Giữ khung hình")
@@ -220,10 +227,12 @@ class NavRefreshScheduler(
         val needAntiGhostFull = !preferPartial || partialStreak >= maxOf(fullRefreshEveryN, 2)
         val finalUpdateMap = shouldUpdateMap || needAntiGhostFull
         if (justEnteredCloseUp) enteredCloseUpForStep = true
+        if (postTurnMapReady) postTurnMapPending = false
 
         val reason = when {
             !preferPartial -> "Full Refresh (cấu hình)"
             needAntiGhostFull -> "Khử bóng mờ định kỳ (${fullRefreshEveryN} lần)"
+            postTurnMapReady -> "Cập nhật bản đồ sau khúc rẽ (5s)"
             finalUpdateMap -> "Cập nhật bản đồ gần lối rẽ (${distanceMeters}m)"
             else -> "Cập nhật 1 phần số mét (${distanceMeters}m)"
         }
