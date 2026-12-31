@@ -134,10 +134,10 @@ object SelfUpdater {
         val tmpFile = File(updatesDir, "eink-nav-v${latest.version}.apk.part")
 
         // Reuse already downloaded complete APK if size matches
-        if (!targetFile.exists() || (latest.apkSize > 0 && targetFile.length() != latest.apkSize)) {
+        if (!targetFile.exists() || (latest.apkSizeBytes > 0 && targetFile.length() != latest.apkSizeBytes)) {
             onProgress(UpdateProgress.Downloading(latest.version, 0))
             try {
-                downloadWithRedirects(latest.apkDownloadUrl, tmpFile, latest.apkSize) { pct ->
+                downloadWithRedirects(latest.apkDownloadUrl, tmpFile, latest.apkSizeBytes) { pct ->
                     onProgress(UpdateProgress.Downloading(latest.version, pct))
                 }
                 if (targetFile.exists()) targetFile.delete()
