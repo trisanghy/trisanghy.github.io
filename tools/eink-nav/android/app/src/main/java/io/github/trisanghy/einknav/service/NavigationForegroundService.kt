@@ -180,12 +180,12 @@ class NavigationForegroundService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        instance = this
-        loadSettings()
-        createNotificationChannel()
         bleManager = EpdBleManager(this)
         locationManager = getSystemService(Context.LOCATION_SERVICE) as LocationManager
         apiClient = ProxyApiClient { currentSettings }
+        instance = this
+        loadSettings()
+        createNotificationChannel()
 
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
         wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "EinkNav::NavCpuLock")
@@ -404,13 +404,17 @@ class NavigationForegroundService : Service() {
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().putLong("partial_interval_ms", clamped).apply()
     }
 
-    fun getFastRefreshModeLabel(): String = when (bleManager.fastRefreshMode) {
-        0 -> "Chế độ: Nhanh 1.4s"
-        1 -> "Chế độ: Cục bộ 0.5s"
-        else -> "Chế độ: Full 0x05"
+    fun getFastRefreshModeLabel(): String {
+        if (!::bleManager.isInitialized) return "Chế độ: Cục bộ 0.5s"
+        return when (bleManager.fastRefreshMode) {
+            0 -> "Chế độ: Nhanh 1.4s"
+            1 -> "Chế độ: Cục bộ 0.5s"
+            else -> "Chế độ: Full 0x05"
+        }
     }
 
     fun cycleFastRefreshMode(): String {
+        if (!::bleManager.isInitialized) return "Chế độ: Cục bộ 0.5s"
         bleManager.fastRefreshMode = (bleManager.fastRefreshMode + 1) % 3
         val label = getFastRefreshModeLabel()
         _state.value = _state.value.copy(statusMessage = "Đã đổi $label")
