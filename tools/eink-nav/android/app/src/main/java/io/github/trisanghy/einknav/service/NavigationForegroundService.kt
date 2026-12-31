@@ -170,6 +170,7 @@ class NavigationForegroundService : Service() {
         currentSettings = newSettings
         scheduler.preferPartial = newSettings.fastPartialRefresh
         scheduler.fullRefreshEveryN = newSettings.fullRefreshEveryN
+        scheduler.minPartialIntervalMs = newSettings.partialIntervalMs
         getSharedPreferences(PREFS, MODE_PRIVATE).edit()
             .putString("proxy_url", newSettings.proxyBaseUrl)
             .putString("app_token", newSettings.appToken)
@@ -177,6 +178,7 @@ class NavigationForegroundService : Service() {
             .putInt("full_every_n", newSettings.fullRefreshEveryN)
             .putInt("rotation_deg", newSettings.rotationDeg)
             .putString("travel_mode", newSettings.travelMode)
+            .putLong("partial_interval_ms", newSettings.partialIntervalMs)
             .putInt("schema_ver", 2)
             .apply()
     }
@@ -207,9 +209,11 @@ class NavigationForegroundService : Service() {
             fastPartialRefresh = sp.getBoolean("fast_partial", true),
             fullRefreshEveryN = sp.getInt("full_every_n", 6),
             rotationDeg = sp.getInt("rotation_deg", 270),
-            travelMode = sp.getString("travel_mode", "TWO_WHEELER") ?: "TWO_WHEELER"
+            travelMode = sp.getString("travel_mode", "TWO_WHEELER") ?: "TWO_WHEELER",
+            partialIntervalMs = sp.getLong("partial_interval_ms", 2000L).coerceIn(500L, 10000L)
         )
         scheduler.preferPartial = currentSettings.fastPartialRefresh
+        scheduler.minPartialIntervalMs = currentSettings.partialIntervalMs
         scheduler.fullRefreshEveryN = currentSettings.fullRefreshEveryN
         _state.value = _state.value.copy(gmapsBridgeEnabled = gmapsBridgeEnabled)
     }
@@ -316,6 +320,61 @@ class NavigationForegroundService : Service() {
             batteryPercent = readBatteryPercent()
         )
         renderAndOptionallySend(frame, forceSend = true, forceFull = true, reason = "Ảnh test B&W (Full)")
+    }
+
+    private var speedTestJob: Job? = null
+
+    fun setPartialIntervalMs(ms: Long) {
+        val clamped = ms.coerceIn(500L, 10000L)
+        currentSettings = currentSettings.copy(partialIntervalMs = clamped)
+        scheduler.minPartialIntervalMs = clamped
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putLong("partial_interval_ms", clamped).apply()
+    }
+
+    fun isSpeedTestRunning(): Boolean = speedTestJob?.isActive == true
+
+    fun toggleMeterSpeedTest(): Boolean {
+        if (speedTestJob?.isActive == true) {
+            speedTestJob?.cancel()
+            speedTestJob = null
+            _state.value = _state.value.copy(statusMessage = "Đã dừng test 00-100m")
+            return false
+        }
+        stopNavigation(keepRoute = true)
+        speedTestJob = scope.launch {
+            val startMs = System.currentTimeMillis()
+            var framesSent = 0
+            for (m in 0..100) {
+                if (!isActive) break
+                val frame = NavFrameState(
+                    stepIndex = 0,
+                    maneuver = "TURN_RIGHT",
+                    shortLabel = "Test 00-100m",
+                    streetName = "Đo tốc độ thẻ",
+                    distanceToTurnMeters = m,
+                    timeText = nowHHMM(),
+                    batteryPercent = readBatteryPercent()
+                )
+                val bmp = CpuMapRenderer.render(frame)
+                val pixels = IntArray(CpuMapRenderer.WIDTH * CpuMapRenderer.HEIGHT)
+                bmp.getPixels(pixels, 0, CpuMapRenderer.WIDTH, 0, 0, CpuMapRenderer.WIDTH, CpuMapRenderer.HEIGHT)
+                val bwPlane = EpdCodec.packArgbTo1BitBw(pixels, CpuMapRenderer.WIDTH, CpuMapRenderer.HEIGHT, currentSettings.rotationDeg)
+                val dt = bleManager.sendBwFrameBlocking(bwPlane, fullRefresh = (m == 0))
+                framesSent++
+                val avgMs = ((System.currentTimeMillis() - startMs) / framesSent.coerceAtLeast(1))
+                val targetSec = String.format("%.1f", currentSettings.partialIntervalMs / 1000.0)
+                _state.value = _state.value.copy(
+                    frameState = frame,
+                    previewBitmap = bmp,
+                    lastRefreshReason = "Test ${m}m · ${dt}ms/khung (TB ${avgMs}ms) · Nhịp ${targetSec}s",
+                    statusMessage = "Đang test 00-100m: ${m}m (${dt}ms/khung)"
+                )
+                val waitMs = (currentSettings.partialIntervalMs - dt).coerceAtLeast(50L)
+                delay(waitMs)
+            }
+            _state.value = _state.value.copy(statusMessage = "Xong test 00-100m ($framesSent khung)")
+        }
+        return true
     }
 
     fun startRealNavigation(destination: PlaceResult, onError: (String) -> Unit) {
