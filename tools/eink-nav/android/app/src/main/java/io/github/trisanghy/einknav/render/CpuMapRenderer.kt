@@ -5,6 +5,7 @@ import io.github.trisanghy.einknav.model.NavFrameState
 import io.github.trisanghy.einknav.nav.GeoMath
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlin.math.abs
 
 /**
  * 100% Pure CPU 250x128 1-bit B&W Navigation Renderer.
@@ -274,18 +275,6 @@ object CpuMapRenderer {
         val mPerDegLat = 111132.92
         val mPerDegLng = 111412.84 * cosLat
 
-        // Clean airy secondary street blocks scaled with zoom level
-        val streetPaint = Paint().apply {
-            color = Color.BLACK
-            style = Paint.Style.STROKE
-            strokeWidth = 1f
-            isAntiAlias = false
-        }
-        val gridSpacingM = (lookaheadMeters * 0.44).coerceAtLeast(120.0)
-        val roadWidthM = gridSpacingM * 0.11
-        val worldOffsetX = ((anchorPos.lng * mPerDegLng) % gridSpacingM)
-        val worldOffsetY = ((anchorPos.lat * mPerDegLat) % gridSpacingM)
-        val spanM = lookaheadMeters * 1.6
 
         fun worldToScreen(eastM: Double, northM: Double): Pair<Float, Float> {
             val rx = eastM * cosB - northM * sinB
@@ -296,24 +285,7 @@ object CpuMapRenderer {
             )
         }
 
-        for (gx in -3..3) {
-            val east = gx * gridSpacingM - worldOffsetX
-            val (x1, y1) = worldToScreen(east, -spanM)
-            val (x2, y2) = worldToScreen(east, spanM)
-            canvas.drawLine(x1, y1, x2, y2, streetPaint)
-            val (x1b, y1b) = worldToScreen(east + roadWidthM, -spanM)
-            val (x2b, y2b) = worldToScreen(east + roadWidthM, spanM)
-            canvas.drawLine(x1b, y1b, x2b, y2b, streetPaint)
-        }
-        for (gy in -2..4) {
-            val north = gy * gridSpacingM - worldOffsetY
-            val (x1, y1) = worldToScreen(-spanM, north)
-            val (x2, y2) = worldToScreen(spanM, north)
-            canvas.drawLine(x1, y1, x2, y2, streetPaint)
-            val (x1b, y1b) = worldToScreen(-spanM, north + roadWidthM)
-            val (x2b, y2b) = worldToScreen(spanM, north + roadWidthM)
-            canvas.drawLine(x1b, y1b, x2b, y2b, streetPaint)
-        }
+      
 
         // Build primary route path anchored to frozen map pose
         val routePath = Path()
@@ -330,15 +302,7 @@ object CpuMapRenderer {
                     routePath.lineTo(sx, sy)
                 }
             }
-        } else {
-            // Fallback stylized preview route when no route is loaded yet
-            routePath.moveTo(originX, HEIGHT.toFloat())
-            routePath.lineTo(originX, 46f)
-            when {
-                state.maneuver.contains("LEFT") -> routePath.lineTo(8f, 46f)
-                state.maneuver.contains("RIGHT") -> routePath.lineTo(SPLIT_X.toFloat(), 46f)
-                else -> routePath.lineTo(originX, 0f)
-            }
+        
         }
 
         // White casing around primary route so it separates cleanly from thin secondary streets
@@ -358,8 +322,7 @@ object CpuMapRenderer {
             strokeJoin = Paint.Join.ROUND
             isAntiAlias = false
         }
-        canvas.drawPath(routePath, casingPaint)
-        canvas.drawPath(routePath, routePaint)
+               if (state.routePolyline.size >= 2) { canvas.drawPath(routePath, casingPaint); canvas.drawPath(routePath, routePaint) }
 
         // Vehicle heading triangle (bottom-center, pointing up) with crisp white halo
         val haloTri = Path().apply {
@@ -378,7 +341,10 @@ object CpuMapRenderer {
         }
         canvas.drawPath(haloTri, Paint().apply { color = Color.WHITE; style = Paint.Style.FILL; isAntiAlias = false })
         canvas.drawPath(carTri, Paint().apply { color = Color.BLACK; style = Paint.Style.FILL; isAntiAlias = false })
-
+        val compassBg = Paint().apply { color = Color.WHITE; style = Paint.Style.FILL; isAntiAlias = false }
+        val compassText = Paint().apply { color = Color.BLACK; textSize = 10.5f; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD); textAlign = Paint.Align.CENTER; isAntiAlias = false }
+        val boxCx = SPLIT_X / 2f; val boxCy = HEIGHT / 2f; val halfW = (SPLIT_X / 2f) - 11f; val halfH = (HEIGHT / 2f) - 15f
+        for ((lbl, worldDeg) in listOf("B" to 0.0, "Đ" to 90.0, "N" to 180.0, "T" to 270.0)) { val relRad = Math.toRadians(worldDeg - anchorBearing); val dx = sin(relRad); val dy = -cos(relRad); val scale = minOf(if (abs(dx) > 1e-4) halfW / abs(dx) else 1e6, if (abs(dy) > 1e-4) halfH / abs(dy) else 1e6); val lx = (boxCx + dx * scale).toFloat(); val ly = (boxCy + dy * scale).toFloat(); canvas.drawCircle(lx, ly, 6.5f, compassBg); canvas.drawText(lbl, lx, ly + 3.5f, compassText) }
         canvas.restore()
     }
 
