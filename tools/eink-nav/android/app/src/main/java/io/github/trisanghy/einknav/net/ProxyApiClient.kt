@@ -404,4 +404,76 @@ class ProxyApiClient(
         val stream = (if (success) conn.inputStream else conn.errorStream) ?: return ""
         return BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { it.readText() }
     }
+
+    /**
+     * Fetches real nearby side streets / branch roads around the route corridor from OpenStreetMap Overpass API.
+     * Lightweight, zero API key, cached per route for 100% offline/screen-off E-Ink rendering.
+     */
+    suspend fun fetchNearbyBranchRoads(polyline: List<LatLng>, centerHint: LatLng? = null): List<List<LatLng>> =
+        withContext(Dispatchers.IO) {
+            if (polyline.isEmpty() && centerHint == null) return@withContext emptyList()
+            val pts = if (polyline.isNotEmpty()) polyline else listOf(centerHint!!)
+            var minLat = pts.minOf { it.lat }
+            var maxLat = pts.maxOf { it.lat }
+            var minLng = pts.minOf { it.lng }
+            var maxLng = pts.maxOf { it.lng }
+
+            // Clamp huge routes to ~4km box around start/center so Overpass stays fast (<1.5s)
+            val cLat = centerHint?.lat ?: ((minLat + maxLat) / 2.0)
+            val cLng = centerHint?.lng ?: ((minLng + maxLng) / 2.0)
+            if (maxLat - minLat > 0.045) {
+                minLat = cLat - 0.022
+                maxLat = cLat + 0.022
+            }
+            if (maxLng - minLng > 0.045) {
+                minLng = cLng - 0.022
+                maxLng = cLng + 0.022
+            }
+            val pad = 0.0045
+            val s = minLat - pad
+            val n = maxLat + pad
+            val w = minLng - pad
+            val e = maxLng + pad
+
+            val query = "[out:json][timeout:8];way[\"highway\"~\"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|service|living_street)$\"]($s,$w,$n,$e);out geom;"
+            val endpoints = listOf(
+                "https://overpass-api.de/api/interpreter",
+                "https://overpass.kumi.systems/api/interpreter"
+            )
+            for (ep in endpoints) {
+                try {
+                    val conn = (URL(ep).openConnection() as HttpURLConnection).apply {
+                        requestMethod = "POST"
+                        connectTimeout = 5000
+                        readTimeout = 9000
+                        doOutput = true
+                        setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
+                        setRequestProperty("User-Agent", "EinkNav/1.0 (Android)")
+                    }
+                    val payload = "data=" + URLEncoder.encode(query, "UTF-8")
+                    conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+                    if (conn.responseCode in 200..299) {
+                        val body = conn.inputStream.bufferedReader().use { it.readText() }
+                        val root = JSONObject(body)
+                        val elements = root.optJSONArray("elements") ?: return@withContext emptyList()
+                        val roads = ArrayList<List<LatLng>>(minOf(elements.length(), 260))
+                        for (i in 0 until elements.length()) {
+                            if (roads.size >= 260) break
+                            val el = elements.optJSONObject(i) ?: continue
+                            val geom = el.optJSONArray("geometry") ?: continue
+                            if (geom.length() < 2) continue
+                            val road = ArrayList<LatLng>(geom.length())
+                            for (j in 0 until geom.length()) {
+                                val pt = geom.optJSONObject(j) ?: continue
+                                road.add(LatLng(pt.optDouble("lat"), pt.optDouble("lon")))
+                            }
+                            if (road.size >= 2) roads.add(road)
+                        }
+                        if (roads.isNotEmpty()) return@withContext roads
+                    }
+                } catch (_: Exception) {
+                }
+            }
+            emptyList()
+        }
 }

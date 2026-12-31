@@ -370,7 +370,7 @@ class EpdBleManager(private val context: Context) {
             sendPacketListReliably(batch.packets)
             val sentBytes = batch.wireBytes
             val proto = if (rle) "RLE" else "Legacy"
-                val modeTag = when (fastRefreshMode) { 0 -> "Nhanh 1.4s"; 1 -> "Cuc bo 0.5s"; else -> "Full 0x05" }
+                val modeTag = when (fastRefreshMode) { 0 -> "Nhanh 1.4s"; 1 -> "Cuc bo 0.35s"; else -> "Full 0x05" }
             val modeLabel = "Fast[$modeTag] ($proto)"
 
             // 2. Configure border & bypass RED RAM as 0 (0x21 = 0x40, 0x00) so it never turns red

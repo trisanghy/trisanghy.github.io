@@ -74,6 +74,8 @@ class NavigationForegroundService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
 
     private var activeRoute: NavRoute? = null
+    @Volatile private var cachedNearbyRoads: List<List<LatLng>> = emptyList()
+    private var nearbyRoadsJob: Job? = null
     private var currentStepIdx = 0
     private var mockJob: Job? = null
     private var arrivedCleanJob: Job? = null
@@ -406,16 +408,16 @@ class NavigationForegroundService : Service() {
     }
 
     fun getFastRefreshModeLabel(): String {
-        if (!::bleManager.isInitialized) return "Chế độ: Cục bộ 0.5s"
+        if (!::bleManager.isInitialized) return "Chế độ: Cục bộ 0.35s"
         return when (bleManager.fastRefreshMode) {
             0 -> "Chế độ: Nhanh 1.4s"
-            1 -> "Chế độ: Cục bộ 0.5s"
+            1 -> "Chế độ: Cục bộ 0.35s"
             else -> "Chế độ: Full 0x05"
         }
     }
 
     fun cycleFastRefreshMode(): String {
-        if (!::bleManager.isInitialized) return "Chế độ: Cục bộ 0.5s"
+        if (!::bleManager.isInitialized) return "Chế độ: Cục bộ 0.35s"
         bleManager.fastRefreshMode = (bleManager.fastRefreshMode + 1) % 3
         val label = getFastRefreshModeLabel()
         _state.value = _state.value.copy(statusMessage = "Đã đổi $label")
@@ -504,6 +506,23 @@ class NavigationForegroundService : Service() {
         stopSpeedTest()
         stopNavigation(keepRoute = true)
         activeRoute = route
+        cachedNearbyRoads = emptyList()
+        nearbyRoadsJob?.cancel()
+        nearbyRoadsJob = scope.launch {
+            val roads = apiClient.fetchNearbyBranchRoads(route.polyline, route.polyline.firstOrNull())
+            if (isActive && activeRoute === route && roads.isNotEmpty()) {
+                cachedNearbyRoads = roads
+                val cur = _state.value.frameState
+                if (_state.value.isNavigating) {
+                    renderAndOptionallySend(
+                        frame = cur.copy(nearbyRoads = roads),
+                        forceSend = true,
+                        forceFull = false,
+                        reason = "Đã tải ${roads.size} đường nhánh"
+                    )
+                }
+            }
+        }
         currentStepIdx = 0
         frozenMapPos = null
         frozenMapBearing = null
@@ -681,6 +700,7 @@ class NavigationForegroundService : Service() {
             mapAnchorBearing = frozenMapBearing,
             mapAnchorDistanceMeters = frozenMapDist,
             routePolyline = route.polyline,
+            nearbyRoads = cachedNearbyRoads,
             timeText = nowHHMM(),
             batteryPercent = readBatteryPercent(),
             offRoute = isOffRoute

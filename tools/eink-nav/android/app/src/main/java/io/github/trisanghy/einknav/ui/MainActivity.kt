@@ -375,8 +375,8 @@ class MainActivity : AppCompatActivity() {
             btnSpeedTest.text = if (running) "⏹ Dừng test 00-100m" else "▶ Test chạy số 00-100m"
         }
         testSpeedRow.addView(btnSpeedTest)
-        btnMode = makeButton(NavigationForegroundService.instance?.getFastRefreshModeLabel() ?: "Chế độ: Nhanh 1.4s") {
-            btnMode.text = NavigationForegroundService.instance?.cycleFastRefreshMode() ?: "Chế độ: Nhanh 1.4s"
+        btnMode = makeButton(NavigationForegroundService.instance?.getFastRefreshModeLabel() ?: "Chế độ: Cục bộ 0.35s") {
+            btnMode.text = NavigationForegroundService.instance?.cycleFastRefreshMode() ?: "Chế độ: Cục bộ 0.35s"
         }
         testSpeedRow.addView(btnMode)
       bleCard.addView(testSpeedRow)

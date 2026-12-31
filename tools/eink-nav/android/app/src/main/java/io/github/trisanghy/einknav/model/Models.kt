@@ -45,6 +45,7 @@ data class NavFrameState(
     val mapAnchorBearing: Double? = null,
     val mapAnchorDistanceMeters: Int? = null,
     val routePolyline: List<LatLng> = emptyList(),
+    val nearbyRoads: List<List<LatLng>> = emptyList(),
     val timeText: String = "14:08",
     val batteryPercent: Int = 85,
     val offRoute: Boolean = false

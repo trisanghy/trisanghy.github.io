@@ -287,6 +287,34 @@ object CpuMapRenderer {
 
       
 
+        // Draw real nearby branch roads as crisp thin 1px black lines underneath main route
+        if (state.nearbyRoads.isNotEmpty()) {
+            val branchPaint = Paint().apply {
+                color = Color.BLACK
+                style = Paint.Style.STROKE
+                strokeWidth = 1.2f
+                strokeCap = Paint.Cap.ROUND
+                strokeJoin = Paint.Join.ROUND
+                isAntiAlias = false
+            }
+            for (road in state.nearbyRoads) {
+                if (road.size < 2) continue
+                val p = Path()
+                var anyVisible = false
+                for (i in road.indices) {
+                    val pt = road[i]
+                    val eastM = (pt.lng - anchorPos.lng) * mPerDegLng
+                    val northM = (pt.lat - anchorPos.lat) * mPerDegLat
+                    val (sx, sy) = worldToScreen(eastM, northM)
+                    if (sx >= -30f && sx <= SPLIT_X + 30f && sy >= -30f && sy <= HEIGHT + 30f) {
+                        anyVisible = true
+                    }
+                    if (i == 0) p.moveTo(sx, sy) else p.lineTo(sx, sy)
+                }
+                if (anyVisible) canvas.drawPath(p, branchPaint)
+            }
+        }
+
         // Build primary route path anchored to frozen map pose
         val routePath = Path()
         if (state.routePolyline.size >= 2) {
