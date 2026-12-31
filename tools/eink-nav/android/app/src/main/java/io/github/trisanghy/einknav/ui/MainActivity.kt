@@ -87,6 +87,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         refreshGmapsPermissionBadge()
+        NavigationForegroundService.instance?.refreshInitialLocation()
         // If user just granted "Install unknown apps", immediately launch downloaded APK!
         val pending = pendingInstallApk
         if (pending != null && pending.exists() &&
@@ -442,12 +443,21 @@ class MainActivity : AppCompatActivity() {
         searchRow.addView(makeButton("Tìm đường", primary = true) { performSearch(autoStartIfSingle = false) })
         searchRow.addView(makeButton("▶ Chạy thử") {
             saveSettingsFromUi()
+            if (NavigationForegroundService.state.value.activeRoute == null) {
+                Toast.makeText(this, "Chưa có tuyến — đang chạy tuyến mẫu", Toast.LENGTH_SHORT).show()
+            }
             NavigationForegroundService.instance?.startMockNavigation()
         })
-        searchRow.addView(makeButton("■ Dừng") {
-            NavigationForegroundService.instance?.stopNavigation()
+        searchRow.addView(makeButton("✕ Huỷ") {
+            etSearch.setText("")
+            resultsContainer.removeAllViews()
+            NavigationForegroundService.instance?.stopNavigation(keepRoute = false)
         })
         navCard.addView(searchRow)
+        val tvMockSpeed = makeLabel("Tốc độ chạy thử: 40 km/h")
+        val sbMockSpeed = android.widget.SeekBar(this).apply { max = 19; progress = 3; setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener { override fun onProgressChanged(s: android.widget.SeekBar?, p: Int, fromUser: Boolean) { val kmh = (p + 1) * 10; tvMockSpeed.text = "Tốc độ chạy thử: $kmh km/h"; NavigationForegroundService.instance?.setMockSpeedKmh(kmh) }; override fun onStartTrackingTouch(s: android.widget.SeekBar?) {}; override fun onStopTrackingTouch(s: android.widget.SeekBar?) {} }) }
+        navCard.addView(tvMockSpeed)
+        navCard.addView(sbMockSpeed)
 
         resultsContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -697,6 +707,7 @@ class MainActivity : AppCompatActivity() {
                             runOnUiThread { Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show() }
                         }
                     }
+                    resultsContainer.addView(makeFullWidthButton("✕ Huỷ tìm kiếm", primary = false) { etSearch.setText(""); resultsContainer.removeAllViews() })
                     places.forEach { place -> addPlaceRow(place) }
                 }
             }.onFailure { err ->
@@ -721,7 +732,7 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { startNavToPlace(place) }
         }
         row.addView(TextView(this).apply {
-            text = place.name
+            text = "${place.name} →"
             textSize = 14f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.parseColor("#111827"))
@@ -734,9 +745,6 @@ class MainActivity : AppCompatActivity() {
                 setPadding(0, dp(2), 0, dp(6))
             })
         }
-        row.addView(makeFullWidthButton("▶ Bắt đầu đi tới đây", primary = true) {
-            startNavToPlace(place)
-        })
         resultsContainer.addView(row)
     }
 
