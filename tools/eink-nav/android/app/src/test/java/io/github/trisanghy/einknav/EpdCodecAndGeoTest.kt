@@ -90,4 +90,23 @@ class EpdCodecAndGeoTest {
         assertEquals("Rẽ phải vào Đường Trần Hưng Đạo", parsed.roadOrInstruction)
         assertEquals("12 phút · 3,4 km · 16:15", parsed.etaSubtext)
     }
+
+    @Test
+    fun selfUpdaterDetectsNewerRelease() {
+        assertTrue(io.github.trisanghy.einknav.update.SelfUpdater.compareSemver("1.0.4", "1.0.3") > 0)
+        assertEquals(0, io.github.trisanghy.einknav.update.SelfUpdater.compareSemver("1.0.3", "1.0.3"))
+        assertTrue(io.github.trisanghy.einknav.update.SelfUpdater.compareSemver("1.0.2", "1.0.3") < 0)
+
+        val sampleJson = """
+            [
+              {"tag_name": "xiaoxin-kbd-light-v1.0.9", "draft": false, "assets": [{"name": "eink-nav-android.apk", "browser_download_url": "https://wrong", "size": 100}]},
+              {"tag_name": "eink-nav-v1.0.3", "draft": false, "assets": [{"name": "eink-nav-android.apk", "browser_download_url": "https://example.com/103.apk", "size": 4800000}]},
+              {"tag_name": "eink-nav-v1.0.5", "draft": false, "assets": [{"name": "eink-nav-android.apk", "browser_download_url": "https://example.com/105.apk", "size": 4900000}]}
+            ]
+        """.trimIndent()
+        val found = io.github.trisanghy.einknav.update.SelfUpdater.findNewestApkRelease(sampleJson, "1.0.3")
+        assertNotNull(found)
+        assertEquals("1.0.5", found!!.version)
+        assertEquals("https://example.com/105.apk", found.apkDownloadUrl)
+    }
 }

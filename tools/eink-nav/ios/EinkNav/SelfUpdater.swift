@@ -1,0 +1,110 @@
+import Foundation
+import UIKit
+
+@MainActor
+final class SelfUpdater: ObservableObject {
+    @Published var statusText: String? = nil
+    @Published var availableVersion: String? = nil
+    @Published var downloadedIpaURL: URL? = nil
+    @Published var remoteIpaURLString: String? = nil
+    @Published var isChecking = false
+
+    private let releasesApi = "https://api.github.com/repos/trisanghy/trisanghy.github.io/releases?per_page=25"
+    private let tagPrefix = "eink-nav-v"
+    private let ipaAssetName = "eink-nav-ios-unsigned.ipa"
+
+    var currentVersion: String {
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.0.3"
+    }
+
+    func startAutoCheckLoop() {
+        Task {
+            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            await checkAndAutoDownload(silentIfUpToDate: true)
+        }
+    }
+
+    func checkAndAutoDownload(silentIfUpToDate: Bool) async {
+        guard !isChecking else { return }
+        isChecking = true
+        defer { isChecking = false }
+
+        if !silentIfUpToDate {
+            statusText = "Đang kiểm tra bản mới..."
+        }
+
+        do {
+            var req = URLRequest(url: URL(string: releasesApi)!, timeoutInterval: 6)
+            req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+            req.setValue("EinkNav-iOS/\(currentVersion)", forHTTPHeaderField: "User-Agent")
+
+            let (data, resp) = try await URLSession.shared.data(for: req)
+            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            guard (200...299).contains(code),
+                  let list = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
+                if !silentIfUpToDate { statusText = "Không kiểm tra được GitHub (HTTP \(code))" }
+                return
+            }
+
+            var bestVer: String?
+            var bestUrl: String?
+            for rel in list {
+                if (rel["draft"] as? Bool) == true { continue }
+                guard let tag = rel["tag_name"] as? String, tag.hasPrefix(tagPrefix) else { continue }
+                let ver = String(tag.dropFirst(tagPrefix.count))
+                guard compareSemver(ver, currentVersion) > 0 else { continue }
+                guard let assets = rel["assets"] as? [[String: Any]],
+                      let ipa = assets.first(where: { ($0["name"] as? String) == ipaAssetName }),
+                      let dlUrl = ipa["browser_download_url"] as? String else { continue }
+                if bestVer == nil || compareSemver(ver, bestVer!) > 0 {
+                    bestVer = ver
+                    bestUrl = dlUrl
+                }
+            }
+
+            guard let newVer = bestVer, let dlUrlStr = bestUrl, let dlUrl = URL(string: dlUrlStr) else {
+                statusText = silentIfUpToDate ? nil : "✓ Đang dùng bản mới nhất (v\(currentVersion))"
+                return
+            }
+
+            availableVersion = newVer
+            remoteIpaURLString = dlUrlStr
+            statusText = "⬇ Đang tự tải bản mới v\(newVer)..."
+
+            let (tmpFile, _) = try await URLSession.shared.download(from: dlUrl)
+            let dest = FileManager.default.temporaryDirectory.appendingPathComponent("eink-nav-v\(newVer).ipa")
+            try? FileManager.default.removeItem(at: dest)
+            try FileManager.default.moveItem(at: tmpFile, to: dest)
+
+            downloadedIpaURL = dest
+            statusText = "✓ Đã tải xong v\(newVer) — Bấm cập nhật qua LiveContainer!"
+            triggerLiveContainerInstall()
+        } catch {
+            if !silentIfUpToDate {
+                statusText = "⚠ Lỗi kiểm tra cập nhật: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    /// Attempts direct LiveContainer install URL scheme; falls back to opening the direct IPA URL.
+    func triggerLiveContainerInstall() {
+        guard let urlStr = remoteIpaURLString,
+              let encoded = urlStr.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+              let lcUrl = URL(string: "livecontainer://install?url=\(encoded)") else { return }
+        if UIApplication.shared.canOpenURL(lcUrl) {
+            UIApplication.shared.open(lcUrl)
+        }
+    }
+
+    private func compareSemver(_ a: String, _ b: String) -> Int {
+        let pa = a.split(separator: ".").map { Int($0) ?? 0 }
+        let pb = b.split(separator: ".").map { Int($0) ?? 0 }
+        let n = max(pa.count, pb.count)
+        for i in 0..<n {
+            let va = i < pa.count ? pa[i] : 0
+            let vb = i < pb.count ? pb[i] : 0
+            if va != vb { return va - vb }
+        }
+        return 0
+    }
+}

@@ -2,12 +2,36 @@ import SwiftUI
 
 struct ContentView: View {
     @StateObject private var nav = NavigationController()
+    @StateObject private var updater = SelfUpdater()
     @State private var searchQuery = ""
     @State private var showBleSheet = false
 
     var body: some View {
         NavigationStack {
             List {
+                if let msg = updater.statusText {
+                    Section("Cập nhật tự động") {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(msg).font(.footnote.bold()).foregroundStyle(.green)
+                            if let fileURL = updater.downloadedIpaURL {
+                                HStack(spacing: 10) {
+                                    Button("Cập nhật LiveContainer") {
+                                        updater.triggerLiveContainerInstall()
+                                    }
+                                    .buttonStyle(.borderedProminent)
+                                    .font(.caption)
+
+                                    ShareLink(item: fileURL) {
+                                        Text("Gửi file .ipa")
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .font(.caption)
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // 1. Live 250x128 1-bit Preview inside ESL Bezel
                 Section("Xem trước trực tiếp 250×128 (1-bit CPU)") {
                     VStack(spacing: 8) {
@@ -158,6 +182,10 @@ struct ContentView: View {
                         nav.sendTestFrameNow()
                     }
 
+                    Button("Kiểm tra cập nhật (v\(updater.currentVersion))") {
+                        Task { await updater.checkAndAutoDownload(silentIfUpToDate: false) }
+                    }
+
                     DisclosureGroup("Cài đặt nâng cao (Google Proxy riêng)") {
                         Text("Để trống = dùng tìm kiếm & định tuyến miễn phí tích hợp sẵn.")
                             .font(.caption2)
@@ -173,7 +201,10 @@ struct ContentView: View {
                     }
                 }
             }
-            .navigationTitle("E-Ink Nav")
+            .navigationTitle("E-Ink Nav v\(updater.currentVersion)")
+            .onAppear {
+                updater.startAutoCheckLoop()
+            }
             .sheet(isPresented: $showBleSheet) {
                 NavigationStack {
                     List(nav.ble.devices) { dev in
