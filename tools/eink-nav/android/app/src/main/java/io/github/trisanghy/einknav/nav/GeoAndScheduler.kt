@@ -149,7 +149,8 @@ data class RefreshDecision(
  */
 class NavRefreshScheduler(
     var preferPartial: Boolean = true,
-    var fullRefreshEveryN: Int = 6
+    var fullRefreshEveryN: Int = 6,
+    var minPartialIntervalMs: Long = 2000L
 ) {
     private var lastStepIndex: Int = -1
     private var lastBucket: String? = null
@@ -220,7 +221,7 @@ class NavRefreshScheduler(
         if (!bucketChanged && !shouldUpdateMap) {
             return RefreshDecision(false, false, false, "Giữ khung hình")
         }
-        if (nowMs - lastSendMs < 2200L) {
+        if (nowMs - lastSendMs < minPartialIntervalMs) {
             return RefreshDecision(false, false, false, "Chờ chống nghẽn BLE")
         }
 
