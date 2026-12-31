@@ -317,13 +317,21 @@ class EpdBleManager(private val context: Context) {
             delay(3200)
         } else {
             if (lastDisplayedBwPlane != null && bwPlane.contentEquals(lastDisplayedBwPlane!!)) return
-            writePacket(byteArrayOf(EpdCodec.CMD_INIT), withResponse = true)
-            delay(25)
+            var initOk = false
+            for (attempt in 0 until 22) {
+                if (writePacket(byteArrayOf(EpdCodec.CMD_INIT), withResponse = true)) {
+                    initOk = true
+                    break
+                }
+                delay(1000)
+            }
+            if (!initOk) return
+            delay(35)
             val batch = EpdCodec.buildWriteImagePackets(bwPlane = bwPlane, mtu = mtu, rleSupport = rle, isBlack = true)
             sendPacketListReliably(batch.packets)
             val sentBytes = batch.wireBytes
             val proto = if (rle) "RLE" else "Legacy"
-                val modeTag = when (fastRefreshMode) { 0 -> "OTP 0xFF"; 1 -> "LUT B1+C7"; else -> "Full 0x05" }
+                val modeTag = when (fastRefreshMode) { 0 -> "UC81 0x12"; 1 -> "SSD 0xF7"; else -> "Full 0x05" }
             val modeLabel = "Fast[$modeTag] ($proto)"
 
             // 2. Configure border & bypass RED RAM as 0 (0x21 = 0x40, 0x00) so it never turns red
@@ -334,34 +342,22 @@ class EpdBleManager(private val context: Context) {
 
                 when (fastRefreshMode) {
                 0 -> {
-                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x22), true)
-                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0xFF.toByte()), true)
-                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x20), true)
+                    // Mode 0: Test UC8151/UC81xx refresh (Power On 0x04 -> Display Refresh 0x12)
+                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x04), true)
+                    delay(50)
+                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x12), true)
                 }
                 1 -> {
+                    // Mode 1: Test raw SSD1680 Full OTP via CMD_SEND_CMD (0x22=0xF7 -> 0x20)
                     writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x22), true)
-                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0xB1.toByte()), true)
-                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x20), true)
-                    delay(80)
-                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x32), true)
-                    val lutChunkSize = minOf(mtu - 1, 18).coerceAtLeast(1)
-                    var offset = 0
-                    while (offset < SSD1680_FAST_BW_LUT.size) {
-                        val end = minOf(offset + lutChunkSize, SSD1680_FAST_BW_LUT.size)
-                        val pkt = ByteArray(1 + (end - offset))
-                        pkt[0] = EpdCodec.CMD_SEND_DATA
-                        SSD1680_FAST_BW_LUT.copyInto(pkt, destinationOffset = 1, startIndex = offset, endIndex = end)
-                        writePacket(pkt, withResponse = true)
-                        offset = end
-                    }
-                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x22), true)
-                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0xC7.toByte()), true)
+                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0xF7.toByte()), true)
                     writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x20), true)
                 }
                 else -> {
+                    // Mode 2: Guaranteed firmware CMD_REFRESH (0x05)
                     writePacket(byteArrayOf(EpdCodec.CMD_REFRESH), withResponse = true)
                 }
-                }
+            }
 
             lastDisplayedBwPlane = bwPlane.copyOf()
             val elapsed = System.currentTimeMillis() - t0
