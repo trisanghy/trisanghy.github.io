@@ -305,14 +305,7 @@ class EpdBleManager(private val context: Context) {
             // Wait for EPD hardware BUSY cycle to complete so next frame is never dropped
             delay(3200)
         } else {
-            // 1. Write new bwPlane into RAM1 (0x24, isBlack=true)
-            val batch = EpdCodec.buildWriteImagePackets(
-                bwPlane = bwPlane,
-                mtu = mtu,
-                rleSupport = rle,
-                isBlack = true
-            )
-            sendPacketListReliably(batch.packets)
+            val prev = lastDisplayedBwPlane; val byteWidth = 16; val height = 250; var minBx = byteWidth; var maxBx = -1; var minY = height; var maxY = -1; if (bwPlane.size == 4000 && prev != null && prev.size == 4000) { for (y in 0 until height) { val rowOff = y * byteWidth; for (bx in 0 until byteWidth) { if (bwPlane[rowOff + bx] != prev[rowOff + bx]) { if (bx < minBx) minBx = bx; if (bx > maxBx) maxBx = bx; if (y < minY) minY = y; if (y > maxY) maxY = y } } }; if (minY > maxY) return }; val dirtyBytes = if (minY <= maxY) (maxBx - minBx + 1) * (maxY - minY + 1) else Int.MAX_VALUE; val sentBytes: Int; val modeLabel: String; if (bwPlane.size == 4000 && prev != null && prev.size == 4000 && dirtyBytes <= 2200) { writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x11), true); writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x03), true); writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x44), true); writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, minBx.toByte(), maxBx.toByte()), true); writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x45), true); writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, (minY and 0xFF).toByte(), (minY ushr 8).toByte(), (maxY and 0xFF).toByte(), (maxY ushr 8).toByte()), true); writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x4E), true); writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, minBx.toByte()), true); writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x4F), true); writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, (minY and 0xFF).toByte(), (minY ushr 8).toByte()), true); writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x24), true); val winData = ByteArray(dirtyBytes); var wIdx = 0; for (y in minY..maxY) { val rowOff = y * byteWidth; for (bx in minBx..maxBx) { winData[wIdx++] = bwPlane[rowOff + bx] } }; val chunkSize = (mtu - 1).coerceAtLeast(18); val winPackets = ArrayList<ByteArray>((dirtyBytes + chunkSize - 1) / chunkSize); var wOff = 0; while (wOff < winData.size) { val wEnd = minOf(wOff + chunkSize, winData.size); val pkt = ByteArray(1 + (wEnd - wOff)); pkt[0] = EpdCodec.CMD_SEND_DATA; winData.copyInto(pkt, 1, wOff, wEnd); winPackets.add(pkt); wOff = wEnd }; sendPacketListReliably(winPackets); writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x44), true); writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0, 15), true); writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x45), true); writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0, 0, 249.toByte(), 0), true); writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x4E), true); writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0), true); writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x4F), true); writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0, 0), true); sentBytes = dirtyBytes; modeLabel = "Partial Window" } else { val batch = EpdCodec.buildWriteImagePackets(bwPlane = bwPlane, mtu = mtu, rleSupport = rle, isBlack = true); sendPacketListReliably(batch.packets); sentBytes = batch.wireBytes; val proto = if (rle) "RLE" else "Legacy"; modeLabel = "Fast B&W ($proto)" }
 
             // 2. Configure border & bypass RED RAM as 0 (0x21 = 0x40, 0x00) so it never turns red
             writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x3C), true)
@@ -342,20 +335,20 @@ class EpdBleManager(private val context: Context) {
             val elapsed = System.currentTimeMillis() - t0
             val proto = if (rle) "RLE" else "Legacy"
             _state.value = _state.value.copy(
-                lastTransferInfo = "Fast B&W ($proto) · ${batch.wireBytes}B (${elapsed}ms)"
+                lastTransferInfo = "$modeLabel · ${sentBytes}B (${elapsed}ms)"
             )
             // Wait for fast B&W glass update to complete before accepting next frame
-            delay(1100)
+            delay(1250)
         }
     }
 
     private suspend fun sendPacketListReliably(packets: List<ByteArray>) {
-        var noReplyLeft = 12
+        var noReplyLeft = 3
         for (i in packets.indices) {
             val isLast = i == packets.lastIndex
             val withResp = isLast || noReplyLeft <= 0
             writePacket(packets[i], withResponse = withResp)
-            noReplyLeft = if (withResp) 12 else noReplyLeft - 1
+            noReplyLeft = if (withResp) 3 else noReplyLeft - 1
         }
     }
 
