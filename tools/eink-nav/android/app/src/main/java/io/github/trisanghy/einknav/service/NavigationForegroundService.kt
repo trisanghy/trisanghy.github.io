@@ -252,7 +252,7 @@ class NavigationForegroundService : Service() {
             .putInt("rotation_deg", newSettings.rotationDeg)
             .putString("travel_mode", newSettings.travelMode)
             .putLong("partial_interval_ms", newSettings.partialIntervalMs)
-            .putInt("minimap_radius_m", newSettings.minimapRadiusMeters.coerceIn(100, 1000))
+            .putInt("minimap_radius_m", newSettings.minimapRadiusMeters.coerceIn(100, 5000))
             .putInt("schema_ver", 3)
             .apply()
     }
@@ -285,7 +285,7 @@ class NavigationForegroundService : Service() {
             rotationDeg = sp.getInt("rotation_deg", 270),
             travelMode = sp.getString("travel_mode", "TWO_WHEELER") ?: "TWO_WHEELER",
             partialIntervalMs = sp.getLong("partial_interval_ms", 2000L).coerceIn(500L, 10000L),
-            minimapRadiusMeters = sp.getInt("minimap_radius_m", 260).coerceIn(100, 1000)
+            minimapRadiusMeters = sp.getInt("minimap_radius_m", 260).coerceIn(100, 5000)
         )
         scheduler.preferPartial = currentSettings.fastPartialRefresh
         scheduler.minPartialIntervalMs = currentSettings.partialIntervalMs
@@ -423,7 +423,7 @@ class NavigationForegroundService : Service() {
     }
 
     fun setMinimapRadiusMeters(meters: Int, pushToTag: Boolean = false) {
-        val clamped = meters.coerceIn(100, 1000)
+        val clamped = meters.coerceIn(100, 5000)
         currentSettings = currentSettings.copy(minimapRadiusMeters = clamped)
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().putInt("minimap_radius_m", clamped).apply()
         val updatedFrame = _state.value.frameState.copy(minimapRadiusMeters = clamped)
@@ -725,7 +725,7 @@ class NavigationForegroundService : Service() {
             val bRad = Math.toRadians(anchorB)
             val rx = eastM * kotlin.math.cos(bRad) - northM * kotlin.math.sin(bRad)
             val ry = eastM * kotlin.math.sin(bRad) + northM * kotlin.math.cos(bRad)
-            val scale = 88.0 / currentSettings.minimapRadiusMeters.coerceIn(100, 1000).toDouble()
+            val scale = 88.0 / currentSettings.minimapRadiusMeters.coerceIn(100, 5000).toDouble()
             val carX = 64.0 + rx * scale
             val carY = 98.0 - ry * scale
             arrowLeftFrame = (carX < 20.0 || carX > 108.0 || carY < 22.0 || carY > 114.0)

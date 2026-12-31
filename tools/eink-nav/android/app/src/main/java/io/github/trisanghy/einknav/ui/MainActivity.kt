@@ -3,6 +3,8 @@ package io.github.trisanghy.einknav.ui
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Dialog
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
@@ -284,7 +286,7 @@ class MainActivity : AppCompatActivity() {
                 val r = svc.getSettings().minimapRadiusMeters
                 pinchRadiusFloat = r.toFloat()
                 lastAppliedPinchRadius = r
-                tvPipRadius.text = "${r}m"
+                tvPipRadius.text = formatRadius(r)
                 tvPipMode.text = svc.getFastRefreshModeShortLabel()
             }
         }
@@ -564,13 +566,15 @@ class MainActivity : AppCompatActivity() {
                 val sf = detector.scaleFactor
                 if (sf > 0.5f && sf < 2.0f) {
                     // Pinch out (sf > 1) => zoom in => smaller radius; pinch in (sf < 1) => zoom out => larger radius
-                    pinchRadiusFloat = (pinchRadiusFloat / sf).coerceIn(100f, 1000f)
-                    val snapped = ((pinchRadiusFloat / 10f).roundToInt() * 10).coerceIn(100, 1000)
+                    pinchRadiusFloat = (pinchRadiusFloat / sf).coerceIn(100f, 5000f)
+                    val step = if (pinchRadiusFloat < 1000f) 10f else 50f
+                    val snapped = ((pinchRadiusFloat / step).roundToInt() * step.toInt()).coerceIn(100, 5000)
                     if (snapped != lastAppliedPinchRadius) {
                         lastAppliedPinchRadius = snapped
-                        tvPipRadius.text = "${snapped}m"
-                        tvSettingsRadiusVal?.text = "${snapped}m"
-                        sbSettingsRadius?.progress = ((snapped - 100) / 10).coerceIn(0, 90)
+                        val label = formatRadius(snapped)
+                        tvPipRadius.text = label
+                        tvSettingsRadiusVal?.text = label
+                        sbSettingsRadius?.progress = ((snapped - 100) / 50).coerceIn(0, 98)
                         NavigationForegroundService.instance?.setMinimapRadiusMeters(snapped, pushToTag = false)
                     }
                 }
@@ -578,7 +582,7 @@ class MainActivity : AppCompatActivity() {
             }
 
             override fun onScaleEnd(detector: ScaleGestureDetector) {
-                val finalRadius = lastAppliedPinchRadius.coerceIn(100, 1000)
+                val finalRadius = lastAppliedPinchRadius.coerceIn(100, 5000)
                 NavigationForegroundService.instance?.setMinimapRadiusMeters(finalRadius, pushToTag = true)
             }
         })
@@ -948,7 +952,7 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
         val tvRadVal = TextView(this).apply {
-            text = "${cfg.minimapRadiusMeters}m"
+            text = formatRadius(cfg.minimapRadiusMeters)
             textSize = 13.5f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.parseColor("#1A73E8"))
@@ -958,20 +962,21 @@ class MainActivity : AppCompatActivity() {
         mapCard.addView(radiusHeader)
 
         mapCard.addView(TextView(this).apply {
-            text = "100m (gần, rõ hẻm) — 1000m (xa, thấy rộng). Có thể chụm/phóng 2 ngón trực tiếp trên khung E-Ink."
+            text = "100m (gần, rõ hẻm) — 5km (toàn vùng). Có thể chụm/phóng 2 ngón trực tiếp trên khung E-Ink."
             textSize = 11.5f
             setTextColor(Color.parseColor("#5F6368"))
             setPadding(0, dp(2), 0, dp(4))
         })
 
         val sbRad = SeekBar(this).apply {
-            max = 90 // 100m .. 1000m step 10m
-            progress = ((cfg.minimapRadiusMeters - 100) / 10).coerceIn(0, 90)
+            max = 98 // 100m .. 5000m (5km) step 50m
+            progress = ((cfg.minimapRadiusMeters - 100) / 50).coerceIn(0, 98)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
-                    val m = 100 + p * 10
-                    tvRadVal.text = "${m}m"
-                    tvPipRadius.text = "${m}m"
+                    val m = (100 + p * 50).coerceIn(100, 5000)
+                    val label = formatRadius(m)
+                    tvRadVal.text = label
+                    tvPipRadius.text = label
                     pinchRadiusFloat = m.toFloat()
                     lastAppliedPinchRadius = m
                     if (fromUser) {
@@ -980,7 +985,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 override fun onStartTrackingTouch(s: SeekBar?) {}
                 override fun onStopTrackingTouch(s: SeekBar?) {
-                    val m = 100 + (s?.progress ?: 16) * 10
+                    val m = (100 + (s?.progress ?: 3) * 50).coerceIn(100, 5000)
                     NavigationForegroundService.instance?.setMinimapRadiusMeters(m, pushToTag = true)
                 }
             })
@@ -1194,6 +1199,12 @@ class MainActivity : AppCompatActivity() {
         advBox.addView(etProxy)
         advBox.addView(makeLabel("X-App-Token (tùy chọn):"))
         advBox.addView(etToken)
+        advBox.addView(TextView(this).apply {
+            text = "Để trống URL Proxy = dùng Photon + OSRM 100% miễn phí (không giới hạn số người dùng). Dùng Proxy riêng = dùng Google Places/Routes API (10.000 lượt/tháng miễn phí)."
+            textSize = 11.5f
+            setTextColor(Color.parseColor("#5F6368"))
+            setPadding(0, dp(4), 0, dp(4))
+        })
         val advBtnRow = makeButtonRow()
         advBtnRow.addView(makeSettingsButton("Lưu Proxy", primary = true) {
             NavigationForegroundService.instance?.let { s ->
@@ -1206,8 +1217,22 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, "Đã lưu cấu hình Proxy", Toast.LENGTH_SHORT).show()
             }
         })
-        advBtnRow.addView(makeSettingsButton("Quyền GPS nền") { requestBackgroundLocation() })
+        advBtnRow.addView(makeSettingsButton("Dùng 100% Free") {
+            etProxy.setText("")
+            etToken.setText("")
+            NavigationForegroundService.instance?.let { s ->
+                s.updateSettings(s.getSettings().copy(proxyBaseUrl = "", appToken = ""))
+            }
+            Toast.makeText(this, "Đã chuyển sang chế độ 100% miễn phí (Photon + OSRM)", Toast.LENGTH_SHORT).show()
+        })
         advBox.addView(advBtnRow)
+
+        val advBtnRow2 = makeButtonRow()
+        advBtnRow2.addView(makeSettingsButton("📖 Hướng dẫn & Lệnh tạo Proxy") {
+            openProxySetupGuideDialog()
+        })
+        advBtnRow2.addView(makeSettingsButton("Quyền GPS nền") { requestBackgroundLocation() })
+        advBox.addView(advBtnRow2)
 
         val btnToggleAdv = TextView(this).apply {
             text = "▸ Cài đặt nâng cao (Proxy & GPS nền)"
@@ -1255,7 +1280,7 @@ class MainActivity : AppCompatActivity() {
                 NavigationForegroundService.instance?.let { svc ->
                     tvPipMode.text = svc.getFastRefreshModeShortLabel()
                     val r = st.frameState.minimapRadiusMeters
-                    tvPipRadius.text = "${r}m"
+                    tvPipRadius.text = formatRadius(r)
                     btnSettingsSpeedTest?.text = if (svc.isSpeedTestRunning()) "⏹ Dừng test 00-100m" else "▶ Test chạy số 00-100m"
                 }
 
@@ -1517,6 +1542,45 @@ class MainActivity : AppCompatActivity() {
         textSize = 12.5f
         setTextColor(Color.parseColor("#3C4043"))
         setPadding(0, dp(8), 0, dp(2))
+    }
+
+    private fun formatRadius(meters: Int): String {
+        val clamped = meters.coerceIn(100, 5000)
+        return if (clamped >= 1000) {
+            val km = clamped / 1000.0
+            if (clamped % 1000 == 0) "${clamped / 1000}km" else String.format("%.1fkm", km)
+        } else {
+            "${clamped}m"
+        }
+    }
+
+    private fun openProxySetupGuideDialog() {
+        val cmd = "curl -fsSL https://raw.githubusercontent.com/trisanghy/trisanghy.github.io/tools/eink-nav/tools/eink-nav/scripts/setup-proxy.sh | bash"
+        val guide = """
+            App hỗ trợ 2 chế độ bản đồ:
+            • Chế độ 100% Miễn phí (Để trống URL Proxy): dùng Photon + Nominatim + OSRM + bản đồ nền Google Tiles — KHÔNG cần API key, KHÔNG giới hạn số người dùng.
+            • Chế độ Proxy riêng (Google Maps Places + Routes API): định tuyến chuẩn Google, miễn phí ~10.000 lượt/tháng.
+
+            Cách tạo Proxy & X-App-Token tự động bằng 1 lệnh Terminal (macOS / Linux / Termux / Git Bash):
+            1. Vào Google Cloud Console → bật "Places API (New)" và "Routes API" → tạo API Key.
+            2. Mở Terminal trên máy tính (cần Node.js 18+) và chạy đúng 1 lệnh sau:
+
+            $cmd
+
+            3. Script sẽ tự tải module Cloudflare Worker trong mã nguồn, đăng nhập Cloudflare (miễn phí 100.000 req/ngày), tự tạo X-App-Token và in ra URL Proxy.
+            4. Dán URL Proxy và X-App-Token vào 2 ô ở mục Cài đặt nâng cao rồi bấm "Lưu Proxy".
+        """.trimIndent()
+
+        AlertDialog.Builder(this)
+            .setTitle("Hướng dẫn tạo Proxy & App Token")
+            .setMessage(guide)
+            .setPositiveButton("📋 Copy lệnh Terminal") { _, _ ->
+                val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("E-Ink Nav Proxy Setup", cmd))
+                Toast.makeText(this, "Đã copy lệnh cài Proxy vào clipboard!", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Đóng", null)
+            .show()
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
