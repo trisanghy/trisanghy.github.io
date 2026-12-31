@@ -265,7 +265,7 @@ object CpuMapRenderer {
         val originX = SPLIT_X / 2f // 64
         val originY = 98f          // Vehicle starts near bottom so arrow travels smoothly upward
         // Tight neighborhood zoom (~260m ahead) matching Chi's reference map view
-        val lookaheadMeters = 260.0
+        val lookaheadMeters = state.minimapRadiusMeters.coerceIn(100, 1000).toDouble()
         val scalePxPerMeter = (88.0 / lookaheadMeters).toFloat()
 
         val bearingRad = Math.toRadians(anchorBearing)

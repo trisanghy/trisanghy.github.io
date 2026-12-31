@@ -46,6 +46,7 @@ data class NavFrameState(
     val mapAnchorDistanceMeters: Int? = null,
     val routePolyline: List<LatLng> = emptyList(),
     val nearbyRoads: List<List<LatLng>> = emptyList(),
+    val minimapRadiusMeters: Int = 260,
     val timeText: String = "14:08",
     val batteryPercent: Int = 85,
     val offRoute: Boolean = false
@@ -58,7 +59,8 @@ data class AppSettings(
     val fullRefreshEveryN: Int = 6,
     val rotationDeg: Int = 270,
     val travelMode: String = "TWO_WHEELER",
-    val partialIntervalMs: Long = 2000L
+    val partialIntervalMs: Long = 2000L,
+    val minimapRadiusMeters: Int = 260
 ) {
     companion object {
         const val DEFAULT_PROXY_URL = "https://eink-nav-proxy-1059329409677.asia-south1.run.app"

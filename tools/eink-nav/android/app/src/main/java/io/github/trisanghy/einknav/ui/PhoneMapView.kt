@@ -22,10 +22,9 @@ import io.github.trisanghy.einknav.nav.GeoMath
 import org.json.JSONArray
 
 /**
- * Interactive Google-Maps-style map view for the phone UI only (screen ON).
- * Full features: My Location + GPS accuracy ring, center-pin destination picker,
- * tap-to-drop draggable pin, map layer switcher (Street/Satellite/Terrain),
- * +/- zoom controls, fit-route button, and floating turn-by-turn HUD banner.
+ * Full-screen edge-to-edge Google-Maps-style interactive map view for the phone UI (screen ON).
+ * Supports dynamic safe insets so floating map controls align cleanly between MainActivity's
+ * top floating search pill / E-Ink PiP and the bottom sheet.
  *
  * NOTE: E-Ink 250x128 rendering stays 100% pure CPU inside NavigationForegroundService
  * so turning off the phone screen never crashes or pauses E-Ink updates.
@@ -42,6 +41,7 @@ class PhoneMapView(
     private val tvBannerDist: TextView
     private val tvBannerInstruction: TextView
     private val tvGpsBadge: TextView
+    private val rightControls: LinearLayout
     private val btnMyLocation: TextView
     private val btnFitRoute: TextView
     private val btnLayer: TextView
@@ -62,19 +62,19 @@ class PhoneMapView(
     private var pinCenterLng = 105.8542
     private var layerIdx = 0 // 0=Street, 1=Satellite, 2=Terrain
 
+    private var safeTopPx = dp(82)
+    private var safeBottomPx = dp(176)
+    private var showBuiltInBanner = false
+
     init {
-        background = GradientDrawable().apply {
-            setColor(Color.parseColor("#E5E7EB"))
-            cornerRadius = dp(12).toFloat()
-        }
-        clipToOutline = true
+        setBackgroundColor(Color.parseColor("#EEF2F6"))
 
         webView = WebView(context).apply {
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.cacheMode = WebSettings.LOAD_DEFAULT
-            settings.userAgentString = "EinkNav-Android/1.0.19"
+            settings.userAgentString = "EinkNav-Android/1.0.25"
             addJavascriptInterface(MapBridge(), "AndroidMap")
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView?, url: String?) {
@@ -102,19 +102,20 @@ class PhoneMapView(
         }
         addView(webView)
 
-        // Floating Google-Maps-style dark-green turn banner at the top of the map
+        // Optional Google-Maps-style dark-green turn banner (disabled when MainActivity handles HUD)
         navBanner = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             background = GradientDrawable().apply {
                 setColor(Color.parseColor("#0F5338"))
-                cornerRadius = dp(10).toFloat()
+                cornerRadius = dp(14).toFloat()
             }
+            elevation = dp(6).toFloat()
             setPadding(dp(12), dp(8), dp(12), dp(8))
             visibility = View.GONE
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
                 gravity = Gravity.TOP
-                setMargins(dp(8), dp(8), dp(8), 0)
+                setMargins(dp(12), safeTopPx, dp(12), 0)
             }
         }
         tvBannerDist = TextView(context).apply {
@@ -133,17 +134,18 @@ class PhoneMapView(
         navBanner.addView(tvBannerInstruction)
         addView(navBanner)
 
-        // GPS accuracy pill badge at top-left
+        // GPS accuracy pill badge at top-end (so top-start stays completely clear for E-Ink LiveView PiP)
         tvGpsBadge = TextView(context).apply {
-            text = "GPS: Đang bắt..."
+            text = "GPS ..."
             textSize = 11f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#374151"))
-            background = pillBg("#F2FFFFFF", "#D1D5DB")
-            setPadding(dp(8), dp(4), dp(8), dp(4))
+            setTextColor(Color.parseColor("#3C4043"))
+            background = pillBg("#F5FFFFFF", "#DADCE0")
+            elevation = dp(4).toFloat()
+            setPadding(dp(10), dp(5), dp(10), dp(5))
             layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-                gravity = Gravity.TOP or Gravity.START
-                setMargins(dp(10), dp(10), 0, 0)
+                gravity = Gravity.TOP or Gravity.END
+                setMargins(0, safeTopPx, dp(12), 0)
             }
         }
         addView(tvGpsBadge)
@@ -151,7 +153,7 @@ class PhoneMapView(
         // Fixed center crosshair pin for Pin-Drop mode
         centerPinOverlay = TextView(context).apply {
             text = "📍"
-            textSize = 32f
+            textSize = 34f
             visibility = View.GONE
             layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
                 gravity = Gravity.CENTER
@@ -160,91 +162,92 @@ class PhoneMapView(
         }
         addView(centerPinOverlay)
 
-        // Right-side floating vertical toolbar (+, -, Layer, Fit Route, My Location)
-        val rightControls = LinearLayout(context).apply {
+        // Right-side floating Google Maps vertical toolbar (Layers, +, −, Fit Route, My Location)
+        rightControls = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.END
             layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
                 gravity = Gravity.BOTTOM or Gravity.END
-                setMargins(0, 0, dp(10), dp(10))
+                setMargins(0, 0, dp(12), safeBottomPx)
             }
         }
 
-        val btnZoomIn = makeCircleButton("+") {
-            if (mapReady) webView.evaluateJavascript("window.zoomInMap && window.zoomInMap();", null)
-        }
-        val btnZoomOut = makeCircleButton("−") {
-            if (mapReady) webView.evaluateJavascript("window.zoomOutMap && window.zoomOutMap();", null)
-        }
-        btnLayer = makePillButton("🗺️ Đường") {
+        btnLayer = makeCircleButton("🗺", desc = "Lớp bản đồ") {
             layerIdx = (layerIdx + 1) % 3
-            val (label, lyrs) = when (layerIdx) {
-                1 -> "🛰️ Vệ tinh" to "y"
-                2 -> "⛰️ Địa hình" to "p"
-                else -> "🗺️ Đường" to "m"
+            val (icon, lyrs) = when (layerIdx) {
+                1 -> "🛰" to "y"
+                2 -> "⛰" to "p"
+                else -> "🗺" to "m"
             }
-            btnLayer.text = label
+            btnLayer.text = icon
             if (mapReady) webView.evaluateJavascript("window.setMapLayer && window.setMapLayer('$lyrs');", null)
         }
-        btnFitRoute = makePillButton("⤢ Toàn tuyến") {
+        val btnZoomIn = makeCircleButton("+", desc = "Phóng to") {
+            if (mapReady) webView.evaluateJavascript("window.zoomInMap && window.zoomInMap();", null)
+        }
+        val btnZoomOut = makeCircleButton("−", desc = "Thu nhỏ") {
+            if (mapReady) webView.evaluateJavascript("window.zoomOutMap && window.zoomOutMap();", null)
+        }
+        btnFitRoute = makeCircleButton("⤢", desc = "Toàn tuyến") {
             if (mapReady) webView.evaluateJavascript("window.fitRouteBounds && window.fitRouteBounds();", null)
         }.apply { visibility = View.GONE }
 
-        btnMyLocation = makePillButton("📍 Vị trí", textColor = "#1A73E8") {
+        btnMyLocation = makeCircleButton("◎", textColor = "#1A73E8", sizeDp = 46, textSizeSp = 20f, desc = "Vị trí của tôi") {
             onRequestMyLocation()
             if (mapReady) webView.evaluateJavascript("window.recenterMap && window.recenterMap();", null)
         }
 
+        rightControls.addView(btnLayer)
         rightControls.addView(btnZoomIn)
         rightControls.addView(btnZoomOut)
-        rightControls.addView(btnLayer)
         rightControls.addView(btnFitRoute)
         rightControls.addView(btnMyLocation)
         addView(rightControls)
 
-        // Bottom-left Pin Mode toggle button
-        btnPinMode = makePillButton("📌 Ghim điểm", textColor = "#B91C1C") {
+        // Bottom-left Pin Mode toggle pill above the bottom sheet
+        btnPinMode = makePillButton("📌 Ghim điểm", textColor = "#1F1F1F") {
             setPinMode(!pinModeActive)
         }.apply {
             layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
                 gravity = Gravity.BOTTOM or Gravity.START
-                setMargins(dp(10), 0, 0, dp(10))
+                setMargins(dp(12), 0, 0, safeBottomPx)
             }
         }
         addView(btnPinMode)
 
-        // Pin-mode confirmation bar at bottom
+        // Pin-mode confirmation bar above bottom sheet
         pinConfirmBar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             background = GradientDrawable().apply {
                 setColor(Color.parseColor("#FAFFFFFF"))
-                setStroke(dp(1), Color.parseColor("#CBD5E1"))
-                cornerRadius = dp(12).toFloat()
+                setStroke(dp(1), Color.parseColor("#DADCE0"))
+                cornerRadius = dp(16).toFloat()
             }
-            setPadding(dp(10), dp(8), dp(10), dp(8))
+            elevation = dp(6).toFloat()
+            setPadding(dp(12), dp(8), dp(10), dp(8))
             visibility = View.GONE
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
                 gravity = Gravity.BOTTOM
-                setMargins(dp(10), 0, dp(10), dp(10))
+                setMargins(dp(12), 0, dp(12), safeBottomPx)
             }
         }
         tvPinCoords = TextView(context).apply {
             text = "Kéo bản đồ đặt ghim..."
-            textSize = 11.5f
-            setTextColor(Color.parseColor("#111827"))
+            textSize = 12f
+            setTextColor(Color.parseColor("#1F1F1F"))
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         val btnConfirmPin = TextView(context).apply {
             text = "✓ Dẫn đường"
-            textSize = 12f
+            textSize = 12.5f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.WHITE)
             background = GradientDrawable().apply {
                 setColor(Color.parseColor("#1A73E8"))
-                cornerRadius = dp(8).toFloat()
+                cornerRadius = dp(18).toFloat()
             }
-            setPadding(dp(10), dp(7), dp(10), dp(7))
+            setPadding(dp(12), dp(7), dp(12), dp(7))
             setOnClickListener {
                 val lat = pinCenterLat
                 val lng = pinCenterLng
@@ -256,10 +259,10 @@ class PhoneMapView(
             text = "✕"
             textSize = 13f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#4B5563"))
+            setTextColor(Color.parseColor("#3C4043"))
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#F3F4F6"))
-                cornerRadius = dp(8).toFloat()
+                setColor(Color.parseColor("#F1F3F4"))
+                cornerRadius = dp(18).toFloat()
             }
             setPadding(dp(10), dp(7), dp(10), dp(7))
             val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
@@ -271,6 +274,26 @@ class PhoneMapView(
         pinConfirmBar.addView(btnConfirmPin)
         pinConfirmBar.addView(btnCancelPin)
         addView(pinConfirmBar)
+    }
+
+    fun setSafeInsets(topPx: Int, bottomPx: Int) {
+        safeTopPx = topPx
+        safeBottomPx = bottomPx
+        (navBanner.layoutParams as LayoutParams).topMargin = topPx
+        (tvGpsBadge.layoutParams as LayoutParams).topMargin = topPx
+        (rightControls.layoutParams as LayoutParams).bottomMargin = bottomPx
+        (btnPinMode.layoutParams as LayoutParams).bottomMargin = bottomPx
+        (pinConfirmBar.layoutParams as LayoutParams).bottomMargin = bottomPx
+        navBanner.requestLayout()
+        tvGpsBadge.requestLayout()
+        rightControls.requestLayout()
+        btnPinMode.requestLayout()
+        pinConfirmBar.requestLayout()
+    }
+
+    fun setShowBuiltInBanner(show: Boolean) {
+        showBuiltInBanner = show
+        if (!show) navBanner.visibility = View.GONE
     }
 
     private fun setPinMode(enabled: Boolean) {
@@ -290,16 +313,16 @@ class PhoneMapView(
         gpsAccuracyMeters: Float = 0f,
         hasGpsFix: Boolean = false
     ) {
-        if (isNavigating) {
+        if (showBuiltInBanner && isNavigating) {
             navBanner.visibility = View.VISIBLE
             val arrow = maneuverArrow(frame.maneuver)
             tvBannerDist.text = "$arrow ${GeoMath.formatDistanceCompact(frame.distanceToTurnMeters)}"
             val road = if (frame.streetName.isNotBlank()) " · ${frame.streetName}" else ""
             tvBannerInstruction.text = "${frame.shortLabel}$road"
-            (tvGpsBadge.layoutParams as LayoutParams).topMargin = dp(62)
+            (tvGpsBadge.layoutParams as LayoutParams).topMargin = safeTopPx + dp(56)
         } else {
             navBanner.visibility = View.GONE
-            (tvGpsBadge.layoutParams as LayoutParams).topMargin = dp(10)
+            (tvGpsBadge.layoutParams as LayoutParams).topMargin = safeTopPx
         }
         tvGpsBadge.requestLayout()
 
@@ -308,14 +331,14 @@ class PhoneMapView(
             tvGpsBadge.text = "GPS ±${acc}m"
             tvGpsBadge.setTextColor(
                 when {
-                    acc <= 20 -> Color.parseColor("#15803D")
-                    acc <= 60 -> Color.parseColor("#B45309")
-                    else -> Color.parseColor("#B91C1C")
+                    acc <= 20 -> Color.parseColor("#137333")
+                    acc <= 60 -> Color.parseColor("#B06000")
+                    else -> Color.parseColor("#C5221F")
                 }
             )
         } else {
-            tvGpsBadge.text = "GPS: Đang bắt..."
-            tvGpsBadge.setTextColor(Color.parseColor("#4B5563"))
+            tvGpsBadge.text = "GPS ..."
+            tvGpsBadge.setTextColor(Color.parseColor("#5F6368"))
         }
 
         btnFitRoute.visibility = if (route != null && route.polyline.size >= 2) View.VISIBLE else View.GONE
@@ -373,30 +396,44 @@ class PhoneMapView(
     private fun pillBg(fillHex: String, strokeHex: String): GradientDrawable = GradientDrawable().apply {
         setColor(Color.parseColor(fillHex))
         setStroke(dp(1), Color.parseColor(strokeHex))
-        cornerRadius = dp(16).toFloat()
+        cornerRadius = dp(22).toFloat()
     }
 
-    private fun makeCircleButton(symbol: String, onClick: () -> Unit): TextView = TextView(context).apply {
+    private fun makeCircleButton(
+        symbol: String,
+        textColor: String = "#1F1F1F",
+        sizeDp: Int = 42,
+        textSizeSp: Float = 17f,
+        desc: String = "",
+        onClick: () -> Unit
+    ): TextView = TextView(context).apply {
         text = symbol
-        textSize = 16f
+        contentDescription = desc
+        textSize = textSizeSp
         setTypeface(null, Typeface.BOLD)
         gravity = Gravity.CENTER
-        setTextColor(Color.parseColor("#111827"))
-        background = pillBg("#F5FFFFFF", "#D1D5DB")
-        val size = dp(34)
+        setTextColor(Color.parseColor(textColor))
+        background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(Color.parseColor("#FAFFFFFF"))
+            setStroke(dp(1), Color.parseColor("#E0E3E7"))
+        }
+        elevation = dp(5).toFloat()
+        val size = dp(sizeDp)
         val lp = LinearLayout.LayoutParams(size, size)
-        lp.bottomMargin = dp(6)
+        lp.bottomMargin = dp(8)
         layoutParams = lp
         setOnClickListener { onClick() }
     }
 
-    private fun makePillButton(label: String, textColor: String = "#111827", onClick: () -> Unit): TextView = TextView(context).apply {
+    private fun makePillButton(label: String, textColor: String = "#1F1F1F", onClick: () -> Unit): TextView = TextView(context).apply {
         text = label
-        textSize = 11.5f
+        textSize = 12f
         setTypeface(null, Typeface.BOLD)
         setTextColor(Color.parseColor(textColor))
-        background = pillBg("#F5FFFFFF", "#D1D5DB")
-        setPadding(dp(10), dp(6), dp(10), dp(6))
+        background = pillBg("#FAFFFFFF", "#E0E3E7")
+        elevation = dp(5).toFloat()
+        setPadding(dp(12), dp(8), dp(12), dp(8))
         val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         lp.bottomMargin = dp(6)
         layoutParams = lp
@@ -431,24 +468,23 @@ class PhoneMapView(
               <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
               <style>
                 html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; background: #eef2f6; font-family: -apple-system, Roboto, sans-serif; }
-                .leaflet-control-attribution { font-size: 9px !important; opacity: 0.7; }
-                .veh-wrap { width: 32px; height: 32px; display:flex; align-items:center; justify-content:center; }
-                .veh-arrow { width: 26px; height: 26px; transition: transform 0.25s linear; filter: drop-shadow(0 2px 3px rgba(0,0,0,0.38)); }
-                .tap-btn { background:#1A73E8; color:#fff; border:none; border-radius:6px; padding:6px 10px; font-weight:600; font-size:12px; cursor:pointer; width:100%; margin-top:4px; }
-                .tap-coord { font-size:11px; color:#4B5563; margin-bottom:2px; }
+                .leaflet-control-attribution { display: none !important; }
+                .veh-wrap { width: 34px; height: 34px; display:flex; align-items:center; justify-content:center; }
+                .veh-arrow { width: 28px; height: 28px; transition: transform 0.25s linear; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.35)); }
+                .tap-btn { background:#1A73E8; color:#fff; border:none; border-radius:18px; padding:7px 12px; font-weight:600; font-size:12px; cursor:pointer; width:100%; margin-top:6px; }
+                .tap-coord { font-size:11px; color:#5F6368; margin-bottom:2px; }
               </style>
             </head>
             <body>
               <div id="map"></div>
               <script>
-                const map = L.map('map', { zoomControl: false, attributionControl: true }).setView([21.0285, 105.8542], 15);
+                const map = L.map('map', { zoomControl: false, attributionControl: false }).setView([21.0285, 105.8542], 15);
                 let tileLayer = null;
                 window.setMapLayer = function(lyrs) {
                   if (tileLayer) map.removeLayer(tileLayer);
                   tileLayer = L.tileLayer('https://' + 'mt{s}' + '.google.com/' + 'vt?lyrs=' + lyrs + '&hl=vi&x={x}&y={y}&z={z}', {
                     maxZoom: 20,
-                    subdomains: ['0','1','2','3'],
-                    attribution: '© Google Maps'
+                    subdomains: ['0','1','2','3']
                   }).addTo(map);
                 };
                 window.setMapLayer('m');
@@ -473,8 +509,8 @@ class PhoneMapView(
 
                 const vehIcon = L.divIcon({
                   className: 'veh-wrap',
-                  iconSize: [32, 32],
-                  iconAnchor: [16, 16],
+                  iconSize: [34, 34],
+                  iconAnchor: [17, 17],
                   html: '<svg id="vehSvg" class="veh-arrow" viewBox="0 0 32 32"><circle cx="16" cy="16" r="14" fill="#ffffff" stroke="#1A73E8" stroke-width="2.5"/><path d="M16 5 L23 23 L16 19 L9 23 Z" fill="#1A73E8"/></svg>'
                 });
                 const vehicleMarker = L.marker(lastPos, { icon: vehIcon, zIndexOffset: 1000 }).addTo(map);
@@ -554,13 +590,13 @@ class PhoneMapView(
                   destMarker = L.circleMarker(endPt, { radius: 8, color: '#ffffff', weight: 2.5, fillColor: '#EA4335', fillOpacity: 1 }).addTo(map);
                   if (destName) destMarker.bindTooltip(destName, { direction: 'top' });
                   followVehicle = false;
-                  map.fitBounds(routeLine.getBounds(), { padding: [36, 42] });
+                  map.fitBounds(routeLine.getBounds(), { padding: [56, 120] });
                 };
 
                 window.fitRouteBounds = function() {
                   if (routeLine) {
                     followVehicle = false;
-                    map.fitBounds(routeLine.getBounds(), { padding: [36, 42] });
+                    map.fitBounds(routeLine.getBounds(), { padding: [56, 120] });
                   }
                 };
 

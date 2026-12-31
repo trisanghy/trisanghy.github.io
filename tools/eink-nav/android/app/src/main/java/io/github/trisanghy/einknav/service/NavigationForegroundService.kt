@@ -207,7 +207,7 @@ class NavigationForegroundService : Service() {
 
         // Render initial desk preview immediately
         renderAndOptionallySend(
-            NavFrameState(currentPos = readLastKnownGps()?.also { lastKnownLocation = it } ?: lastKnownLocation, timeText = nowHHMM(), batteryPercent = readBatteryPercent()),
+            NavFrameState(currentPos = readLastKnownGps()?.also { lastKnownLocation = it } ?: lastKnownLocation, minimapRadiusMeters = currentSettings.minimapRadiusMeters, timeText = nowHHMM(), batteryPercent = readBatteryPercent()),
             forceSend = false,
             forceFull = true,
             reason = "Xem trước 250×128"
@@ -252,7 +252,8 @@ class NavigationForegroundService : Service() {
             .putInt("rotation_deg", newSettings.rotationDeg)
             .putString("travel_mode", newSettings.travelMode)
             .putLong("partial_interval_ms", newSettings.partialIntervalMs)
-            .putInt("schema_ver", 2)
+            .putInt("minimap_radius_m", newSettings.minimapRadiusMeters.coerceIn(100, 1000))
+            .putInt("schema_ver", 3)
             .apply()
     }
 
@@ -283,7 +284,8 @@ class NavigationForegroundService : Service() {
             fullRefreshEveryN = sp.getInt("full_every_n", 6),
             rotationDeg = sp.getInt("rotation_deg", 270),
             travelMode = sp.getString("travel_mode", "TWO_WHEELER") ?: "TWO_WHEELER",
-            partialIntervalMs = sp.getLong("partial_interval_ms", 2000L).coerceIn(500L, 10000L)
+            partialIntervalMs = sp.getLong("partial_interval_ms", 2000L).coerceIn(500L, 10000L),
+            minimapRadiusMeters = sp.getInt("minimap_radius_m", 260).coerceIn(100, 1000)
         )
         scheduler.preferPartial = currentSettings.fastPartialRefresh
         scheduler.minPartialIntervalMs = currentSettings.partialIntervalMs
@@ -392,6 +394,7 @@ class NavigationForegroundService : Service() {
             shortLabel = "Rẽ phải",
             streetName = "Phố Tràng Tiền",
             distanceToTurnMeters = 150,
+            minimapRadiusMeters = currentSettings.minimapRadiusMeters,
             timeText = nowHHMM(),
             batteryPercent = readBatteryPercent()
         )
@@ -419,12 +422,41 @@ class NavigationForegroundService : Service() {
         }
     }
 
-    fun cycleFastRefreshMode(): String {
+    fun setMinimapRadiusMeters(meters: Int, pushToTag: Boolean = false) {
+        val clamped = meters.coerceIn(100, 1000)
+        currentSettings = currentSettings.copy(minimapRadiusMeters = clamped)
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putInt("minimap_radius_m", clamped).apply()
+        val updatedFrame = _state.value.frameState.copy(minimapRadiusMeters = clamped)
+        renderAndOptionallySend(
+            frame = updatedFrame,
+            forceSend = pushToTag,
+            forceFull = false,
+            reason = "Bán kính minimap: ${clamped}m"
+        )
+    }
+
+    fun getFastRefreshMode(): Int = if (::bleManager.isInitialized) bleManager.fastRefreshMode else 1
+
+    fun getFastRefreshModeShortLabel(): String = when (getFastRefreshMode()) {
+        0 -> "0.25s"
+        1 -> "0.35s"
+        2 -> "0.55s"
+        3 -> "0.9s"
+        4 -> "5s"
+        else -> "0x05"
+    }
+
+    fun setFastRefreshMode(mode: Int): String {
         if (!::bleManager.isInitialized) return "Chế độ: Cục bộ 0.35s"
-        bleManager.fastRefreshMode = (bleManager.fastRefreshMode + 1) % 6
+        bleManager.fastRefreshMode = mode.coerceIn(0, 5)
         val label = getFastRefreshModeLabel()
         _state.value = _state.value.copy(statusMessage = "Đã đổi $label")
         return label
+    }
+
+    fun cycleFastRefreshMode(): String {
+        if (!::bleManager.isInitialized) return "Chế độ: Cục bộ 0.35s"
+        return setFastRefreshMode((bleManager.fastRefreshMode + 1) % 6)
     }
 
   fun isSpeedTestRunning(): Boolean = speedTestJob?.isActive == true
@@ -693,7 +725,7 @@ class NavigationForegroundService : Service() {
             val bRad = Math.toRadians(anchorB)
             val rx = eastM * kotlin.math.cos(bRad) - northM * kotlin.math.sin(bRad)
             val ry = eastM * kotlin.math.sin(bRad) + northM * kotlin.math.cos(bRad)
-            val scale = 88.0 / 260.0
+            val scale = 88.0 / currentSettings.minimapRadiusMeters.coerceIn(100, 1000).toDouble()
             val carX = 64.0 + rx * scale
             val carY = 98.0 - ry * scale
             arrowLeftFrame = (carX < 20.0 || carX > 108.0 || carY < 22.0 || carY > 114.0)
@@ -721,6 +753,7 @@ class NavigationForegroundService : Service() {
             mapAnchorDistanceMeters = frozenMapDist,
             routePolyline = route.polyline,
             nearbyRoads = cachedNearbyRoads,
+            minimapRadiusMeters = currentSettings.minimapRadiusMeters,
             timeText = nowHHMM(),
             batteryPercent = readBatteryPercent(),
             offRoute = isOffRoute
