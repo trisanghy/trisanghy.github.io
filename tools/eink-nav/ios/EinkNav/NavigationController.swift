@@ -26,7 +26,7 @@ final class NavigationController: NSObject, ObservableObject {
     private var mockTask: Task<Void, Never>?
     private var lastKnownLocation = LatLng(lat: 21.0285, lng: 105.8542)
 
-    private let settingsKey = "eink_nav_settings_v1"
+    private let settingsKey = "eink_nav_settings_v2"
     private let timeFormatter: DateFormatter = {
         let df = DateFormatter()
         df.dateFormat = "HH:mm"
@@ -34,7 +34,7 @@ final class NavigationController: NSObject, ObservableObject {
     }()
 
     override init() {
-        if let data = UserDefaults.standard.data(forKey: "eink_nav_settings_v1"),
+        if let data = UserDefaults.standard.data(forKey: "eink_nav_settings_v2"),
            let decoded = try? JSONDecoder().decode(AppSettings.self, from: data) {
             self.settings = decoded
         } else {

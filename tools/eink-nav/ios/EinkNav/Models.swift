@@ -57,14 +57,13 @@ struct NavFrameState {
 }
 
 struct AppSettings: Codable {
-    static let defaultProxyURL = "https://eink-nav-proxy.YOUR-SUBDOMAIN.workers.dev"
     static let defaultAppToken = "eink-nav-public-v1"
 
-    var proxyBaseUrl: String = defaultProxyURL
+    var proxyBaseUrl: String = ""
     var appToken: String = defaultAppToken
     var fastPartialRefresh: Bool = true
     var fullRefreshEveryN: Int = 6
-    var rotationDeg: Int = 90
+    var rotationDeg: Int = 270
     var travelMode: String = "TWO_WHEELER"
 }
 

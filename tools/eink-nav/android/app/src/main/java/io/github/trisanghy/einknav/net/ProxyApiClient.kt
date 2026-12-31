@@ -4,6 +4,7 @@ import io.github.trisanghy.einknav.model.*
 import io.github.trisanghy.einknav.nav.PolylineDecoder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.InputStreamReader
@@ -13,51 +14,43 @@ import java.net.URL
 import java.net.URLEncoder
 
 /**
- * HTTP client for Cloudflare Worker Google Maps Proxy (/search & /route).
+ * Zero-config Navigation API Client:
+ * - Works 100% out of the box with FREE built-in search (Photon + Nominatim VN + Google Maps Share Link resolver)
+ *   and FREE OSRM turn-by-turn routing (Vietnamese instructions + real road geometry).
+ * - Automatically upgrades to Cloudflare Worker Google Maps Proxy whenever an advanced user configures a Worker URL.
  */
 class ProxyApiClient(
     private val settingsProvider: () -> AppSettings
 ) {
+    private fun hasCustomProxy(cfg: AppSettings): Boolean {
+        val base = cfg.proxyBaseUrl.trim()
+        return base.startsWith("http") && !base.contains("YOUR-SUBDOMAIN")
+    }
+
     suspend fun searchPlaces(query: String, bias: LatLng?): Result<List<PlaceResult>> =
         withContext(Dispatchers.IO) {
             runCatching {
+                val cleaned = query.trim()
+
+                // 1. Direct coordinates or pasted Google Maps link (maps.app.goo.gl / google.com/maps)
+                resolveGoogleMapsLinkOrCoords(cleaned)?.let { return@runCatching listOf(it) }
+
+                // 2. If custom Cloudflare Google Proxy is configured, try it first
                 val cfg = settingsProvider()
-                val base = cfg.proxyBaseUrl.trimEnd('/')
-                if (base.contains("YOUR-SUBDOMAIN") || base.isBlank()) {
-                    throw IllegalStateException("Chưa cấu hình URL Cloudflare Worker trong Cài đặt (có thể dùng ngay Giả lập GPS tại bàn).")
+                if (hasCustomProxy(cfg)) {
+                    runCatching { searchViaWorker(cleaned, bias, cfg) }
+                        .getOrNull()
+                        ?.takeIf { it.isNotEmpty() }
+                        ?.let { return@runCatching it }
                 }
-                val encodedQ = URLEncoder.encode(query.trim(), "UTF-8")
-                val biasParams = if (bias != null) "&lat=${bias.lat}&lng=${bias.lng}" else ""
-                val url = URL("$base/search?q=$encodedQ$biasParams")
-                val conn = (url.openConnection() as HttpURLConnection).apply {
-                    requestMethod = "GET"
-                    connectTimeout = 10000
-                    readTimeout = 12000
-                    setRequestProperty("X-App-Token", cfg.appToken)
-                    setRequestProperty("Accept", "application/json")
-                }
-                val code = conn.responseCode
-                val body = readBody(conn, code in 200..299)
-                conn.disconnect()
-                if (code !in 200..299) {
-                    throw IllegalStateException("Proxy /search lỗi HTTP $code: $body")
-                }
-                val json = JSONObject(body)
-                val arr = json.optJSONArray("results") ?: return@runCatching emptyList()
-                buildList {
-                    for (i in 0 until arr.length()) {
-                        val obj = arr.getJSONObject(i)
-                        add(
-                            PlaceResult(
-                                name = obj.optString("name", "Địa điểm"),
-                                address = obj.optString("address", ""),
-                                lat = obj.optDouble("lat", 0.0),
-                                lng = obj.optDouble("lng", 0.0),
-                                placeId = obj.optString("placeId", "")
-                            )
-                        )
-                    }
-                }
+
+                // 3. Built-in ZERO-CONFIG search: Photon (fuzzy Vietnamese POI) + Nominatim VN fallback
+                val normalizedQuery = normalizeVietnameseTypo(cleaned)
+                val photonResults = runCatching { searchViaPhoton(normalizedQuery, bias) }.getOrDefault(emptyList())
+                if (photonResults.isNotEmpty()) return@runCatching photonResults
+
+                val nomResults = runCatching { searchViaNominatim(normalizedQuery) }.getOrDefault(emptyList())
+                nomResults
             }
         }
 
@@ -69,65 +62,332 @@ class ProxyApiClient(
     ): Result<NavRoute> = withContext(Dispatchers.IO) {
         runCatching {
             val cfg = settingsProvider()
-            val base = cfg.proxyBaseUrl.trimEnd('/')
-            if (base.contains("YOUR-SUBDOMAIN") || base.isBlank()) {
-                throw IllegalStateException("Chưa cấu hình URL Cloudflare Worker trong Cài đặt.")
+            if (hasCustomProxy(cfg)) {
+                runCatching { routeViaWorker(origin, destination, destinationName, travelMode, cfg) }
+                    .getOrNull()
+                    ?.let { return@runCatching it }
             }
-            val url = URL("$base/route")
-            val payload = JSONObject().apply {
-                put("origin", JSONObject().put("lat", origin.lat).put("lng", origin.lng))
-                put("destination", JSONObject().put("lat", destination.lat).put("lng", destination.lng))
-                put("travelMode", travelMode)
-            }
-            val conn = (url.openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                doOutput = true
-                connectTimeout = 10000
-                readTimeout = 15000
-                setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                setRequestProperty("X-App-Token", cfg.appToken)
-            }
-            OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(payload.toString()) }
-            val code = conn.responseCode
-            val body = readBody(conn, code in 200..299)
-            conn.disconnect()
-            if (code !in 200..299) {
-                throw IllegalStateException("Proxy /route lỗi HTTP $code: $body")
-            }
+            // Built-in ZERO-CONFIG OSRM turn-by-turn routing (free, no key needed)
+            routeViaOsrm(origin, destination, destinationName, travelMode)
+        }
+    }
 
-            val json = JSONObject(body)
-            val polyStr = json.optString("encodedPolyline", "")
-            val fullPolyline = if (polyStr.isNotBlank()) PolylineDecoder.decode(polyStr) else emptyList()
-            val stepsArr = json.optJSONArray("steps")
-            val steps = buildList {
-                if (stepsArr != null) {
-                    for (i in 0 until stepsArr.length()) {
-                        val s = stepsArr.getJSONObject(i)
-                        add(
-                            RouteStep(
-                                index = s.optInt("index", i),
-                                maneuver = s.optString("maneuver", "STRAIGHT"),
-                                instruction = s.optString("instruction", "Đi thẳng"),
-                                shortLabel = s.optString("shortLabel", "Đi thẳng"),
-                                streetName = s.optString("streetName", ""),
-                                distanceMeters = s.optInt("distanceMeters", 0),
-                                start = LatLng(s.optDouble("startLat", 0.0), s.optDouble("startLng", 0.0)),
-                                end = LatLng(s.optDouble("endLat", 0.0), s.optDouble("endLng", 0.0)),
-                                encodedPolyline = s.optString("encodedPolyline", "")
-                            )
-                        )
-                    }
-                }
-            }
-            NavRoute(
-                destinationName = destinationName,
-                distanceMeters = json.optInt("distanceMeters", 0),
-                durationSeconds = json.optInt("durationSeconds", 0),
-                travelMode = json.optString("travelMode", travelMode),
-                polyline = fullPolyline,
-                steps = steps
+    private fun normalizeVietnameseTypo(q: String): String {
+        return q
+            .replace(Regex("\\bthhpt\\b", RegexOption.IGNORE_CASE), "THPT")
+            .replace(Regex("\\bthhcs\\b", RegexOption.IGNORE_CASE), "THCS")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+    }
+
+    private fun resolveGoogleMapsLinkOrCoords(input: String): PlaceResult? {
+        // Direct coordinates "20.7017, 106.1195"
+        extractCoords(input)?.let { (lat, lng) ->
+            return PlaceResult(
+                name = "Vị trí Google Maps",
+                address = String.format("%.5f, %.5f", lat, lng),
+                lat = lat,
+                lng = lng,
+                placeId = "coords:$lat,$lng"
             )
         }
+
+        // Resolve shortened Google Maps share link (maps.app.goo.gl / goo.gl/maps)
+        val urlMatch = Regex("https?://\\S+").find(input)?.value ?: return null
+        if (!urlMatch.contains("goo.gl") && !urlMatch.contains("google.com/maps") && !urlMatch.contains("maps.apple.com")) {
+            return null
+        }
+
+        var currentUrl = urlMatch
+        for (hop in 0..4) {
+            extractCoords(currentUrl)?.let { (lat, lng) ->
+                val title = input.replace(urlMatch, "").trim().ifBlank { "Điểm từ Google Maps" }
+                return PlaceResult(title, String.format("%.5f, %.5f", lat, lng), lat, lng, "gmaps:$lat,$lng")
+            }
+            val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                instanceFollowRedirects = false
+                connectTimeout = 8000
+                readTimeout = 8000
+                setRequestProperty("User-Agent", "Mozilla/5.0")
+            }
+            val code = conn.responseCode
+            val loc = conn.getHeaderField("Location")
+            conn.disconnect()
+            if (code in 300..399 && !loc.isNullOrBlank()) {
+                currentUrl = if (loc.startsWith("http")) loc else URL(URL(currentUrl), loc).toString()
+            } else {
+                break
+            }
+        }
+        extractCoords(currentUrl)?.let { (lat, lng) ->
+            val title = input.replace(urlMatch, "").trim().ifBlank { "Điểm từ Google Maps" }
+            return PlaceResult(title, String.format("%.5f, %.5f", lat, lng), lat, lng, "gmaps:$lat,$lng")
+        }
+        return null
+    }
+
+    private fun extractCoords(text: String): Pair<Double, Double>? {
+        val patterns = listOf(
+            Regex("!3d(-?\\d{1,2}\\.\\d{3,})!4d(-?\\d{1,3}\\.\\d{3,})"),
+            Regex("@(-?\\d{1,2}\\.\\d{3,}),(-?\\d{1,3}\\.\\d{3,})"),
+            Regex("[?&](?:q|ll|destination)=(-?\\d{1,2}\\.\\d{3,}),(-?\\d{1,3}\\.\\d{3,})"),
+            Regex("(-?\\d{1,2}\\.\\d{3,})\\s*,\\s*(-?\\d{1,3}\\.\\d{3,})")
+        )
+        for (re in patterns) {
+            val m = re.find(text) ?: continue
+            val lat = m.groupValues[1].toDoubleOrNull() ?: continue
+            val lng = m.groupValues[2].toDoubleOrNull() ?: continue
+            if (lat in -90.0..90.0 && lng in -180.0..180.0) return Pair(lat, lng)
+        }
+        return null
+    }
+
+    private fun searchViaPhoton(query: String, bias: LatLng?): List<PlaceResult> {
+        val encoded = URLEncoder.encode(query, "UTF-8")
+        val biasQuery = if (bias != null) "&lat=${bias.lat}&lon=${bias.lng}" else "&lat=21.0285&lon=105.8542"
+        val url = URL("https://photon.komoot.io/api/?q=$encoded&limit=6$biasQuery")
+        val body = httpGet(url, mapOf("User-Agent" to "EinkNavApp/1.0"))
+        val features = JSONObject(body).optJSONArray("features") ?: return emptyList()
+        return buildList {
+            for (i in 0 until features.length()) {
+                val f = features.getJSONObject(i)
+                val props = f.optJSONObject("properties") ?: continue
+                val coords = f.optJSONObject("geometry")?.optJSONArray("coordinates") ?: continue
+                if (coords.length() < 2) continue
+                val lng = coords.getDouble(0)
+                val lat = coords.getDouble(1)
+                val name = props.optString("name").ifBlank { props.optString("street", "Địa điểm") }
+                val addrParts = listOf(
+                    props.optString("street"),
+                    props.optString("district"),
+                    props.optString("city"),
+                    props.optString("state"),
+                    props.optString("country")
+                ).filter { it.isNotBlank() && it != name }
+                add(PlaceResult(name, addrParts.joinToString(", "), lat, lng, "photon:$i:$lat,$lng"))
+            }
+        }
+    }
+
+    private fun searchViaNominatim(query: String): List<PlaceResult> {
+        val encoded = URLEncoder.encode(query, "UTF-8")
+        val url = URL("https://nominatim.openstreetmap.org/search?q=$encoded&format=jsonv2&countrycodes=vn&accept-language=vi&limit=6")
+        val body = httpGet(url, mapOf("User-Agent" to "EinkNavApp/1.0 (github.com/trisanghy)"))
+        val arr = JSONArray(body)
+        return buildList {
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                val full = o.optString("display_name", "Địa điểm")
+                val parts = full.split(",").map { it.trim() }
+                val name = o.optString("name").ifBlank { parts.firstOrNull() ?: full }
+                val addr = parts.drop(1).take(3).joinToString(", ")
+                add(
+                    PlaceResult(
+                        name = name,
+                        address = addr,
+                        lat = o.optString("lat").toDoubleOrNull() ?: 0.0,
+                        lng = o.optString("lon").toDoubleOrNull() ?: 0.0,
+                        placeId = "nom:${o.optString("place_id")}"
+                    )
+                )
+            }
+        }
+    }
+
+    private fun routeViaOsrm(
+        origin: LatLng,
+        destination: LatLng,
+        destinationName: String,
+        travelMode: String
+    ): NavRoute {
+        val url = URL(
+            "https://router.project-osrm.org/route/v1/driving/" +
+                "${origin.lng},${origin.lat};${destination.lng},${destination.lat}" +
+                "?steps=true&geometries=polyline&overview=full"
+        )
+        val body = httpGet(url, mapOf("User-Agent" to "EinkNavApp/1.0"))
+        val json = JSONObject(body)
+        val routes = json.optJSONArray("routes")
+        if (routes == null || routes.length() == 0) {
+            throw IllegalStateException("Không tìm thấy tuyến đường tới $destinationName.")
+        }
+        val routeObj = routes.getJSONObject(0)
+        val polyStr = routeObj.optString("geometry", "")
+        val fullPoly = if (polyStr.isNotBlank()) PolylineDecoder.decode(polyStr) else listOf(origin, destination)
+        val legs = routeObj.optJSONArray("legs")
+        val rawSteps = legs?.optJSONObject(0)?.optJSONArray("steps") ?: JSONArray()
+
+        val steps = mutableListOf<RouteStep>()
+        for (i in 0 until rawSteps.length()) {
+            val s = rawSteps.getJSONObject(i)
+            val m = s.optJSONObject("maneuver") ?: JSONObject()
+            val type = m.optString("type", "continue")
+            val mod = m.optString("modifier", "straight")
+            val exitNum = m.optInt("exit", 0)
+            val street = s.optString("name", "").ifBlank { "Đường phía trước" }
+            val dist = s.optDouble("distance", 0.0).toInt()
+            val loc = m.optJSONArray("location")
+            val startPt = if (loc != null && loc.length() >= 2) LatLng(loc.getDouble(1), loc.getDouble(0)) else origin
+
+            // End point of step i is start location of step i+1 (or destination for final step)
+            val endPt = if (i + 1 < rawSteps.length()) {
+                val nextLoc = rawSteps.getJSONObject(i + 1).optJSONObject("maneuver")?.optJSONArray("location")
+                if (nextLoc != null && nextLoc.length() >= 2) LatLng(nextLoc.getDouble(1), nextLoc.getDouble(0)) else destination
+            } else {
+                destination
+            }
+
+            // Use next step's maneuver so the HUD tells you what turn is coming AT THE END of this road segment!
+            val upcomingManeuverObj = if (i + 1 < rawSteps.length()) {
+                rawSteps.getJSONObject(i + 1).optJSONObject("maneuver")
+            } else {
+                m
+            }
+            val uType = upcomingManeuverObj?.optString("type", type) ?: type
+            val uMod = upcomingManeuverObj?.optString("modifier", mod) ?: mod
+            val uExit = upcomingManeuverObj?.optInt("exit", exitNum) ?: exitNum
+            val (maneuverCode, labelVi) = mapOsrmManeuver(uType, uMod, uExit)
+
+            steps.add(
+                RouteStep(
+                    index = i,
+                    maneuver = maneuverCode,
+                    instruction = "$labelVi · $street",
+                    shortLabel = labelVi,
+                    streetName = street,
+                    distanceMeters = dist,
+                    start = startPt,
+                    end = endPt
+                )
+            )
+        }
+
+        return NavRoute(
+            destinationName = destinationName,
+            distanceMeters = routeObj.optDouble("distance", 0.0).toInt(),
+            durationSeconds = routeObj.optDouble("duration", 0.0).toInt(),
+            travelMode = travelMode,
+            polyline = fullPoly,
+            steps = steps
+        )
+    }
+
+    private fun mapOsrmManeuver(type: String, modifier: String, exit: Int): Pair<String, String> {
+        val t = type.lowercase()
+        val m = modifier.lowercase()
+        if (t == "arrive") return Pair("ARRIVE", "Đến đích")
+        if (t == "roundabout" || t == "rotary" || t == "roundabout turn") {
+            val lbl = if (exit > 0) "Vòng xuyến $exit" else "Vòng xuyến"
+            return Pair("ROUNDABOUT_RIGHT", lbl)
+        }
+        return when (m) {
+            "uturn" -> Pair("UTURN_LEFT", "Quay đầu")
+            "sharp left" -> Pair("TURN_SHARP_LEFT", "Rẽ gấp trái")
+            "sharp right" -> Pair("TURN_SHARP_RIGHT", "Rẽ gấp phải")
+            "left" -> Pair("TURN_LEFT", "Rẽ trái")
+            "right" -> Pair("TURN_RIGHT", "Rẽ phải")
+            "slight left" -> Pair("TURN_SLIGHT_LEFT", "Chếch trái")
+            "slight right" -> Pair("TURN_SLIGHT_RIGHT", "Chếch phải")
+            else -> Pair("STRAIGHT", "Đi thẳng")
+        }
+    }
+
+    private fun searchViaWorker(query: String, bias: LatLng?, cfg: AppSettings): List<PlaceResult> {
+        val base = cfg.proxyBaseUrl.trimEnd('/')
+        val encodedQ = URLEncoder.encode(query, "UTF-8")
+        val biasParams = if (bias != null) "&lat=${bias.lat}&lng=${bias.lng}" else ""
+        val body = httpGet(
+            URL("$base/search?q=$encodedQ$biasParams"),
+            mapOf("X-App-Token" to cfg.appToken, "Accept" to "application/json")
+        )
+        val arr = JSONObject(body).optJSONArray("results") ?: return emptyList()
+        return buildList {
+            for (i in 0 until arr.length()) {
+                val obj = arr.getJSONObject(i)
+                add(
+                    PlaceResult(
+                        name = obj.optString("name", "Địa điểm"),
+                        address = obj.optString("address", ""),
+                        lat = obj.optDouble("lat", 0.0),
+                        lng = obj.optDouble("lng", 0.0),
+                        placeId = obj.optString("placeId", "")
+                    )
+                )
+            }
+        }
+    }
+
+    private fun routeViaWorker(
+        origin: LatLng,
+        destination: LatLng,
+        destinationName: String,
+        travelMode: String,
+        cfg: AppSettings
+    ): NavRoute {
+        val base = cfg.proxyBaseUrl.trimEnd('/')
+        val payload = JSONObject().apply {
+            put("origin", JSONObject().put("lat", origin.lat).put("lng", origin.lng))
+            put("destination", JSONObject().put("lat", destination.lat).put("lng", destination.lng))
+            put("travelMode", travelMode)
+        }
+        val conn = (URL("$base/route").openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            doOutput = true
+            connectTimeout = 10000
+            readTimeout = 15000
+            setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            setRequestProperty("X-App-Token", cfg.appToken)
+        }
+        OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(payload.toString()) }
+        val code = conn.responseCode
+        val body = readBody(conn, code in 200..299)
+        conn.disconnect()
+        if (code !in 200..299) throw IllegalStateException("Worker HTTP $code")
+
+        val json = JSONObject(body)
+        val polyStr = json.optString("encodedPolyline", "")
+        val fullPoly = if (polyStr.isNotBlank()) PolylineDecoder.decode(polyStr) else listOf(origin, destination)
+        val stepsArr = json.optJSONArray("steps") ?: JSONArray()
+        val steps = buildList {
+            for (i in 0 until stepsArr.length()) {
+                val s = stepsArr.getJSONObject(i)
+                add(
+                    RouteStep(
+                        index = s.optInt("index", i),
+                        maneuver = s.optString("maneuver", "STRAIGHT"),
+                        instruction = s.optString("instruction", "Đi thẳng"),
+                        shortLabel = s.optString("shortLabel", "Đi thẳng"),
+                        streetName = s.optString("streetName", ""),
+                        distanceMeters = s.optInt("distanceMeters", 0),
+                        start = LatLng(s.optDouble("startLat", 0.0), s.optDouble("startLng", 0.0)),
+                        end = LatLng(s.optDouble("endLat", 0.0), s.optDouble("endLng", 0.0)),
+                        encodedPolyline = s.optString("encodedPolyline", "")
+                    )
+                )
+            }
+        }
+        return NavRoute(
+            destinationName = destinationName,
+            distanceMeters = json.optInt("distanceMeters", 0),
+            durationSeconds = json.optInt("durationSeconds", 0),
+            travelMode = json.optString("travelMode", travelMode),
+            polyline = fullPoly,
+            steps = steps
+        )
+    }
+
+    private fun httpGet(url: URL, headers: Map<String, String>): String {
+        val conn = (url.openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 10000
+            readTimeout = 12000
+            headers.forEach { (k, v) -> setRequestProperty(k, v) }
+        }
+        val code = conn.responseCode
+        val body = readBody(conn, code in 200..299)
+        conn.disconnect()
+        if (code !in 200..299) throw IllegalStateException("HTTP $code")
+        return body
     }
 
     private fun readBody(conn: HttpURLConnection, success: Boolean): String {

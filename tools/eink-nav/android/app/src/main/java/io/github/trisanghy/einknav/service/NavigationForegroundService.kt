@@ -34,6 +34,8 @@ import java.util.Locale
 data class NavServiceState(
     val isNavigating: Boolean = false,
     val isMockMode: Boolean = false,
+    val isGmapsNotifMode: Boolean = false,
+    val gmapsBridgeEnabled: Boolean = true,
     val statusMessage: String = "Sẵn sàng",
     val activeRoute: NavRoute? = null,
     val frameState: NavFrameState = NavFrameState(),
@@ -43,8 +45,8 @@ data class NavServiceState(
 )
 
 /**
- * ForegroundService (location|connectedDevice) keeping GPS, CPU 1-bit rendering,
- * Mock Navigation, and BLE transmission alive 100% when screen is locked in pocket.
+ * ForegroundService (location|connectedDevice) keeping GPS, Google Maps Notification Bridge,
+ * CPU 1-bit rendering, Mock Navigation, and BLE transmission alive 100% when screen is locked.
  */
 class NavigationForegroundService : Service() {
 
@@ -74,6 +76,11 @@ class NavigationForegroundService : Service() {
     private var mockJob: Job? = null
     private var lastKnownLocation: LatLng = LatLng(21.0285, 105.8542)
     private var currentSettings = AppSettings()
+    private var gmapsBridgeEnabled = true
+    private var lastGmapsSignature = ""
+    private var lastGmapsRoad = ""
+    private var gmapsPartialStreak = 0
+    private var lastGmapsSendMs = 0L
 
     private val timeFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
 
@@ -113,7 +120,12 @@ class NavigationForegroundService : Service() {
         }
 
         // Render initial desk preview immediately
-        renderAndOptionallySend(NavFrameState(timeText = nowHHMM(), batteryPercent = readBatteryPercent()), forceSend = false, forceFull = true, reason = "Xem trước 250×128")
+        renderAndOptionallySend(
+            NavFrameState(timeText = nowHHMM(), batteryPercent = readBatteryPercent()),
+            forceSend = false,
+            forceFull = true,
+            reason = "Xem trước 250×128"
+        )
 
         // Auto-reconnect last tag if known
         val savedMac = getSharedPreferences(PREFS, MODE_PRIVATE).getString("last_ble_mac", null)
@@ -134,6 +146,12 @@ class NavigationForegroundService : Service() {
 
     fun getSettings(): AppSettings = currentSettings
 
+    fun setGmapsBridgeEnabled(enabled: Boolean) {
+        gmapsBridgeEnabled = enabled
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("gmaps_bridge", enabled).apply()
+        _state.value = _state.value.copy(gmapsBridgeEnabled = enabled)
+    }
+
     fun updateSettings(newSettings: AppSettings) {
         currentSettings = newSettings
         scheduler.preferPartial = newSettings.fastPartialRefresh
@@ -145,21 +163,120 @@ class NavigationForegroundService : Service() {
             .putInt("full_every_n", newSettings.fullRefreshEveryN)
             .putInt("rotation_deg", newSettings.rotationDeg)
             .putString("travel_mode", newSettings.travelMode)
+            .putInt("schema_ver", 2)
             .apply()
     }
 
     private fun loadSettings() {
         val sp = getSharedPreferences(PREFS, MODE_PRIVATE)
+        val schemaVer = sp.getInt("schema_ver", 1)
+        gmapsBridgeEnabled = sp.getBoolean("gmaps_bridge", true)
+
+        // Auto-migrate v1.0.0 installs: flip upside-down 90° -> 270° and clear placeholder URL
+        if (schemaVer < 2) {
+            val oldProxy = sp.getString("proxy_url", "") ?: ""
+            val cleanProxy = if (oldProxy.contains("YOUR-SUBDOMAIN")) "" else oldProxy
+            sp.edit()
+                .putInt("rotation_deg", 270)
+                .putString("proxy_url", cleanProxy)
+                .putInt("schema_ver", 2)
+                .apply()
+        }
+
         currentSettings = AppSettings(
-            proxyBaseUrl = sp.getString("proxy_url", AppSettings.DEFAULT_PROXY_URL) ?: AppSettings.DEFAULT_PROXY_URL,
+            proxyBaseUrl = sp.getString("proxy_url", "") ?: "",
             appToken = sp.getString("app_token", AppSettings.DEFAULT_APP_TOKEN) ?: AppSettings.DEFAULT_APP_TOKEN,
             fastPartialRefresh = sp.getBoolean("fast_partial", true),
             fullRefreshEveryN = sp.getInt("full_every_n", 6),
-            rotationDeg = sp.getInt("rotation_deg", 90),
+            rotationDeg = sp.getInt("rotation_deg", 270),
             travelMode = sp.getString("travel_mode", "TWO_WHEELER") ?: "TWO_WHEELER"
         )
         scheduler.preferPartial = currentSettings.fastPartialRefresh
         scheduler.fullRefreshEveryN = currentSettings.fullRefreshEveryN
+        _state.value = _state.value.copy(gmapsBridgeEnabled = gmapsBridgeEnabled)
+    }
+
+    /**
+     * Called by GoogleMapsNotificationListener whenever the official Google Maps app updates
+     * its live turn-by-turn navigation notification. Renders clean Turn-Only 250x128 1-bit HUD.
+     */
+    fun onGoogleMapsNotification(data: GmapsNotificationData) {
+        if (!gmapsBridgeEnabled) return
+        // Do not overwrite if user explicitly started built-in Mock GPS demo
+        if (_state.value.isMockMode) return
+
+        val nowMs = System.currentTimeMillis()
+        val sig = "${data.distanceText}|${data.roadOrInstruction}|${data.inferredManeuver}"
+        val roadChanged = data.roadOrInstruction != lastGmapsRoad
+        if (sig == lastGmapsSignature && nowMs - lastGmapsSendMs < 4000L) return
+        if (!roadChanged && nowMs - lastGmapsSendMs < 1200L) return
+
+        val fullRefresh = !currentSettings.fastPartialRefresh ||
+            roadChanged ||
+            lastGmapsSignature.isEmpty() ||
+            gmapsPartialStreak >= maxOf(currentSettings.fullRefreshEveryN, 2)
+
+        lastGmapsSignature = sig
+        lastGmapsRoad = data.roadOrInstruction
+        lastGmapsSendMs = nowMs
+        gmapsPartialStreak = if (fullRefresh) 0 else gmapsPartialStreak + 1
+
+        val bmp = CpuMapRenderer.renderNotificationMode(
+            distanceText = data.distanceText,
+            roadOrInstruction = data.roadOrInstruction,
+            etaSubtext = data.etaSubtext,
+            maneuver = data.inferredManeuver,
+            googleIconBitmap = data.turnIconBitmap,
+            timeText = nowHHMM(),
+            batteryPercent = readBatteryPercent()
+        )
+
+        val reason = if (fullRefresh) {
+            if (roadChanged) "Google Maps: Đổi ngã rẽ → Full" else "Google Maps: Full Refresh"
+        } else {
+            "Google Maps: Partial nhanh"
+        }
+
+        _state.value = _state.value.copy(
+            isGmapsNotifMode = true,
+            statusMessage = "Đang đồng bộ Google Maps gốc",
+            frameState = _state.value.frameState.copy(
+                shortLabel = data.roadOrInstruction,
+                distanceToTurnMeters = data.distanceMetersEstimate,
+                maneuver = data.inferredManeuver
+            ),
+            previewBitmap = bmp,
+            lastRefreshReason = reason
+        )
+
+        updateNotification("Google Maps: ${data.distanceText} · ${data.roadOrInstruction}")
+        pushBitmapToBleIfConnected(bmp, fullRefresh)
+    }
+
+    fun onGoogleMapsNotificationCleared() {
+        lastGmapsSignature = ""
+        lastGmapsRoad = ""
+        gmapsPartialStreak = 0
+        if (_state.value.isGmapsNotifMode) {
+            _state.value = _state.value.copy(
+                isGmapsNotifMode = false,
+                statusMessage = "Google Maps đã kết thúc dẫn đường"
+            )
+            updateNotification("E-Ink Nav · Sẵn sàng")
+        }
+    }
+
+    private fun pushBitmapToBleIfConnected(bmp: Bitmap, fullRefresh: Boolean) {
+        if (!bleManager.state.value.isConnected) return
+        val pixels = IntArray(CpuMapRenderer.WIDTH * CpuMapRenderer.HEIGHT)
+        bmp.getPixels(pixels, 0, CpuMapRenderer.WIDTH, 0, 0, CpuMapRenderer.WIDTH, CpuMapRenderer.HEIGHT)
+        val bwPlane = EpdCodec.packArgbTo1BitBw(
+            pixels = pixels,
+            width = CpuMapRenderer.WIDTH,
+            height = CpuMapRenderer.HEIGHT,
+            rotationDeg = currentSettings.rotationDeg
+        )
+        bleManager.enqueueBwFrame(bwPlane, fullRefresh = fullRefresh)
     }
 
     fun startBleScan() = bleManager.startScan()

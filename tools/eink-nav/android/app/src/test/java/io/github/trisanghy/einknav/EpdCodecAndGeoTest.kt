@@ -68,4 +68,19 @@ class EpdCodecAndGeoTest {
         assertTrue(clean.fullRefresh)
         assertEquals("150m", GeoMath.formatDistanceCompact(148))
     }
+
+    @Test
+    fun gmapsNotificationParserExtractsVietnameseDistanceRoadAndManeuver() {
+        val parsed = io.github.trisanghy.einknav.service.GoogleMapsNotificationListener.parseNotificationText(
+            title = "150 m",
+            text = "Rẽ phải vào Đường Trần Hưng Đạo",
+            subText = "12 phút · 3,4 km · 16:15"
+        )
+        assertNotNull(parsed)
+        assertEquals("150m", parsed!!.distanceText)
+        assertEquals(150, parsed.distanceMetersEstimate)
+        assertEquals("TURN_RIGHT", parsed.inferredManeuver)
+        assertEquals("Rẽ phải vào Đường Trần Hưng Đạo", parsed.roadOrInstruction)
+        assertEquals("12 phút · 3,4 km · 16:15", parsed.etaSubtext)
+    }
 }

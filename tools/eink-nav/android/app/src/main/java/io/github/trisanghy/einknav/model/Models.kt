@@ -48,15 +48,14 @@ data class NavFrameState(
 )
 
 data class AppSettings(
-    val proxyBaseUrl: String = DEFAULT_PROXY_URL,
+    val proxyBaseUrl: String = "",
     val appToken: String = DEFAULT_APP_TOKEN,
     val fastPartialRefresh: Boolean = true,
     val fullRefreshEveryN: Int = 6,
-    val rotationDeg: Int = 90,
+    val rotationDeg: Int = 270,
     val travelMode: String = "TWO_WHEELER"
 ) {
     companion object {
-        const val DEFAULT_PROXY_URL = "https://eink-nav-proxy.YOUR-SUBDOMAIN.workers.dev"
         const val DEFAULT_APP_TOKEN = "eink-nav-public-v1"
     }
 }

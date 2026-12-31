@@ -200,11 +200,12 @@ enum CpuMapRenderer {
     private static func drawRightTurnHud(ctx: CGContext, state: NavFrameState) {
         let rightCenterX = CGFloat(splitX) + CGFloat(width - splitX) / 2.0 // 189
 
+        // Safe 6px top/bottom bezel margins for physical 250x122 glass inside 250x128 RAM
         // 1. Top-right status bar: HH:MM + pixel battery icon
-        drawText(ctx: ctx, text: state.timeText, x: CGFloat(width) - 24, y: 13, fontSize: 10.5, bold: true, align: .right)
+        drawText(ctx: ctx, text: state.timeText, x: CGFloat(width) - 24, y: 17, fontSize: 10.5, bold: true, align: .right)
 
         let bx = CGFloat(width) - 20
-        let by: CGFloat = 5
+        let by: CGFloat = 9
         ctx.setStrokeColor(gray: 0.0, alpha: 1.0)
         ctx.setLineWidth(1.2)
         ctx.stroke(CGRect(x: bx, y: by, width: 14, height: 8))
@@ -214,7 +215,7 @@ enum CpuMapRenderer {
         ctx.fill(CGRect(x: bx + 1.5, y: by + 1.5, width: fillW, height: 5))
 
         // 2. Large crisp vector turn arrow
-        drawManeuverIcon(ctx: ctx, cx: rightCenterX, cy: 42, maneuver: state.maneuver, shortLabel: state.shortLabel)
+        drawManeuverIcon(ctx: ctx, cx: rightCenterX, cy: 45, maneuver: state.maneuver, shortLabel: state.shortLabel)
 
         // 3. Giant bold distance
         let distText = state.offRoute ? "LỆCH" : GeoMath.formatDistanceCompact(state.distanceToTurnMeters)
@@ -223,14 +224,14 @@ enum CpuMapRenderer {
             text: distText,
             x: rightCenterX,
             y: 95,
-            fontSize: distText.count >= 6 ? 23.0 : 27.0,
+            fontSize: distText.count >= 6 ? 22.5 : 26.5,
             bold: true,
             align: .center
         )
 
         // 4. Short Vietnamese instruction label
         let label = state.offRoute ? "Tìm lại đường" : state.shortLabel
-        drawText(ctx: ctx, text: label, x: rightCenterX, y: 117, fontSize: 13.5, bold: true, align: .center)
+        drawText(ctx: ctx, text: label, x: rightCenterX, y: 115, fontSize: 13.0, bold: true, align: .center)
     }
 
     private enum TextAlign { case left, center, right }

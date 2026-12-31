@@ -6,8 +6,8 @@
 import { quantizeRgbaInPlace } from './epd-codec.js';
 
 export const SCREEN_PROFILES = {
-  '213': { id: '213', label: '2.13" ESL (250×128)', width: 250, height: 128, defaultRotation: 90 },
-  '290': { id: '290', label: '2.9" ESL (296×128)', width: 296, height: 128, defaultRotation: 90 },
+  '213': { id: '213', label: '2.13" ESL (250×128)', width: 250, height: 128, defaultRotation: 270 },
+  '290': { id: '290', label: '2.9" ESL (296×128)', width: 296, height: 128, defaultRotation: 270 },
   '420': { id: '420', label: '4.2" E-Ink (400×300)', width: 400, height: 300, defaultRotation: 0 },
 };
 

@@ -108,14 +108,15 @@ jobs:
           cd dist
           sha256sum eink-nav-android.apk eink-nav-ios-unsigned.ipa > SHA256SUMS.txt
           ls -lh
-          TAG="eink-nav-v1.0.0"
-          TITLE="E-Ink Google Maps Nav v1.0.0 (Android APK & iOS LiveContainer IPA)"
+          TAG="eink-nav-v1.0.1"
+          TITLE="E-Ink Google Maps Nav v1.0.1 (Android APK & iOS LiveContainer IPA)"
           NOTES=$(cat <<'EOF'
-          ### E-Ink Google Maps Navigator v1.0.0 (250×128 1-bit · `NRF_EPD`)
+          ### E-Ink Google Maps Navigator v1.0.1 — Cài là dùng ngay! (250×128 1-bit · `NRF_EPD`)
 
-          - **Android (`eink-nav-android.apk`)**: Cài trực tiếp, chạy nền tắt màn hình (`ForegroundService location|connectedDevice`), render 100% CPU `Bitmap + Canvas`, BLE `EPD-nRF5` RLE v1.6 + Fast/Partial Refresh & khử bóng mờ định kỳ.
-          - **iOS (`eink-nav-ios-unsigned.ipa`)**: Bản unsigned cho **LiveContainer** (không có App Extensions), render 100% CPU `CGContext + CoreText`, chạy nền `CoreLocation` + `CoreBluetooth`.
-          - **Tích hợp sẵn**: Live Preview `250×128` 1-bit, quét/nhớ thẻ `NRF_EPD_*`, gửi test 1 chạm, và **Giả lập GPS tại bàn** (tuyến mẫu Hoàn Kiếm) để test ngay cả khi khóa màn hình.
+          - **Đã sửa ngược màn hình**: Tự động xoay đúng chiều `270°` chuẩn thẻ `NRF_EPD` + chừa lề an toàn 6px cho kính hiển thị `250×122` (không bị cắt giờ/pin).
+          - **Cài là tìm đường & dẫn đường ngay 100% (không cần API key / Cloudflare Worker)**: Tích hợp sẵn tìm địa điểm tiếng Việt (Photon + Nominatim VN + giải mã link Chia sẻ Google Maps) & định tuyến từng ngã rẽ (OSRM).
+          - **Mới trên Android — Chế độ đọc thông báo app Google Maps gốc (0đ)**: Bật 1 lần quyền đọc thông báo → mở Google Maps gốc đi bình thường → thẻ E-Ink tự hiện **giao diện rẽ hướng gọn gàng** (mũi tên rẽ lớn, số mét, tên đường tiếng Việt 2 dòng, thời gian đến).
+          - **Sửa giao diện Android 15 & Dark Mode**: Không đè lên thanh trạng thái, chữ sắc nét tương phản cao, ẩn phần cấu hình Proxy nâng cao cho người dùng phổ thông.
           EOF
           )
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then

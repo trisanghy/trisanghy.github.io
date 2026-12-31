@@ -46,6 +46,204 @@ object CpuMapRenderer {
         return bmp
     }
 
+    /**
+     * Dedicated 250x128 1-bit Turn-Only HUD for Android Google Maps Notification Bridge:
+     * - Left (x=4..90): Large crisp turn arrow (either Google Maps LargeIcon binarized or vector fallback)
+     * - Right (x=98..244): Giant distance ("150m"), HH:MM + battery, 2-line Vietnamese road/instruction, ETA footer.
+     * Respects 6px top/bottom safe bezel margins for 250x122 visible glass!
+     */
+    fun renderNotificationMode(
+        distanceText: String,
+        roadOrInstruction: String,
+        etaSubtext: String,
+        maneuver: String,
+        googleIconBitmap: Bitmap?,
+        timeText: String,
+        batteryPercent: Int
+    ): Bitmap {
+        val bmp = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        canvas.drawColor(Color.WHITE)
+
+        val splitX = 92
+
+        // 1. Left column: Google Maps LargeIcon (converted to crisp black-on-white) OR vector arrow
+        if (googleIconBitmap != null) {
+            val binarized = binarizeGoogleTurnIcon(googleIconBitmap)
+            val dst = Rect(12, 24, splitX - 10, HEIGHT - 24)
+            canvas.drawBitmap(binarized, null, dst, Paint().apply { isFilterBitmap = false; isAntiAlias = false })
+        } else {
+            drawManeuverIcon(canvas, splitX / 2f, HEIGHT / 2f, maneuver, roadOrInstruction)
+        }
+
+        // Vertical divider
+        val divP = Paint().apply { color = Color.BLACK; strokeWidth = 2f; isAntiAlias = false }
+        canvas.drawLine(splitX.toFloat(), 8f, splitX.toFloat(), (HEIGHT - 8).toFloat(), divP)
+
+        val rx = splitX + 8f
+        val rw = WIDTH - splitX - 14f
+
+        // 2. Top-right status bar: HH:MM + battery (safe y=17)
+        val timePaint = Paint().apply {
+            color = Color.BLACK
+            textSize = 10.5f
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            textAlign = Paint.Align.RIGHT
+            isAntiAlias = false
+        }
+        canvas.drawText(timeText, WIDTH - 24f, 17f, timePaint)
+        val bx = WIDTH - 20f
+        val by = 9f
+        val strokeP = Paint().apply { color = Color.BLACK; style = Paint.Style.STROKE; strokeWidth = 1.2f; isAntiAlias = false }
+        val fillP = Paint().apply { color = Color.BLACK; style = Paint.Style.FILL; isAntiAlias = false }
+        canvas.drawRect(bx, by, bx + 14f, by + 8f, strokeP)
+        canvas.drawRect(bx + 14f, by + 2f, bx + 16.5f, by + 6f, fillP)
+        val fillW = (11f * (batteryPercent.coerceIn(0, 100) / 100f)).coerceAtLeast(1f)
+        canvas.drawRect(bx + 1.5f, by + 1.5f, bx + 1.5f + fillW, by + 6.5f, fillP)
+
+        // 3. Giant bold distance on top-left of right pane
+        val distPaint = Paint().apply {
+            color = Color.BLACK
+            textSize = if (distanceText.length >= 6) 24f else 28f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textAlign = Paint.Align.LEFT
+            isAntiAlias = false
+        }
+        canvas.drawText(distanceText, rx, 44f, distPaint)
+
+        // Horizontal rule under distance
+        canvas.drawLine(rx, 50f, (WIDTH - 6).toFloat(), 50f, Paint().apply { color = Color.BLACK; strokeWidth = 1.5f; isAntiAlias = false })
+
+        // 4. Road name / turn instruction (2 crisp wrapped lines in Vietnamese)
+        val roadPaint = Paint().apply {
+            color = Color.BLACK
+            textSize = 15f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textAlign = Paint.Align.LEFT
+            isAntiAlias = false
+        }
+        val wrapped = wrapTextTwoLines(roadOrInstruction, roadPaint, rw)
+        canvas.drawText(wrapped.first, rx, 70f, roadPaint)
+        if (wrapped.second.isNotBlank()) {
+            canvas.drawText(wrapped.second, rx, 89f, roadPaint)
+        }
+
+        // 5. Bottom footer: ETA & remaining distance from Google Maps
+        canvas.drawLine(rx, 98f, (WIDTH - 6).toFloat(), 98f, Paint().apply { color = Color.BLACK; strokeWidth = 1f; isAntiAlias = false })
+        val etaPaint = Paint().apply {
+            color = Color.BLACK
+            textSize = 11.5f
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            textAlign = Paint.Align.LEFT
+            isAntiAlias = false
+        }
+        val footer = etaSubtext.ifBlank { "Google Maps · Đồng bộ trực tiếp" }
+        val trimmedFooter = trimToWidth(footer, etaPaint, rw)
+        canvas.drawText(trimmedFooter, rx, 114f, etaPaint)
+
+        // Hard 1-bit threshold pass
+        val pixels = IntArray(WIDTH * HEIGHT)
+        bmp.getPixels(pixels, 0, WIDTH, 0, 0, WIDTH, HEIGHT)
+        for (i in pixels.indices) {
+            val c = pixels[i]
+            val r = (c ushr 16) and 0xFF
+            val g = (c ushr 8) and 0xFF
+            val b = c and 0xFF
+            val lum = (r * 77 + g * 150 + b * 29) ushr 8
+            pixels[i] = if (lum >= 145) Color.WHITE else Color.BLACK
+        }
+        bmp.setPixels(pixels, 0, WIDTH, 0, 0, WIDTH, HEIGHT)
+        return bmp
+    }
+
+    /**
+     * Converts Google Maps' white-on-transparent (or white-on-green) notification LargeIcon
+     * into crisp black-on-white 1-bit icon for E-Ink.
+     */
+    private fun binarizeGoogleTurnIcon(src: Bitmap): Bitmap {
+        val w = src.width
+        val h = src.height
+        val px = IntArray(w * h)
+        src.getPixels(px, 0, w, 0, 0, w, h)
+
+        var transparentCount = 0
+        var brightOpaqueCount = 0
+        var darkOpaqueCount = 0
+        for (c in px) {
+            val a = (c ushr 24) and 0xFF
+            if (a < 80) {
+                transparentCount++
+            } else {
+                val r = (c ushr 16) and 0xFF
+                val g = (c ushr 8) and 0xFF
+                val b = c and 0xFF
+                val lum = (r * 77 + g * 150 + b * 29) ushr 8
+                if (lum > 180) brightOpaqueCount++ else darkOpaqueCount++
+            }
+        }
+
+        val out = IntArray(w * h)
+        val hasTransparency = transparentCount > (w * h) / 6
+        for (i in px.indices) {
+            val c = px[i]
+            val a = (c ushr 24) and 0xFF
+            val r = (c ushr 16) and 0xFF
+            val g = (c ushr 8) and 0xFF
+            val b = c and 0xFF
+            val lum = (r * 77 + g * 150 + b * 29) ushr 8
+
+            val isArrowForeground = if (hasTransparency) {
+                a >= 100
+            } else if (brightOpaqueCount < darkOpaqueCount) {
+                // White arrow on solid green/dark Google Maps background
+                lum > 185
+            } else {
+                // Dark arrow on light background
+                lum < 140
+            }
+            out[i] = if (isArrowForeground) Color.BLACK else Color.WHITE
+        }
+        return Bitmap.createBitmap(out, w, h, Bitmap.Config.ARGB_8888)
+    }
+
+    private fun wrapTextTwoLines(text: String, paint: Paint, maxWidth: Float): Pair<String, String> {
+        val words = text.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+        if (words.isEmpty()) return Pair("", "")
+        val line1 = StringBuilder()
+        val line2 = StringBuilder()
+        var onSecond = false
+        for (w in words) {
+            if (!onSecond) {
+                val candidate = if (line1.isEmpty()) w else "$line1 $w"
+                if (paint.measureText(candidate) <= maxWidth || line1.isEmpty()) {
+                    if (line1.isNotEmpty()) line1.append(' ')
+                    line1.append(w)
+                } else {
+                    onSecond = true
+                    line2.append(w)
+                }
+            } else {
+                val candidate = if (line2.isEmpty()) w else "$line2 $w"
+                if (paint.measureText(candidate) <= maxWidth) {
+                    if (line2.isNotEmpty()) line2.append(' ')
+                    line2.append(w)
+                } else {
+                    break
+                }
+            }
+        }
+        return Pair(trimToWidth(line1.toString(), paint, maxWidth), trimToWidth(line2.toString(), paint, maxWidth))
+    }
+
+    private fun trimToWidth(text: String, paint: Paint, maxWidth: Float): String {
+        if (paint.measureText(text) <= maxWidth) return text
+        var end = text.length
+        while (end > 1 && paint.measureText(text.substring(0, end) + "…") > maxWidth) {
+            end--
+        }
+        return text.substring(0, end) + "…"
+    }
+
     private fun drawDivider(canvas: Canvas) {
         val p = Paint().apply {
             color = Color.BLACK
@@ -185,6 +383,7 @@ object CpuMapRenderer {
     private fun drawRightTurnHud(canvas: Canvas, state: NavFrameState) {
         val rightCenterX = SPLIT_X + (WIDTH - SPLIT_X) / 2f // 189
 
+        // Safe vertical margins for physical 250x122 glass inside 250x128 RAM (top 6px, bottom 6px)
         // 1. Top-right status bar: HH:MM + crisp battery icon
         val timePaint = Paint().apply {
             color = Color.BLACK
@@ -193,11 +392,11 @@ object CpuMapRenderer {
             textAlign = Paint.Align.RIGHT
             isAntiAlias = false
         }
-        canvas.drawText(state.timeText, WIDTH - 24f, 13f, timePaint)
+        canvas.drawText(state.timeText, WIDTH - 24f, 17f, timePaint)
 
-        // Battery body (15x8) + nub (2x4)
+        // Battery body (14x8) + nub (2.5x4)
         val bx = WIDTH - 20f
-        val by = 5f
+        val by = 9f
         val strokeP = Paint().apply {
             color = Color.BLACK
             style = Paint.Style.STROKE
@@ -214,14 +413,14 @@ object CpuMapRenderer {
         val fillW = (11f * (state.batteryPercent.coerceIn(0, 100) / 100f)).coerceAtLeast(1f)
         canvas.drawRect(bx + 1.5f, by + 1.5f, bx + 1.5f + fillW, by + 6.5f, fillP)
 
-        // 2. Large crisp vector maneuver arrow (centered y = 42)
-        drawManeuverIcon(canvas, rightCenterX, 42f, state.maneuver, state.shortLabel)
+        // 2. Large crisp vector maneuver arrow (centered y = 45)
+        drawManeuverIcon(canvas, rightCenterX, 45f, state.maneuver, state.shortLabel)
 
         // 3. Giant bold distance text ("150m", "1.2km", or "LỆCH")
         val distText = if (state.offRoute) "LỆCH" else GeoMath.formatDistanceCompact(state.distanceToTurnMeters)
         val distPaint = Paint().apply {
             color = Color.BLACK
-            textSize = if (distText.length >= 6) 24f else 28f
+            textSize = if (distText.length >= 6) 23f else 27f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
             isAntiAlias = false
@@ -232,12 +431,12 @@ object CpuMapRenderer {
         val label = if (state.offRoute) "Tìm lại đường" else state.shortLabel
         val labelPaint = Paint().apply {
             color = Color.BLACK
-            textSize = 14f
+            textSize = 13.5f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
             isAntiAlias = false
         }
-        canvas.drawText(label, rightCenterX, 117f, labelPaint)
+        canvas.drawText(label, rightCenterX, 115f, labelPaint)
     }
 
     private fun drawManeuverIcon(

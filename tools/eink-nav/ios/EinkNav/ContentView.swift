@@ -80,16 +80,16 @@ struct ContentView: View {
                     .font(.caption)
                 }
 
-                // 3. Google Maps Search & Mock Navigation
-                Section("Dẫn đường Google Maps & Giả lập tại bàn") {
+                // 3. Zero-config Search & Mock Navigation
+                Section("Tìm đường (Cài là dùng ngay)") {
                     HStack {
-                        TextField("Tìm điểm đến (vd: Hồ Gươm)...", text: $searchQuery)
+                        TextField("Nhập tên nơi đến hoặc dán link Google Maps...", text: $searchQuery)
                             .textFieldStyle(.roundedBorder)
                             .onSubmit { nav.search(query: searchQuery) }
                         Button("Tìm") {
                             nav.search(query: searchQuery)
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.borderedProminent)
                         .disabled(nav.isSearching)
                     }
 
@@ -105,7 +105,7 @@ struct ContentView: View {
                             if !place.address.isEmpty {
                                 Text(place.address).font(.caption).foregroundStyle(.secondary)
                             }
-                            Button("Bắt đầu đi (GPS thật)") {
+                            Button("Bắt đầu đi tới đây") {
                                 nav.startRealNavigation(to: place)
                             }
                             .buttonStyle(.borderedProminent)
@@ -115,7 +115,7 @@ struct ContentView: View {
                     }
 
                     HStack(spacing: 10) {
-                        Button(nav.isMockMode ? "Đang giả lập..." : "▶ Giả lập GPS tại bàn") {
+                        Button(nav.isMockMode ? "Đang chạy thử..." : "▶ Chạy thử tại bàn") {
                             nav.startMockNavigation()
                         }
                         .buttonStyle(.borderedProminent)
@@ -130,46 +130,46 @@ struct ContentView: View {
                     .font(.caption)
                 }
 
-                // 4. Quick Settings
+                // 4. Quick Everyday Settings
                 Section("Cài đặt nhanh") {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("URL Cloudflare Worker Proxy").font(.caption).foregroundStyle(.secondary)
-                        TextField("https://...", text: $nav.settings.proxyBaseUrl)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .font(.footnote.monospaced())
-                    }
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("X-App-Token").font(.caption).foregroundStyle(.secondary)
-                        TextField("Token", text: $nav.settings.appToken)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .font(.footnote.monospaced())
+                    Toggle("Làm mới nhanh không chớp (Fast Partial)", isOn: $nav.settings.fastPartialRefresh)
+
+                    Picker("Hướng xoay màn hình 2.13\"", selection: $nav.settings.rotationDeg) {
+                        Text("270° (Đúng chiều chuẩn thẻ)").tag(270)
+                        Text("90° (Đảo ngược 180°)").tag(90)
+                        Text("0°").tag(0)
+                        Text("180°").tag(180)
                     }
 
-                    Toggle("Ưu tiên B&W Fast / Partial Refresh", isOn: $nav.settings.fastPartialRefresh)
-
-                    Picker("Khử bóng mờ Full Refresh sau", selection: $nav.settings.fullRefreshEveryN) {
+                    Picker("Khử bóng mờ (Full Refresh) sau", selection: $nav.settings.fullRefreshEveryN) {
                         ForEach(5...8, id: \.self) { n in
                             Text("\(n) lần cập nhật").tag(n)
                         }
                     }
 
-                    Picker("Góc xoay RAM 2.13\"", selection: $nav.settings.rotationDeg) {
-                        Text("90° (mặc định ESL)").tag(90)
-                        Text("270°").tag(270)
-                        Text("0°").tag(0)
-                        Text("180°").tag(180)
-                    }
-
                     Picker("Phương tiện", selection: $nav.settings.travelMode) {
-                        Text("Xe máy (TWO_WHEELER)").tag("TWO_WHEELER")
-                        Text("Ô tô (DRIVE)").tag("DRIVE")
+                        Text("Xe máy").tag("TWO_WHEELER")
+                        Text("Ô tô").tag("DRIVE")
                     }
 
-                    Button("Lưu cài đặt & Xin quyền GPS nền") {
+                    Button("Lưu & Gửi lại khung hình") {
                         nav.saveSettings()
                         nav.requestLocationPermissions()
+                        nav.sendTestFrameNow()
+                    }
+
+                    DisclosureGroup("Cài đặt nâng cao (Google Proxy riêng)") {
+                        Text("Để trống = dùng tìm kiếm & định tuyến miễn phí tích hợp sẵn.")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                        TextField("URL Cloudflare Worker (tùy chọn)", text: $nav.settings.proxyBaseUrl)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .font(.footnote.monospaced())
+                        TextField("X-App-Token (tùy chọn)", text: $nav.settings.appToken)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .font(.footnote.monospaced())
                     }
                 }
             }

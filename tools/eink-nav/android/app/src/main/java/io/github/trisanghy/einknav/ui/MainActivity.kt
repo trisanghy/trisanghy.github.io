@@ -5,19 +5,25 @@ import android.annotation.SuppressLint
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
 import android.view.Gravity
+import android.view.View
 import android.widget.*
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
 import io.github.trisanghy.einknav.model.PlaceResult
+import io.github.trisanghy.einknav.service.GmapsNotificationData
+import io.github.trisanghy.einknav.service.GoogleMapsNotificationListener
 import io.github.trisanghy.einknav.service.NavigationForegroundService
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -28,8 +34,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvBleStatus: TextView
     private lateinit var tvTransferInfo: TextView
     private lateinit var tvNavStatus: TextView
+    private lateinit var tvGmapsNotifStatus: TextView
+    private lateinit var swGmapsBridge: Switch
     private lateinit var etSearch: EditText
     private lateinit var resultsContainer: LinearLayout
+    private lateinit var advancedContainer: LinearLayout
     private lateinit var etProxyUrl: EditText
     private lateinit var etAppToken: EditText
     private lateinit var swFastPartial: Switch
@@ -49,6 +58,30 @@ class MainActivity : AppCompatActivity() {
         requestRequiredPermissions()
         startAndBindService()
         observeServiceState()
+        handleIncomingShareIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleIncomingShareIntent(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshGmapsPermissionBadge()
+    }
+
+    private fun handleIncomingShareIntent(intent: Intent?) {
+        if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain") {
+            val shared = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim() ?: return
+            if (shared.isNotBlank()) {
+                etSearch.setText(shared)
+                lifecycleScope.launch {
+                    delay(450)
+                    performSearch(autoStartIfSingle = true)
+                }
+            }
+        }
     }
 
     private fun startAndBindService() {
@@ -57,6 +90,7 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             delay(250)
             syncSettingsToUi()
+            refreshGmapsPermissionBadge()
         }
     }
 
@@ -76,25 +110,41 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun buildUi() {
-        val root = ScrollView(this).apply { setBackgroundColor(Color.parseColor("#F3F4F6")) }
+        val root = ScrollView(this).apply {
+            setBackgroundColor(Color.parseColor("#F3F4F6"))
+            clipToPadding = false
+        }
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14), dp(14), dp(14), dp(28))
         }
         root.addView(col)
 
-        // Header
+        // Android 15 edge-to-edge safe insets so nothing overlaps status bar or navigation bar
+        ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
+
+        // Top App Title
         col.addView(TextView(this).apply {
-            text = "E-Ink Google Maps Nav (250×128 1-bit)"
-            textSize = 18f
+            text = "E-Ink Nav · Dẫn đường 250×128"
+            textSize = 19f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.parseColor("#111827"))
         })
+        col.addView(TextView(this).apply {
+            text = "Cài là dùng ngay — Hỗ trợ Google Maps gốc & Dẫn đường bản đồ mini"
+            textSize = 12f
+            setTextColor(Color.parseColor("#4B5563"))
+            setPadding(0, dp(2), 0, dp(4))
+        })
 
         // 1. Live 250x128 1-bit Preview Card
-        val previewCard = makeCard("Xem trước trực tiếp 250×128 (1-bit CPU)")
+        val previewCard = makeCard("Màn hình thẻ E-Ink (Xem trước 250×128)")
         val bezel = FrameLayout(this).apply {
-            setBackgroundColor(Color.parseColor("#E5E7EB"))
+            background = roundedBox("#E5E7EB", "#D1D5DB", 10)
             setPadding(dp(10), dp(10), dp(10), dp(10))
         }
         previewImage = ImageView(this).apply {
@@ -102,42 +152,42 @@ class MainActivity : AppCompatActivity() {
             setBackgroundColor(Color.WHITE)
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
-                dp(165)
+                dp(160)
             )
         }
         bezel.addView(previewImage)
         previewCard.addView(bezel)
 
-        tvTransferInfo = TextView(this).apply {
-            text = "Chưa gửi khung hình"
-            textSize = 12f
-            setTextColor(Color.parseColor("#4B5563"))
-            setPadding(0, dp(6), 0, 0)
-        }
-        previewCard.addView(tvTransferInfo)
-
         tvNavStatus = TextView(this).apply {
-            text = "Trạng thái: Sẵn sàng"
+            text = "Sẵn sàng"
             textSize = 13f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.parseColor("#111827"))
-            setPadding(0, dp(4), 0, 0)
+            setPadding(0, dp(8), 0, 0)
         }
         previewCard.addView(tvNavStatus)
+
+        tvTransferInfo = TextView(this).apply {
+            text = "Chưa gửi khung hình"
+            textSize = 11.5f
+            setTextColor(Color.parseColor("#4B5563"))
+            setPadding(0, dp(2), 0, 0)
+        }
+        previewCard.addView(tvTransferInfo)
         col.addView(previewCard)
 
         // 2. BLE Tag Card
-        val bleCard = makeCard("Kết nối thẻ E-Ink (NRF_EPD)")
+        val bleCard = makeCard("1. Kết nối thẻ E-Ink (NRF_EPD)")
         tvBleStatus = TextView(this).apply {
             text = "Chưa kết nối thẻ BLE"
             textSize = 13f
-            setTextColor(Color.parseColor("#374151"))
+            setTextColor(Color.parseColor("#111827"))
         }
         bleCard.addView(tvBleStatus)
 
         val bleBtnRow = makeButtonRow()
-        bleBtnRow.addView(makeButton("Quét thẻ BLE") { openBlePickerDialog() })
-        bleBtnRow.addView(makeButton("Gửi test 1 chạm") {
+        bleBtnRow.addView(makeButton("Quét thẻ", primary = true) { openBlePickerDialog() })
+        bleBtnRow.addView(makeButton("Gửi test") {
             NavigationForegroundService.instance?.sendTestFrameNow()
         })
         bleBtnRow.addView(makeButton("Về Đồng hồ") {
@@ -146,17 +196,67 @@ class MainActivity : AppCompatActivity() {
         bleCard.addView(bleBtnRow)
         col.addView(bleCard)
 
-        // 3. Navigation & Mock GPS Card
-        val navCard = makeCard("Dẫn đường Google Maps & Giả lập tại bàn")
+        // 3. Mode A: Official Google Maps Notification Bridge (Turn-only HUD!)
+        val gmapsCard = makeCard("2. Chế độ Google Maps gốc (Khuyên dùng · 0đ)")
+        gmapsCard.addView(TextView(this).apply {
+            text = "Mở app Google Maps bình thường và bấm Bắt đầu — thẻ E-Ink sẽ tự hiện mũi tên rẽ, số mét, tên đường và giờ đến (không hiện bản đồ)."
+            textSize = 12f
+            setTextColor(Color.parseColor("#4B5563"))
+        })
+
+        tvGmapsNotifStatus = TextView(this).apply {
+            text = "Quyền đọc thông báo: Đang kiểm tra..."
+            textSize = 12.5f
+            setTypeface(null, Typeface.BOLD)
+            setPadding(0, dp(6), 0, dp(4))
+        }
+        gmapsCard.addView(tvGmapsNotifStatus)
+
+        swGmapsBridge = Switch(this).apply {
+            text = "Tự động đẩy chỉ dẫn từ thông báo Google Maps"
+            setTextColor(Color.parseColor("#111827"))
+            isChecked = true
+            setOnCheckedChangeListener { _, checked ->
+                NavigationForegroundService.instance?.setGmapsBridgeEnabled(checked)
+            }
+        }
+        gmapsCard.addView(swGmapsBridge)
+
+        val gmapsRow = makeButtonRow()
+        gmapsRow.addView(makeButton("Bật quyền đọc thông báo", primary = true) {
+            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        })
+        gmapsRow.addView(makeButton("Test giao diện rẽ") {
+            NavigationForegroundService.instance?.onGoogleMapsNotification(
+                GmapsNotificationData(
+                    distanceText = "150m",
+                    distanceMetersEstimate = 150,
+                    roadOrInstruction = "Rẽ phải vào Đường Trần Hưng Đạo",
+                    etaSubtext = "12 phút · 3,4 km · 16:15",
+                    inferredManeuver = "TURN_RIGHT",
+                    turnIconBitmap = null
+                )
+            )
+        })
+        gmapsCard.addView(gmapsRow)
+        col.addView(gmapsCard)
+
+        // 4. Mode B: Built-in Map + Turn-by-Turn Navigation (Zero Config!)
+        val navCard = makeCard("3. Tìm đường trực tiếp (Bản đồ mini + Rẽ)")
         etSearch = EditText(this).apply {
-            hint = "Tìm điểm đến (vd: Hồ Gươm, AEON Long Biên)..."
+            hint = "Nhập tên nơi đến (vd: THPT Tiên Lữ, Hồ Gươm) hoặc dán link Google Maps..."
+            setTextColor(Color.parseColor("#111827"))
+            setHintTextColor(Color.parseColor("#6B7280"))
+            background = roundedBox("#F9FAFB", "#D1D5DB", 8)
+            setPadding(dp(10), dp(10), dp(10), dp(10))
             isSingleLine = true
+            textSize = 14f
         }
         navCard.addView(etSearch)
 
         val searchRow = makeButtonRow()
-        searchRow.addView(makeButton("Tìm địa điểm") { performSearch() })
-        searchRow.addView(makeButton("▶ Giả lập GPS tại bàn") {
+        searchRow.addView(makeButton("Tìm đường", primary = true) { performSearch(autoStartIfSingle = false) })
+        searchRow.addView(makeButton("▶ Chạy thử") {
             saveSettingsFromUi()
             NavigationForegroundService.instance?.startMockNavigation()
         })
@@ -172,54 +272,116 @@ class MainActivity : AppCompatActivity() {
         navCard.addView(resultsContainer)
         col.addView(navCard)
 
-        // 4. Quick Settings Card
-        val cfgCard = makeCard("Cài đặt nhanh & Chạy nền tắt màn hình")
-
-        cfgCard.addView(makeLabel("URL Cloudflare Worker Proxy:"))
-        etProxyUrl = EditText(this).apply { isSingleLine = true; textSize = 13f }
-        cfgCard.addView(etProxyUrl)
-
-        cfgCard.addView(makeLabel("X-App-Token:"))
-        etAppToken = EditText(this).apply { isSingleLine = true; textSize = 13f }
-        cfgCard.addView(etAppToken)
+        // 5. Simple Everyday Settings + Collapsible Advanced
+        val cfgCard = makeCard("Cài đặt nhanh")
 
         swFastPartial = Switch(this).apply {
-            text = "Ưu tiên B&W Fast / Partial Refresh (tắt = Full Refresh)"
+            text = "Làm mới nhanh không chớp (Fast Partial)"
+            setTextColor(Color.parseColor("#111827"))
             isChecked = true
-            setPadding(0, dp(6), 0, dp(6))
+            setPadding(0, dp(4), 0, dp(6))
+            setOnCheckedChangeListener { _, _ -> saveSettingsFromUi() }
         }
         cfgCard.addView(swFastPartial)
 
-        cfgCard.addView(makeLabel("Chu kỳ chèn Full Refresh khử bóng mờ:"))
+        cfgCard.addView(makeLabel("Hướng xoay màn hình thẻ 2.13\":"))
+        spRotation = Spinner(this).apply {
+            adapter = ArrayAdapter(
+                this@MainActivity,
+                android.R.layout.simple_spinner_dropdown_item,
+                listOf("270° (Đúng chiều chuẩn thẻ)", "90° (Đảo ngược 180°)", "0°", "180°")
+            )
+        }
+        cfgCard.addView(spRotation)
+
+        cfgCard.addView(makeLabel("Khử bóng mờ (Full Refresh) sau mỗi:"))
         spFullEveryN = Spinner(this).apply {
-            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, listOf("5 lần", "6 lần (mặc định)", "7 lần", "8 lần"))
+            adapter = ArrayAdapter(
+                this@MainActivity,
+                android.R.layout.simple_spinner_dropdown_item,
+                listOf("5 lần", "6 lần (khuyên dùng)", "7 lần", "8 lần")
+            )
             setSelection(1)
         }
         cfgCard.addView(spFullEveryN)
 
-        cfgCard.addView(makeLabel("Góc xoay RAM màn 2.13\":"))
-        spRotation = Spinner(this).apply {
-            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, listOf("90° (mặc định ESL)", "270°", "0°", "180°"))
-        }
-        cfgCard.addView(spRotation)
-
-        cfgCard.addView(makeLabel("Phương tiện Google Routes:"))
+        cfgCard.addView(makeLabel("Phương tiện:"))
         spTravelMode = Spinner(this).apply {
-            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, listOf("Xe máy (TWO_WHEELER)", "Ô tô (DRIVE)"))
+            adapter = ArrayAdapter(
+                this@MainActivity,
+                android.R.layout.simple_spinner_dropdown_item,
+                listOf("Xe máy", "Ô tô")
+            )
         }
         cfgCard.addView(spTravelMode)
 
-        val cfgBtnRow = makeButtonRow()
-        cfgBtnRow.addView(makeButton("Lưu cài đặt") {
+        val quickBtnRow = makeButtonRow()
+        quickBtnRow.addView(makeButton("Lưu & Áp dụng", primary = true) {
             saveSettingsFromUi()
-            Toast.makeText(this, "Đã lưu cài đặt", Toast.LENGTH_SHORT).show()
+            NavigationForegroundService.instance?.sendTestFrameNow()
+            Toast.makeText(this, "Đã lưu & gửi lại khung hình", Toast.LENGTH_SHORT).show()
         })
-        cfgBtnRow.addView(makeButton("Tắt tối ưu pin nền") { requestBatteryExemption() })
-        cfgBtnRow.addView(makeButton("Xin quyền vị trí nền") { requestBackgroundLocation() })
-        cfgCard.addView(cfgBtnRow)
-        col.addView(cfgCard)
+        quickBtnRow.addView(makeButton("Tắt tối ưu pin") { requestBatteryExemption() })
+        cfgCard.addView(quickBtnRow)
 
+        // Collapsible Advanced Proxy section (hidden by default for everyday users!)
+        val btnToggleAdv = Button(this).apply {
+            text = "▸ Cài đặt nâng cao (Tùy chọn Google Proxy riêng)"
+            isAllCaps = false
+            textSize = 12f
+            setTextColor(Color.parseColor("#4B5563"))
+            setBackgroundColor(Color.TRANSPARENT)
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+        }
+        cfgCard.addView(btnToggleAdv)
+
+        advancedContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            setPadding(0, dp(4), 0, 0)
+        }
+        advancedContainer.addView(makeLabel("Để trống = dùng tìm kiếm & định tuyến miễn phí có sẵn."))
+        advancedContainer.addView(makeLabel("URL Cloudflare Worker Proxy (tùy chọn):"))
+        etProxyUrl = EditText(this).apply {
+            hint = "https://eink-nav-proxy.xxx.workers.dev"
+            setTextColor(Color.parseColor("#111827"))
+            setHintTextColor(Color.parseColor("#6B7280"))
+            isSingleLine = true
+            textSize = 13f
+        }
+        advancedContainer.addView(etProxyUrl)
+
+        advancedContainer.addView(makeLabel("X-App-Token (tùy chọn):"))
+        etAppToken = EditText(this).apply {
+            setTextColor(Color.parseColor("#111827"))
+            setHintTextColor(Color.parseColor("#6B7280"))
+            isSingleLine = true
+            textSize = 13f
+        }
+        advancedContainer.addView(etAppToken)
+        advancedContainer.addView(makeButton("Xin quyền GPS nền (Always)") { requestBackgroundLocation() })
+        cfgCard.addView(advancedContainer)
+
+        btnToggleAdv.setOnClickListener {
+            val open = advancedContainer.visibility == View.GONE
+            advancedContainer.visibility = if (open) View.VISIBLE else View.GONE
+            btnToggleAdv.text = if (open) "▾ Ẩn cài đặt nâng cao" else "▸ Cài đặt nâng cao (Tùy chọn Google Proxy riêng)"
+        }
+
+        col.addView(cfgCard)
         setContentView(root)
+    }
+
+    private fun refreshGmapsPermissionBadge() {
+        val granted = GoogleMapsNotificationListener.isEnabled(this)
+        tvGmapsNotifStatus.text = if (granted) {
+            "✓ Đã bật quyền đọc thông báo Google Maps — sẵn sàng chạy!"
+        } else {
+            "⚠ Chưa bật quyền đọc thông báo (bấm nút bên dưới để bật)"
+        }
+        tvGmapsNotifStatus.setTextColor(
+            if (granted) Color.parseColor("#15803D") else Color.parseColor("#B45309")
+        )
     }
 
     private fun observeServiceState() {
@@ -228,12 +390,15 @@ class MainActivity : AppCompatActivity() {
                 st.previewBitmap?.let { previewImage.setImageBitmap(it) }
                 val ble = st.ble
                 tvBleStatus.text = if (ble.isConnected) {
-                    "Đã kết nối: ${ble.connectedName} (MTU ${ble.mtu}, RLE=${if (ble.rleSupport) "v1.6" else "raw"})"
+                    "✓ Đã nối: ${ble.connectedName} (MTU ${ble.mtu})"
                 } else {
-                    "Chưa kết nối thẻ BLE"
+                    "Chưa kết nối thẻ BLE — bấm Quét thẻ"
                 }
+                tvBleStatus.setTextColor(
+                    if (ble.isConnected) Color.parseColor("#15803D") else Color.parseColor("#374151")
+                )
                 tvTransferInfo.text = "${ble.lastTransferInfo} · ${st.lastRefreshReason}"
-                tvNavStatus.text = "${st.statusMessage} (${st.frameState.shortLabel} · ${st.frameState.distanceToTurnMeters}m)"
+                tvNavStatus.text = st.statusMessage
             }
         }
     }
@@ -278,7 +443,7 @@ class MainActivity : AppCompatActivity() {
         dialog.show()
     }
 
-    private fun performSearch() {
+    private fun performSearch(autoStartIfSingle: Boolean) {
         val q = etSearch.text.toString().trim()
         if (q.length < 2) {
             Toast.makeText(this, "Nhập ít nhất 2 ký tự để tìm", Toast.LENGTH_SHORT).show()
@@ -287,19 +452,24 @@ class MainActivity : AppCompatActivity() {
         saveSettingsFromUi()
         val svc = NavigationForegroundService.instance ?: return
         resultsContainer.removeAllViews()
-        resultsContainer.addView(makeLabel("Đang tìm trên Google Maps Proxy..."))
+        resultsContainer.addView(makeLabel("Đang tìm \"$q\"..."))
 
         lifecycleScope.launch {
             val res = svc.searchPlaces(q)
             resultsContainer.removeAllViews()
             res.onSuccess { places ->
                 if (places.isEmpty()) {
-                    resultsContainer.addView(makeLabel("Không tìm thấy địa điểm phù hợp."))
+                    resultsContainer.addView(makeLabel("Không tìm thấy địa điểm. Thử ghi rõ tên huyện/tỉnh hoặc dán link Chia sẻ từ Google Maps."))
                 } else {
+                    if (autoStartIfSingle && places.size == 1) {
+                        svc.startRealNavigation(places[0]) { msg ->
+                            runOnUiThread { Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show() }
+                        }
+                    }
                     places.forEach { place -> addPlaceRow(place) }
                 }
             }.onFailure { err ->
-                resultsContainer.addView(makeLabel("Lỗi: ${err.message}"))
+                resultsContainer.addView(makeLabel("Không thể kết nối mạng tìm kiếm: ${err.message}"))
             }
         }
     }
@@ -307,7 +477,7 @@ class MainActivity : AppCompatActivity() {
     private fun addPlaceRow(place: PlaceResult) {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#F9FAFB"))
+            background = roundedBox("#F9FAFB", "#E5E7EB", 8)
             setPadding(dp(10), dp(8), dp(10), dp(8))
             val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
             lp.topMargin = dp(6)
@@ -322,10 +492,10 @@ class MainActivity : AppCompatActivity() {
             row.addView(TextView(this).apply {
                 text = place.address
                 textSize = 12f
-                setTextColor(Color.parseColor("#6B7280"))
+                setTextColor(Color.parseColor("#4B5563"))
             })
         }
-        row.addView(makeButton("Bắt đầu đi (GPS thật)") {
+        row.addView(makeButton("Bắt đầu đi tới đây", primary = true) {
             saveSettingsFromUi()
             NavigationForegroundService.instance?.startRealNavigation(place) { msg ->
                 runOnUiThread { Toast.makeText(this, msg, Toast.LENGTH_LONG).show() }
@@ -335,19 +505,21 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun syncSettingsToUi() {
-        val cfg = NavigationForegroundService.instance?.getSettings() ?: return
+        val svc = NavigationForegroundService.instance ?: return
+        val cfg = svc.getSettings()
         etProxyUrl.setText(cfg.proxyBaseUrl)
         etAppToken.setText(cfg.appToken)
         swFastPartial.isChecked = cfg.fastPartialRefresh
+        swGmapsBridge.isChecked = NavigationForegroundService.state.value.gmapsBridgeEnabled
         spFullEveryN.setSelection((cfg.fullRefreshEveryN - 5).coerceIn(0, 3))
-        spRotation.setSelection(when (cfg.rotationDeg) { 270 -> 1; 0 -> 2; 180 -> 3; else -> 0 })
+        spRotation.setSelection(when (cfg.rotationDeg) { 270 -> 0; 90 -> 1; 0 -> 2; 180 -> 3; else -> 0 })
         spTravelMode.setSelection(if (cfg.travelMode == "DRIVE") 1 else 0)
     }
 
     private fun saveSettingsFromUi() {
         val svc = NavigationForegroundService.instance ?: return
         val fullN = 5 + spFullEveryN.selectedItemPosition
-        val rot = when (spRotation.selectedItemPosition) { 1 -> 270; 2 -> 0; 3 -> 180; else -> 90 }
+        val rot = when (spRotation.selectedItemPosition) { 0 -> 270; 1 -> 90; 2 -> 0; 3 -> 180; else -> 270 }
         val mode = if (spTravelMode.selectedItemPosition == 1) "DRIVE" else "TWO_WHEELER"
         svc.updateSettings(
             svc.getSettings().copy(
@@ -380,20 +552,28 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun roundedBox(fillHex: String, strokeHex: String, radiusDp: Int): GradientDrawable {
+        return GradientDrawable().apply {
+            setColor(Color.parseColor(fillHex))
+            setStroke(dp(1), Color.parseColor(strokeHex))
+            cornerRadius = dp(radiusDp).toFloat()
+        }
+    }
+
     private fun makeCard(title: String): LinearLayout {
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.WHITE)
+            background = roundedBox("#FFFFFF", "#E5E7EB", 12)
             setPadding(dp(12), dp(12), dp(12), dp(12))
             val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-            lp.topMargin = dp(12)
+            lp.topMargin = dp(10)
             layoutParams = lp
             addView(TextView(this@MainActivity).apply {
                 text = title
-                textSize = 14f
+                textSize = 14.5f
                 setTypeface(null, Typeface.BOLD)
                 setTextColor(Color.parseColor("#111827"))
-                setPadding(0, 0, 0, dp(8))
+                setPadding(0, 0, 0, dp(6))
             })
         }
     }
@@ -406,12 +586,15 @@ class MainActivity : AppCompatActivity() {
         layoutParams = lp
     }
 
-    private fun makeButton(text: String, onClick: () -> Unit): Button = Button(this).apply {
+    private fun makeButton(text: String, primary: Boolean = false, onClick: () -> Unit): Button = Button(this).apply {
         this.text = text
         isAllCaps = false
-        textSize = 12f
+        textSize = 12.5f
+        setTextColor(if (primary) Color.WHITE else Color.parseColor("#111827"))
+        background = roundedBox(if (primary) "#111827" else "#E5E7EB", if (primary) "#111827" else "#D1D5DB", 8)
+        setPadding(dp(8), dp(6), dp(8), dp(6))
         val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        lp.marginEnd = dp(4)
+        lp.marginEnd = dp(6)
         layoutParams = lp
         setOnClickListener { onClick() }
     }
@@ -419,7 +602,7 @@ class MainActivity : AppCompatActivity() {
     private fun makeLabel(text: String): TextView = TextView(this).apply {
         this.text = text
         textSize = 12f
-        setTextColor(Color.parseColor("#4B5563"))
+        setTextColor(Color.parseColor("#374151"))
         setPadding(0, dp(6), 0, dp(2))
     }
 

@@ -1,15 +1,15 @@
 import Foundation
 
 enum ProxyApiError: LocalizedError {
-    case missingProxyURL
     case badStatus(Int, String)
+    case noRoute
 
     var errorDescription: String? {
         switch self {
-        case .missingProxyURL:
-            return "Chưa cấu hình URL Cloudflare Worker trong Cài đặt (bạn vẫn có thể dùng Giả lập GPS tại bàn ngay)."
         case .badStatus(let code, let body):
-            return "Proxy trả về HTTP \(code): \(body)"
+            return "Lỗi mạng HTTP \(code): \(body.prefix(120))"
+        case .noRoute:
+            return "Không tìm thấy tuyến đường phù hợp."
         }
     }
 }
@@ -26,12 +26,267 @@ private struct RouteEnvelope: Decodable {
     let steps: [RouteStep]
 }
 
+/**
+ * Zero-Config iOS Navigation Client:
+ * - Works out of the box with FREE Photon + Nominatim VN search, Google Maps Share link resolver,
+ *   and FREE OSRM turn-by-turn routing (Vietnamese maneuver labels + polyline).
+ * - Automatically uses custom Cloudflare Google Maps Proxy if configured in Advanced Settings.
+ */
 final class ProxyApiClient {
+    private func hasCustomProxy(_ settings: AppSettings) -> Bool {
+        let base = settings.proxyBaseUrl.trimmingCharacters(in: .whitespacesAndNewlines)
+        return base.hasPrefix("http") && !base.contains("YOUR-SUBDOMAIN")
+    }
+
     func searchPlaces(query: String, bias: LatLng?, settings: AppSettings) async throws -> [PlaceResult] {
-        let base = settings.proxyBaseUrl.trimmingCharacters(in: CharacterSet(charactersIn: "/ "))
-        guard !base.isEmpty, !base.contains("YOUR-SUBDOMAIN") else {
-            throw ProxyApiError.missingProxyURL
+        let cleaned = query.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        // 1. Direct coordinates or pasted Google Maps Share link
+        if let resolved = await resolveGoogleMapsLinkOrCoords(cleaned) {
+            return [resolved]
         }
+
+        // 2. Optional Cloudflare Google Proxy if user configured one
+        if hasCustomProxy(settings),
+           let workerRes = try? await searchViaWorker(query: cleaned, bias: bias, settings: settings),
+           !workerRes.isEmpty {
+            return workerRes
+        }
+
+        // 3. Built-in ZERO-CONFIG search: Photon + Nominatim VN fallback
+        let normalized = normalizeVietnameseTypo(cleaned)
+        if let photonRes = try? await searchViaPhoton(query: normalized, bias: bias), !photonRes.isEmpty {
+            return photonRes
+        }
+        return (try? await searchViaNominatim(query: normalized)) ?? []
+    }
+
+    func computeRoute(origin: LatLng, destination: LatLng, destinationName: String, settings: AppSettings) async throws -> NavRoute {
+        if hasCustomProxy(settings),
+           let workerRoute = try? await routeViaWorker(origin: origin, destination: destination, destinationName: destinationName, settings: settings) {
+            return workerRoute
+        }
+        return try await routeViaOsrm(origin: origin, destination: destination, destinationName: destinationName, travelMode: settings.travelMode)
+    }
+
+    private func normalizeVietnameseTypo(_ q: String) -> String {
+        var out = q
+        out = out.replacingOccurrences(of: #"\bthhpt\b"#, with: "THPT", options: [.regularExpression, .caseInsensitive])
+        out = out.replacingOccurrences(of: #"\bthhcs\b"#, with: "THCS", options: [.regularExpression, .caseInsensitive])
+        return out.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces)
+    }
+
+    private func resolveGoogleMapsLinkOrCoords(_ input: String) async -> PlaceResult? {
+        if let c = extractCoords(from: input) {
+            return PlaceResult(
+                name: "Vị trí Google Maps",
+                address: String(format: "%.5f, %.5f", c.lat, c.lng),
+                lat: c.lat,
+                lng: c.lng,
+                placeId: "coords:\(c.lat),\(c.lng)"
+            )
+        }
+        guard let urlRange = input.range(of: #"https?://\S+"#, options: .regularExpression) else { return nil }
+        let urlStr = String(input[urlRange])
+        guard urlStr.contains("goo.gl") || urlStr.contains("google.com/maps") || urlStr.contains("maps.apple.com"),
+              let url = URL(string: urlStr) else {
+            return nil
+        }
+
+        // Let URLSession follow redirects to extract final Google Maps coordinate URL
+        var req = URLRequest(url: url, timeoutInterval: 10)
+        req.httpMethod = "GET"
+        req.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
+        guard let (_, resp) = try? await URLSession.shared.data(for: req),
+              let finalUrl = resp.url?.absoluteString,
+              let c = extractCoords(from: finalUrl) else {
+            return nil
+        }
+        let title = input.replacingOccurrences(of: urlStr, with: "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return PlaceResult(
+            name: title.isEmpty ? "Điểm từ Google Maps" : title,
+            address: String(format: "%.5f, %.5f", c.lat, c.lng),
+            lat: c.lat,
+            lng: c.lng,
+            placeId: "gmaps:\(c.lat),\(c.lng)"
+        )
+    }
+
+    private func extractCoords(from text: String) -> LatLng? {
+        let patterns = [
+            #"!3d(-?\d{1,2}\.\d{3,})!4d(-?\d{1,3}\.\d{3,})"#,
+            #"@(-?\d{1,2}\.\d{3,}),(-?\d{1,3}\.\d{3,})"#,
+            #"[?&](?:q|ll|destination)=(-?\d{1,2}\.\d{3,}),(-?\d{1,3}\.\d{3,})"#,
+            #"(-?\d{1,2}\.\d{3,})\s*,\s*(-?\d{1,3}\.\d{3,})"#
+        ]
+        for pat in patterns {
+            guard let regex = try? NSRegularExpression(pattern: pat) else { continue }
+            let ns = text as NSString
+            guard let m = regex.firstMatch(in: text, range: NSRange(location: 0, length: ns.length)),
+                  m.numberOfRanges >= 3,
+                  let lat = Double(ns.substring(with: m.range(at: 1))),
+                  let lng = Double(ns.substring(with: m.range(at: 2))),
+                  (-90...90).contains(lat), (-180...180).contains(lng) else {
+                continue
+            }
+            return LatLng(lat: lat, lng: lng)
+        }
+        return nil
+    }
+
+    private func searchViaPhoton(query: String, bias: LatLng?) async throws -> [PlaceResult] {
+        var comps = URLComponents(string: "https://photon.komoot.io/api/")!
+        let b = bias ?? LatLng(lat: 21.0285, lng: 105.8542)
+        comps.queryItems = [
+            URLQueryItem(name: "q", value: query),
+            URLQueryItem(name: "limit", value: "6"),
+            URLQueryItem(name: "lat", value: String(b.lat)),
+            URLQueryItem(name: "lon", value: String(b.lng))
+        ]
+        var req = URLRequest(url: comps.url!, timeoutInterval: 10)
+        req.setValue("EinkNavApp/1.0", forHTTPHeaderField: "User-Agent")
+        let (data, _) = try await URLSession.shared.data(for: req)
+        guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let features = root["features"] as? [[String: Any]] else {
+            return []
+        }
+        var results: [PlaceResult] = []
+        for (idx, f) in features.enumerated() {
+            guard let props = f["properties"] as? [String: Any],
+                  let geom = f["geometry"] as? [String: Any],
+                  let coords = geom["coordinates"] as? [Double], coords.count >= 2 else {
+                continue
+            }
+            let lng = coords[0]
+            let lat = coords[1]
+            let name = (props["name"] as? String) ?? (props["street"] as? String) ?? "Địa điểm"
+            let parts = ["street", "district", "city", "state", "country"]
+                .compactMap { props[$0] as? String }
+                .filter { !$0.isEmpty && $0 != name }
+            results.append(PlaceResult(name: name, address: parts.joined(separator: ", "), lat: lat, lng: lng, placeId: "photon:\(idx):\(lat),\(lng)"))
+        }
+        return results
+    }
+
+    private func searchViaNominatim(query: String) async throws -> [PlaceResult] {
+        var comps = URLComponents(string: "https://nominatim.openstreetmap.org/search")!
+        comps.queryItems = [
+            URLQueryItem(name: "q", value: query),
+            URLQueryItem(name: "format", value: "jsonv2"),
+            URLQueryItem(name: "countrycodes", value: "vn"),
+            URLQueryItem(name: "accept-language", value: "vi"),
+            URLQueryItem(name: "limit", value: "6")
+        ]
+        var req = URLRequest(url: comps.url!, timeoutInterval: 10)
+        req.setValue("EinkNavApp/1.0 (github.com/trisanghy)", forHTTPHeaderField: "User-Agent")
+        let (data, _) = try await URLSession.shared.data(for: req)
+        guard let arr = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return [] }
+        return arr.compactMap { o in
+            guard let latStr = o["lat"] as? String, let lonStr = o["lon"] as? String,
+                  let lat = Double(latStr), let lng = Double(lonStr) else { return nil }
+            let full = (o["display_name"] as? String) ?? "Địa điểm"
+            let parts = full.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+            let name = (o["name"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? parts.first ?? full
+            let addr = parts.dropFirst().prefix(3).joined(separator: ", ")
+            return PlaceResult(name: name, address: addr, lat: lat, lng: lng, placeId: "nom:\(o["place_id"] ?? lat)")
+        }
+    }
+
+    private func routeViaOsrm(origin: LatLng, destination: LatLng, destinationName: String, travelMode: String) async throws -> NavRoute {
+        let urlStr = "https://router.project-osrm.org/route/v1/driving/\(origin.lng),\(origin.lat);\(destination.lng),\(destination.lat)?steps=true&geometries=polyline&overview=full"
+        var req = URLRequest(url: URL(string: urlStr)!, timeoutInterval: 15)
+        req.setValue("EinkNavApp/1.0", forHTTPHeaderField: "User-Agent")
+        let (data, resp) = try await URLSession.shared.data(for: req)
+        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200...299).contains(code) else {
+            throw ProxyApiError.badStatus(code, String(data: data, encoding: .utf8) ?? "")
+        }
+        guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let routes = json["routes"] as? [[String: Any]],
+              let routeObj = routes.first else {
+            throw ProxyApiError.noRoute
+        }
+        let geom = (routeObj["geometry"] as? String) ?? ""
+        let poly = geom.isEmpty ? [origin, destination] : PolylineDecoder.decode(geom)
+        let legs = (routeObj["legs"] as? [[String: Any]]) ?? []
+        let rawSteps = (legs.first?["steps"] as? [[String: Any]]) ?? []
+
+        var steps: [RouteStep] = []
+        for i in 0..<rawSteps.count {
+            let s = rawSteps[i]
+            let m = (s["maneuver"] as? [String: Any]) ?? [:]
+            let type = (m["type"] as? String) ?? "continue"
+            let mod = (m["modifier"] as? String) ?? "straight"
+            let exitNum = (m["exit"] as? Int) ?? 0
+            let streetRaw = (s["name"] as? String) ?? ""
+            let street = streetRaw.isEmpty ? "Đường phía trước" : streetRaw
+            let dist = Int((s["distance"] as? Double) ?? 0)
+            let loc = (m["location"] as? [Double]) ?? [origin.lng, origin.lat]
+            let startPt = loc.count >= 2 ? LatLng(lat: loc[1], lng: loc[0]) : origin
+
+            let endPt: LatLng
+            if i + 1 < rawSteps.count,
+               let nextM = rawSteps[i + 1]["maneuver"] as? [String: Any],
+               let nextLoc = nextM["location"] as? [Double], nextLoc.count >= 2 {
+                endPt = LatLng(lat: nextLoc[1], lng: nextLoc[0])
+            } else {
+                endPt = destination
+            }
+
+            let upcomingM = (i + 1 < rawSteps.count) ? ((rawSteps[i + 1]["maneuver"] as? [String: Any]) ?? m) : m
+            let uType = (upcomingM["type"] as? String) ?? type
+            let uMod = (upcomingM["modifier"] as? String) ?? mod
+            let uExit = (upcomingM["exit"] as? Int) ?? exitNum
+            let (maneuverCode, labelVi) = mapOsrmManeuver(type: uType, modifier: uMod, exit: uExit)
+
+            steps.append(
+                RouteStep(
+                    index: i,
+                    maneuver: maneuverCode,
+                    instruction: "\(labelVi) · \(street)",
+                    shortLabel: labelVi,
+                    streetName: street,
+                    distanceMeters: dist,
+                    startLat: startPt.lat,
+                    startLng: startPt.lng,
+                    endLat: endPt.lat,
+                    endLng: endPt.lng,
+                    encodedPolyline: ""
+                )
+            )
+        }
+
+        return NavRoute(
+            destinationName: destinationName,
+            distanceMeters: Int((routeObj["distance"] as? Double) ?? 0),
+            durationSeconds: Int((routeObj["duration"] as? Double) ?? 0),
+            travelMode: travelMode,
+            polyline: poly,
+            steps: steps
+        )
+    }
+
+    private func mapOsrmManeuver(type: String, modifier: String, exit: Int) -> (String, String) {
+        let t = type.lowercased()
+        let m = modifier.lowercased()
+        if t == "arrive" { return ("ARRIVE", "Đến đích") }
+        if t == "roundabout" || t == "rotary" || t == "roundabout turn" {
+            return ("ROUNDABOUT_RIGHT", exit > 0 ? "Vòng xuyến \(exit)" : "Vòng xuyến")
+        }
+        switch m {
+        case "uturn": return ("UTURN_LEFT", "Quay đầu")
+        case "sharp left": return ("TURN_SHARP_LEFT", "Rẽ gấp trái")
+        case "sharp right": return ("TURN_SHARP_RIGHT", "Rẽ gấp phải")
+        case "left": return ("TURN_LEFT", "Rẽ trái")
+        case "right": return ("TURN_RIGHT", "Rẽ phải")
+        case "slight left": return ("TURN_SLIGHT_LEFT", "Chếch trái")
+        case "slight right": return ("TURN_SLIGHT_RIGHT", "Chếch phải")
+        default: return ("STRAIGHT", "Đi thẳng")
+        }
+    }
+
+    private func searchViaWorker(query: String, bias: LatLng?, settings: AppSettings) async throws -> [PlaceResult] {
+        let base = settings.proxyBaseUrl.trimmingCharacters(in: CharacterSet(charactersIn: "/ "))
         var comps = URLComponents(string: "\(base)/search")!
         var items = [URLQueryItem(name: "q", value: query)]
         if let b = bias {
@@ -39,44 +294,31 @@ final class ProxyApiClient {
             items.append(URLQueryItem(name: "lng", value: String(b.lng)))
         }
         comps.queryItems = items
-
-        var req = URLRequest(url: comps.url!, timeoutInterval: 12)
-        req.httpMethod = "GET"
+        var req = URLRequest(url: comps.url!, timeoutInterval: 10)
         req.setValue(settings.appToken, forHTTPHeaderField: "X-App-Token")
-        req.setValue("application/json", forHTTPHeaderField: "Accept")
-
         let (data, resp) = try await URLSession.shared.data(for: req)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
-        guard (200...299).contains(code) else {
-            throw ProxyApiError.badStatus(code, String(data: data, encoding: .utf8) ?? "")
-        }
+        guard (200...299).contains(code) else { throw ProxyApiError.badStatus(code, "") }
         return try JSONDecoder().decode(SearchEnvelope.self, from: data).results
     }
 
-    func computeRoute(origin: LatLng, destination: LatLng, destinationName: String, settings: AppSettings) async throws -> NavRoute {
+    private func routeViaWorker(origin: LatLng, destination: LatLng, destinationName: String, settings: AppSettings) async throws -> NavRoute {
         let base = settings.proxyBaseUrl.trimmingCharacters(in: CharacterSet(charactersIn: "/ "))
-        guard !base.isEmpty, !base.contains("YOUR-SUBDOMAIN") else {
-            throw ProxyApiError.missingProxyURL
-        }
-        var req = URLRequest(url: URL(string: "\(base)/route")!, timeoutInterval: 15)
+        var req = URLRequest(url: URL(string: "\(base)/route")!, timeoutInterval: 12)
         req.httpMethod = "POST"
         req.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
         req.setValue(settings.appToken, forHTTPHeaderField: "X-App-Token")
-
         let body: [String: Any] = [
             "origin": ["lat": origin.lat, "lng": origin.lng],
             "destination": ["lat": destination.lat, "lng": destination.lng],
             "travelMode": settings.travelMode
         ]
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
-
         let (data, resp) = try await URLSession.shared.data(for: req)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
-        guard (200...299).contains(code) else {
-            throw ProxyApiError.badStatus(code, String(data: data, encoding: .utf8) ?? "")
-        }
+        guard (200...299).contains(code) else { throw ProxyApiError.badStatus(code, "") }
         let env = try JSONDecoder().decode(RouteEnvelope.self, from: data)
-        let poly = env.encodedPolyline.isEmpty ? [] : PolylineDecoder.decode(env.encodedPolyline)
+        let poly = env.encodedPolyline.isEmpty ? [origin, destination] : PolylineDecoder.decode(env.encodedPolyline)
         return NavRoute(
             destinationName: destinationName,
             distanceMeters: env.distanceMeters,
