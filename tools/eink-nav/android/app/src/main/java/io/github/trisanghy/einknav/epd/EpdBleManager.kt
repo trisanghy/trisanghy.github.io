@@ -235,6 +235,25 @@ class EpdBleManager(private val context: Context) {
     private var hasInitializedEpdInSession = false
     private var lastDisplayedBwPlane: ByteArray? = null
 
+    private val SSD1680_FAST_BW_LUT = byteArrayOf(
+        // LUT0..LUT4 (60 bytes: short B/W pulses ~1.5s, zero red phase)
+        0x80.toByte(), 0x4A, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x40, 0x4A, 0x80.toByte(), 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x80.toByte(), 0x4A, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x40, 0x4A, 0x80.toByte(), 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        // Groups 0..11 (84 bytes)
+        0x0A, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        // Frame rate & timing tail (9 bytes) -> total 153 bytes
+        0x22, 0x17, 0x41, 0xA8.toByte(), 0x32, 0x30, 0x00, 0x00, 0x00
+    )
+
     private suspend fun sendBwFrameInternal(bwPlane: ByteArray, fullRefresh: Boolean) {
         if (!_state.value.isConnected || epdChar == null) return
         _state.value = _state.value.copy(isBusySending = true)
@@ -248,21 +267,22 @@ class EpdBleManager(private val context: Context) {
         if (effectiveFull) {
             writePacket(byteArrayOf(EpdCodec.CMD_INIT), withResponse = true)
             delay(35)
+            val isFirstInit = !hasInitializedEpdInSession
             hasInitializedEpdInSession = true
 
-            // 1. Clear RED RAM2 (0x26) to all 0xFF FIRST via official CMD_WRITE_IMG (isBlack=false)
-            //    -> Zero red on 3-color BWR tags; safely overwritten by BW step on 2-color B&W tags!
-            val allWhite = ByteArray(bwPlane.size) { 0xFF.toByte() }
-            val redClearBatch = EpdCodec.buildWriteImagePackets(
-                bwPlane = allWhite,
-                mtu = mtu,
-                rleSupport = rle,
-                isBlack = false
-            )
-            sendPacketListReliably(redClearBatch.packets)
+            // 1. Clear RED RAM2 (0x26) to all 0xFF ONLY on first init in session
+            if (isFirstInit) {
+                val allWhite = ByteArray(bwPlane.size) { 0xFF.toByte() }
+                val redClearBatch = EpdCodec.buildWriteImagePackets(
+                    bwPlane = allWhite,
+                    mtu = mtu,
+                    rleSupport = rle,
+                    isBlack = false
+                )
+                sendPacketListReliably(redClearBatch.packets)
+            }
 
-            // 2. Write B&W image to RAM1 (0x24) SECOND via official CMD_WRITE_IMG (isBlack=true)
-            //    -> Firmware automatically resets SetWindow(0,0,W,H) on begin && black!
+            // 2. Write B&W image to RAM1 (0x24) via official CMD_WRITE_IMG (isBlack=true)
             val batch = EpdCodec.buildWriteImagePackets(
                 bwPlane = bwPlane,
                 mtu = mtu,
@@ -271,7 +291,9 @@ class EpdBleManager(private val context: Context) {
             )
             sendPacketListReliably(batch.packets)
 
-            // 3. Official firmware CMD_REFRESH (0x05) — 100% crisp pure B&W on SSD16xx & UC81xx!
+            // 3. Bypass RED RAM as 0 (0x21 = 0x40, 0x00) before official CMD_REFRESH (0x05)
+            writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x21), true)
+            writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x40, 0x00), true)
             writePacket(byteArrayOf(EpdCodec.CMD_REFRESH), withResponse = true)
 
             lastDisplayedBwPlane = bwPlane.copyOf()
@@ -283,22 +305,7 @@ class EpdBleManager(private val context: Context) {
             // Wait for EPD hardware BUSY cycle to complete so next frame is never dropped
             delay(3200)
         } else {
-            val prevPlane = lastDisplayedBwPlane!!
-
-            // 1. Reset RAM X/Y counter to (0,0) and write EXACT previous B&W frame to RAM2 (0x26) via official CMD_WRITE_IMG
-            writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x4E), true)
-            writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x00), true)
-            writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x4F), true)
-            writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x00, 0x00), true)
-            val prevBatch = EpdCodec.buildWriteImagePackets(
-                bwPlane = prevPlane,
-                mtu = mtu,
-                rleSupport = rle,
-                isBlack = false
-            )
-            sendPacketListReliably(prevBatch.packets)
-
-            // 2. Write NEW B&W frame to RAM1 (0x24) via official CMD_WRITE_IMG (auto-resets SetWindow)
+            // 1. Write only 1 plane bwPlane into RAM1 (0x24, isBlack=true)
             val batch = EpdCodec.buildWriteImagePackets(
                 bwPlane = bwPlane,
                 mtu = mtu,
@@ -307,33 +314,48 @@ class EpdBleManager(private val context: Context) {
             )
             sendPacketListReliably(batch.packets)
 
-            // 3. Trigger SSD16xx Display Mode 2 Partial Refresh (ONLY changed distance pixels drive!)
+            // 2. Configure border & bypass RED RAM as 0 (0x21 = 0x40, 0x00) so it never turns red
             writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x3C), true)
             writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x80.toByte()), true)
             writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x21), true)
-            writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x00, 0x00), true)
+            writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x40, 0x00), true)
+
+            // 3. Load 153-byte SSD1680 Fast B&W LUT via CMD_SEND_CMD(0x32) + chunked CMD_SEND_DATA(0x04)
+            writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x32), true)
+            val lutChunkSize = minOf(mtu - 1, 18).coerceAtLeast(1)
+            var offset = 0
+            while (offset < SSD1680_FAST_BW_LUT.size) {
+                val end = minOf(offset + lutChunkSize, SSD1680_FAST_BW_LUT.size)
+                val pkt = ByteArray(1 + (end - offset))
+                pkt[0] = EpdCodec.CMD_SEND_DATA
+                SSD1680_FAST_BW_LUT.copyInto(pkt, destinationOffset = 1, startIndex = offset, endIndex = end)
+                writePacket(pkt, withResponse = true)
+                offset = end
+            }
+
+            // 4. Trigger refresh: CMD_SEND_CMD(0x22) -> CMD_SEND_DATA(0xC7) -> CMD_SEND_CMD(0x20)
             writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x22), true)
-            writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0xFF.toByte()), true)
+            writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0xC7.toByte()), true)
             writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x20), true)
 
             lastDisplayedBwPlane = bwPlane.copyOf()
             val elapsed = System.currentTimeMillis() - t0
             val proto = if (rle) "RLE" else "Legacy"
             _state.value = _state.value.copy(
-                lastTransferInfo = "Partial B&W ($proto) · ${batch.wireBytes}B (${elapsed}ms)"
+                lastTransferInfo = "Live B&W ($proto) · ${batch.wireBytes}B (${elapsed}ms)"
             )
-            // Wait for fast partial glass update (~0.6-0.9s) to finish before accepting next frame
-            delay(1100)
+            // Wait for fast B&W glass update to complete before accepting next frame
+            delay(2300)
         }
     }
 
     private suspend fun sendPacketListReliably(packets: List<ByteArray>) {
-        var noReplyLeft = 6
+        var noReplyLeft = 12
         for (i in packets.indices) {
             val isLast = i == packets.lastIndex
             val withResp = isLast || noReplyLeft <= 0
             writePacket(packets[i], withResponse = withResp)
-            noReplyLeft = if (withResp) 6 else noReplyLeft - 1
+            noReplyLeft = if (withResp) 12 else noReplyLeft - 1
         }
     }
 
