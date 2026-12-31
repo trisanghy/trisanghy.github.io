@@ -328,4 +328,40 @@ final class ProxyApiClient {
             steps: env.steps
         )
     }
+
+    func fetchNearbyBranchRoads(around center: LatLng, radiusMeters: Int) async -> [[LatLng]] {
+        let r = min(max(radiusMeters, 300), 2200)
+        let query = "[out:json][timeout:8];way(around:\(r),\(center.lat),\(center.lng))[\"highway\"~\"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service)$\"];out geom qt 220;"
+        let endpoints = [
+            "https://overpass-api.de/api/interpreter",
+            "https://overpass.kumi.systems/api/interpreter"
+        ]
+        for ep in endpoints {
+            guard let url = URL(string: ep) else { continue }
+            var req = URLRequest(url: url, timeoutInterval: 9)
+            req.httpMethod = "POST"
+            req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+            req.httpBody = "data=\(query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")".data(using: .utf8)
+            do {
+                let (data, resp) = try await URLSession.shared.data(for: req)
+                guard (resp as? HTTPURLResponse)?.statusCode == 200,
+                      let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let elems = obj["elements"] as? [[String: Any]] else { continue }
+                var roads: [[LatLng]] = []
+                for el in elems {
+                    guard let geom = el["geometry"] as? [[String: Any]], geom.count >= 2 else { continue }
+                    let pts: [LatLng] = geom.compactMap { g in
+                        guard let la = g["lat"] as? Double, let lo = g["lon"] as? Double else { return nil }
+                        return LatLng(lat: la, lng: lo)
+                    }
+                    if pts.count >= 2 { roads.append(pts) }
+                }
+                if !roads.isEmpty { return roads }
+            } catch {
+                continue
+            }
+        }
+        return []
+    }
+
 }

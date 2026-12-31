@@ -1,20 +1,23 @@
 import Foundation
 import CoreLocation
+import CoreGraphics
 import UIKit
 
 @MainActor
 final class NavigationController: NSObject, ObservableObject {
-    @Published var settings: AppSettings
     @Published var isNavigating = false
     @Published var isMockMode = false
     @Published var statusMessage = "Sẵn sàng"
-    @Published var lastRefreshReason = "Xem trước 250×128"
+    @Published var activeRoute: NavRoute?
     @Published var frameState = NavFrameState()
     @Published var previewImage: CGImage?
+    @Published var lastRefreshReason = "Khởi tạo"
     @Published var searchResults: [PlaceResult] = []
     @Published var isSearching = false
-    @Published var errorBanner: String?
-    @Published var activeRoute: NavRoute?
+    @Published var mockSpeedKmh: Double = 30
+    @Published var settings: AppSettings {
+        didSet { saveSettings() }
+    }
 
     let ble = EpdBleManager()
     private let api = ProxyApiClient()
@@ -22,23 +25,23 @@ final class NavigationController: NSObject, ObservableObject {
     private let scheduler = NavRefreshScheduler()
     private let offRouteDetector = OffRouteDetector()
 
-    private var currentStepIdx = 0
-    private var mockTask: Task<Void, Never>?
     private var lastKnownLocation = LatLng(lat: 21.0285, lng: 105.8542)
+    private var currentStepIdx = 0
+    private var currentPolyIdx = 0
+    private var routeCumDist: [Double] = []
+    private var stepEndPolyIdx: [Int] = []
+    private var cachedNearbyRoads: [[LatLng]] = []
+    private var lastRoadsFetchPos: LatLng?
+    private var mockTask: Task<Void, Never>?
+    private var frozenMapPos: LatLng?
+    private var frozenMapBearing: Double?
+    private var frozenMapDist: Int?
 
-    private let settingsKey = "eink_nav_settings_v2"
-    private let timeFormatter: DateFormatter = {
-        let df = DateFormatter()
-        df.dateFormat = "HH:mm"
-        return df
-    }()
+    private static let settingsKey = "eink_nav_settings_v2"
 
     override init() {
-        if let data = UserDefaults.standard.data(forKey: "eink_nav_settings_v2"),
-           var decoded = try? JSONDecoder().decode(AppSettings.self, from: data) {
-            if decoded.proxyBaseUrl.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                decoded.proxyBaseUrl = AppSettings.defaultProxyUrl
-            }
+        if let data = UserDefaults.standard.data(forKey: Self.settingsKey),
+           let decoded = try? JSONDecoder().decode(AppSettings.self, from: data) {
             self.settings = decoded
         } else {
             self.settings = AppSettings()
@@ -46,121 +49,129 @@ final class NavigationController: NSObject, ObservableObject {
         super.init()
 
         UIDevice.current.isBatteryMonitoringEnabled = true
-        scheduler.preferPartial = settings.fastPartialRefresh
-        scheduler.fullRefreshEveryN = settings.fullRefreshEveryN
-
         locationManager.delegate = self
         locationManager.desiredAccuracy = kCLLocationAccuracyBestForNavigation
-        locationManager.activityType = .automotiveNavigation
-        locationManager.pausesLocationUpdatesAutomatically = false
         locationManager.allowsBackgroundLocationUpdates = true
-        locationManager.showsBackgroundLocationIndicator = true
+        locationManager.pausesLocationUpdatesAutomatically = false
 
-        renderAndOptionallySend(
-            frame: NavFrameState(timeText: nowHHMM(), batteryPercent: readBatteryPercent()),
-            shouldSend: false,
-            fullRefresh: true,
-            reason: "Xem trước 250×128"
-        )
+        applySchedulerSettings()
+
+        var initial = NavFrameState()
+        initial.timeText = nowHHMM()
+        initial.batteryPercent = readBatteryPercent()
+        initial.minimapRadiusMeters = settings.minimapRadiusMeters
+        renderAndOptionallySend(frame: initial, shouldSend: false, fullRefresh: true, reason: "Xem trước 250×128")
     }
 
-    func requestLocationPermissions() {
+    func requestLocationPermission() {
         locationManager.requestAlwaysAuthorization()
+        locationManager.startUpdatingLocation()
     }
 
-    func saveSettings() {
+    func applySchedulerSettings() {
         scheduler.preferPartial = settings.fastPartialRefresh
         scheduler.fullRefreshEveryN = settings.fullRefreshEveryN
-        if let encoded = try? JSONEncoder().encode(settings) {
-            UserDefaults.standard.set(encoded, forKey: settingsKey)
-        }
+    }
+
+    func setMinimapRadius(_ meters: Int) {
+        let clamped = min(max(meters, 100), 5000)
+        settings.minimapRadiusMeters = clamped
+        var cur = frameState
+        cur.minimapRadiusMeters = clamped
+        renderAndOptionallySend(frame: cur, shouldSend: ble.isConnected, fullRefresh: false, reason: "Thu phóng \(clamped)m")
     }
 
     func sendTestFrameNow() {
-        let f = NavFrameState(
-            stepIndex: 0,
-            maneuver: "TURN_RIGHT",
-            shortLabel: "Rẽ phải",
-            streetName: "Phố Tràng Tiền",
-            distanceToTurnMeters: 150,
-            timeText: nowHHMM(),
-            batteryPercent: readBatteryPercent()
-        )
-        renderAndOptionallySend(frame: f, shouldSend: true, fullRefresh: true, reason: "Ảnh test B&W (Full)")
+        var f = NavFrameState()
+        f.stepIndex = 0
+        f.maneuver = "TURN_RIGHT"
+        f.shortLabel = "Rẽ phải"
+        f.streetName = "Phố Tràng Tiền"
+        f.distanceToTurnMeters = 150
+        f.remainingTotalMeters = 1450
+        f.etaText = nowHHMM(addMinutes: 5)
+        f.minimapRadiusMeters = settings.minimapRadiusMeters
+        f.routePolyline = DemoRoutes.hanoiHoanKiemDemo().polyline
+        f.currentPos = f.routePolyline.first ?? lastKnownLocation
+        f.timeText = nowHHMM()
+        f.batteryPercent = readBatteryPercent()
+        renderAndOptionallySend(frame: f, shouldSend: true, fullRefresh: true, reason: "Gửi test thủ công")
     }
 
     func search(query: String) {
-        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard q.count >= 2 else { return }
-        saveSettings()
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            searchResults = []
+            return
+        }
         isSearching = true
-        errorBanner = nil
         Task {
             do {
-                let res = try await api.searchPlaces(query: q, bias: lastKnownLocation, settings: settings)
-                self.searchResults = res
-                if res.isEmpty {
-                    self.errorBanner = "Không tìm thấy địa điểm phù hợp."
-                }
+                let results = try await api.searchPlaces(query: trimmed, near: lastKnownLocation, settings: settings)
+                self.searchResults = results
+                self.statusMessage = results.isEmpty ? "Không tìm thấy địa điểm" : "Tìm thấy \(results.count) kết quả"
             } catch {
-                self.errorBanner = error.localizedDescription
+                self.statusMessage = "Lỗi tìm kiếm: \(error.localizedDescription)"
             }
             self.isSearching = false
         }
     }
 
-    func startRealNavigation(to place: PlaceResult) {
-        saveSettings()
-        requestLocationPermissions()
-        statusMessage = "Đang tính tuyến Google Maps..."
-        errorBanner = nil
-
+    func previewRoute(to place: PlaceResult) {
+        statusMessage = "Đang tính đường tới \(place.name)..."
         Task {
             do {
-                let origin = lastKnownLocation
                 let route = try await api.computeRoute(
-                    origin: origin,
+                    origin: lastKnownLocation,
                     destination: LatLng(lat: place.lat, lng: place.lng),
                     destinationName: place.name,
                     settings: settings
                 )
-                beginRoute(route, mockMode: false)
+                self.activeRoute = route
+                self.prepareRouteGeometry(route)
+                self.statusMessage = "\(place.name) · \(GeoMath.formatDistanceCompact(route.distanceMeters))"
+                var f = frameState
+                f.routePolyline = route.polyline
+                f.currentPos = lastKnownLocation
+                f.remainingTotalMeters = route.distanceMeters
+                if let first = route.steps.first {
+                    f.maneuver = first.maneuver
+                    f.shortLabel = first.shortLabel
+                    f.streetName = first.streetName
+                    f.distanceToTurnMeters = first.distanceMeters
+                }
+                renderAndOptionallySend(frame: f, shouldSend: false, fullRefresh: false, reason: "Xem trước tuyến")
+                fetchBranchRoadsIfNeeded(around: route.polyline.first ?? lastKnownLocation, force: true)
             } catch {
-                errorBanner = error.localizedDescription
-                statusMessage = "Không tính được tuyến"
+                self.statusMessage = "Lỗi tính đường: \(error.localizedDescription)"
             }
         }
     }
 
+    func startActiveRouteReal() {
+        guard let r = activeRoute else { return }
+        beginRoute(r, mockMode: false)
+    }
+
     func startMockNavigation() {
-        saveSettings()
-        requestLocationPermissions()
         let route = activeRoute ?? DemoRoutes.hanoiHoanKiemDemo()
         beginRoute(route, mockMode: true)
     }
 
-    private var frozenMapPos: LatLng?
-    private var frozenMapBearing: Double?
-    private var frozenMapDist: Int?
-
     private func beginRoute(_ route: NavRoute, mockMode: Bool) {
         stopNavigation(keepRoute: true)
         activeRoute = route
-        currentStepIdx = 0
+        prepareRouteGeometry(route)
         frozenMapPos = nil
         frozenMapBearing = nil
         frozenMapDist = nil
         scheduler.reset()
         offRouteDetector.reset()
-
         isNavigating = true
         isMockMode = mockMode
-        statusMessage = mockMode
-            ? "Chạy thử: \(route.destinationName)"
-            : "Đang dẫn đường: \(route.destinationName)"
-
-        // Keep CoreLocation active in both live and mock mode so iOS keeps CPU + BLE alive when screen locks!
+        statusMessage = mockMode ? "Đang chạy thử (\(route.destinationName))" : "Đang dẫn đường (\(route.destinationName))"
         locationManager.startUpdatingLocation()
+        fetchBranchRoadsIfNeeded(around: mockMode ? (route.polyline.first ?? lastKnownLocation) : lastKnownLocation, force: true)
 
         if mockMode {
             launchMockTrip(route)
@@ -176,20 +187,17 @@ final class NavigationController: NSObject, ObservableObject {
         mockTask = Task {
             var segIdx = 0
             var frac = 0.0
-            let stepMetersPerTick = 6.8 // ~16 km/h desk-test pace so E-Ink Partial updates are crystal clear
             while !Task.isCancelled && segIdx < poly.count - 1 {
                 let a = poly[segIdx]
                 let b = poly[segIdx + 1]
                 let segDist = max(1.0, GeoMath.distanceMeters(a, b))
-                let pos = LatLng(
-                    lat: a.lat + (b.lat - a.lat) * frac,
-                    lng: a.lng + (b.lng - a.lng) * frac
-                )
+                let pos = LatLng(lat: a.lat + (b.lat - a.lat) * frac, lng: a.lng + (b.lng - a.lng) * frac)
                 let bearing = GeoMath.bearingDegrees(from: a, to: b)
-                processPositionUpdate(pos: pos, bearingDeg: bearing, speedKmh: 16)
+                let spd = Int(min(max(mockSpeedKmh, 10), 250))
+                processPositionUpdate(pos: pos, bearingDeg: bearing, speedKmh: spd)
 
-                try? await Task.sleep(nanoseconds: 1_500_000_000)
-                frac += stepMetersPerTick / segDist
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                frac += (Double(spd) / 3.6) / segDist
                 while frac >= 1.0 && segIdx < poly.count - 1 {
                     frac -= 1.0
                     segIdx += 1
@@ -197,6 +205,7 @@ final class NavigationController: NSObject, ObservableObject {
             }
             if !Task.isCancelled, let end = poly.last {
                 currentStepIdx = max(0, route.steps.count - 1)
+                currentPolyIdx = max(0, poly.count - 1)
                 processPositionUpdate(pos: end, bearingDeg: 0, speedKmh: 0)
             }
         }
@@ -205,35 +214,144 @@ final class NavigationController: NSObject, ObservableObject {
     func stopNavigation(keepRoute: Bool = false) {
         mockTask?.cancel()
         mockTask = nil
-        locationManager.stopUpdatingLocation()
-        if !keepRoute { activeRoute = nil }
+        if !keepRoute {
+            activeRoute = nil
+            frameState.routePolyline = []
+            frameState.remainingTotalMeters = 0
+            frameState.distanceToTurnMeters = 0
+            frameState.shortLabel = "Sẵn sàng"
+        }
         isNavigating = false
         isMockMode = false
-        statusMessage = "Đã dừng dẫn đường"
+        statusMessage = keepRoute ? "Đã dừng dẫn đường" : "Sẵn sàng"
         EinkNavLiveActivityManager.shared.end()
+    }
+
+    private func prepareRouteGeometry(_ route: NavRoute) {
+        let poly = route.polyline
+        let steps = route.steps
+        currentStepIdx = 0
+        currentPolyIdx = 0
+        guard poly.count >= 2 else {
+            routeCumDist = []
+            stepEndPolyIdx = []
+            return
+        }
+        var cum = Array(repeating: 0.0, count: poly.count)
+        for i in 1..<poly.count {
+            cum[i] = cum[i - 1] + GeoMath.distanceMeters(poly[i - 1], poly[i])
+        }
+        routeCumDist = cum
+
+        var ends = Array(repeating: poly.count - 1, count: steps.count)
+        var searchStart = 0
+        for sIdx in steps.indices {
+            if sIdx == steps.count - 1 {
+                ends[sIdx] = poly.count - 1
+                break
+            }
+            let target = steps[sIdx].end
+            var bestIdx = searchStart
+            var bestDist = Double.greatestFiniteMagnitude
+            for k in searchStart..<poly.count {
+                let d = GeoMath.distanceMeters(poly[k], target)
+                if d < bestDist { bestDist = d; bestIdx = k }
+                if bestDist < 18.0 && d > 180.0 { break }
+            }
+            ends[sIdx] = bestIdx
+            searchStart = bestIdx
+        }
+        stepEndPolyIdx = ends
+    }
+
+    private func projectPosition(_ pos: LatLng, poly: [LatLng]) -> Double {
+        guard poly.count >= 2, routeCumDist.count == poly.count else { return 0 }
+        let winStart = max(0, currentPolyIdx - 6)
+        let winEnd = min(poly.count - 2, currentPolyIdx + 150)
+        var bestSeg = winStart
+        var bestT = 0.0
+        var bestErr = Double.greatestFiniteMagnitude
+
+        func proj(_ a: LatLng, _ b: LatLng) -> (Double, Double) {
+            let cosLat = cos((a.lat + b.lat) * 0.5 * .pi / 180.0)
+            let bx = (b.lng - a.lng) * 111412.84 * cosLat
+            let by = (b.lat - a.lat) * 111132.92
+            let px = (pos.lng - a.lng) * 111412.84 * cosLat
+            let py = (pos.lat - a.lat) * 111132.92
+            let lenSq = bx * bx + by * by
+            let t = lenSq < 1e-6 ? 0.0 : min(max((px * bx + py * by) / lenSq, 0.0), 1.0)
+            return (t, hypot(px - bx * t, py - by * t))
+        }
+
+        for i in winStart...winEnd {
+            let (t, err) = proj(poly[i], poly[i + 1])
+            if err < bestErr { bestErr = err; bestSeg = i; bestT = t }
+        }
+        if bestErr > 120.0 {
+            for i in 0..<(poly.count - 1) {
+                let (t, err) = proj(poly[i], poly[i + 1])
+                if err < bestErr { bestErr = err; bestSeg = i; bestT = t }
+            }
+        }
+        if bestErr <= 150.0 { currentPolyIdx = bestSeg }
+        let segLen = routeCumDist[bestSeg + 1] - routeCumDist[bestSeg]
+        return routeCumDist[bestSeg] + bestT * segLen
+    }
+
+    private func fetchBranchRoadsIfNeeded(around pos: LatLng, force: Bool) {
+        if !force, let prev = lastRoadsFetchPos, GeoMath.distanceMeters(prev, pos) < 800 { return }
+        lastRoadsFetchPos = pos
+        Task {
+            let roads = await api.fetchNearbyBranchRoads(around: pos, radiusMeters: settings.minimapRadiusMeters)
+            if !roads.isEmpty {
+                self.cachedNearbyRoads = roads
+                self.frameState.nearbyRoads = roads
+            }
+        }
     }
 
     private func processPositionUpdate(pos: LatLng, bearingDeg: Double, speedKmh: Int) {
         guard let route = activeRoute, !route.steps.isEmpty else { return }
-
-        while currentStepIdx < route.steps.count - 1 {
-            if GeoMath.distanceMeters(pos, route.steps[currentStepIdx].end) < 25.0 {
-                currentStepIdx += 1
-            } else {
-                break
-            }
+        if route.polyline.count >= 2 && routeCumDist.count != route.polyline.count {
+            prepareRouteGeometry(route)
         }
 
+        let distToTurn: Int
+        let remainingTotal: Int
+        let totalRoute = max(1.0, routeCumDist.last ?? Double(route.distanceMeters))
+
+        if route.polyline.count >= 2, routeCumDist.count == route.polyline.count, stepEndPolyIdx.count == route.steps.count {
+            let traveled = projectPosition(pos, poly: route.polyline)
+            while currentStepIdx < route.steps.count - 1 {
+                if traveled >= routeCumDist[stepEndPolyIdx[currentStepIdx]] - 12.0 {
+                    currentStepIdx += 1
+                } else {
+                    break
+                }
+            }
+            let stepEndM = routeCumDist[stepEndPolyIdx[currentStepIdx]]
+            distToTurn = max(0, Int((stepEndM - traveled).rounded()))
+            remainingTotal = max(0, Int((totalRoute - traveled).rounded()))
+        } else {
+            let s = route.steps[currentStepIdx]
+            distToTurn = max(0, Int(GeoMath.distanceMeters(pos, s.end)))
+            remainingTotal = distToTurn + route.steps.dropFirst(currentStepIdx + 1).reduce(0) { $0 + $1.distanceMeters }
+        }
+
+        fetchBranchRoadsIfNeeded(around: pos, force: false)
         let step = route.steps[currentStepIdx]
-        let distToTurn = Int(GeoMath.distanceMeters(pos, step.end))
-        let remainingAfter = route.steps.dropFirst(currentStepIdx + 1).reduce(0) { $0 + $1.distanceMeters }
+        let isArrived = step.maneuver.uppercased() == "ARRIVE" && distToTurn <= 35 && remainingTotal <= 35
+
+        let avgKmh = isMockMode ? Double(min(max(speedKmh, 15), 120)) : (speedKmh >= 12 ? Double(speedKmh) : 32.0)
+        let etaMins = max(1, Int(((Double(remainingTotal) / 1000.0) / avgKmh * 60.0).rounded()))
+        let etaStr = isArrived ? "" : nowHHMM(addMinutes: etaMins)
 
         let now = Date().timeIntervalSince1970
         var isOffRoute = false
-        if !isMockMode && route.polyline.count >= 2 {
+        if !isMockMode && speedKmh >= 8 && route.polyline.count >= 2 {
             let dev = GeoMath.minDistanceToPolylineMeters(pos, polyline: route.polyline)
-            isOffRoute = dev > 40.0
-            if offRouteDetector.update(distanceToRouteMeters: dev, now: now) {
+            isOffRoute = dev > 65.0
+            if isOffRoute && offRouteDetector.update(distanceToRouteMeters: dev, now: now) {
                 triggerReroute(from: pos, oldRoute: route)
             }
         }
@@ -246,7 +364,6 @@ final class NavigationController: NSObject, ObservableObject {
             now: now,
             bearingDeg: bearingDeg
         )
-
         if frozenMapPos == nil || decision.updateMap {
             frozenMapPos = pos
             frozenMapBearing = bearingDeg
@@ -259,7 +376,7 @@ final class NavigationController: NSObject, ObservableObject {
             shortLabel: step.shortLabel,
             streetName: step.streetName,
             distanceToTurnMeters: distToTurn,
-            remainingTotalMeters: distToTurn + remainingAfter,
+            remainingTotalMeters: remainingTotal,
             speedKmh: speedKmh,
             bearingDeg: bearingDeg,
             currentPos: pos,
@@ -267,45 +384,36 @@ final class NavigationController: NSObject, ObservableObject {
             mapAnchorBearing: frozenMapBearing,
             mapAnchorDistanceMeters: frozenMapDist,
             routePolyline: route.polyline,
+            nearbyRoads: cachedNearbyRoads,
+            minimapRadiusMeters: settings.minimapRadiusMeters,
             timeText: nowHHMM(),
+            etaText: etaStr,
             batteryPercent: readBatteryPercent(),
             offRoute: isOffRoute
         )
 
-        let totalDist = max(1.0, Double(route.distanceMeters))
-        let remTotal = distToTurn + remainingAfter
-        let progress = max(0.0, min(1.0, (totalDist - Double(remTotal)) / totalDist))
+        let progress = max(0.0, min(1.0, (totalRoute - Double(remainingTotal)) / totalRoute))
         EinkNavLiveActivityManager.shared.startOrUpdate(
             destinationName: route.destinationName,
             maneuver: step.maneuver,
-            distanceText: GeoMath.formatDistanceCompact(distToTurn),
-            shortLabel: step.shortLabel,
+            distanceText: isArrived ? "Đã đến" : GeoMath.formatDistanceCompact(distToTurn),
+            shortLabel: isArrived ? "Bạn đã đến nơi" : step.shortLabel,
             streetName: step.streetName,
-            remainingText: GeoMath.formatDistanceCompact(remTotal),
-            etaText: nowHHMM(),
+            remainingText: GeoMath.formatDistanceCompact(remainingTotal),
+            etaText: etaStr,
             progress: progress
         )
 
-        renderAndOptionallySend(
-            frame: frame,
-            shouldSend: decision.shouldSend,
-            fullRefresh: decision.fullRefresh,
-            reason: decision.reason
-        )
+        renderAndOptionallySend(frame: frame, shouldSend: decision.shouldSend, fullRefresh: decision.fullRefresh, reason: decision.reason)
     }
 
     private func triggerReroute(from origin: LatLng, oldRoute: NavRoute) {
         guard let dest = oldRoute.polyline.last else { return }
-        statusMessage = "Lệch tuyến >40m · Đang tìm lại đường..."
+        statusMessage = "Lệch tuyến · Đang tìm lại đường..."
         Task {
-            if let newRoute = try? await api.computeRoute(
-                origin: origin,
-                destination: dest,
-                destinationName: oldRoute.destinationName,
-                settings: settings
-            ) {
+            if let newRoute = try? await api.computeRoute(origin: origin, destination: dest, destinationName: oldRoute.destinationName, settings: settings) {
                 activeRoute = newRoute
-                currentStepIdx = 0
+                prepareRouteGeometry(newRoute)
                 scheduler.reset()
                 statusMessage = "Đã cập nhật tuyến mới"
             }
@@ -313,43 +421,49 @@ final class NavigationController: NSObject, ObservableObject {
     }
 
     private func renderAndOptionallySend(frame: NavFrameState, shouldSend: Bool, fullRefresh: Bool, reason: String) {
-        // 100% Pure CPU rendering — safe even when app is in background with screen locked
         let rendered = CpuMapRenderer.render(state: frame)
-        frameState = frame
-        previewImage = rendered.previewImage
-        lastRefreshReason = reason
-
+        self.frameState = frame
+        self.previewImage = rendered.cgImage
+        self.lastRefreshReason = reason
         if shouldSend && ble.isConnected {
-            let bwPlane = EpdCodec.packGray8To1BitBw(
-                gray: rendered.gray8,
-                width: CpuMapRenderer.width,
-                height: CpuMapRenderer.height,
-                rotationDeg: settings.rotationDeg
-            )
+            let bwPlane = EpdCodec.packRgbaTo1BitBw(rgba: rendered.rgbaBytes, width: CpuMapRenderer.width, height: CpuMapRenderer.height, rotationDeg: settings.rotationDeg)
             ble.enqueueBwFrame(bwPlane, fullRefresh: fullRefresh)
         }
     }
 
-    private func nowHHMM() -> String {
-        timeFormatter.string(from: Date())
+    private func nowHHMM(addMinutes: Int = 0) -> String {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm"
+        return f.string(from: Date().addingTimeInterval(Double(addMinutes * 60)))
     }
 
     private func readBatteryPercent() -> Int {
-        let lvl = UIDevice.current.batteryLevel
-        return lvl < 0 ? 85 : Int((lvl * 100).rounded())
+        let level = UIDevice.current.batteryLevel
+        return level < 0 ? 100 : Int((level * 100).rounded())
+    }
+
+    private func saveSettings() {
+        applySchedulerSettings()
+        if let data = try? JSONEncoder().encode(settings) {
+            UserDefaults.standard.set(data, forKey: Self.settingsKey)
+        }
     }
 }
 
 extension NavigationController: CLLocationManagerDelegate {
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard let loc = locations.last else { return }
+        let pos = LatLng(lat: loc.coordinate.latitude, lng: loc.coordinate.longitude)
+        let bearing = loc.course >= 0 ? loc.course : 0
+        let speedKmh = max(0, Int(loc.speed * 3.6))
         Task { @MainActor in
-            let pos = LatLng(lat: loc.coordinate.latitude, lng: loc.coordinate.longitude)
             self.lastKnownLocation = pos
-            guard self.isNavigating && !self.isMockMode else { return }
-            let bearing = loc.course >= 0 ? loc.course : self.frameState.bearingDeg
-            let speedKmh = max(0, Int((loc.speed * 3.6).rounded()))
-            self.processPositionUpdate(pos: pos, bearingDeg: bearing, speedKmh: speedKmh)
+            if self.isNavigating && !self.isMockMode {
+                self.processPositionUpdate(pos: pos, bearingDeg: bearing, speedKmh: speedKmh)
+            } else if !self.isNavigating {
+                self.frameState.currentPos = pos
+                self.frameState.bearingDeg = bearing
+            }
         }
     }
 }

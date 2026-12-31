@@ -115,8 +115,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvEtaDetail: TextView
     private lateinit var btnNavMock: TextView
     private lateinit var btnNavSend: TextView
-    private lateinit var btnExitNav: TextView
-    private lateinit var rootView: FrameLayout
+    private var navExitBtnRef: TextView? = null
+    private var appRootRef: FrameLayout? = null
     private var currentIsDark = false
     private lateinit var mockSpeedBox: LinearLayout
     private lateinit var tvMockSpeed: TextView
@@ -370,7 +370,7 @@ class MainActivity : AppCompatActivity() {
     @SuppressLint("ClickableViewAccessibility")
     private fun buildUi() {
         val root = FrameLayout(this).apply {
-            rootView = this
+            appRootRef = this
             setBackgroundColor(Color.parseColor("#EEF2F6"))
         }
 
@@ -957,7 +957,8 @@ class MainActivity : AppCompatActivity() {
             visibility = View.GONE
             setPadding(0, dp(2), 0, dp(2))
         }
-        btnExitNav = TextView(this).apply {
+        val btnExitNav = TextView(this).apply {
+            navExitBtnRef = this
             text = "✕"
             textSize = 18f
             setTypeface(null, Typeface.BOLD)
@@ -2003,29 +2004,14 @@ class MainActivity : AppCompatActivity() {
         val textPrimary = Color.parseColor(if (isDark) "#E8EAED" else "#1F1F1F")
         val textSecondary = Color.parseColor(if (isDark) "#9AA0A6" else "#5F6368")
 
-        rootView.setBackgroundColor(Color.parseColor(if (isDark) "#121212" else "#EEF2F6"))
-        searchPill.background = GradientDrawable().apply {
-            setColor(Color.parseColor(surface))
-            cornerRadius = dp(28).toFloat()
-            setStroke(dp(1), Color.parseColor(border))
-        }
+        appRootRef?.setBackgroundColor(Color.parseColor(if (isDark) "#121212" else "#EEF2F6"))
+        searchPill.background = GradientDrawable().apply { setColor(Color.parseColor(surface)); cornerRadius = dp(28).toFloat(); setStroke(dp(1), Color.parseColor(border)) }
         etSearch.setTextColor(textPrimary)
         etSearch.setHintTextColor(textSecondary)
         btnClearSearch.setTextColor(textSecondary)
-
-        searchResultsCard.background = pillDrawable(surface, border, 20)
-        pipCard.background = pillDrawable(surface, border, 16)
         tvPipMode.background = pillDrawable(surfaceAlt, border, 10)
         tvPipMode.setTextColor(textSecondary)
-
-        bottomContainer.background = GradientDrawable().apply {
-            setColor(Color.parseColor(surface))
-            cornerRadii = floatArrayOf(
-                dp(24).toFloat(), dp(24).toFloat(),
-                dp(24).toFloat(), dp(24).toFloat(),
-                0f, 0f, 0f, 0f
-            )
-        }
+        bottomContainer.background = GradientDrawable().apply { setColor(Color.parseColor(surface)); cornerRadii = floatArrayOf(dp(24).toFloat(), dp(24).toFloat(), dp(24).toFloat(), dp(24).toFloat(), 0f, 0f, 0f, 0f) }
         tvNavStatus.setTextColor(textPrimary)
         tvTransferInfo.setTextColor(textSecondary)
         btnMockNav.background = pillDrawable(if (isDark) "#1B3252" else "#E8F0FE", if (isDark) "#2B4C7E" else "#D2E3FC", 22)
@@ -2034,9 +2020,8 @@ class MainActivity : AppCompatActivity() {
         btnSendTag.setTextColor(textPrimary)
         btnCancelNav.background = pillDrawable(if (isDark) "#4A1F21" else "#FCE8E6", if (isDark) "#6E2B2F" else "#F6AEA9", 22)
         btnCancelNav.setTextColor(Color.parseColor(if (isDark) "#F28B82" else "#C5221F"))
-
-        btnExitNav.background = pillDrawable(surfaceAlt, border, 22)
-        btnExitNav.setTextColor(textPrimary)
+        navExitBtnRef?.background = pillDrawable(surfaceAlt, border, 22)
+        navExitBtnRef?.setTextColor(textPrimary)
         tvEtaDuration.setTextColor(Color.parseColor(if (isDark) "#81C995" else "#137333"))
         tvEtaDetail.setTextColor(textSecondary)
         btnNavMock.background = pillDrawable(if (isDark) "#1B3252" else "#E8F0FE", if (isDark) "#2B4C7E" else "#D2E3FC", 18)

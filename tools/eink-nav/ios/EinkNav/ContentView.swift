@@ -3,250 +3,460 @@ import SwiftUI
 struct ContentView: View {
     @StateObject private var nav = NavigationController()
     @StateObject private var updater = SelfUpdater()
+    @Environment(\.colorScheme) private var systemScheme
+
     @State private var searchQuery = ""
+    @State private var showSettings = false
     @State private var showBleSheet = false
+    @State private var pipExpanded = false
+    @State private var satelliteMode = false
+    @State private var pinMode = false
+    @State private var pinCoords = LatLng(lat: 21.0285, lng: 105.8542)
+    @State private var zoomTrigger = 0
+    @State private var zoomDelta = 1
+    @State private var recenterTrigger = 0
+    @State private var fitTrigger = 0
+    @State private var pinchBaseRadius = 260
+    @State private var searchTask: Task<Void, Never>?
+
+    private var effectiveDark: Bool {
+        switch nav.settings.themeMode.uppercased() {
+        case "DARK": return true
+        case "LIGHT": return false
+        default:
+            let hr = Calendar.current.component(.hour, from: Date())
+            return systemScheme == .dark || hr >= 18 || hr < 6
+        }
+    }
+
+    private var preferredScheme: ColorScheme? {
+        switch nav.settings.themeMode.uppercased() {
+        case "DARK": return .dark
+        case "LIGHT": return .light
+        default: return effectiveDark ? .dark : .light
+        }
+    }
+
+    private var isArrived: Bool {
+        nav.isNavigating &&
+        nav.frameState.maneuver.uppercased() == "ARRIVE" &&
+        nav.frameState.distanceToTurnMeters <= 35 &&
+        nav.frameState.remainingTotalMeters <= 35
+    }
 
     var body: some View {
-        NavigationStack {
-            List {
-                if let msg = updater.statusText {
-                    Section("Cập nhật tự động") {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(msg).font(.footnote.bold()).foregroundStyle(.green)
-                            if let fileURL = updater.downloadedIpaURL {
-                                HStack(spacing: 10) {
-                                    Button("Cập nhật LiveContainer") {
-                                        updater.triggerLiveContainerInstall()
-                                    }
-                                    .buttonStyle(.borderedProminent)
-                                    .font(.caption)
+        ZStack {
+            PhoneNavMapView(
+                isNavigating: nav.isNavigating,
+                route: nav.activeRoute,
+                frame: nav.frameState,
+                isDark: effectiveDark,
+                satellite: satelliteMode,
+                pinMode: pinMode,
+                zoomTrigger: zoomTrigger,
+                zoomDelta: zoomDelta,
+                recenterTrigger: recenterTrigger,
+                fitTrigger: fitTrigger,
+                onPickPin: { lat, lng in
+                    nav.previewRoute(to: PlaceResult(name: "Điểm ghim trên bản đồ", address: "", lat: lat, lng: lng, placeId: ""))
+                },
+                onPinCenterMoved: { lat, lng in
+                    pinCoords = LatLng(lat: lat, lng: lng)
+                }
+            )
+            .ignoresSafeArea()
 
-                                    ShareLink(item: fileURL) {
-                                        Text("Gửi file .ipa")
-                                    }
-                                    .buttonStyle(.bordered)
-                                    .font(.caption)
-                                }
-                            }
-                        }
+            if pinMode {
+                VStack(spacing: 4) {
+                    Image(systemName: "mappin.circle.fill")
+                        .font(.system(size: 38))
+                        .foregroundStyle(.red)
+                        .shadow(radius: 3)
+                    Button("Chọn điểm này") {
+                        pinMode = false
+                        nav.previewRoute(to: PlaceResult(name: "Điểm ghim trên bản đồ", address: "", lat: pinCoords.lat, lng: pinCoords.lng, placeId: ""))
                     }
+                    .buttonStyle(.borderedProminent)
+                    .font(.caption.bold())
+                }
+            }
+
+            VStack(spacing: 8) {
+                if nav.isNavigating {
+                    navTurnBanner
+                } else {
+                    exploreTopBar
                 }
 
-                // 1. Live 250x128 1-bit Preview inside ESL Bezel
-                Section("Xem trước trực tiếp 250×128 (1-bit CPU)") {
-                    VStack(spacing: 8) {
-                        ZStack {
-                            RoundedRectangle(cornerRadius: 12)
-                                .fill(Color(white: 0.92))
-                                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.gray.opacity(0.45), lineWidth: 1.5))
-                            if let cg = nav.previewImage {
-                                Image(decorative: cg, scale: 1.0)
-                                    .interpolation(.none)
-                                    .resizable()
-                                    .aspectRatio(250.0 / 128.0, contentMode: .fit)
-                                    .border(Color.black, width: 1.5)
-                                    .padding(10)
-                            }
-                        }
-                        .frame(maxWidth: .infinity)
-
-                        HStack {
-                            Text(nav.statusMessage)
+                if !nav.isNavigating {
+                    HStack {
+                        Button { pinMode.toggle() } label: {
+                            Label(pinMode ? "Đang ghim" : "Ghim điểm", systemImage: "mappin.and.ellipse")
                                 .font(.caption.bold())
-                            Spacer()
-                            Text("\(nav.frameState.shortLabel) · \(GeoMath.formatDistanceCompact(nav.frameState.distanceToTurnMeters))")
-                                .font(.caption.monospacedDigit())
-                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 12).padding(.vertical, 8)
+                                .background(.ultraThinMaterial, in: Capsule())
                         }
-                        Text("\(nav.ble.lastTransferInfo) · \(nav.lastRefreshReason)")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Spacer()
                     }
-                    .padding(.vertical, 4)
+                    .padding(.horizontal, 12)
                 }
 
-                // 2. BLE Tag Section
-                Section("Thẻ E-Ink BLE (NRF_EPD)") {
-                    HStack {
-                        Circle()
-                            .fill(nav.ble.isConnected ? Color.green : Color.gray)
-                            .frame(width: 9, height: 9)
-                        if nav.ble.isConnected {
-                            Text("\(nav.ble.connectedName ?? "NRF_EPD") · MTU \(nav.ble.mtu) · \(nav.ble.rleSupport ? "RLE v1.6" : "Raw")")
-                                .font(.subheadline)
-                        } else {
-                            Text(nav.ble.bluetoothStateText)
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
+                Spacer()
 
-                    HStack(spacing: 8) {
-                        Button("Quét thẻ BLE") {
-                            nav.ble.startScan()
-                            showBleSheet = true
-                        }
-                        .buttonStyle(.borderedProminent)
-
-                        Button("Gửi test 1 chạm") {
-                            nav.sendTestFrameNow()
-                        }
-                        .buttonStyle(.bordered)
-                        .disabled(!nav.ble.isConnected)
-
-                        Button("Về Đồng hồ") {
-                            nav.ble.returnToClockMode()
-                        }
-                        .buttonStyle(.bordered)
-                        .disabled(!nav.ble.isConnected)
-                    }
-                    .font(.caption)
-                }
-
-                // 3. Interactive Phone Map + Search & Mock Navigation
-                Section("Bản đồ dẫn đường & Tìm địa điểm") {
-                    PhoneNavMapView(
-                        isNavigating: nav.isNavigating,
-                        route: nav.activeRoute,
-                        frame: nav.frameState
-                    )
-                    .listRowInsets(EdgeInsets(top: 6, leading: 6, bottom: 6, trailing: 6))
-
-                    HStack {
-                        TextField("Nhập tên nơi đến hoặc dán link Google Maps...", text: $searchQuery)
-                            .textFieldStyle(.roundedBorder)
-                            .onSubmit { nav.search(query: searchQuery) }
-                        Button("Tìm") {
-                            nav.search(query: searchQuery)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(nav.isSearching)
-                    }
-
-                    if let err = nav.errorBanner {
-                        Text(err)
-                            .font(.caption)
-                            .foregroundStyle(.red)
-                    }
-
-                    ForEach(nav.searchResults) { place in
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(place.name).font(.subheadline.bold())
-                            if !place.address.isEmpty {
-                                Text(place.address).font(.caption).foregroundStyle(.secondary)
+                HStack(alignment: .bottom) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        if nav.isNavigating {
+                            VStack(spacing: 0) {
+                                Text("\(nav.frameState.speedKmh)").font(.system(size: 18, weight: .bold)).foregroundStyle(.white)
+                                Text("km/h").font(.system(size: 9)).foregroundStyle(.white.opacity(0.8))
                             }
-                            Button("▶ Bắt đầu đi tới đây") {
+                            .frame(width: 48, height: 48)
+                            .background(Color.black.opacity(0.82), in: Circle())
+                        }
+                        einkLivePipCard
+                    }
+                    Spacer()
+                    if !pipExpanded {
+                        VStack(spacing: 8) {
+                            mapFab(icon: satelliteMode ? "map" : "globe.asia.australia.fill") { satelliteMode.toggle() }
+                            mapFab(icon: "plus") { zoomDelta = 1; zoomTrigger += 1 }
+                            mapFab(icon: "minus") { zoomDelta = -1; zoomTrigger += 1 }
+                            if nav.activeRoute != nil {
+                                mapFab(icon: "arrow.up.left.and.arrow.down.right") { fitTrigger += 1 }
+                            }
+                            mapFab(icon: "location.fill") { recenterTrigger += 1 }
+                        }
+                    }
+                }
+                .padding(.horizontal, 12).padding(.bottom, 6)
+
+                bottomSheetView
+            }
+        }
+        .preferredColorScheme(preferredScheme)
+        .onAppear {
+            nav.requestLocationPermission()
+            
+        }
+        .sheet(isPresented: $showSettings) { settingsSheet }
+        .sheet(isPresented: $showBleSheet) { bleScannerSheet }
+    }
+
+    private var exploreTopBar: some View {
+        VStack(spacing: 6) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("Tìm kiếm trên bản đồ...", text: $searchQuery)
+                    .submitLabel(.search)
+                    .onSubmit { nav.search(query: searchQuery) }
+                    .onChange(of: searchQuery) { newVal in
+                        searchTask?.cancel()
+                        let trimmed = newVal.trimmingCharacters(in: .whitespaces)
+                        if trimmed.count < 2 { nav.searchResults = []; return }
+                        searchTask = Task {
+                            try? await Task.sleep(nanoseconds: 420_000_000)
+                            if !Task.isCancelled { nav.search(query: trimmed) }
+                        }
+                    }
+                if !searchQuery.isEmpty {
+                    Button { searchQuery = ""; nav.searchResults = [] } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                    }
+                }
+                Button { nav.ble.startScan(); showBleSheet = true } label: {
+                    HStack(spacing: 4) {
+                        Circle().fill(nav.ble.isConnected ? Color.green : Color.gray).frame(width: 7, height: 7)
+                        Text("E-Ink").font(.caption.bold())
+                    }
+                    .padding(.horizontal, 9).padding(.vertical, 5)
+                    .background((nav.ble.isConnected ? Color.green.opacity(0.16) : Color.gray.opacity(0.16)), in: Capsule())
+                }
+                Button { showSettings = true } label: {
+                    Image(systemName: "gearshape.fill")
+                        .font(.system(size: 16))
+                        .padding(7)
+                        .background(Color.gray.opacity(0.16), in: Circle())
+                }
+            }
+            .padding(.horizontal, 14).padding(.vertical, 10)
+            .background(.regularMaterial, in: Capsule())
+            .shadow(color: .black.opacity(0.15), radius: 8, y: 3)
+
+            if !nav.searchResults.isEmpty {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(nav.searchResults.prefix(6)) { place in
+                            Button {
+                                searchQuery = place.name
                                 nav.searchResults = []
-                                nav.startRealNavigation(to: place)
+                                nav.previewRoute(to: place)
+                            } label: {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(place.name).font(.subheadline.bold()).foregroundStyle(.primary)
+                                    if !place.address.isEmpty {
+                                        Text(place.address).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                    }
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 14).padding(.vertical, 10)
                             }
-                            .buttonStyle(.borderedProminent)
-                            .font(.caption)
+                            Divider()
                         }
-                        .padding(.vertical, 2)
                     }
-
-                    HStack(spacing: 10) {
-                        Button(nav.isMockMode ? "Đang chạy thử..." : "▶ Chạy thử tại bàn") {
-                            nav.startMockNavigation()
-                        }
-                        .buttonStyle(.borderedProminent)
-
-                        Button("■ Dừng") {
-                            nav.stopNavigation()
-                        }
-                        .buttonStyle(.bordered)
-                        .tint(.red)
-                        .disabled(!nav.isNavigating)
-                    }
-                    .font(.caption)
                 }
+                .frame(maxHeight: 230)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
+                .shadow(color: .black.opacity(0.15), radius: 8, y: 3)
+            }
+        }
+        .padding(.horizontal, 12).padding(.top, 6)
+    }
 
-                // 4. Quick Everyday Settings
-                Section("Cài đặt nhanh") {
-                    Toggle("Làm mới nhanh không chớp (Fast Partial)", isOn: $nav.settings.fastPartialRefresh)
+    private var navTurnBanner: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 12) {
+                Text(maneuverArrow(nav.frameState.maneuver))
+                    .font(.system(size: 32, weight: .bold)).foregroundStyle(.white)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(isArrived ? "Bạn đã đến nơi" : "\(GeoMath.formatDistanceCompact(nav.frameState.distanceToTurnMeters)) · \(nav.frameState.shortLabel)")
+                        .font(.title3.bold()).foregroundStyle(.white)
+                    Text(nav.frameState.streetName.isEmpty ? (nav.activeRoute?.destinationName ?? "") : "về hướng \(nav.frameState.streetName)")
+                        .font(.subheadline).foregroundStyle(.white.opacity(0.88)).lineLimit(1)
+                }
+                Spacer()
+                Button { showSettings = true } label: {
+                    Image(systemName: "gearshape.fill").foregroundStyle(.white)
+                        .padding(8).background(Color.white.opacity(0.18), in: Circle())
+                }
+            }
+            .padding(.horizontal, 16).padding(.vertical, 12)
+            .background(Color(red: 0.0, green: 0.357, blue: 0.31), in: RoundedRectangle(cornerRadius: 18))
+            .shadow(color: .black.opacity(0.22), radius: 8, y: 3)
 
-                    Picker("Hướng xoay màn hình 2.13\"", selection: $nav.settings.rotationDeg) {
-                        Text("270° (Đúng chiều chuẩn thẻ)").tag(270)
-                        Text("90° (Đảo ngược 180°)").tag(90)
-                        Text("0°").tag(0)
-                        Text("180°").tag(180)
+            if !isArrived, let route = nav.activeRoute, nav.frameState.stepIndex + 1 < route.steps.count {
+                let next = route.steps[nav.frameState.stepIndex + 1]
+                Text("Sau đó \(maneuverArrow(next.maneuver))")
+                    .font(.caption.bold()).foregroundStyle(.white)
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+                    .background(Color(red: 0.0, green: 0.29, blue: 0.25), in: RoundedRectangle(cornerRadius: 12))
+            }
+        }
+        .padding(.horizontal, 12).padding(.top, 4)
+    }
+
+    private var einkLivePipCard: some View {
+        VStack(spacing: 4) {
+            if let cg = nav.previewImage {
+                Image(decorative: cg, scale: 1.0)
+                    .interpolation(.none).resizable()
+                    .aspectRatio(250.0 / 128.0, contentMode: .fit)
+                    .background(Color.white)
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.black, lineWidth: 1.5))
+            }
+            HStack {
+                Text(formatRadius(nav.frameState.minimapRadiusMeters))
+                    .font(.caption2.bold()).padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(Color.blue.opacity(0.15), in: Capsule())
+                Text("2 ngón · chạm mở rộng").font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                Spacer()
+                Text(nav.settings.fastPartialRefresh ? "Fast" : "Full").font(.caption2.bold()).foregroundStyle(.secondary)
+            }
+        }
+        .padding(7)
+        .frame(maxWidth: pipExpanded ? .infinity : 206)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+        .shadow(color: .black.opacity(0.18), radius: 8, y: 3)
+        .onTapGesture { withAnimation(.spring(response: 0.28)) { pipExpanded.toggle() } }
+        .gesture(
+            MagnificationGesture()
+                .onChanged { scale in
+                    let next = Int(Double(pinchBaseRadius) / Double(scale))
+                    nav.setMinimapRadius(min(max(next, 100), 5000))
+                }
+                .onEnded { _ in pinchBaseRadius = nav.frameState.minimapRadiusMeters }
+        )
+        .onAppear { pinchBaseRadius = nav.frameState.minimapRadiusMeters }
+    }
+
+    private var bottomSheetView: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if nav.isNavigating {
+                HStack(spacing: 10) {
+                    Button { nav.stopNavigation(keepRoute: false) } label: {
+                        Image(systemName: "xmark").font(.system(size: 16, weight: .bold))
+                            .frame(width: 42, height: 42).background(Color.gray.opacity(0.16), in: Circle())
                     }
-
-                    Picker("Khử bóng mờ (Full Refresh) sau", selection: $nav.settings.fullRefreshEveryN) {
-                        ForEach(5...8, id: \.self) { n in
-                            Text("\(n) lần cập nhật").tag(n)
+                    VStack(alignment: .leading, spacing: 2) {
+                        let mins = max(1, Int(((Double(nav.frameState.remainingTotalMeters) / 1000.0) / 30.0 * 60.0).rounded()))
+                        Text(isArrived ? "Bạn đã đến nơi" : (mins >= 60 ? "\(mins / 60) giờ \(mins % 60) phút" : "\(mins) phút"))
+                            .font(.title3.bold()).foregroundStyle(.green)
+                        Text("\(GeoMath.formatDistanceCompact(nav.frameState.remainingTotalMeters)) · \(nav.frameState.etaText)")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if !nav.isMockMode && !isArrived {
+                        Button("▶ Thử") { nav.startMockNavigation() }
+                            .font(.caption.bold()).padding(.horizontal, 12).padding(.vertical, 9)
+                            .background(Color.blue.opacity(0.16), in: Capsule())
+                    }
+                    if isArrived {
+                        Button {
+                            nav.stopNavigation(keepRoute: false)
+                            nav.ble.returnToClockMode()
+                        } label: {
+                            Text("🕐").font(.system(size: 19))
+                                .frame(width: 42, height: 42).background(Color.gray.opacity(0.16), in: Circle())
                         }
                     }
+                }
+                if nav.isMockMode {
+                    HStack {
+                        Text("Tốc độ chạy thử: \(Int(nav.mockSpeedKmh)) km/h").font(.caption).foregroundStyle(.secondary)
+                        Slider(value: $nav.mockSpeedKmh, in: 10...250, step: 10)
+                    }
+                }
+            } else {
+                Text(nav.statusMessage).font(.headline).lineLimit(1)
+                Text("\(nav.ble.lastTransferInfo) · \(nav.lastRefreshReason)")
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                HStack(spacing: 8) {
+                    Button {
+                        if nav.activeRoute != nil { nav.startActiveRouteReal() }
+                        else if !searchQuery.isEmpty { nav.search(query: searchQuery) }
+                    } label: {
+                        Label("Bắt đầu", systemImage: "play.fill")
+                            .font(.subheadline.bold()).frame(maxWidth: .infinity).padding(.vertical, 11)
+                            .background(Color.blue, in: Capsule()).foregroundStyle(.white)
+                    }
+                    Button { nav.startMockNavigation() } label: {
+                        Text("Chạy thử").font(.subheadline.bold()).frame(maxWidth: .infinity).padding(.vertical, 11)
+                            .background(Color.blue.opacity(0.16), in: Capsule())
+                    }
+                    Button { nav.ble.returnToClockMode() } label: {
+                        Text("🕐").font(.system(size: 18))
+                            .frame(width: 42, height: 42).background(Color.gray.opacity(0.16), in: Circle())
+                    }
+                    if nav.activeRoute != nil {
+                        Button { nav.stopNavigation(keepRoute: false) } label: {
+                            Image(systemName: "xmark").font(.system(size: 15, weight: .bold)).foregroundStyle(.red)
+                                .frame(width: 42, height: 42).background(Color.red.opacity(0.15), in: Circle())
+                        }
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 16).padding(.vertical, 14)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24))
+        .shadow(color: .black.opacity(0.18), radius: 12, y: -2)
+        .padding(.horizontal, 6)
+    }
 
+    private func mapFab(icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon).font(.system(size: 16, weight: .semibold))
+                .frame(width: 40, height: 40).background(.regularMaterial, in: Circle())
+                .shadow(color: .black.opacity(0.15), radius: 5, y: 2)
+        }
+    }
+
+    private var settingsSheet: some View {
+        NavigationStack {
+            Form {
+                Section("Giao diện & Bản đồ") {
+                    Picker("Chế độ sáng / tối", selection: $nav.settings.themeMode) {
+                        Text("Tự động (Hệ thống & ban đêm)").tag("AUTO")
+                        Text("Luôn tối (Dark Mode)").tag("DARK")
+                        Text("Luôn sáng (Light Mode)").tag("LIGHT")
+                    }
+                    VStack(alignment: .leading) {
+                        Text("Bán kính minimap E-Ink: \(formatRadius(nav.settings.minimapRadiusMeters))")
+                        Slider(value: Binding(get: { Double(nav.settings.minimapRadiusMeters) }, set: { nav.setMinimapRadius(Int($0)) }), in: 100...5000, step: 50)
+                    }
                     Picker("Phương tiện", selection: $nav.settings.travelMode) {
                         Text("Xe máy").tag("TWO_WHEELER")
                         Text("Ô tô").tag("DRIVE")
                     }
-
-                    Button("Lưu & Gửi lại khung hình") {
-                        nav.saveSettings()
-                        nav.requestLocationPermissions()
-                        nav.sendTestFrameNow()
-                    }
-
-                    DisclosureGroup("Cài đặt nâng cao (Google Proxy riêng)") {
-                        Text("Để trống = dùng tìm kiếm & định tuyến miễn phí tích hợp sẵn.")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                        TextField("URL Cloudflare Worker (tùy chọn)", text: $nav.settings.proxyBaseUrl)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .font(.footnote.monospaced())
-                        TextField("X-App-Token (tùy chọn)", text: $nav.settings.appToken)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .font(.footnote.monospaced())
-                    }
                 }
 
-                Section("Cập nhật ứng dụng (v\(updater.currentVersion))") {
-                    Toggle("Cập nhật tự động (tự nghe bản mới)", isOn: $updater.autoUpdateEnabled)
-                    Text(updater.hintText)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                    Button("Quét bản mới thủ công") {
-                        Task { await updater.checkAndAutoDownload(silentIfUpToDate: false, forceFresh: true) }
+                Section("Thẻ E-Ink BLE") {
+                    Toggle("Làm mới nhanh (Fast Partial)", isOn: $nav.settings.fastPartialRefresh)
+                    Picker("Hướng xoay thẻ", selection: $nav.settings.rotationDeg) {
+                        Text("270° (Chuẩn)").tag(270)
+                        Text("90°").tag(90)
+                        Text("0°").tag(0)
+                        Text("180°").tag(180)
+                    }
+                    Button("Quét thẻ BLE") { showSettings = false; nav.ble.startScan(); showBleSheet = true }
+                    Button("Gửi test 1 chạm") { nav.sendTestFrameNow() }.disabled(!nav.ble.isConnected)
+                }
+
+                Section("Proxy & Cập nhật") {
+                    TextField("URL Proxy (để trống = 100% Free)", text: $nav.settings.proxyBaseUrl)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    TextField("X-App-Token", text: $nav.settings.appToken)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    Button("Dùng 100% Free (Không cần Proxy)") {
+                        nav.settings.proxyBaseUrl = ""
+                        nav.settings.appToken = ""
+                    }
+                    if let msg = updater.statusText {
+                        Text(msg).font(.caption).foregroundStyle(.green)
+                    }
+                    if updater.downloadedIpaURL != nil {
+                        Button("Cập nhật LiveContainer") { updater.triggerLiveContainerInstall() }
                     }
                 }
             }
-            .navigationTitle("E-Ink Nav v\(updater.currentVersion)")
-            .onAppear {
-                updater.syncAutoListener()
+            .navigationTitle("Cài đặt E-Ink Nav")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Xong") { showSettings = false }
+                }
             }
-            .sheet(isPresented: $showBleSheet) {
-                NavigationStack {
-                    List(nav.ble.devices) { dev in
-                        Button {
-                            nav.ble.connect(device: dev)
-                            showBleSheet = false
-                        } label: {
-                            HStack {
-                                VStack(alignment: .leading) {
-                                    Text((dev.isNrfEpd ? "★ " : "") + dev.name).font(.headline)
-                                    Text(dev.id.uuidString).font(.caption2).foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                Text("\(dev.rssi) dBm").font(.caption).foregroundStyle(.secondary)
-                            }
+        }
+    }
+
+    private var bleScannerSheet: some View {
+        NavigationStack {
+            List(nav.ble.discovered) { dev in
+                Button {
+                    nav.ble.connect(device: dev)
+                    showBleSheet = false
+                } label: {
+                    HStack {
+                        VStack(alignment: .leading) {
+                            Text(dev.name).font(.headline)
+                            Text("RSSI: \(dev.rssi) dBm").font(.caption).foregroundStyle(.secondary)
                         }
-                    }
-                    .navigationTitle("Chọn thẻ NRF_EPD")
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button("Đóng") {
-                                nav.ble.stopScan()
-                                showBleSheet = false
-                            }
-                        }
+                        Spacer()
+                        Text("Kết nối").foregroundStyle(.blue)
                     }
                 }
             }
+            .navigationTitle("Chọn thẻ E-Ink")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Đóng") { nav.ble.stopScan(); showBleSheet = false }
+                }
+            }
+        }
+    }
+
+    private func formatRadius(_ m: Int) -> String {
+        m >= 1000 ? String(format: "%.1fkm", Double(m) / 1000.0) : "\(m)m"
+    }
+
+    private func maneuverArrow(_ m: String) -> String {
+        switch m.uppercased() {
+        case "TURN_LEFT", "TURN_SHARP_LEFT": return "↰"
+        case "TURN_RIGHT", "TURN_SHARP_RIGHT": return "↱"
+        case "TURN_SLIGHT_LEFT", "FORK_LEFT", "RAMP_LEFT": return "↖"
+        case "TURN_SLIGHT_RIGHT", "FORK_RIGHT", "RAMP_RIGHT": return "↗"
+        case "UTURN_LEFT", "UTURN_RIGHT": return "↶"
+        case "ROUNDABOUT_LEFT", "ROUNDABOUT_RIGHT": return "⟳"
+        case "ARRIVE": return "⚑"
+        default: return "↑"
         }
     }
 }

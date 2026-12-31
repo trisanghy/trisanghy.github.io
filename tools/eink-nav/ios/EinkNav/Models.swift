@@ -54,7 +54,10 @@ struct NavFrameState {
     var mapAnchorBearing: Double? = nil
     var mapAnchorDistanceMeters: Int? = nil
     var routePolyline: [LatLng] = []
+    var nearbyRoads: [[LatLng]] = []
+    var minimapRadiusMeters: Int = 260
     var timeText: String = "14:08"
+    var etaText: String = ""
     var batteryPercent: Int = 85
     var offRoute: Bool = false
 }
@@ -69,6 +72,24 @@ struct AppSettings: Codable {
     var fullRefreshEveryN: Int = 6
     var rotationDeg: Int = 270
     var travelMode: String = "TWO_WHEELER"
+    var partialIntervalMs: Int = 2000
+    var minimapRadiusMeters: Int = 260
+    var themeMode: String = "AUTO"
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        proxyBaseUrl = try c.decodeIfPresent(String.self, forKey: .proxyBaseUrl) ?? Self.defaultProxyUrl
+        appToken = try c.decodeIfPresent(String.self, forKey: .appToken) ?? Self.defaultAppToken
+        fastPartialRefresh = try c.decodeIfPresent(Bool.self, forKey: .fastPartialRefresh) ?? true
+        fullRefreshEveryN = try c.decodeIfPresent(Int.self, forKey: .fullRefreshEveryN) ?? 6
+        rotationDeg = try c.decodeIfPresent(Int.self, forKey: .rotationDeg) ?? 270
+        travelMode = try c.decodeIfPresent(String.self, forKey: .travelMode) ?? "TWO_WHEELER"
+        partialIntervalMs = try c.decodeIfPresent(Int.self, forKey: .partialIntervalMs) ?? 2000
+        minimapRadiusMeters = try c.decodeIfPresent(Int.self, forKey: .minimapRadiusMeters) ?? 260
+        themeMode = try c.decodeIfPresent(String.self, forKey: .themeMode) ?? "AUTO"
+    }
 }
 
 enum DemoRoutes {

@@ -1,112 +1,93 @@
 import Foundation
 import CoreGraphics
-import CoreText
+import UIKit
 
-/**
- * 100% Pure CPU 250x128 1-bit B&W Navigation Renderer using CGContext + CoreText.
- * ZERO GPU / Metal / MapView / UIKit rendering -> completely immune to iOS background GPU kills.
- *
- * Layout (250x128):
- * - Left half (128x128): Heading-up vector map, thin 1px secondary streets,
- *   thick 5.5px solid black route, black vehicle heading triangle at bottom-center.
- * - Vertical black divider at x = 128.
- * - Right half (122x128): Top-right HH:MM + pixel battery icon, large turn arrow,
- *   giant bold distance ("150m"), and concise Vietnamese label ("Rẽ phải").
- */
 enum CpuMapRenderer {
     static let width = 250
     static let height = 128
     private static let splitX = 128
 
-    struct RenderOutput {
-        let gray8: [UInt8]
-        let previewImage: CGImage?
-    }
+    static func render(state: NavFrameState) -> (cgImage: CGImage, rgbaBytes: [UInt8]) {
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        let bytesPerRow = width * 4
+        var rgba = [UInt8](repeating: 255, count: width * height * 4)
 
-    static func render(state: NavFrameState) -> RenderOutput {
-        var buffer = [UInt8](repeating: 255, count: width * height)
-        let colorSpace = CGColorSpaceCreateDeviceGray()
+        rgba.withUnsafeMutableBytes { rawBuf in
+            guard let ctx = CGContext(
+                data: rawBuf.baseAddress,
+                width: width,
+                height: height,
+                bitsPerComponent: 8,
+                bytesPerRow: bytesPerRow,
+                space: colorSpace,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else { return }
 
-        guard let ctx = CGContext(
-            data: &buffer,
+            ctx.translateBy(x: 0, y: CGFloat(height))
+            ctx.scaleBy(x: 1, y: -1)
+            ctx.setAllowsAntialiasing(false)
+            ctx.setShouldAntialias(false)
+
+            ctx.setFillColor(UIColor.white.cgColor)
+            ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+
+            drawLeftHeadingUpMap(ctx: ctx, state: state)
+            drawDivider(ctx: ctx)
+            drawRightTurnHud(ctx: ctx, state: state)
+        }
+
+        for i in stride(from: 0, to: rgba.count, by: 4) {
+            let r = Int(rgba[i])
+            let g = Int(rgba[i + 1])
+            let b = Int(rgba[i + 2])
+            let lum = (r * 77 + g * 150 + b * 29) >> 8
+            let v: UInt8 = lum >= 145 ? 255 : 0
+            rgba[i] = v
+            rgba[i + 1] = v
+            rgba[i + 2] = v
+            rgba[i + 3] = 255
+        }
+
+        let provider = CGDataProvider(data: Data(rgba) as CFData)!
+        let cgImage = CGImage(
             width: width,
             height: height,
             bitsPerComponent: 8,
-            bytesPerRow: width,
+            bitsPerPixel: 32,
+            bytesPerRow: bytesPerRow,
             space: colorSpace,
-            bitmapInfo: CGImageAlphaInfo.none.rawValue
-        ) else {
-            return RenderOutput(gray8: buffer, previewImage: nil)
-        }
-
-        // Flip to top-left origin for crisp geometry coordinates
-        ctx.translateBy(x: 0, y: CGFloat(height))
-        ctx.scaleBy(x: 1, y: -1)
-        ctx.setAllowsAntialiasing(false)
-        ctx.setShouldAntialias(false)
-        ctx.setAllowsFontSmoothing(false)
-        ctx.setShouldSmoothFonts(false)
-
-        // Fill clean white background
-        ctx.setFillColor(gray: 1.0, alpha: 1.0)
-        ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
-
-        drawLeftHeadingUpMap(ctx: ctx, state: state)
-        drawDivider(ctx: ctx)
-        drawRightTurnHud(ctx: ctx, state: state)
-
-        // Strict hard 1-bit threshold pass (pure 0 or 255, zero gray pixels)
-        for i in 0..<buffer.count {
-            buffer[i] = buffer[i] >= 145 ? 255 : 0
-        }
-
-        let preview = makePreviewCGImage(from: buffer)
-        return RenderOutput(gray8: buffer, previewImage: preview)
-    }
-
-    private static func makePreviewCGImage(from gray: [UInt8]) -> CGImage? {
-        let data = Data(gray) as CFData
-        guard let provider = CGDataProvider(data: data) else { return nil }
-        return CGImage(
-            width: width,
-            height: height,
-            bitsPerComponent: 8,
-            bitsPerPixel: 8,
-            bytesPerRow: width,
-            space: CGColorSpaceCreateDeviceGray(),
-            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue),
+            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
             provider: provider,
             decode: nil,
             shouldInterpolate: false,
             intent: .defaultIntent
-        )
+        )!
+        return (cgImage, rgba)
     }
 
     private static func drawDivider(ctx: CGContext) {
-        ctx.setStrokeColor(gray: 0.0, alpha: 1.0)
-        ctx.setLineWidth(2.0)
-        ctx.move(to: CGPoint(x: CGFloat(splitX), y: 0))
-        ctx.addLine(to: CGPoint(x: CGFloat(splitX), y: CGFloat(height)))
+        ctx.setStrokeColor(UIColor.black.cgColor)
+        ctx.setLineWidth(2)
+        ctx.move(to: CGPoint(x: splitX, y: 0))
+        ctx.addLine(to: CGPoint(x: splitX, y: height))
         ctx.strokePath()
     }
 
     private static func drawLeftHeadingUpMap(ctx: CGContext, state: NavFrameState) {
         ctx.saveGState()
-        ctx.clip(to: CGRect(x: 0, y: 6, width: splitX - 1, height: height - 12))
+        ctx.clip(to: CGRect(x: 0, y: 4, width: splitX - 1, height: height - 8))
 
         let anchorPos = state.mapAnchorPos ?? state.currentPos
         let anchorBearing = state.mapAnchorBearing ?? state.bearingDeg
-        let anchorDist = state.mapAnchorDistanceMeters ?? state.distanceToTurnMeters
 
-        let originX = CGFloat(splitX) / 2.0 // 64
+        let originX: CGFloat = CGFloat(splitX) / 2.0
         let originY: CGFloat = 98.0
-        // Zoom wide enough so the upcoming turn corner is ALWAYS clearly visible ahead!
-        let lookaheadMeters = min(1400.0, max(260.0, Double(anchorDist) * 1.35))
-        let scale: Double = 82.0 / lookaheadMeters
+        let lookahead = Double(min(max(state.minimapRadiusMeters, 100), 5000))
+        let scale = 88.0 / lookahead
 
-        let bearingRad = anchorBearing * .pi / 180.0
-        let cosB = cos(bearingRad)
-        let sinB = sin(bearingRad)
+        let bRad = anchorBearing * .pi / 180.0
+        let cosB = cos(bRad)
+        let sinB = sin(bRad)
         let cosLat = cos(anchorPos.lat * .pi / 180.0)
         let mPerDegLat = 111132.92
         let mPerDegLng = 111412.84 * cosLat
@@ -114,93 +95,124 @@ enum CpuMapRenderer {
         func worldToScreen(eastM: Double, northM: Double) -> CGPoint {
             let rx = eastM * cosB - northM * sinB
             let ry = eastM * sinB + northM * cosB
-            return CGPoint(
-                x: originX + CGFloat(rx * scale),
-                y: originY - CGFloat(ry * scale)
-            )
+            return CGPoint(x: originX + CGFloat(rx * scale), y: originY - CGFloat(ry * scale))
         }
 
-        // Clean airy secondary street outlines scaled with zoom
-        ctx.setStrokeColor(gray: 0.0, alpha: 1.0)
-        ctx.setLineWidth(1.0)
-        let gridSpacing = max(120.0, lookaheadMeters * 0.44)
-        let roadWidth = gridSpacing * 0.11
-        let offX = (anchorPos.lng * mPerDegLng).truncatingRemainder(dividingBy: gridSpacing)
-        let offY = (anchorPos.lat * mPerDegLat).truncatingRemainder(dividingBy: gridSpacing)
-        let spanM = lookaheadMeters * 1.6
-
-        for gx in -3...3 {
-            let east = Double(gx) * gridSpacing - offX
-            let a = worldToScreen(eastM: east, northM: -spanM)
-            let b = worldToScreen(eastM: east, northM: spanM)
-            ctx.move(to: a); ctx.addLine(to: b)
-            let a2 = worldToScreen(eastM: east + roadWidth, northM: -spanM)
-            let b2 = worldToScreen(eastM: east + roadWidth, northM: spanM)
-            ctx.move(to: a2); ctx.addLine(to: b2)
+        if !state.nearbyRoads.isEmpty {
+            ctx.setStrokeColor(UIColor.black.cgColor)
+            ctx.setLineWidth(1.2)
+            ctx.setLineCap(.round)
+            ctx.setLineJoin(.round)
+            for road in state.nearbyRoads where road.count >= 2 {
+                let path = CGMutablePath()
+                var anyVis = false
+                for (i, pt) in road.enumerated() {
+                    let s = worldToScreen(
+                        eastM: (pt.lng - anchorPos.lng) * mPerDegLng,
+                        northM: (pt.lat - anchorPos.lat) * mPerDegLat
+                    )
+                    if s.x >= -30 && s.x <= CGFloat(splitX) + 30 && s.y >= -30 && s.y <= CGFloat(height) + 30 {
+                        anyVis = true
+                    }
+                    if i == 0 { path.move(to: s) } else { path.addLine(to: s) }
+                }
+                if anyVis {
+                    ctx.addPath(path)
+                    ctx.strokePath()
+                }
+            }
         }
-        for gy in -2...4 {
-            let north = Double(gy) * gridSpacing - offY
-            let a = worldToScreen(eastM: -spanM, northM: north)
-            let b = worldToScreen(eastM: spanM, northM: north)
-            ctx.move(to: a); ctx.addLine(to: b)
-            let a2 = worldToScreen(eastM: -spanM, northM: north + roadWidth)
-            let b2 = worldToScreen(eastM: spanM, northM: north + roadWidth)
-            ctx.move(to: a2); ctx.addLine(to: b2)
-        }
-        ctx.strokePath()
 
-        // Primary route path anchored to frozen map pose
-        let path = CGMutablePath()
         if state.routePolyline.count >= 2 {
-            for (idx, pt) in state.routePolyline.enumerated() {
-                let eastM = (pt.lng - anchorPos.lng) * mPerDegLng
-                let northM = (pt.lat - anchorPos.lat) * mPerDegLat
-                let sp = worldToScreen(eastM: eastM, northM: northM)
-                if idx == 0 { path.move(to: sp) } else { path.addLine(to: sp) }
+            let routePath = CGMutablePath()
+            for (i, pt) in state.routePolyline.enumerated() {
+                let s = worldToScreen(
+                    eastM: (pt.lng - anchorPos.lng) * mPerDegLng,
+                    northM: (pt.lat - anchorPos.lat) * mPerDegLat
+                )
+                if i == 0 { routePath.move(to: s) } else { routePath.addLine(to: s) }
             }
-        } else {
-            path.move(to: CGPoint(x: originX, y: CGFloat(height)))
-            path.addLine(to: CGPoint(x: originX, y: 46))
-            if state.maneuver.contains("LEFT") {
-                path.addLine(to: CGPoint(x: 8, y: 46))
-            } else if state.maneuver.contains("RIGHT") {
-                path.addLine(to: CGPoint(x: CGFloat(splitX), y: 46))
-            } else {
-                path.addLine(to: CGPoint(x: originX, y: 0))
-            }
+            ctx.setLineCap(.round)
+            ctx.setLineJoin(.round)
+            ctx.setStrokeColor(UIColor.white.cgColor)
+            ctx.setLineWidth(9)
+            ctx.addPath(routePath)
+            ctx.strokePath()
+
+            ctx.setStrokeColor(UIColor.black.cgColor)
+            ctx.setLineWidth(5.5)
+            ctx.addPath(routePath)
+            ctx.strokePath()
         }
 
-        // White casing + thick black primary route line (5.5px)
-        ctx.setLineCap(.round)
-        ctx.setLineJoin(.round)
-        ctx.setStrokeColor(gray: 1.0, alpha: 1.0)
-        ctx.setLineWidth(9.0)
-        ctx.addPath(path)
-        ctx.strokePath()
+        let rawCar = worldToScreen(
+            eastM: (state.currentPos.lng - anchorPos.lng) * mPerDegLng,
+            northM: (state.currentPos.lat - anchorPos.lat) * mPerDegLat
+        )
+        let carX = min(max(rawCar.x, 14), CGFloat(splitX - 14))
+        let carY = min(max(rawCar.y, 16), CGFloat(height - 14))
+        let relDeg = ((state.bearingDeg - anchorBearing + 540.0).truncatingRemainder(dividingBy: 360.0)) - 180.0
 
-        ctx.setStrokeColor(gray: 0.0, alpha: 1.0)
-        ctx.setLineWidth(5.5)
-        ctx.addPath(path)
-        ctx.strokePath()
-
-        // Vehicle heading triangle with crisp white halo
-        ctx.setFillColor(gray: 1.0, alpha: 1.0)
+        ctx.saveGState()
+        ctx.translateBy(x: carX, y: carY)
+        ctx.rotate(by: CGFloat(relDeg * .pi / 180.0))
+        ctx.setFillColor(UIColor.white.cgColor)
         ctx.beginPath()
-        ctx.move(to: CGPoint(x: originX, y: originY - 14))
-        ctx.addLine(to: CGPoint(x: originX - 10, y: originY + 10))
-        ctx.addLine(to: CGPoint(x: originX, y: originY + 5))
-        ctx.addLine(to: CGPoint(x: originX + 10, y: originY + 10))
+        ctx.move(to: CGPoint(x: 0, y: -13))
+        ctx.addLine(to: CGPoint(x: -9.5, y: 9.5))
+        ctx.addLine(to: CGPoint(x: 0, y: 4.5))
+        ctx.addLine(to: CGPoint(x: 9.5, y: 9.5))
         ctx.closePath()
         ctx.fillPath()
 
-        ctx.setFillColor(gray: 0.0, alpha: 1.0)
+        ctx.setFillColor(UIColor.black.cgColor)
         ctx.beginPath()
-        ctx.move(to: CGPoint(x: originX, y: originY - 11))
-        ctx.addLine(to: CGPoint(x: originX - 7.5, y: originY + 7.5))
-        ctx.addLine(to: CGPoint(x: originX, y: originY + 3.5))
-        ctx.addLine(to: CGPoint(x: originX + 7.5, y: originY + 7.5))
+        ctx.move(to: CGPoint(x: 0, y: -10))
+        ctx.addLine(to: CGPoint(x: -7, y: 7))
+        ctx.addLine(to: CGPoint(x: 0, y: 3.2))
+        ctx.addLine(to: CGPoint(x: 7, y: 7))
         ctx.closePath()
         ctx.fillPath()
+        ctx.restoreGState()
+
+        let boxCx = CGFloat(splitX) / 2.0
+        let boxCy: CGFloat = 70.0
+        let halfW = CGFloat(splitX) / 2.0 - 10.0
+        let halfH: CGFloat = 44.0
+        for (lbl, worldDeg) in [("B", 0.0), ("Đ", 90.0), ("N", 180.0), ("T", 270.0)] {
+            let relRad = (worldDeg - anchorBearing) * .pi / 180.0
+            let dx = sin(relRad)
+            let dy = -cos(relRad)
+            let sc = min(abs(dx) > 1e-4 ? Double(halfW) / abs(dx) : 1e6, abs(dy) > 1e-4 ? Double(halfH) / abs(dy) : 1e6)
+            let lx = boxCx + CGFloat(dx * sc)
+            let ly = boxCy + CGFloat(dy * sc)
+            ctx.setFillColor(UIColor.white.cgColor)
+            ctx.fillEllipse(in: CGRect(x: lx - 6, y: ly - 6, width: 12, height: 12))
+            drawText(ctx: ctx, text: lbl, x: lx, y: ly - 5.5, size: 9.5, weight: .bold, align: .center)
+        }
+
+        // Seamless clock & battery directly over minimap (no divider bar)
+        ctx.setFillColor(UIColor.white.cgColor)
+        ctx.fill(CGRect(x: 2, y: 5, width: 38, height: 13))
+        drawText(ctx: ctx, text: state.timeText, x: 4, y: 6, size: 10, weight: .bold, align: .left, mono: true)
+
+        let bat = min(max(state.batteryPercent, 0), 100)
+        let batText = "\(bat)%"
+        ctx.setFillColor(UIColor.white.cgColor)
+        ctx.fill(CGRect(x: CGFloat(splitX - 48), y: 5, width: 46, height: 13))
+        drawText(ctx: ctx, text: batText, x: CGFloat(splitX - 4), y: 6, size: 9.5, weight: .bold, align: .right)
+
+        let bx = CGFloat(splitX - 45)
+        let by: CGFloat = 8
+        ctx.setStrokeColor(UIColor.black.cgColor)
+        ctx.setLineWidth(1.2)
+        ctx.stroke(CGRect(x: bx, y: by, width: 13, height: 7.5))
+        ctx.setFillColor(UIColor.black.cgColor)
+        ctx.fill(CGRect(x: bx + 13, y: by + 2, width: 2, height: 3.5))
+        let fillW = CGFloat(bat) / 100.0 * 9.5
+        if fillW > 0.5 {
+            ctx.fill(CGRect(x: bx + 1.8, y: by + 1.8, width: fillW, height: 4.0))
+        }
 
         ctx.restoreGState()
     }
@@ -208,172 +220,161 @@ enum CpuMapRenderer {
     private static func drawRightTurnHud(ctx: CGContext, state: NavFrameState) {
         ctx.saveGState()
         ctx.clip(to: CGRect(x: splitX + 2, y: 0, width: width - splitX - 2, height: height))
-        let rightCenterX = CGFloat(splitX) + CGFloat(width - splitX) / 2.0 // 189
+        let rightCenterX = CGFloat(splitX) + CGFloat(width - splitX) / 2.0
+        let maxW = CGFloat(width - splitX - 8)
 
-        // Safe 6px top/bottom bezel margins for physical 250x122 glass inside 250x128 RAM
-        // 1. Top-right status bar: HH:MM + pixel battery icon
-        drawText(ctx: ctx, text: state.timeText, x: CGFloat(width) - 24, y: 17, fontSize: 10.5, bold: true, align: .right)
+        let isArrived = !state.offRoute &&
+            state.maneuver.uppercased() == "ARRIVE" &&
+            state.distanceToTurnMeters <= 35 &&
+            state.remainingTotalMeters <= 35
 
-        let bx = CGFloat(width) - 20
-        let by: CGFloat = 9
-        ctx.setStrokeColor(gray: 0.0, alpha: 1.0)
-        ctx.setLineWidth(1.2)
-        ctx.stroke(CGRect(x: bx, y: by, width: 14, height: 8))
-        ctx.setFillColor(gray: 0.0, alpha: 1.0)
-        ctx.fill(CGRect(x: bx + 14, y: by + 2, width: 2.5, height: 4))
-        let fillW = max(1.0, 11.0 * CGFloat(min(max(state.batteryPercent, 0), 100)) / 100.0)
-        ctx.fill(CGRect(x: bx + 1.5, y: by + 1.5, width: fillW, height: 5))
-
-        // 2. Large crisp vector turn arrow
-        drawManeuverIcon(ctx: ctx, cx: rightCenterX, cy: 45, maneuver: state.maneuver, shortLabel: state.shortLabel)
-
-        // 3. Giant bold distance
-        let distText = state.offRoute ? "LỆCH" : GeoMath.formatDistanceCompact(state.distanceToTurnMeters)
-        drawText(
-            ctx: ctx,
-            text: distText,
-            x: rightCenterX,
-            y: 95,
-            fontSize: distText.count >= 6 ? 22.5 : 26.5,
-            bold: true,
-            align: .center
-        )
-
-        // 4. Short Vietnamese instruction label
-        let rawLabel = state.offRoute ? "Tìm lại đường" : state.shortLabel
-        let label = rawLabel.count > 16 ? String(rawLabel.prefix(15)) + "…" : rawLabel
-        drawText(ctx: ctx, text: label, x: rightCenterX, y: 115, fontSize: 13.0, bold: true, align: .center)
-        ctx.restoreGState()
-    }
-
-    private enum TextAlign { case left, center, right }
-
-    private static func drawText(
-        ctx: CGContext,
-        text: String,
-        x: CGFloat,
-        y: CGFloat,
-        fontSize: CGFloat,
-        bold: Bool,
-        align: TextAlign
-    ) {
-        let fontName = (bold ? "HelveticaNeue-Bold" : "HelveticaNeue") as CFString
-        let font = CTFontCreateWithName(fontName, fontSize, nil)
-        let color = CGColor(gray: 0.0, alpha: 1.0)
-        let attrs: [CFString: Any] = [
-            kCTFontAttributeName: font,
-            kCTForegroundColorAttributeName: color
-        ]
-        let attrStr = CFAttributedStringCreate(kCFAllocatorDefault, text as CFString, attrs as CFDictionary)!
-        let line = CTLineCreateWithAttributedString(attrStr)
-        let bounds = CTLineGetBoundsWithOptions(line, [])
-
-        var drawX = x
-        if align == .center {
-            drawX -= bounds.width / 2.0
-        } else if align == .right {
-            drawX -= bounds.width
+        if isArrived {
+            drawManeuverIcon(ctx: ctx, cx: rightCenterX, cy: 46, maneuver: "ARRIVE", shortLabel: "Đến đích")
+            drawText(ctx: ctx, text: "Bạn đã đến nơi", x: rightCenterX, y: 80, size: 13.5, weight: .bold, align: .center)
+            ctx.restoreGState()
+            return
         }
 
-        ctx.saveGState()
-        // Flip text matrix back because our CTM is top-down
-        ctx.textMatrix = CGAffineTransform(scaleX: 1.0, y: -1.0)
-        ctx.textPosition = CGPoint(x: drawX, y: y)
-        CTLineDraw(line, ctx)
+        let hasStreet = !state.offRoute && !state.streetName.trimmingCharacters(in: .whitespaces).isEmpty
+        let hasFooter = !state.offRoute && (state.remainingTotalMeters > 0 || !state.etaText.isEmpty)
+
+        drawManeuverIcon(ctx: ctx, cx: rightCenterX, cy: (hasStreet && hasFooter) ? 24 : 29, maneuver: state.maneuver, shortLabel: state.shortLabel)
+
+        let distText = state.offRoute ? "LỆCH" : GeoMath.formatDistanceCompact(state.distanceToTurnMeters)
+        let distSize: CGFloat = distText.count >= 6 ? 21 : 24
+        let distY: CGFloat = (hasStreet && hasFooter) ? 45 : ((hasStreet || hasFooter) ? 52 : 60)
+        drawText(ctx: ctx, text: distText, x: rightCenterX, y: distY, size: distSize, weight: .bold, align: .center)
+
+        let label = state.offRoute ? "Tìm lại đường" : state.shortLabel
+        let labelY: CGFloat = (hasStreet && hasFooter) ? 72 : ((hasStreet || hasFooter) ? 80 : 92)
+        drawText(ctx: ctx, text: trimToWidth(label, size: 12, maxW: maxW), x: rightCenterX, y: labelY, size: 12, weight: .bold, align: .center)
+
+        if hasStreet {
+            let streetY: CGFloat = hasFooter ? 88 : 100
+            drawText(ctx: ctx, text: trimToWidth(state.streetName, size: 10.5, maxW: maxW), x: rightCenterX, y: streetY, size: 10.5, weight: .bold, align: .center)
+        }
+
+        if hasFooter {
+            ctx.setStrokeColor(UIColor.black.cgColor)
+            ctx.setLineWidth(1)
+            ctx.move(to: CGPoint(x: splitX + 6, y: 104))
+            ctx.addLine(to: CGPoint(x: width - 6, y: 104))
+            ctx.strokePath()
+            let remStr = state.remainingTotalMeters > 0 ? GeoMath.formatDistanceCompact(state.remainingTotalMeters) : ""
+            let footer = (!remStr.isEmpty && !state.etaText.isEmpty) ? "\(remStr) · \(state.etaText)" : (remStr.isEmpty ? state.etaText : remStr)
+            drawText(ctx: ctx, text: trimToWidth(footer, size: 10, maxW: maxW), x: rightCenterX, y: 107, size: 10, weight: .bold, align: .center, mono: true)
+        }
+
         ctx.restoreGState()
     }
 
-    private static func drawManeuverIcon(
-        ctx: CGContext,
-        cx: CGFloat,
-        cy: CGFloat,
-        maneuver: String,
-        shortLabel: String
-    ) {
+    private static func drawManeuverIcon(ctx: CGContext, cx: CGFloat, cy: CGFloat, maneuver: String, shortLabel: String) {
         let m = maneuver.uppercased()
-        ctx.saveGState()
-        ctx.setStrokeColor(gray: 0.0, alpha: 1.0)
-        ctx.setFillColor(gray: 0.0, alpha: 1.0)
-        ctx.setLineWidth(6.5)
+        ctx.setStrokeColor(UIColor.black.cgColor)
+        ctx.setFillColor(UIColor.black.cgColor)
+        ctx.setLineWidth(6)
         ctx.setLineCap(.round)
         ctx.setLineJoin(.round)
 
-        func drawHead(tipX: CGFloat, tipY: CGFloat, angleDeg: CGFloat) {
-            ctx.saveGState()
-            ctx.translateBy(x: tipX, y: tipY)
-            ctx.rotate(by: angleDeg * .pi / 180.0)
-            ctx.beginPath()
-            ctx.move(to: CGPoint(x: 0, y: 0))
-            ctx.addLine(to: CGPoint(x: -13, y: -9))
-            ctx.addLine(to: CGPoint(x: -13, y: 9))
-            ctx.closePath()
-            ctx.fillPath()
-            ctx.restoreGState()
-        }
-
-        if m == "ARRIVE" {
-            ctx.fillEllipse(in: CGRect(x: cx - 12, y: cy - 18, width: 24, height: 24))
-            ctx.beginPath()
-            ctx.move(to: CGPoint(x: cx - 11, y: cy - 2))
-            ctx.addLine(to: CGPoint(x: cx, y: cy + 18))
-            ctx.addLine(to: CGPoint(x: cx + 11, y: cy - 2))
-            ctx.closePath()
-            ctx.fillPath()
-            ctx.setFillColor(gray: 1.0, alpha: 1.0)
-            ctx.fillEllipse(in: CGRect(x: cx - 4.5, y: cy - 10.5, width: 9, height: 9))
-        } else if m.hasPrefix("ROUNDABOUT") {
-            ctx.setLineWidth(5.0)
-            ctx.strokeEllipse(in: CGRect(x: cx - 11, y: cy - 13, width: 22, height: 22))
-            ctx.move(to: CGPoint(x: cx, y: cy + 19))
-            ctx.addLine(to: CGPoint(x: cx, y: cy + 9))
-            ctx.move(to: CGPoint(x: cx - 8, y: cy - 10))
-            ctx.addLine(to: CGPoint(x: cx - 16, y: cy - 18))
-            ctx.strokePath()
-            drawHead(tipX: cx - 20, tipY: cy - 22, angleDeg: -135)
-            let digits = shortLabel.filter { $0.isNumber }
-            drawText(ctx: ctx, text: digits.isEmpty ? "2" : digits, x: cx, y: cy + 2, fontSize: 12, bold: true, align: .center)
-        } else if m.hasPrefix("UTURN") {
-            let sign: CGFloat = m.contains("RIGHT") ? -1.0 : 1.0
-            ctx.move(to: CGPoint(x: cx + 10 * sign, y: cy + 18))
-            ctx.addLine(to: CGPoint(x: cx + 10 * sign, y: cy - 5))
-            ctx.addQuadCurve(to: CGPoint(x: cx, y: cy - 18), control: CGPoint(x: cx + 10 * sign, y: cy - 18))
-            ctx.addQuadCurve(to: CGPoint(x: cx - 10 * sign, y: cy - 5), control: CGPoint(x: cx - 10 * sign, y: cy - 18))
-            ctx.addLine(to: CGPoint(x: cx - 10 * sign, y: cy + 8))
-            ctx.strokePath()
-            drawHead(tipX: cx - 10 * sign, tipY: cy + 17, angleDeg: 90)
-        } else if m.contains("SHARP_LEFT") {
-            ctx.move(to: CGPoint(x: cx + 11, y: cy + 18))
+        switch m {
+        case "TURN_RIGHT", "TURN_SHARP_RIGHT":
+            ctx.move(to: CGPoint(x: cx - 7, y: cy + 16))
+            ctx.addLine(to: CGPoint(x: cx - 7, y: cy - 3))
+            ctx.addQuadCurve(to: CGPoint(x: cx + 2, y: cy - 11), control: CGPoint(x: cx - 7, y: cy - 11))
             ctx.addLine(to: CGPoint(x: cx + 11, y: cy - 11))
-            ctx.addLine(to: CGPoint(x: cx - 10, y: cy + 6))
             ctx.strokePath()
-            drawHead(tipX: cx - 17, tipY: cy + 12, angleDeg: 140)
-        } else if m.contains("SHARP_RIGHT") {
-            ctx.move(to: CGPoint(x: cx - 11, y: cy + 18))
+            drawArrowHead(ctx: ctx, tipX: cx + 18, tipY: cy - 11, dirX: 1, dirY: 0)
+        case "TURN_LEFT", "TURN_SHARP_LEFT":
+            ctx.move(to: CGPoint(x: cx + 7, y: cy + 16))
+            ctx.addLine(to: CGPoint(x: cx + 7, y: cy - 3))
+            ctx.addQuadCurve(to: CGPoint(x: cx - 2, y: cy - 11), control: CGPoint(x: cx + 7, y: cy - 11))
             ctx.addLine(to: CGPoint(x: cx - 11, y: cy - 11))
-            ctx.addLine(to: CGPoint(x: cx + 10, y: cy + 6))
             ctx.strokePath()
-            drawHead(tipX: cx + 17, tipY: cy + 12, angleDeg: 40)
-        } else if m.contains("LEFT") {
-            ctx.move(to: CGPoint(x: cx + 9, y: cy + 18))
-            ctx.addLine(to: CGPoint(x: cx + 9, y: cy - 2))
-            ctx.addQuadCurve(to: CGPoint(x: cx, y: cy - 11), control: CGPoint(x: cx + 9, y: cy - 11))
-            ctx.addLine(to: CGPoint(x: cx - 12, y: cy - 11))
+            drawArrowHead(ctx: ctx, tipX: cx - 18, tipY: cy - 11, dirX: -1, dirY: 0)
+        case "TURN_SLIGHT_RIGHT", "FORK_RIGHT", "RAMP_RIGHT":
+            ctx.move(to: CGPoint(x: cx - 7, y: cy + 16))
+            ctx.addLine(to: CGPoint(x: cx - 7, y: cy + 2))
+            ctx.addLine(to: CGPoint(x: cx + 9, y: cy - 12))
             ctx.strokePath()
-            drawHead(tipX: cx - 21, tipY: cy - 11, angleDeg: 180)
-        } else if m.contains("RIGHT") {
-            ctx.move(to: CGPoint(x: cx - 9, y: cy + 18))
-            ctx.addLine(to: CGPoint(x: cx - 9, y: cy - 2))
-            ctx.addQuadCurve(to: CGPoint(x: cx, y: cy - 11), control: CGPoint(x: cx - 9, y: cy - 11))
-            ctx.addLine(to: CGPoint(x: cx + 12, y: cy - 11))
+            drawArrowHead(ctx: ctx, tipX: cx + 15, tipY: cy - 17, dirX: 0.72, dirY: -0.69)
+        case "TURN_SLIGHT_LEFT", "FORK_LEFT", "RAMP_LEFT":
+            ctx.move(to: CGPoint(x: cx + 7, y: cy + 16))
+            ctx.addLine(to: CGPoint(x: cx + 7, y: cy + 2))
+            ctx.addLine(to: CGPoint(x: cx - 9, y: cy - 12))
             ctx.strokePath()
-            drawHead(tipX: cx + 21, tipY: cy - 11, angleDeg: 0)
-        } else {
-            ctx.move(to: CGPoint(x: cx, y: cy + 18))
-            ctx.addLine(to: CGPoint(x: cx, y: cy - 10))
+            drawArrowHead(ctx: ctx, tipX: cx - 15, tipY: cy - 17, dirX: -0.72, dirY: -0.69)
+        case "UTURN_LEFT", "UTURN_RIGHT":
+            let s: CGFloat = (m == "UTURN_RIGHT") ? 1 : -1
+            ctx.move(to: CGPoint(x: cx - 8 * s, y: cy + 16))
+            ctx.addLine(to: CGPoint(x: cx - 8 * s, y: cy - 4))
+            ctx.addQuadCurve(to: CGPoint(x: cx + 8 * s, y: cy - 4), control: CGPoint(x: cx, y: cy - 18))
+            ctx.addLine(to: CGPoint(x: cx + 8 * s, y: cy + 8))
             ctx.strokePath()
-            drawHead(tipX: cx, tipY: cy - 20, angleDeg: -90)
+            drawArrowHead(ctx: ctx, tipX: cx + 8 * s, tipY: cy + 15, dirX: 0, dirY: 1)
+        case "ROUNDABOUT_LEFT", "ROUNDABOUT_RIGHT":
+            ctx.setLineWidth(4.5)
+            ctx.strokeEllipse(in: CGRect(x: cx - 13, y: cy - 13, width: 26, height: 26))
+            let digits = shortLabel.filter { $0.isNumber }
+            drawText(ctx: ctx, text: digits.isEmpty ? "↻" : digits, x: cx, y: cy - 7, size: 12, weight: .bold, align: .center)
+        case "ARRIVE":
+            ctx.fillEllipse(in: CGRect(x: cx - 11, y: cy - 17, width: 22, height: 22))
+            ctx.beginPath()
+            ctx.move(to: CGPoint(x: cx - 10, y: cy - 3))
+            ctx.addLine(to: CGPoint(x: cx + 10, y: cy - 3))
+            ctx.addLine(to: CGPoint(x: cx, y: cy + 16))
+            ctx.closePath()
+            ctx.fillPath()
+            ctx.setFillColor(UIColor.white.cgColor)
+            ctx.fillEllipse(in: CGRect(x: cx - 4.5, y: cy - 10.5, width: 9, height: 9))
+        default:
+            ctx.move(to: CGPoint(x: cx, y: cy + 17))
+            ctx.addLine(to: CGPoint(x: cx, y: cy - 9))
+            ctx.strokePath()
+            drawArrowHead(ctx: ctx, tipX: cx, tipY: cy - 17, dirX: 0, dirY: -1)
         }
+    }
 
-        ctx.restoreGState()
+    private static func drawArrowHead(ctx: CGContext, tipX: CGFloat, tipY: CGFloat, dirX: CGFloat, dirY: CGFloat) {
+        let len: CGFloat = 11.5
+        let halfW: CGFloat = 8.5
+        let baseX = tipX - dirX * len
+        let baseY = tipY - dirY * len
+        let perpX = -dirY
+        let perpY = dirX
+        ctx.beginPath()
+        ctx.move(to: CGPoint(x: tipX, y: tipY))
+        ctx.addLine(to: CGPoint(x: baseX + perpX * halfW, y: baseY + perpY * halfW))
+        ctx.addLine(to: CGPoint(x: baseX - perpX * halfW, y: baseY - perpY * halfW))
+        ctx.closePath()
+        ctx.fillPath()
+    }
+
+    private static func trimToWidth(_ text: String, size: CGFloat, maxW: CGFloat) -> String {
+        let font = UIFont.systemFont(ofSize: size, weight: .bold)
+        if (text as NSString).size(withAttributes: [.font: font]).width <= maxW { return text }
+        var cur = text
+        while cur.count > 2 {
+            cur.removeLast()
+            if ((cur + "…") as NSString).size(withAttributes: [.font: font]).width <= maxW {
+                return cur + "…"
+            }
+        }
+        return cur
+    }
+
+    private static func drawText(ctx: CGContext, text: String, x: CGFloat, y: CGFloat, size: CGFloat, weight: UIFont.Weight, align: NSTextAlignment, mono: Bool = false) {
+        let font = mono ? UIFont.monospacedSystemFont(ofSize: size, weight: weight) : UIFont.systemFont(ofSize: size, weight: weight)
+        let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: UIColor.black]
+        let ns = text as NSString
+        let sz = ns.size(withAttributes: attrs)
+        let drawX: CGFloat
+        switch align {
+        case .center: drawX = x - sz.width / 2.0
+        case .right: drawX = x - sz.width
+        default: drawX = x
+        }
+        UIGraphicsPushContext(ctx)
+        ns.draw(at: CGPoint(x: drawX, y: y), withAttributes: attrs)
+        UIGraphicsPopContext()
     }
 }

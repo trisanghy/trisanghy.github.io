@@ -1,171 +1,217 @@
 import SwiftUI
-import MapKit
+import WebKit
 
-/// Interactive Google-Maps-style navigation map for the iOS phone screen (screen ON).
-/// Works on iOS 16+ via MKMapView; E-Ink 250x128 rendering remains 100% pure CPU (CGContext).
-struct PhoneNavMapView: View {
+struct PhoneNavMapView: UIViewRepresentable {
     let isNavigating: Bool
     let route: NavRoute?
     let frame: NavFrameState
+    let isDark: Bool
+    let satellite: Bool
+    let pinMode: Bool
+    let zoomTrigger: Int
+    let zoomDelta: Int
+    let recenterTrigger: Int
+    let fitTrigger: Int
+    var onPickPin: (Double, Double) -> Void
+    var onPinCenterMoved: (Double, Double) -> Void
 
-    @State private var followTrigger = 0
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onPickPin: onPickPin, onPinCenterMoved: onPinCenterMoved)
+    }
 
-    var body: some View {
-        ZStack {
-            PhoneMKMapRepresentable(
-                route: route,
-                vehiclePos: frame.currentPos,
-                followTrigger: followTrigger
-            )
-            .clipShape(RoundedRectangle(cornerRadius: 12))
+    func makeUIView(context: Context) -> WKWebView {
+        let cfg = WKWebViewConfiguration()
+        cfg.userContentController.add(context.coordinator, name: "iosMap")
+        let wv = WKWebView(frame: .zero, configuration: cfg)
+        wv.isOpaque = false
+        wv.backgroundColor = .clear
+        wv.scrollView.isScrollEnabled = false
+        wv.navigationDelegate = context.coordinator
+        context.coordinator.webView = wv
+        wv.loadHTMLString(Self.mapHtml, baseURL: URL(string: "https://unpkg.com"))
+        return wv
+    }
 
-            if isNavigating {
-                VStack {
-                    HStack(spacing: 8) {
-                        Text("\(arrowSymbol(frame.maneuver)) \(GeoMath.formatDistanceCompact(frame.distanceToTurnMeters))")
-                            .font(.headline.bold())
-                            .foregroundStyle(.white)
-                        Text(frame.streetName.isEmpty ? frame.shortLabel : "\(frame.shortLabel) · \(frame.streetName)")
-                            .font(.caption)
-                            .foregroundStyle(.white.opacity(0.92))
-                            .lineLimit(2)
-                        Spacer()
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 8)
-                    .background(Color(red: 0.06, green: 0.33, blue: 0.22))
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
-                    .padding(8)
-                    Spacer()
+    func updateUIView(_ wv: WKWebView, context: Context) {
+        context.coordinator.onPickPin = onPickPin
+        context.coordinator.onPinCenterMoved = onPinCenterMoved
+        context.coordinator.pushState(
+            isNavigating: isNavigating,
+            route: route,
+            frame: frame,
+            isDark: isDark,
+            satellite: satellite,
+            pinMode: pinMode,
+            zoomTrigger: zoomTrigger,
+            zoomDelta: zoomDelta,
+            recenterTrigger: recenterTrigger,
+            fitTrigger: fitTrigger
+        )
+    }
+
+    final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
+        weak var webView: WKWebView?
+        var onPickPin: (Double, Double) -> Void
+        var onPinCenterMoved: (Double, Double) -> Void
+        private var mapReady = false
+        private var lastRouteKey = ""
+        private var lastDark: Bool? = nil
+        private var lastSat: Bool? = nil
+        private var lastZoomTrig = 0
+        private var lastRecenterTrig = 0
+        private var lastFitTrig = 0
+
+        init(onPickPin: @escaping (Double, Double) -> Void, onPinCenterMoved: @escaping (Double, Double) -> Void) {
+            self.onPickPin = onPickPin
+            self.onPinCenterMoved = onPinCenterMoved
+        }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            mapReady = true
+            if let d = lastDark {
+                webView.evaluateJavaScript("window.setDarkMode && window.setDarkMode(\(d));")
+            }
+            if let s = lastSat {
+                webView.evaluateJavaScript("window.setMapLayer && window.setMapLayer('\(s ? "y" : "m")');")
+            }
+        }
+
+        func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+            guard let dict = message.body as? [String: Any],
+                  let type = dict["type"] as? String,
+                  let lat = dict["lat"] as? Double,
+                  let lng = dict["lng"] as? Double else { return }
+            DispatchQueue.main.async {
+                if type == "pick" {
+                    self.onPickPin(lat, lng)
+                } else if type == "center" {
+                    self.onPinCenterMoved(lat, lng)
+                }
+            }
+        }
+
+        func pushState(
+            isNavigating: Bool,
+            route: NavRoute?,
+            frame: NavFrameState,
+            isDark: Bool,
+            satellite: Bool,
+            pinMode: Bool,
+            zoomTrigger: Int,
+            zoomDelta: Int,
+            recenterTrigger: Int,
+            fitTrigger: Int
+        ) {
+            guard let wv = webView else { return }
+            if lastDark != isDark {
+                lastDark = isDark
+                if mapReady { wv.evaluateJavaScript("window.setDarkMode && window.setDarkMode(\(isDark));") }
+            }
+            if lastSat != satellite {
+                lastSat = satellite
+                if mapReady { wv.evaluateJavaScript("window.setMapLayer && window.setMapLayer('\(satellite ? "y" : "m")');") }
+            }
+            guard mapReady else { return }
+
+            if zoomTrigger != lastZoomTrig {
+                lastZoomTrig = zoomTrigger
+                wv.evaluateJavaScript(zoomDelta > 0 ? "map.zoomIn();" : "map.zoomOut();")
+            }
+            if recenterTrigger != lastRecenterTrig {
+                lastRecenterTrig = recenterTrigger
+                wv.evaluateJavaScript("window.recenterVehicle && window.recenterVehicle();")
+            }
+            if fitTrigger != lastFitTrig {
+                lastFitTrig = fitTrigger
+                wv.evaluateJavaScript("window.fitRoute && window.fitRoute();")
+            }
+
+            let rKey = route.map { "\($0.destinationName)|\($0.polyline.count)|\($0.distanceMeters)" } ?? ""
+            if rKey != lastRouteKey {
+                lastRouteKey = rKey
+                if let r = route, !r.polyline.isEmpty {
+                    let pts = decimate(r.polyline)
+                    let coords = pts.map { "[\($0.lat),\($0.lng)]" }.joined(separator: ",")
+                    wv.evaluateJavaScript("window.setRoute && window.setRoute([\(coords)]);")
+                } else {
+                    wv.evaluateJavaScript("window.setRoute && window.setRoute([]);")
                 }
             }
 
-            VStack {
-                Spacer()
-                HStack {
-                    Spacer()
-                    Button {
-                        followTrigger += 1
-                    } label: {
-                        Text("◎ Theo xe")
-                            .font(.caption.bold())
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background(.ultraThinMaterial)
-                            .clipShape(Capsule())
-                    }
-                    .padding(8)
-                }
-            }
-        }
-        .frame(height: 270)
-    }
-
-    private func arrowSymbol(_ maneuver: String) -> String {
-        switch maneuver.uppercased() {
-        case "TURN_LEFT", "TURN_SHARP_LEFT": return "↰"
-        case "TURN_RIGHT", "TURN_SHARP_RIGHT": return "↱"
-        case "TURN_SLIGHT_LEFT", "FORK_LEFT", "RAMP_LEFT": return "↖"
-        case "TURN_SLIGHT_RIGHT", "FORK_RIGHT", "RAMP_RIGHT": return "↗"
-        case "UTURN_LEFT", "UTURN_RIGHT": return "↶"
-        case "ROUNDABOUT_LEFT", "ROUNDABOUT_RIGHT": return "⟳"
-        case "ARRIVE": return "⚑"
-        default: return "↑"
-        }
-    }
-}
-
-private struct PhoneMKMapRepresentable: UIViewRepresentable {
-    let route: NavRoute?
-    let vehiclePos: LatLng
-    let followTrigger: Int
-
-    func makeCoordinator() -> Coordinator { Coordinator() }
-
-    func makeUIView(context: Context) -> MKMapView {
-        let map = MKMapView(frame: .zero)
-        map.delegate = context.coordinator
-        map.showsUserLocation = true
-        map.showsCompass = true
-        let initial = CLLocationCoordinate2D(latitude: vehiclePos.lat, longitude: vehiclePos.lng)
-        map.setRegion(MKCoordinateRegion(center: initial, latitudinalMeters: 900, longitudinalMeters: 900), animated: false)
-        return map
-    }
-
-    func updateUIView(_ map: MKMapView, context: Context) {
-        let coord = context.coordinator
-        let vehCoord = CLLocationCoordinate2D(latitude: vehiclePos.lat, longitude: vehiclePos.lng)
-
-        // Update vehicle marker
-        if let vAnn = coord.vehicleAnnotation {
-            vAnn.coordinate = vehCoord
-        } else {
-            let vAnn = MKPointAnnotation()
-            vAnn.title = "Xe của bạn"
-            vAnn.coordinate = vehCoord
-            coord.vehicleAnnotation = vAnn
-            map.addAnnotation(vAnn)
+            wv.evaluateJavaScript("window.updateVehicle && window.updateVehicle(\(frame.currentPos.lat),\(frame.currentPos.lng),\(frame.bearingDeg),\(isNavigating ? "true" : "false"));")
         }
 
-        // Update route polyline + destination pin when route changes
-        let routeKey = route.map { "\($0.destinationName)|\($0.distanceMeters)|\($0.polyline.count)" } ?? ""
-        if routeKey != coord.lastRouteKey {
-            coord.lastRouteKey = routeKey
-            map.removeOverlays(map.overlays)
-            if let oldDest = coord.destAnnotation {
-                map.removeAnnotation(oldDest)
-                coord.destAnnotation = nil
-            }
-            if let route, route.polyline.count >= 2 {
-                let coords = route.polyline.map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lng) }
-                let poly = MKPolyline(coordinates: coords, count: coords.count)
-                map.addOverlay(poly)
-
-                if let end = coords.last {
-                    let dest = MKPointAnnotation()
-                    dest.title = route.destinationName
-                    dest.coordinate = end
-                    coord.destAnnotation = dest
-                    map.addAnnotation(dest)
-                }
-                map.setVisibleMapRect(poly.boundingMapRect, edgePadding: UIEdgeInsets(top: 56, left: 28, bottom: 36, right: 28), animated: true)
-                coord.followVehicle = false
-            }
-        }
-
-        if followTrigger != coord.lastFollowTrigger {
-            coord.lastFollowTrigger = followTrigger
-            coord.followVehicle = true
-            map.setRegion(MKCoordinateRegion(center: vehCoord, latitudinalMeters: 500, longitudinalMeters: 500), animated: true)
-        } else if coord.followVehicle {
-            map.setCenter(vehCoord, animated: true)
+        private func decimate(_ pts: [LatLng]) -> [LatLng] {
+            if pts.count <= 4000 { return pts }
+            var out = Array(pts.prefix(500))
+            let tail = Array(pts.dropFirst(500))
+            let step = max(1, tail.count / 3400)
+            for i in stride(from: 0, to: tail.count, by: step) { out.append(tail[i]) }
+            if let last = pts.last, out.last != last { out.append(last) }
+            return out
         }
     }
 
-    final class Coordinator: NSObject, MKMapViewDelegate {
-        var lastRouteKey = ""
-        var lastFollowTrigger = 0
-        var followVehicle = true
-        var vehicleAnnotation: MKPointAnnotation?
-        var destAnnotation: MKPointAnnotation?
+    private static let mapHtml = """
+    <!doctype html>
+    <html><head>
+      <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+      <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+      <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+      <style>
+        html, body, #map { margin:0; padding:0; width:100%; height:100%; background:#eef2f6; }
+        body.dark, body.dark #map { background:#141E2B; }
+        body.dark.road-layer .leaflet-tile-pane { filter: invert(92%) hue-rotate(180deg) brightness(86%) contrast(94%) saturate(80%); }
+        .leaflet-control-attribution { display:none !important; }
+        .veh-wrap { width:34px; height:34px; display:flex; align-items:center; justify-content:center; }
+        .veh-arrow { width:28px; height:28px; transition:transform 0.25s linear; filter:drop-shadow(0 2px 4px rgba(0,0,0,0.35)); }
+      </style>
+    </head>
+    <body><div id="map"></div>
+    <script>
+      const map = L.map('map', { zoomControl:false, attributionControl:false }).setView([21.0285, 105.8542], 15);
+      let tileLayer = null;
+      window.setMapLayer = function(lyrs) {
+        if (tileLayer) map.removeLayer(tileLayer);
+        document.body.classList.toggle('road-layer', lyrs === 'm');
+        tileLayer = L.tileLayer('https://' + 'mt{s}.google.com/vt?lyrs=' + lyrs + '&hl=vi&x={x}&y={y}&z={z}', { maxZoom:20, subdomains:['0','1','2','3'] }).addTo(map);
+      };
+      window.setDarkMode = function(d) { document.body.classList.toggle('dark', !!d); };
+      window.setMapLayer('m');
 
-        func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
-            if let poly = overlay as? MKPolyline {
-                let r = MKPolylineRenderer(polyline: poly)
-                r.strokeColor = UIColor(red: 0.10, green: 0.45, blue: 0.91, alpha: 0.95)
-                r.lineWidth = 6
-                r.lineCap = .round
-                r.lineJoin = .round
-                return r
-            }
-            return MKOverlayRenderer(overlay: overlay)
-        }
+      let follow = true, lastPos = [21.0285, 105.8542], routeOut = null, routeLine = null, destPin = null;
+      const vehIcon = L.divIcon({ className:'veh-wrap', html:'<svg class="veh-arrow" viewBox="0 0 36 36"><circle cx="18" cy="18" r="14" fill="#fff" stroke="#1A73E8" stroke-width="2.5"/><path d="M18 6 L25 25 L18 20.5 L11 25 Z" fill="#1A73E8"/></svg>', iconSize:[34,34], iconAnchor:[17,17] });
+      const vehMarker = L.marker(lastPos, { icon:vehIcon, zIndexOffset:900 }).addTo(map);
 
-        func mapView(_ mapView: MKMapView, regionWillChangeAnimated animated: Bool) {
-            if let gestures = mapView.subviews.first?.gestureRecognizers,
-               gestures.contains(where: { $0.state == .began || $0.state == .ended }) {
-                followVehicle = false
-            }
-        }
-    }
+      map.on('dragstart', () => { follow = false; });
+      map.on('move', () => {
+        const c = map.getCenter();
+        window.webkit?.messageHandlers?.iosMap?.postMessage({ type:'center', lat:c.lat, lng:c.lng });
+      });
+      map.on('contextmenu', (e) => {
+        window.webkit?.messageHandlers?.iosMap?.postMessage({ type:'pick', lat:e.latlng.lat, lng:e.latlng.lng });
+      });
+
+      window.recenterVehicle = function() { follow = true; map.setView(lastPos, Math.max(map.getZoom(), 16)); };
+      window.fitRoute = function() { if (routeLine) { follow = false; map.fitBounds(routeLine.getBounds().pad(0.18)); } };
+      window.setRoute = function(coords) {
+        if (routeOut) { map.removeLayer(routeOut); routeOut = null; }
+        if (routeLine) { map.removeLayer(routeLine); routeLine = null; }
+        if (destPin) { map.removeLayer(destPin); destPin = null; }
+        if (!coords || coords.length < 2) return;
+        routeOut = L.polyline(coords, { color:'#174EA6', weight:9, opacity:0.85 }).addTo(map);
+        routeLine = L.polyline(coords, { color:'#4285F4', weight:5.5, opacity:1 }).addTo(map);
+        destPin = L.circleMarker(coords[coords.length - 1], { radius:7, color:'#fff', weight:2.5, fillColor:'#EA4335', fillOpacity:1 }).addTo(map);
+        follow = false;
+        map.fitBounds(routeLine.getBounds().pad(0.18));
+      };
+      window.updateVehicle = function(lat, lng, bearing, isNav) {
+        lastPos = [lat, lng];
+        vehMarker.setLatLng(lastPos);
+        const el = vehMarker.getElement()?.querySelector('.veh-arrow');
+        if (el) el.style.transform = 'rotate(' + (bearing || 0) + 'deg)';
+        if (follow) map.setView(lastPos, isNav ? Math.max(map.getZoom(), 17) : map.getZoom(), { animate:true });
+      };
+    </script></body></html>
+    """
 }
