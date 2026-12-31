@@ -444,78 +444,119 @@ export function renderNavHudToCanvas(ctx, width, height, navState, options = {})
   const isLarge = width >= 360 && height >= 240;
 
   if (!isLarge) {
-    // Compact ESL Layout: 250×128 (2.13") or 296×128 (2.9")
-    const leftW = Math.round(width * 0.36);
-    const rightX = leftW + 6;
-    const rightW = width - rightX - 4;
+    // Split 250x128 Layout matching target E-Ink UI:
+    // Left (128x128): Heading-up vector map + thick 5px route + black vehicle triangle
+    // Right (122x128): Top-right HH:MM + battery icon, large turn arrow, giant distance, short Vietnamese label
+    const splitX = Math.round(width * 0.512); // 128 on 250px wide
+    const rightCx = splitX + Math.round((width - splitX) / 2);
+
+    // Left half: clipped heading-up vector map
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, splitX - 1, height);
+    ctx.clip();
+
+    // Thin 1px secondary street grid lines
+    ctx.strokeStyle = theme.fg;
+    ctx.lineWidth = 1;
+    for (let gx = 16; gx < splitX; gx += 34) {
+      ctx.beginPath();
+      ctx.moveTo(gx, 0); ctx.lineTo(gx - 8, height);
+      ctx.moveTo(gx + 8, 0); ctx.lineTo(gx, height);
+      ctx.stroke();
+    }
+    for (let gy = 22; gy < height; gy += 36) {
+      ctx.beginPath();
+      ctx.moveTo(0, gy); ctx.lineTo(splitX, gy - 7);
+      ctx.moveTo(0, gy + 8); ctx.lineTo(splitX, gy + 1);
+      ctx.stroke();
+    }
+
+    // Thick primary route polyline (white casing + 5.5px bold route line)
+    const pts = navState.polyline || [[0, 1], [0, 0.35], [0.55, 0.35]];
+    const drawRoutePath = () => {
+      ctx.beginPath();
+      pts.forEach(([px, py], idx) => {
+        const sx = splitX * 0.5 + px * (splitX * 0.44);
+        const sy = 14 + py * (height - 20);
+        if (idx === 0) ctx.moveTo(sx, sy);
+        else ctx.lineTo(sx, sy);
+      });
+      ctx.stroke();
+    };
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = theme.bg;
+    ctx.lineWidth = 9;
+    drawRoutePath();
+    ctx.strokeStyle = theme.routeLine;
+    ctx.lineWidth = 5.5;
+    drawRoutePath();
+
+    // Vehicle heading triangle (bottom-center) with crisp halo
+    const vx = Math.round(splitX * 0.5);
+    const vy = height - 28;
+    ctx.fillStyle = theme.bg;
+    ctx.beginPath();
+    ctx.moveTo(vx, vy - 13);
+    ctx.lineTo(vx - 10, vy + 9);
+    ctx.lineTo(vx, vy + 4);
+    ctx.lineTo(vx + 10, vy + 9);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = theme.fg;
+    ctx.beginPath();
+    ctx.moveTo(vx, vy - 10);
+    ctx.lineTo(vx - 7.5, vy + 7);
+    ctx.lineTo(vx, vy + 3);
+    ctx.lineTo(vx + 7.5, vy + 7);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
 
     // Vertical divider
     ctx.fillStyle = theme.divider;
-    ctx.fillRect(leftW, 6, 2, height - 12);
+    ctx.fillRect(splitX, 0, 2, height);
 
-    // Maneuver icon on left panel
-    const iconColor = theme.accent === '#F2CC0F' ? '#000000' : theme.accent;
-    if (theme.accent === '#F2CC0F') {
-      // High-contrast yellow highlight box behind black arrow on 4/6-color panels
-      ctx.fillStyle = '#F2CC0F';
-      ctx.fillRect(4, 4, leftW - 8, height - 8);
-    }
-    drawManeuverArrow(
-      ctx,
-      Math.round(leftW / 2),
-      Math.round(height / 2),
-      Math.min(leftW - 10, height - 16),
-      navState.maneuver,
-      iconColor,
-      theme.fg,
-      navState.roundaboutExit
-    );
-
-    // Top-right: Big distance + status badge
-    const distText = navState.offRoute ? 'LỆCH TUYẾN' : formatDistanceVi(navState.distanceMeters);
-    ctx.fillStyle = navState.offRoute ? theme.badgeBg : theme.accent === '#F2CC0F' ? theme.fg : theme.accent;
-    ctx.font = `900 ${navState.offRoute ? 20 : 30}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
-    ctx.textAlign = 'left';
+    // Top-right status bar: HH:MM + pixel battery icon
+    ctx.fillStyle = theme.fg;
+    ctx.font = 'bold 10px monospace';
+    ctx.textAlign = 'right';
     ctx.textBaseline = 'top';
-    ctx.fillText(distText, rightX, 6);
+    ctx.fillText(navState.eta || '14:08', width - 22, 4);
+    ctx.strokeStyle = theme.fg;
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(width - 19, 5, 13, 7);
+    ctx.fillRect(width - 6, 7, 2, 3);
+    ctx.fillRect(width - 17, 7, 9, 3);
 
-    // Speed / alert pill top-right corner
-    const pillText = navState.offRoute
-      ? 'REROUTE'
-      : navState.traffic === 'heavy'
-      ? 'KẸT XE'
-      : `${navState.speedKmh} km/h`;
-    ctx.font = 'bold 11px monospace';
-    const pillW = Math.min(62, ctx.measureText(pillText).width + 8);
-    ctx.fillStyle = theme.badgeBg;
-    ctx.fillRect(width - pillW - 4, 6, pillW, 17);
-    ctx.fillStyle = theme.badgeFg;
+    // Large crisp maneuver arrow
+    const iconColor = theme.accent === '#F2CC0F' ? '#000000' : theme.accent;
+    drawManeuverArrow(ctx, rightCx, 41, 48, navState.maneuver, iconColor, theme.fg, navState.roundaboutExit);
+
+    // Giant bold distance ("150m")
+    const distText = navState.offRoute ? 'LỆCH' : formatDistanceVi(navState.distanceMeters).replace(' ', '');
+    ctx.fillStyle = theme.accent === '#F2CC0F' ? theme.fg : theme.accent;
+    ctx.font = `900 ${distText.length >= 6 ? 22 : 26}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
     ctx.textAlign = 'center';
-    ctx.fillText(pillText, width - pillW / 2 - 4, 9);
+    ctx.textBaseline = 'top';
+    ctx.fillText(distText, rightCx, 71);
 
-    // Horizontal rule
-    ctx.fillStyle = theme.divider;
-    ctx.fillRect(rightX, 42, rightW, 1);
-
-    // Middle-right: Vietnamese street name (crisp bold)
-    const maxChars = width >= 290 ? 22 : 17;
-    const streetShort = abbreviateVietnameseStreet(navState.street, maxChars);
+    // Short Vietnamese instruction label
+    const shortMap = {
+      STRAIGHT: 'Đi thẳng',
+      TURN_RIGHT: 'Rẽ phải',
+      TURN_LEFT: 'Rẽ trái',
+      SHARP_LEFT: 'Rẽ gấp trái',
+      UTURN_LEFT: 'Quay đầu',
+      ROUNDABOUT: `Vòng xuyến ${navState.roundaboutExit || 2}`,
+      ARRIVE: 'Đến đích',
+    };
+    const label = navState.offRoute ? 'Tìm lại đường' : (shortMap[navState.maneuver] || abbreviateVietnameseStreet(navState.street, 15));
     ctx.fillStyle = theme.fg;
-    ctx.font = 'bold 16px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-    ctx.textAlign = 'left';
-    ctx.fillText(streetShort, rightX, 49, rightW);
-
-    // Sub-instruction: next step hint
-    ctx.font = 'bold 12px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-    ctx.fillText(`Sau: ${abbreviateVietnameseStreet(navState.nextHint, maxChars + 2)}`, rightX, 74, rightW);
-
-    // Bottom footer bar: ETA + Remaining + Battery
-    ctx.fillStyle = theme.divider;
-    ctx.fillRect(rightX, height - 26, rightW, 1);
-    ctx.fillStyle = theme.fg;
-    ctx.font = 'bold 12px monospace';
-    const footer = `${navState.eta} · ${navState.remainingKm.toFixed(1)}km · ${navState.voltage}V`;
-    ctx.fillText(footer, rightX, height - 20, rightW);
+    ctx.font = 'bold 13px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    ctx.fillText(label, rightCx, 102, width - splitX - 8);
   } else {
     // Large 4.2" (400×300) Layout: Top Turn-by-Turn HUD + Bottom Mini-Polyline Radar
     const topH = 136;

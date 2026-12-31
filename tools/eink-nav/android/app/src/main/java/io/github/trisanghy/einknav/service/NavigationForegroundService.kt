@@ -1,0 +1,475 @@
+package io.github.trisanghy.einknav.service
+
+import android.annotation.SuppressLint
+import android.app.*
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
+import android.os.*
+import androidx.core.app.NotificationCompat
+import io.github.trisanghy.einknav.R
+import io.github.trisanghy.einknav.epd.BleUiState
+import io.github.trisanghy.einknav.epd.EpdBleManager
+import io.github.trisanghy.einknav.epd.EpdCodec
+import io.github.trisanghy.einknav.model.*
+import io.github.trisanghy.einknav.nav.GeoMath
+import io.github.trisanghy.einknav.nav.NavRefreshScheduler
+import io.github.trisanghy.einknav.nav.OffRouteDetector
+import io.github.trisanghy.einknav.net.ProxyApiClient
+import io.github.trisanghy.einknav.render.CpuMapRenderer
+import io.github.trisanghy.einknav.ui.MainActivity
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+data class NavServiceState(
+    val isNavigating: Boolean = false,
+    val isMockMode: Boolean = false,
+    val statusMessage: String = "Sẵn sàng",
+    val activeRoute: NavRoute? = null,
+    val frameState: NavFrameState = NavFrameState(),
+    val previewBitmap: Bitmap? = null,
+    val lastRefreshReason: String = "Khởi tạo",
+    val ble: BleUiState = BleUiState()
+)
+
+/**
+ * ForegroundService (location|connectedDevice) keeping GPS, CPU 1-bit rendering,
+ * Mock Navigation, and BLE transmission alive 100% when screen is locked in pocket.
+ */
+class NavigationForegroundService : Service() {
+
+    companion object {
+        private const val CHANNEL_ID = "eink_nav_channel"
+        private const val NOTIF_ID = 250128
+        private const val PREFS = "eink_nav_prefs"
+
+        private val _state = MutableStateFlow(NavServiceState())
+        val state: StateFlow<NavServiceState> = _state.asStateFlow()
+
+        @Volatile
+        var instance: NavigationForegroundService? = null
+            private set
+    }
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private lateinit var bleManager: EpdBleManager
+    private lateinit var locationManager: LocationManager
+    private lateinit var apiClient: ProxyApiClient
+    private val scheduler = NavRefreshScheduler()
+    private val offRouteDetector = OffRouteDetector()
+    private var wakeLock: PowerManager.WakeLock? = null
+
+    private var activeRoute: NavRoute? = null
+    private var currentStepIdx = 0
+    private var mockJob: Job? = null
+    private var lastKnownLocation: LatLng = LatLng(21.0285, 105.8542)
+    private var currentSettings = AppSettings()
+
+    private val timeFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
+
+    private val locationListener = object : LocationListener {
+        override fun onLocationChanged(location: Location) {
+            if (_state.value.isMockMode) return
+            val pos = LatLng(location.latitude, location.longitude)
+            lastKnownLocation = pos
+            val bearing = if (location.hasBearing()) location.bearing.toDouble() else computeRouteBearing(pos)
+            val speedKmh = (location.speed * 3.6f).toInt().coerceAtLeast(0)
+            processPositionUpdate(pos, bearing, speedKmh)
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        instance = this
+        loadSettings()
+        createNotificationChannel()
+        bleManager = EpdBleManager(this)
+        locationManager = getSystemService(Context.LOCATION_SERVICE) as LocationManager
+        apiClient = ProxyApiClient { currentSettings }
+
+        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+        wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "EinkNav::NavCpuLock")
+
+        scope.launch {
+            bleManager.state.collect { bleState ->
+                _state.value = _state.value.copy(ble = bleState)
+                if (bleState.connectedAddress != null) {
+                    getSharedPreferences(PREFS, MODE_PRIVATE)
+                        .edit()
+                        .putString("last_ble_mac", bleState.connectedAddress)
+                        .apply()
+                }
+            }
+        }
+
+        // Render initial desk preview immediately
+        renderAndOptionallySend(NavFrameState(timeText = nowHHMM(), batteryPercent = readBatteryPercent()), forceSend = false, forceFull = true, reason = "Xem trước 250×128")
+
+        // Auto-reconnect last tag if known
+        val savedMac = getSharedPreferences(PREFS, MODE_PRIVATE).getString("last_ble_mac", null)
+        if (!savedMac.isNullOrBlank()) {
+            try {
+                bleManager.connect(savedMac)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        promoteToForeground("Sẵn sàng dẫn đường E-Ink")
+        return START_STICKY
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    fun getSettings(): AppSettings = currentSettings
+
+    fun updateSettings(newSettings: AppSettings) {
+        currentSettings = newSettings
+        scheduler.preferPartial = newSettings.fastPartialRefresh
+        scheduler.fullRefreshEveryN = newSettings.fullRefreshEveryN
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+            .putString("proxy_url", newSettings.proxyBaseUrl)
+            .putString("app_token", newSettings.appToken)
+            .putBoolean("fast_partial", newSettings.fastPartialRefresh)
+            .putInt("full_every_n", newSettings.fullRefreshEveryN)
+            .putInt("rotation_deg", newSettings.rotationDeg)
+            .putString("travel_mode", newSettings.travelMode)
+            .apply()
+    }
+
+    private fun loadSettings() {
+        val sp = getSharedPreferences(PREFS, MODE_PRIVATE)
+        currentSettings = AppSettings(
+            proxyBaseUrl = sp.getString("proxy_url", AppSettings.DEFAULT_PROXY_URL) ?: AppSettings.DEFAULT_PROXY_URL,
+            appToken = sp.getString("app_token", AppSettings.DEFAULT_APP_TOKEN) ?: AppSettings.DEFAULT_APP_TOKEN,
+            fastPartialRefresh = sp.getBoolean("fast_partial", true),
+            fullRefreshEveryN = sp.getInt("full_every_n", 6),
+            rotationDeg = sp.getInt("rotation_deg", 90),
+            travelMode = sp.getString("travel_mode", "TWO_WHEELER") ?: "TWO_WHEELER"
+        )
+        scheduler.preferPartial = currentSettings.fastPartialRefresh
+        scheduler.fullRefreshEveryN = currentSettings.fullRefreshEveryN
+    }
+
+    fun startBleScan() = bleManager.startScan()
+    fun connectBle(address: String) = bleManager.connect(address)
+    fun disconnectBle() = bleManager.disconnect()
+    fun returnTagToClock() = bleManager.returnToClockMode()
+
+    suspend fun searchPlaces(query: String): Result<List<PlaceResult>> =
+        apiClient.searchPlaces(query, lastKnownLocation)
+
+    fun sendTestFrameNow() {
+        val frame = _state.value.frameState.copy(
+            timeText = nowHHMM(),
+            batteryPercent = readBatteryPercent()
+        )
+        renderAndOptionallySend(frame, forceSend = true, forceFull = true, reason = "Ảnh test 1 chạm (Full)")
+    }
+
+    fun startRealNavigation(destination: PlaceResult, onError: (String) -> Unit) {
+        scope.launch {
+            _state.value = _state.value.copy(statusMessage = "Đang tính tuyến Google Maps...")
+            val origin = readLastKnownGps() ?: lastKnownLocation
+            val res = apiClient.computeRoute(
+                origin = origin,
+                destination = LatLng(destination.lat, destination.lng),
+                destinationName = destination.name,
+                travelMode = currentSettings.travelMode
+            )
+            res.onSuccess { route ->
+                beginRoute(route, mockMode = false)
+            }.onFailure { err ->
+                _state.value = _state.value.copy(statusMessage = "Lỗi tuyến: ${err.message}")
+                onError(err.message ?: "Không tính được tuyến đường")
+            }
+        }
+    }
+
+    fun startMockNavigation(routeOverride: NavRoute? = null) {
+        val route = routeOverride ?: activeRoute ?: DemoRoutes.hanoiHoanKiemDemo()
+        beginRoute(route, mockMode = true)
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun beginRoute(route: NavRoute, mockMode: Boolean) {
+        stopNavigation(keepRoute = true)
+        activeRoute = route
+        currentStepIdx = 0
+        scheduler.reset()
+        offRouteDetector.reset()
+
+        promoteToForeground("Đang dẫn đường: ${route.destinationName}")
+        if (wakeLock?.isHeld == false) {
+            wakeLock?.acquire(4 * 60 * 60 * 1000L) // up to 4h trip safety cap
+        }
+
+        _state.value = _state.value.copy(
+            isNavigating = true,
+            isMockMode = mockMode,
+            activeRoute = route,
+            statusMessage = if (mockMode) "Đang giả lập GPS (${route.destinationName})" else "Đang dẫn đường (${route.destinationName})"
+        )
+
+        if (mockMode) {
+            launchMockTrip(route)
+        } else {
+            try {
+                if (locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+                    locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 1f, locationListener, Looper.getMainLooper())
+                }
+                if (locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+                    locationManager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 2500L, 3f, locationListener, Looper.getMainLooper())
+                }
+            } catch (e: SecurityException) {
+                _state.value = _state.value.copy(statusMessage = "Thiếu quyền GPS: ${e.message}")
+            }
+            val startPos = route.polyline.firstOrNull() ?: lastKnownLocation
+            processPositionUpdate(startPos, computeRouteBearing(startPos), 0)
+        }
+    }
+
+    private fun launchMockTrip(route: NavRoute) {
+        val poly = route.polyline
+        if (poly.size < 2) return
+        mockJob = scope.launch {
+            var segIdx = 0
+            var frac = 0.0
+            val speedMps = 10.0 // 36 km/h simulated city motorbike speed
+            while (isActive && segIdx < poly.size - 1) {
+                val a = poly[segIdx]
+                val b = poly[segIdx + 1]
+                val segDist = GeoMath.distanceMeters(a, b).coerceAtLeast(1.0)
+                val pos = LatLng(
+                    a.lat + (b.lat - a.lat) * frac,
+                    a.lng + (b.lng - a.lng) * frac
+                )
+                val bearing = GeoMath.bearingDegrees(a, b)
+                processPositionUpdate(pos, bearing, 36)
+
+                delay(1000L)
+                frac += speedMps / segDist
+                while (frac >= 1.0 && segIdx < poly.size - 1) {
+                    frac -= 1.0
+                    segIdx++
+                }
+            }
+            // Final arrival frame
+            val end = poly.last()
+            currentStepIdx = route.steps.lastIndex.coerceAtLeast(0)
+            processPositionUpdate(end, 0.0, 0)
+        }
+    }
+
+    fun stopNavigation(keepRoute: Boolean = false) {
+        mockJob?.cancel()
+        mockJob = null
+        try {
+            locationManager.removeUpdates(locationListener)
+        } catch (_: Exception) {
+        }
+        if (wakeLock?.isHeld == true) {
+            wakeLock?.release()
+        }
+        if (!keepRoute) activeRoute = null
+        _state.value = _state.value.copy(
+            isNavigating = false,
+            isMockMode = false,
+            statusMessage = "Đã dừng dẫn đường"
+        )
+        updateNotification("E-Ink Nav · Đã dừng dẫn đường")
+    }
+
+    private fun processPositionUpdate(pos: LatLng, bearingDeg: Double, speedKmh: Int) {
+        val route = activeRoute ?: return
+        val steps = route.steps
+        if (steps.isEmpty()) return
+
+        // Advance step when within 25m of current step end
+        while (currentStepIdx < steps.lastIndex) {
+            val dEnd = GeoMath.distanceMeters(pos, steps[currentStepIdx].end)
+            if (dEnd < 25.0) currentStepIdx++ else break
+        }
+
+        val step = steps[currentStepIdx]
+        val distToTurn = GeoMath.distanceMeters(pos, step.end).toInt()
+        val remainingTotal = distToTurn + steps.drop(currentStepIdx + 1).sumOf { it.distanceMeters }
+
+        // Check off-route (>40m continuously for >5s) only in live GPS mode
+        val nowMs = System.currentTimeMillis()
+        var isOffRoute = false
+        if (!_state.value.isMockMode && route.polyline.size >= 2) {
+            val devMeters = GeoMath.minDistanceToPolylineMeters(pos, route.polyline)
+            isOffRoute = devMeters > 40.0
+            if (offRouteDetector.update(devMeters, nowMs)) {
+                triggerReroute(pos, route)
+            }
+        }
+
+        val frame = NavFrameState(
+            stepIndex = currentStepIdx,
+            maneuver = step.maneuver,
+            shortLabel = step.shortLabel,
+            streetName = step.streetName,
+            distanceToTurnMeters = distToTurn,
+            remainingTotalMeters = remainingTotal,
+            speedKmh = speedKmh,
+            bearingDeg = bearingDeg,
+            currentPos = pos,
+            routePolyline = route.polyline,
+            timeText = nowHHMM(),
+            batteryPercent = readBatteryPercent(),
+            offRoute = isOffRoute
+        )
+
+        val decision = scheduler.evaluate(
+            stepIndex = currentStepIdx,
+            distanceMeters = distToTurn,
+            speedKmh = speedKmh,
+            offRoute = isOffRoute,
+            nowMs = nowMs
+        )
+
+        val notifTitle = "${GeoMath.formatDistanceCompact(distToTurn)} · ${step.shortLabel}"
+        updateNotification("$notifTitle (${step.streetName})")
+
+        renderAndOptionallySend(
+            frame = frame,
+            forceSend = decision.shouldSend,
+            forceFull = decision.fullRefresh,
+            reason = decision.reason
+        )
+    }
+
+    private fun triggerReroute(origin: LatLng, oldRoute: NavRoute) {
+        val dest = oldRoute.polyline.lastOrNull() ?: return
+        scope.launch {
+            _state.value = _state.value.copy(statusMessage = "Lệch tuyến >40m · Đang tìm lại đường...")
+            apiClient.computeRoute(origin, dest, oldRoute.destinationName, currentSettings.travelMode)
+                .onSuccess { newRoute ->
+                    activeRoute = newRoute
+                    currentStepIdx = 0
+                    scheduler.reset()
+                    _state.value = _state.value.copy(
+                        activeRoute = newRoute,
+                        statusMessage = "Đã cập nhật tuyến mới"
+                    )
+                }
+        }
+    }
+
+    private fun renderAndOptionallySend(
+        frame: NavFrameState,
+        forceSend: Boolean,
+        forceFull: Boolean,
+        reason: String
+    ) {
+        val bmp = CpuMapRenderer.render(frame)
+        _state.value = _state.value.copy(
+            frameState = frame,
+            previewBitmap = bmp,
+            lastRefreshReason = reason
+        )
+
+        if (forceSend && bleManager.state.value.isConnected) {
+            val pixels = IntArray(CpuMapRenderer.WIDTH * CpuMapRenderer.HEIGHT)
+            bmp.getPixels(pixels, 0, CpuMapRenderer.WIDTH, 0, 0, CpuMapRenderer.WIDTH, CpuMapRenderer.HEIGHT)
+            val bwPlane = EpdCodec.packArgbTo1BitBw(
+                pixels = pixels,
+                width = CpuMapRenderer.WIDTH,
+                height = CpuMapRenderer.HEIGHT,
+                rotationDeg = currentSettings.rotationDeg
+            )
+            bleManager.enqueueBwFrame(bwPlane, fullRefresh = forceFull)
+        }
+    }
+
+    private fun computeRouteBearing(pos: LatLng): Double {
+        val poly = activeRoute?.polyline ?: return 0.0
+        if (poly.size < 2) return 0.0
+        return GeoMath.bearingDegrees(pos, poly[1])
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun readLastKnownGps(): LatLng? {
+        return try {
+            val loc = locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER)
+                ?: locationManager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
+            loc?.let { LatLng(it.latitude, it.longitude) }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun nowHHMM(): String = timeFormat.format(Date())
+
+    private fun readBatteryPercent(): Int {
+        val intent = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val level = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, 80) ?: 80
+        val scale = intent?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
+        return ((level * 100) / scale.coerceAtLeast(1)).coerceIn(0, 100)
+    }
+
+    private fun createNotificationChannel() {
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val ch = NotificationChannel(CHANNEL_ID, "Dẫn đường E-Ink", NotificationManager.IMPORTANCE_LOW)
+        nm.createNotificationChannel(ch)
+    }
+
+    private fun buildNotification(text: String): Notification {
+        val openIntent = Intent(this, MainActivity::class.java)
+        val pi = PendingIntent.getActivity(this, 0, openIntent, PendingIntent.FLAG_IMMUTABLE)
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_nav_notification)
+            .setContentTitle("E-Ink Google Maps Nav")
+            .setContentText(text)
+            .setOngoing(true)
+            .setContentIntent(pi)
+            .build()
+    }
+
+    private fun promoteToForeground(text: String) {
+        val notif = buildNotification(text)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            try {
+                startForeground(
+                    NOTIF_ID,
+                    notif,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION or ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+                )
+            } catch (_: SecurityException) {
+                try {
+                    startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+                } catch (_: Exception) {
+                    startForeground(NOTIF_ID, notif)
+                }
+            }
+        } else {
+            startForeground(NOTIF_ID, notif)
+        }
+    }
+
+    private fun updateNotification(text: String) {
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.notify(NOTIF_ID, buildNotification(text))
+    }
+
+    override fun onDestroy() {
+        stopNavigation()
+        bleManager.close()
+        scope.cancel()
+        instance = null
+        super.onDestroy()
+    }
+}

@@ -1,0 +1,103 @@
+import Foundation
+
+struct LatLng: Codable, Equatable {
+    let lat: Double
+    let lng: Double
+}
+
+struct PlaceResult: Identifiable, Codable {
+    var id: String { placeId.isEmpty ? "\(lat),\(lng),\(name)" : placeId }
+    let name: String
+    let address: String
+    let lat: Double
+    let lng: Double
+    let placeId: String
+}
+
+struct RouteStep: Codable {
+    let index: Int
+    let maneuver: String
+    let instruction: String
+    let shortLabel: String
+    let streetName: String
+    let distanceMeters: Int
+    let startLat: Double
+    let startLng: Double
+    let endLat: Double
+    let endLng: Double
+    let encodedPolyline: String
+
+    var start: LatLng { LatLng(lat: startLat, lng: startLng) }
+    var end: LatLng { LatLng(lat: endLat, lng: endLng) }
+}
+
+struct NavRoute {
+    let destinationName: String
+    let distanceMeters: Int
+    let durationSeconds: Int
+    let travelMode: String
+    let polyline: [LatLng]
+    let steps: [RouteStep]
+}
+
+struct NavFrameState {
+    var stepIndex: Int = 0
+    var maneuver: String = "TURN_RIGHT"
+    var shortLabel: String = "Rẽ phải"
+    var streetName: String = "Phố Tràng Tiền"
+    var distanceToTurnMeters: Int = 150
+    var remainingTotalMeters: Int = 1450
+    var speedKmh: Int = 0
+    var bearingDeg: Double = 0.0
+    var currentPos: LatLng = LatLng(lat: 21.0285, lng: 105.8542)
+    var routePolyline: [LatLng] = []
+    var timeText: String = "14:08"
+    var batteryPercent: Int = 85
+    var offRoute: Bool = false
+}
+
+struct AppSettings: Codable {
+    static let defaultProxyURL = "https://eink-nav-proxy.YOUR-SUBDOMAIN.workers.dev"
+    static let defaultAppToken = "eink-nav-public-v1"
+
+    var proxyBaseUrl: String = defaultProxyURL
+    var appToken: String = defaultAppToken
+    var fastPartialRefresh: Bool = true
+    var fullRefreshEveryN: Int = 6
+    var rotationDeg: Int = 90
+    var travelMode: String = "TWO_WHEELER"
+}
+
+enum DemoRoutes {
+    static func hanoiHoanKiemDemo() -> NavRoute {
+        let pts: [LatLng] = [
+            LatLng(lat: 21.02980, lng: 105.85240),
+            LatLng(lat: 21.02850, lng: 105.85242),
+            LatLng(lat: 21.02680, lng: 105.85245),
+            LatLng(lat: 21.02520, lng: 105.85248),
+            LatLng(lat: 21.02430, lng: 105.85250),
+            LatLng(lat: 21.02432, lng: 105.85410),
+            LatLng(lat: 21.02435, lng: 105.85620),
+            LatLng(lat: 21.02438, lng: 105.85760),
+            LatLng(lat: 21.02540, lng: 105.85820),
+            LatLng(lat: 21.02690, lng: 105.85815),
+            LatLng(lat: 21.02840, lng: 105.85810),
+            LatLng(lat: 21.02845, lng: 105.85630),
+            LatLng(lat: 21.02850, lng: 105.85480)
+        ]
+        let steps: [RouteStep] = [
+            RouteStep(index: 0, maneuver: "TURN_RIGHT", instruction: "Đi thẳng rồi rẽ phải vào Phố Tràng Tiền", shortLabel: "Rẽ phải", streetName: "Phố Tràng Tiền", distanceMeters: 610, startLat: pts[0].lat, startLng: pts[0].lng, endLat: pts[4].lat, endLng: pts[4].lng, encodedPolyline: ""),
+            RouteStep(index: 1, maneuver: "ROUNDABOUT_RIGHT", instruction: "Vào vòng xuyến Nhà Hát Lớn lối ra thứ 2", shortLabel: "Vòng xuyến 2", streetName: "Nhà Hát Lớn", distanceMeters: 530, startLat: pts[4].lat, startLng: pts[4].lng, endLat: pts[7].lat, endLng: pts[7].lng, encodedPolyline: ""),
+            RouteStep(index: 2, maneuver: "TURN_LEFT", instruction: "Rẽ trái vào Phố Lý Thái Tổ", shortLabel: "Rẽ trái", streetName: "Lý Thái Tổ", distanceMeters: 450, startLat: pts[7].lat, startLng: pts[7].lng, endLat: pts[10].lat, endLng: pts[10].lng, encodedPolyline: ""),
+            RouteStep(index: 3, maneuver: "ARRIVE", instruction: "Đích đến ở phía trước", shortLabel: "Đến đích", streetName: "Hồ Hoàn Kiếm", distanceMeters: 340, startLat: pts[10].lat, startLng: pts[10].lng, endLat: pts[12].lat, endLng: pts[12].lng, encodedPolyline: "")
+        ]
+        return NavRoute(
+            destinationName: "Tuyến mẫu Hoàn Kiếm (Mock GPS)",
+            distanceMeters: 1930,
+            durationSeconds: 360,
+            travelMode: "TWO_WHEELER",
+            polyline: pts,
+            steps: steps
+        )
+    }
+}

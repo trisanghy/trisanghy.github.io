@@ -1,55 +1,46 @@
 # E-Ink Google Maps Navigator (`tools/eink-nav`)
 
-Nghiên cứu kiến trúc, đặc tả giao thức BLE và bộ mô phỏng/thử nghiệm WebBLE cho ứng dụng **dẫn đường Google Maps hiển thị lên thẻ màn hình E-Ink (ESL)** — hỗ trợ **cả màn không màu (BW) lẫn màn có màu (BWR 3 màu, BWRY 4 màu, Spectra 6 màu)** trên **cả Android và iOS**.
+Ứng dụng dẫn đường chuẩn **Google Maps** hiển thị trực tiếp lên thẻ mực điện tử E-Ink BLE (`NRF_EPD_xxxx`, 2.13" **250×128** 1-bit Đen/Trắng) — chạy nền ổn định khi **tắt màn hình bỏ túi**, có sẵn **Android `.apk`** và **iOS `.ipa` unsigned cho LiveContainer**.
 
-## Mục tiêu & Phần cứng đối tượng
-
-Thiết bị mục tiêu được nhận diện từ ảnh thực tế (`NRF_EPD_AAF3`):
-- **Chip BLE**: Nordic `nRF52` (`nRF52810` / `nRF52811` / `nRF52832`) hoặc tương đương (`nRF51822`).
-- **Màn hình tham chiếu**: Thẻ giá siêu thị ESL **2.13" (250×128 / 250×122)**, mở rộng sang **2.9" (296×128)**, **4.2" (400×300)**, **5.83" / 7.5"**.
-- **Hệ màu hỗ trợ**:
-  - **Không màu (BW — 1-bit)**: Đen / Trắng — hỗ trợ **Partial Refresh (~0.35–0.8s)** mượt, không chớp nháy.
-  - **3 màu (BWR / BWY — 2 planes)**: Đen / Trắng / Đỏ (hoặc Vàng) — áp dụng **Chiến lược Hybrid Refresh** (Partial BW khi đang chạy xe + Full Color khi cần cảnh báo đỏ/dừng đèn đỏ/bắt đầu tuyến).
-  - **4 màu (BWRY — 2-bit/pixel)** & **6 màu (Spectra 6 — 4-bit/pixel)**: Áp dụng **Event-Driven Predictive Refresh** (chỉ làm mới theo sự kiện ngã rẽ + hiển thị sẵn bước kế tiếp + mã hóa màu giao thông).
-- **Firmware tương thích**: Chuẩn BLE **`EPD-nRF5`** (`tsl0922/EPD-nRF5`, `ptrinh/nRF5-ePaper`, và các bản firmware Việt hóa phát tên `NRF_EPD_xxxx`).
-
-## Cấu trúc thư mục
+## Cấu trúc dự án
 
 ```text
 tools/eink-nav/
-├── README.md                 # Tài liệu tổng quan (file này)
+├── worker/                   # Cloudflare Worker Proxy giữ 1 Google Maps API Key (Routes + Places)
+├── android/                  # App Android native (Kotlin, ForegroundService location|connectedDevice, pure CPU Bitmap)
+├── ios/                      # App iOS native (SwiftUI, CoreLocation + CoreBluetooth background, pure CPU CGContext, no extensions)
+├── prototype/                # WebBLE Lab mô phỏng & gửi ảnh trực tiếp từ Chrome / Bluefy
 ├── docs/
-│   ├── RESEARCH.md           # Báo cáo nghiên cứu đầy đủ: Phần cứng, Android vs iOS, Refresh màu/BW, Kiến trúc Flutter
-│   └── PROTOCOL.md           # Đặc tả kỹ thuật BLE EPD-nRF5, nén RLE v1.6, đóng gói pixel BW/BWR/BWRY/E6 & Partial Refresh
-├── prototype/
-│   ├── index.html            # Lab mô phỏng E-Ink Navigation + WebBLE Sender gửi trực tiếp ra thẻ NRF_EPD thật
-│   ├── epd-codec.js          # Module mã hóa pixel (BW/BWR/BWRY/E6), xoay khung hình & nén RLE v1.6 chuẩn EPD-nRF5
-│   └── nav-engine.js         # Bộ máy mô phỏng dẫn đường, Smart Refresh Throttle & vẽ Vector HUD 250×128 / 296×128 / 400×300
-└── tests/
-    └── epd-codec.test.mjs    # Kiểm thử tự động RLE v1.6, MTU chunking, pixel packing 1/2/4bpp & Smart Throttle
+│   ├── RESEARCH.md           # Báo cáo nghiên cứu đầy đủ (phần cứng, refresh màu/BW, Android vs iOS)
+│   └── PROTOCOL.md           # Đặc tả byte-level BLE EPD-nRF5, RLE v1.6 & SSD16xx Partial Mode 2
+└── tests/                    # Kiểm thử tự động codec RLE v1.6 & Smart Refresh Scheduler
 ```
 
-## Tóm tắt kiến trúc đề xuất (Android + iOS)
+Workflow CI đóng gói tự động: [`.github/workflows/build-eink-nav.yml`](../../.github/workflows/build-eink-nav.yml) xuất 2 artifact:
+- **`eink-nav-android.apk`** — Cài trực tiếp trên Android.
+- **`eink-nav-ios-unsigned.ipa`** — Nạp trực tiếp vào **LiveContainer** trên iOS (không chứa App Extensions, render 100% CPU `CGContext`).
 
-| Thành phần | Android | iOS |
-|---|---|---|
-| **Nguồn dữ liệu dẫn đường chính** | **Chế độ A (0đ API)**: `NotificationListenerService` đọc trực tiếp thông báo & icon mũi tên từ app **Google Maps gốc** | **Chế độ B (In-App Engine)**: Nhận điểm đến từ **Share Google Maps** (iOS Share Extension) → **Google Routes API v2** (`computeRoutes`, hỗ trợ `TWO_WHEELER` xe máy) + fallback miễn phí **OSRM / Apple MapKit** |
-| **Nguồn dữ liệu phụ** | Hỗ trợ luôn Chế độ B (dùng chung codebase) | Hỗ trợ tùy chọn **Google Navigation SDK** (thương mại) hoặc firmware **ANCS** (nâng cao, giới hạn cảnh báo khóa màn hình) |
-| **Chạy nền khi tắt màn hình** | `ForegroundService` (`connectedDevice` + `location`) | `UIBackgroundModes`: `location` + `bluetooth-central` (CoreLocation đánh thức định kỳ + CoreBluetooth đẩy gói BLE) |
-| **Tech Stack khuyên dùng** | **Flutter** (1 codebase duy nhất: `flutter_blue_plus`, `geolocator`, `Canvas` pixel-perfect, MethodChannel cho Android Notification Listener) | Dùng chung 95% codebase Flutter + Share Extension Swift mỏng |
-| **Gửi khung hình E-Ink** | BLE GATT `EPD-nRF5` + nén RLE v1.6 + Smart Refresh Throttle theo loại màn hình | Giống hệt Android (CoreBluetooth tự thương lượng MTU ~185–247 bytes) |
+## Thiết kế màn hình 250×128 (1-bit Đen/Trắng thuần — Pure CPU)
+- **Nửa trái (`128×128`)**: Bản đồ vector tối giản xoay theo hướng đầu xe (**heading-up**), đường phụ nét mảnh 1px, tuyến đường chính tô đen đậm `5.5px`, mũi tên tam giác chỉ vị trí xe ở dưới giữa.
+- **Nửa phải (`122×128`)**: Thanh trạng thái nhỏ góc trên phải (`HH:MM` + icon pin), mũi tên rẽ cỡ lớn, khoảng cách cỡ đại (`150m`, `1.2km`) và nhãn hướng dẫn tiếng Việt ngắn gọn (`Rẽ phải`, `Vòng xuyến 2`,...).
+- **Chiến lược Refresh**: Mặc định **Fast / Partial Refresh** (SSD16xx Display Mode 2) + tự động chèn **1 lần Full Refresh** mỗi `5–8` lần cập nhật (mặc định `6`) hoặc ngay khi đổi bước rẽ để xóa bóng mờ. Có công tắc chuyển về Full Refresh trong Cài đặt.
 
-## Dùng thử nhanh Lab mô phỏng & gửi WebBLE thật
+## Hướng dẫn triển khai & Test nhanh tại bàn
 
-1. Mở `tools/eink-nav/prototype/index.html` qua HTTP server cục bộ (ví dụ `python3 -m http.server 8080` tại thư mục `tools/eink-nav/prototype`) hoặc GitHub Pages.
-2. Chọn kích thước màn hình (**2.13" 250×128** mặc định) và hệ màu (**Không màu BW / 3 màu BWR / 4 màu BWRY / 6 màu E6**).
-3. Bấm **Chạy mô phỏng tuyến đường** để xem:
-   - Giao diện Vector HUD tối ưu chống lóa ngoài nắng (có dấu tiếng Việt rõ nét).
-   - Sự khác biệt trực tiếp giữa **Partial Refresh (~0.5s)**, **Hybrid Refresh (BWR)** và **Event-Driven Predictive Refresh (4/6 màu)**.
-   - Bộ đếm dung lượng RLE thực tế & thời gian truyền BLE ước tính.
-4. *(Tùy chọn test thẻ thật)* Mở trang trên **Chrome (Android / Windows / macOS)** hoặc **Bluefy (iOS)** → bấm **Kết nối BLE (`NRF_EPD_`)** → chọn `NRF_EPD_AAF3` → bấm **Gửi khung hiện tại lên thẻ**.
+### 1. Deploy Cloudflare Worker Proxy (1 lần duy nhất cho chủ app)
+```bash
+cd tools/eink-nav/worker
+npm install
+npx wrangler secret put GOOGLE_MAPS_API_KEY
+npx wrangler secret put APP_TOKEN
+npx wrangler deploy
+```
+Sau khi có URL `https://eink-nav-proxy.<ten-ban>.workers.dev`, điền vào mục **Cài đặt nhanh** trong app (hoặc cập nhật sẵn `DEFAULT_PROXY_URL` trong code trước khi build).
 
-## Tài liệu chi tiết
-
-- Đọc [Báo cáo Nghiên cứu Toàn diện (`docs/RESEARCH.md`)](docs/RESEARCH.md) để xem phân tích sâu về hạn chế Android/iOS, bài toán tốc độ làm mới E-Ink màu, chi phí Google Maps API, thiết kế UI/UX, tối ưu pin và lộ trình phát triển app Flutter.
-- Đọc [Đặc tả Giao thức BLE & Pixel Codec (`docs/PROTOCOL.md`)](docs/PROTOCOL.md) để xem chi tiết từng byte lệnh gửi xuống `NRF_EPD_xxxx`.
+### 2. Cài app & Test ngay tại nhà (Mock GPS)
+- **Android**: Tải artifact **`eink-nav-android.apk`** từ tab **GitHub Actions** → cài trực tiếp → cấp quyền Vị trí + Bluetooth + Thông báo → bấm **Tắt tối ưu pin nền**.
+- **iOS (LiveContainer)**: Tải artifact **`eink-nav-ios-unsigned.ipa`** từ tab **GitHub Actions** → Import vào **LiveContainer** → mở app, cấp quyền Bluetooth & Vị trí **Luôn luôn (Always)** để chạy nền khi khóa màn hình.
+- **Test ngay không cần ra đường**:
+  1. Bấm **Quét thẻ BLE** → chọn `NRF_EPD_AAF3`.
+  2. Bấm **Gửi test 1 chạm** để kiểm tra khung `250×128` 1-bit hiển thị ngay trên thẻ.
+  3. Bấm **▶ Giả lập GPS tại bàn** (có sẵn tuyến mẫu Hoàn Kiếm Hà Nội) → tắt/khóa màn hình điện thoại để kiểm chứng BLE + CPU render tiếp tục cập nhật mượt lên thẻ!

@@ -1,0 +1,71 @@
+package io.github.trisanghy.einknav
+
+import io.github.trisanghy.einknav.epd.EpdCodec
+import io.github.trisanghy.einknav.model.LatLng
+import io.github.trisanghy.einknav.nav.GeoMath
+import io.github.trisanghy.einknav.nav.NavRefreshScheduler
+import io.github.trisanghy.einknav.nav.OffRouteDetector
+import io.github.trisanghy.einknav.nav.PolylineDecoder
+import org.junit.Assert.*
+import org.junit.Test
+
+class EpdCodecAndGeoTest {
+
+    @Test
+    fun rleRoundTripAndMtuChunks() {
+        val raw = ByteArray(4000) { i ->
+            if (i % 40 < 30) 0xFF.toByte() else (i and 0xFF).toByte()
+        }
+        val compressed = EpdCodec.rleCompress(raw)
+        assertTrue(compressed.size < raw.size)
+        assertArrayEquals(raw, EpdCodec.rleDecompress(compressed))
+
+        val batch = EpdCodec.buildWriteImagePackets(raw, mtu = 244, rleSupport = true)
+        assertTrue(batch.usedRle)
+        assertEquals(EpdCodec.CMD_WRITE_IMG, batch.packets[0][0])
+        assertEquals(0x06.toByte(), batch.packets[0][1])
+        batch.packets.forEach { assertTrue(it.size <= 244) }
+    }
+
+    @Test
+    fun pack250x128RotatesTo4000Bytes() {
+        val pixels = IntArray(250 * 128) { 0xFFFFFFFF.toInt() }
+        val packed = EpdCodec.packArgbTo1BitBw(pixels, 250, 128, rotationDeg = 90)
+        assertEquals(4000, packed.size)
+        assertEquals(0xFF.toByte(), packed[0])
+    }
+
+    @Test
+    fun polylineDecoderAndOffRouteDetectorWork() {
+        val pts = PolylineDecoder.decode("_p~iF~ps|U_ulLnnqC_mqNvxq`@")
+        assertEquals(3, pts.size)
+        assertEquals(38.5, pts[0].lat, 0.001)
+        assertEquals(-120.2, pts[0].lng, 0.001)
+
+        val detector = OffRouteDetector(thresholdMeters = 40.0, sustainedMs = 5000L)
+        assertFalse(detector.update(55.0, 1000L))
+        assertFalse(detector.update(55.0, 5000L))
+        assertTrue(detector.update(55.0, 6100L))
+    }
+
+    @Test
+    fun refreshSchedulerInsertsPeriodicAntiGhostFullRefresh() {
+        val sched = NavRefreshScheduler(preferPartial = true, fullRefreshEveryN = 5)
+        // Initial frame -> Full
+        assertTrue(sched.evaluate(0, 600, 30, false, 1000L).fullRefresh)
+        // 5 stepped updates -> Partial
+        var now = 4000L
+        val dists = listOf(500, 400, 300, 200, 150)
+        for (d in dists) {
+            val dec = sched.evaluate(0, d, 30, false, now)
+            assertTrue(dec.shouldSend)
+            assertFalse(dec.fullRefresh)
+            now += 3000L
+        }
+        // 6th partial attempt triggers anti-ghost Full Refresh
+        val clean = sched.evaluate(0, 90, 30, false, now)
+        assertTrue(clean.shouldSend)
+        assertTrue(clean.fullRefresh)
+        assertEquals("150m", GeoMath.formatDistanceCompact(148))
+    }
+}

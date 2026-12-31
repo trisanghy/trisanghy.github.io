@@ -1,0 +1,136 @@
+package io.github.trisanghy.einknav.model
+
+data class LatLng(val lat: Double, val lng: Double)
+
+data class PlaceResult(
+    val name: String,
+    val address: String,
+    val lat: Double,
+    val lng: Double,
+    val placeId: String = ""
+)
+
+data class RouteStep(
+    val index: Int,
+    val maneuver: String,
+    val instruction: String,
+    val shortLabel: String,
+    val streetName: String,
+    val distanceMeters: Int,
+    val start: LatLng,
+    val end: LatLng,
+    val encodedPolyline: String = ""
+)
+
+data class NavRoute(
+    val destinationName: String,
+    val distanceMeters: Int,
+    val durationSeconds: Int,
+    val travelMode: String,
+    val polyline: List<LatLng>,
+    val steps: List<RouteStep>
+)
+
+data class NavFrameState(
+    val stepIndex: Int = 0,
+    val maneuver: String = "TURN_RIGHT",
+    val shortLabel: String = "Rẽ phải",
+    val streetName: String = "Phố Tràng Tiền",
+    val distanceToTurnMeters: Int = 150,
+    val remainingTotalMeters: Int = 1450,
+    val speedKmh: Int = 0,
+    val bearingDeg: Double = 0.0,
+    val currentPos: LatLng = LatLng(21.0285, 105.8542),
+    val routePolyline: List<LatLng> = emptyList(),
+    val timeText: String = "14:08",
+    val batteryPercent: Int = 85,
+    val offRoute: Boolean = false
+)
+
+data class AppSettings(
+    val proxyBaseUrl: String = DEFAULT_PROXY_URL,
+    val appToken: String = DEFAULT_APP_TOKEN,
+    val fastPartialRefresh: Boolean = true,
+    val fullRefreshEveryN: Int = 6,
+    val rotationDeg: Int = 90,
+    val travelMode: String = "TWO_WHEELER"
+) {
+    companion object {
+        const val DEFAULT_PROXY_URL = "https://eink-nav-proxy.YOUR-SUBDOMAIN.workers.dev"
+        const val DEFAULT_APP_TOKEN = "eink-nav-public-v1"
+    }
+}
+
+object DemoRoutes {
+    /**
+     * Built-in realistic Hanoi route so Mock Navigation works immediately at your desk
+     * even before deploying the Cloudflare Worker proxy.
+     */
+    fun hanoiHoanKiemDemo(): NavRoute {
+        val pts = listOf(
+            LatLng(21.02980, 105.85240),
+            LatLng(21.02850, 105.85242),
+            LatLng(21.02680, 105.85245),
+            LatLng(21.02520, 105.85248),
+            LatLng(21.02430, 105.85250), // Turn right onto Trang Tien
+            LatLng(21.02432, 105.85410),
+            LatLng(21.02435, 105.85620),
+            LatLng(21.02438, 105.85760), // Roundabout Opera House
+            LatLng(21.02540, 105.85820),
+            LatLng(21.02690, 105.85815),
+            LatLng(21.02840, 105.85810), // Turn left toward Tran Quang Khai
+            LatLng(21.02845, 105.85630),
+            LatLng(21.02850, 105.85480)  // Arrive
+        )
+        val steps = listOf(
+            RouteStep(
+                index = 0,
+                maneuver = "TURN_RIGHT",
+                instruction = "Đi thẳng rồi rẽ phải vào Phố Tràng Tiền",
+                shortLabel = "Rẽ phải",
+                streetName = "Phố Tràng Tiền",
+                distanceMeters = 610,
+                start = pts[0],
+                end = pts[4]
+            ),
+            RouteStep(
+                index = 1,
+                maneuver = "ROUNDABOUT_RIGHT",
+                instruction = "Vào vòng xuyến Nhà Hát Lớn lối ra thứ 2",
+                shortLabel = "Vòng xuyến 2",
+                streetName = "Nhà Hát Lớn",
+                distanceMeters = 530,
+                start = pts[4],
+                end = pts[7]
+            ),
+            RouteStep(
+                index = 2,
+                maneuver = "TURN_LEFT",
+                instruction = "Rẽ trái vào Phố Lý Thái Tổ",
+                shortLabel = "Rẽ trái",
+                streetName = "Lý Thái Tổ",
+                distanceMeters = 450,
+                start = pts[7],
+                end = pts[10]
+            ),
+            RouteStep(
+                index = 3,
+                maneuver = "ARRIVE",
+                instruction = "Đích đến ở phía trước",
+                shortLabel = "Đến đích",
+                streetName = "Hồ Hoàn Kiếm",
+                distanceMeters = 340,
+                start = pts[10],
+                end = pts.last()
+            )
+        )
+        return NavRoute(
+            destinationName = "Tuyến mẫu Hoàn Kiếm (Mock GPS)",
+            distanceMeters = 1930,
+            durationSeconds = 360,
+            travelMode = "TWO_WHEELER",
+            polyline = pts,
+            steps = steps
+        )
+    }
+}
