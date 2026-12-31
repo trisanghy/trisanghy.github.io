@@ -213,8 +213,16 @@ class EpdBleManager(private val context: Context) {
      */
     fun enqueueBwFrame(bwPlane: ByteArray, fullRefresh: Boolean) {
         if (!_state.value.isConnected) return
-        pendingFrame = Pair(bwPlane, fullRefresh)
+       val prevFull = pendingFrame?.second == true
+        pendingFrame = Pair(bwPlane, fullRefresh || prevFull)
         scope.launch { drainFrameQueue() }
+    }
+
+    suspend fun sendBwFrameBlocking(bwPlane: ByteArray, fullRefresh: Boolean): Long {
+        if (!_state.value.isConnected) return 0L
+        val t0 = System.currentTimeMillis()
+        writeMutex.withLock { sendBwFrameInternal(bwPlane, fullRefresh) }
+        return System.currentTimeMillis() - t0
     }
 
     private suspend fun drainFrameQueue() = writeMutex.withLock {
@@ -239,8 +247,8 @@ class EpdBleManager(private val context: Context) {
         // LUT0..LUT4 (60 bytes: short B/W pulses ~1.5s, zero red phase)
         0x40, 0x80.toByte(), 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
         0x80.toByte(), 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x40, 0x80.toByte(), 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x80.toByte(), 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
         0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
         // Groups 0..11 (84 bytes)
         0x06, 0x0C, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -306,6 +314,8 @@ class EpdBleManager(private val context: Context) {
             delay(3200)
         } else {
             if (lastDisplayedBwPlane != null && bwPlane.contentEquals(lastDisplayedBwPlane!!)) return
+            writePacket(byteArrayOf(EpdCodec.CMD_INIT), withResponse = true)
+            delay(25)
             val batch = EpdCodec.buildWriteImagePackets(bwPlane = bwPlane, mtu = mtu, rleSupport = rle, isBlack = true)
             sendPacketListReliably(batch.packets)
             val sentBytes = batch.wireBytes
@@ -342,7 +352,7 @@ class EpdBleManager(private val context: Context) {
                 lastTransferInfo = "$modeLabel · ${sentBytes}B (${elapsed}ms)"
             )
             // Wait for fast B&W glass update to complete before accepting next frame
-            delay(1250)
+            delay(650)
         }
     }
 
