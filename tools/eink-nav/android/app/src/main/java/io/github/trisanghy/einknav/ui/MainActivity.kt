@@ -37,6 +37,7 @@ import java.io.File
 class MainActivity : AppCompatActivity() {
 
     private lateinit var previewImage: ImageView
+    private lateinit var phoneMapView: PhoneMapView
     private lateinit var tvUpdateBanner: TextView
     private lateinit var btnUpdateAction: Button
     private lateinit var updateCard: LinearLayout
@@ -409,8 +410,23 @@ class MainActivity : AppCompatActivity() {
         gmapsCard.addView(gmapsRow)
         col.addView(gmapsCard)
 
-        // 4. Mode B: Built-in Map + Turn-by-Turn Navigation (Zero Config!)
-        val navCard = makeCard("3. Tìm đường trực tiếp (Bản đồ mini + Rẽ)")
+        // 4. Mode B: Full Interactive Phone Map + Turn-by-Turn Navigation
+        val navCard = makeCard("3. Bản đồ dẫn đường & Tìm địa điểm")
+        phoneMapView = PhoneMapView(this) { lat, lng ->
+            val picked = PlaceResult(
+                name = "Điểm chọn trên bản đồ",
+                address = "%.5f, %.5f".format(lat, lng),
+                lat = lat,
+                lng = lng
+            )
+            startNavToPlace(picked)
+        }.apply {
+            val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(300))
+            lp.bottomMargin = dp(8)
+            layoutParams = lp
+        }
+        navCard.addView(phoneMapView)
+
         etSearch = EditText(this).apply {
             hint = "Nhập tên nơi đến (vd: THPT Tiên Lữ, Hồ Gươm) hoặc dán link Google Maps..."
             setTextColor(Color.parseColor("#111827"))
@@ -572,7 +588,7 @@ class MainActivity : AppCompatActivity() {
             textSize = 13f
         }
         advancedContainer.addView(etAppToken)
-        advancedContainer.addView(makeButton("Xin quyền GPS nền (Always)") { requestBackgroundLocation() })
+        advancedContainer.addView(makeFullWidthButton("Xin quyền GPS nền (Always)", primary = false) { requestBackgroundLocation() })
         cfgCard.addView(advancedContainer)
 
         btnToggleAdv.setOnClickListener {
@@ -602,6 +618,7 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             NavigationForegroundService.state.collect { st ->
                 st.previewBitmap?.let { previewImage.setImageBitmap(it) }
+                phoneMapView.updateState(st.isNavigating, st.activeRoute, st.frameState)
                 val ble = st.ble
                 tvBleStatus.text = if (ble.isConnected) {
                     "✓ Đã nối: ${ble.connectedName} (MTU ${ble.mtu})"
@@ -691,14 +708,21 @@ class MainActivity : AppCompatActivity() {
     private fun addPlaceRow(place: PlaceResult) {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = roundedBox("#F9FAFB", "#E5E7EB", 8)
-            setPadding(dp(10), dp(8), dp(10), dp(8))
-            val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-            lp.topMargin = dp(6)
+            background = roundedBox("#F9FAFB", "#D1D5DB", 10)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            isClickable = true
+            isFocusable = true
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            lp.topMargin = dp(8)
             layoutParams = lp
+            setOnClickListener { startNavToPlace(place) }
         }
         row.addView(TextView(this).apply {
             text = place.name
+            textSize = 14f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.parseColor("#111827"))
         })
@@ -707,15 +731,22 @@ class MainActivity : AppCompatActivity() {
                 text = place.address
                 textSize = 12f
                 setTextColor(Color.parseColor("#4B5563"))
+                setPadding(0, dp(2), 0, dp(6))
             })
         }
-        row.addView(makeButton("Bắt đầu đi tới đây", primary = true) {
-            saveSettingsFromUi()
-            NavigationForegroundService.instance?.startRealNavigation(place) { msg ->
-                runOnUiThread { Toast.makeText(this, msg, Toast.LENGTH_LONG).show() }
-            }
+        row.addView(makeFullWidthButton("▶ Bắt đầu đi tới đây", primary = true) {
+            startNavToPlace(place)
         })
         resultsContainer.addView(row)
+    }
+
+    private fun startNavToPlace(place: PlaceResult) {
+        saveSettingsFromUi()
+        resultsContainer.removeAllViews()
+        Toast.makeText(this, "Đang tính đường tới ${place.name}...", Toast.LENGTH_SHORT).show()
+        NavigationForegroundService.instance?.startRealNavigation(place) { msg ->
+            runOnUiThread { Toast.makeText(this, msg, Toast.LENGTH_LONG).show() }
+        }
     }
 
     private fun syncSettingsToUi() {
@@ -809,6 +840,22 @@ class MainActivity : AppCompatActivity() {
         setPadding(dp(8), dp(6), dp(8), dp(6))
         val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         lp.marginEnd = dp(6)
+        layoutParams = lp
+        setOnClickListener { onClick() }
+    }
+
+    private fun makeFullWidthButton(text: String, primary: Boolean = false, onClick: () -> Unit): Button = Button(this).apply {
+        this.text = text
+        isAllCaps = false
+        textSize = 13f
+        setTextColor(if (primary) Color.WHITE else Color.parseColor("#111827"))
+        background = roundedBox(if (primary) "#1A73E8" else "#E5E7EB", if (primary) "#1A73E8" else "#D1D5DB", 8)
+        setPadding(dp(12), dp(8), dp(12), dp(8))
+        val lp = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+        lp.topMargin = dp(4)
         layoutParams = lp
         setOnClickListener { onClick() }
     }

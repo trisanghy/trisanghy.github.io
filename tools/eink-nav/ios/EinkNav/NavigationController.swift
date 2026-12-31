@@ -14,6 +14,7 @@ final class NavigationController: NSObject, ObservableObject {
     @Published var searchResults: [PlaceResult] = []
     @Published var isSearching = false
     @Published var errorBanner: String?
+    @Published var activeRoute: NavRoute?
 
     let ble = EpdBleManager()
     private let api = ProxyApiClient()
@@ -21,7 +22,6 @@ final class NavigationController: NSObject, ObservableObject {
     private let scheduler = NavRefreshScheduler()
     private let offRouteDetector = OffRouteDetector()
 
-    private var activeRoute: NavRoute?
     private var currentStepIdx = 0
     private var mockTask: Task<Void, Never>?
     private var lastKnownLocation = LatLng(lat: 21.0285, lng: 105.8542)
@@ -35,7 +35,10 @@ final class NavigationController: NSObject, ObservableObject {
 
     override init() {
         if let data = UserDefaults.standard.data(forKey: "eink_nav_settings_v2"),
-           let decoded = try? JSONDecoder().decode(AppSettings.self, from: data) {
+           var decoded = try? JSONDecoder().decode(AppSettings.self, from: data) {
+            if decoded.proxyBaseUrl.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                decoded.proxyBaseUrl = AppSettings.defaultProxyUrl
+            }
             self.settings = decoded
         } else {
             self.settings = AppSettings()

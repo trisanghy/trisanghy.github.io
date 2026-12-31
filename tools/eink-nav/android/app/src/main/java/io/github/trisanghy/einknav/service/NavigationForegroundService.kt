@@ -172,19 +172,23 @@ class NavigationForegroundService : Service() {
         val schemaVer = sp.getInt("schema_ver", 1)
         gmapsBridgeEnabled = sp.getBoolean("gmaps_bridge", true)
 
-        // Auto-migrate v1.0.0 installs: flip upside-down 90° -> 270° and clear placeholder URL
-        if (schemaVer < 2) {
-            val oldProxy = sp.getString("proxy_url", "") ?: ""
-            val cleanProxy = if (oldProxy.contains("YOUR-SUBDOMAIN")) "" else oldProxy
-            sp.edit()
-                .putInt("rotation_deg", 270)
+        // Auto-migrate v1.0.0..v1.0.4 installs: flip 90° -> 270° and pre-fill live Cloud Run proxy if empty
+        if (schemaVer < 3) {
+            val oldProxy = sp.getString("proxy_url", "")?.trim() ?: ""
+            val cleanProxy = if (oldProxy.isBlank() || oldProxy.contains("YOUR-SUBDOMAIN")) {
+                AppSettings.DEFAULT_PROXY_URL
+            } else {
+                oldProxy
+            }
+            val edit = sp.edit()
                 .putString("proxy_url", cleanProxy)
-                .putInt("schema_ver", 2)
-                .apply()
+                .putInt("schema_ver", 3)
+            if (schemaVer < 2) edit.putInt("rotation_deg", 270)
+            edit.apply()
         }
 
         currentSettings = AppSettings(
-            proxyBaseUrl = sp.getString("proxy_url", "") ?: "",
+            proxyBaseUrl = sp.getString("proxy_url", AppSettings.DEFAULT_PROXY_URL) ?: AppSettings.DEFAULT_PROXY_URL,
             appToken = sp.getString("app_token", AppSettings.DEFAULT_APP_TOKEN) ?: AppSettings.DEFAULT_APP_TOKEN,
             fastPartialRefresh = sp.getBoolean("fast_partial", true),
             fullRefreshEveryN = sp.getInt("full_every_n", 6),

@@ -113,13 +113,13 @@ jobs:
           sha256sum eink-nav-android.apk eink-nav-ios-unsigned.ipa > SHA256SUMS.txt
           ls -lh
           TAG="eink-nav-v${VER}"
-          TITLE="E-Ink Google Maps Nav v${VER} (Crisp Pre-RLE/RLE B&W + Auto-Update Toggle)"
+          TITLE="E-Ink Google Maps Nav v${VER} (Interactive Phone Map + Cloud Run Proxy)"
           NOTES=$(cat <<EOF
-          ### E-Ink Google Maps Navigator v${VER} — Khắc phục nhiễu thẻ Pre-RLE & Công tắc Tự cập nhật
+          ### E-Ink Google Maps Navigator v${VER} — Bản đồ trực tiếp trên ĐT + Proxy Cloud Run + Sửa danh sách tìm kiếm
 
-          - **Khôi phục cờ giao thức \`EPD-nRF5\` chuẩn cho cả firmware Pre-RLE (\`0x0F/0xFF\` BW, \`0x00/0xF0\` RED — đúng thẻ \`NRF_EPD_AAF3\`) và RLE (\`rle=1\`)**: Hết hoàn toàn lỗi nhiễu hạt khi bấm "Gửi test", nét đen/trắng sắc lẹm như bản đầu \`v1.0.0\` nhưng xoay đúng chiều đứng (\`270°\`) và **xóa sạch RAM đỏ (\`0xFF\`)** trước khi \`CMD_REFRESH (0x05)\`!
-          - **Công tắc gạt "Cập nhật tự động" + Nút "Quét bản mới thủ công"**: Khi gạt bật, app tự lắng nghe bản mới mỗi 8 giây (ETag không tốn quota GitHub), có bản mới tự tải & tự bật cài đặt trong \`< 10 giây\`; bên dưới có nút quét thủ công bất cứ lúc nào.
-          - **Chữ ký Android vĩnh cửu (hạn 2054)**: Máy đang cài \`v1.0.3\` sẽ tự tải và cài đè \`v${VER}\` mượt mà không xung đột chữ ký.
+          - **Bản đồ dẫn đường tương tác ngay trên điện thoại (như Google Maps)**: Xem đường xanh dương, mũi tên xe di chuyển xoay theo hướng, ghim đích đỏ, thanh chỉ dẫn rẽ xanh lá nổi phía trên, nút "◎ Theo xe" và chạm trực tiếp lên bản đồ để chọn điểm đi (Android dùng bản đồ đường phố tương tác, iOS dùng Apple MapKit; renderer 250×128 đẩy ra thẻ E-Ink vẫn 100% CPU thuần chạy nền tắt màn hình!).
+          - **Sửa lỗi danh sách tìm kiếm bị giãn rộng & không bấm chọn được** trên Android: mỗi kết quả gọn gàng, bấm vào cả thẻ hoặc nút xanh \`▶ Bắt đầu đi tới đây\` là dẫn đường ngay.
+          - **Tích hợp sẵn Google Cloud Run Proxy live** (\`asia-south1\`) + giữ nguyên sửa lỗi hiển thị Pre-RLE/RLE sắc nét không đỏ và công tắc Tự cập nhật 8s.
           EOF
           )
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then

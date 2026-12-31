@@ -104,8 +104,15 @@ struct ContentView: View {
                     .font(.caption)
                 }
 
-                // 3. Zero-config Search & Mock Navigation
-                Section("Tìm đường (Cài là dùng ngay)") {
+                // 3. Interactive Phone Map + Search & Mock Navigation
+                Section("Bản đồ dẫn đường & Tìm địa điểm") {
+                    PhoneNavMapView(
+                        isNavigating: nav.isNavigating,
+                        route: nav.activeRoute,
+                        frame: nav.frameState
+                    )
+                    .listRowInsets(EdgeInsets(top: 6, leading: 6, bottom: 6, trailing: 6))
+
                     HStack {
                         TextField("Nhập tên nơi đến hoặc dán link Google Maps...", text: $searchQuery)
                             .textFieldStyle(.roundedBorder)
@@ -129,7 +136,8 @@ struct ContentView: View {
                             if !place.address.isEmpty {
                                 Text(place.address).font(.caption).foregroundStyle(.secondary)
                             }
-                            Button("Bắt đầu đi tới đây") {
+                            Button("▶ Bắt đầu đi tới đây") {
+                                nav.searchResults = []
                                 nav.startRealNavigation(to: place)
                             }
                             .buttonStyle(.borderedProminent)
