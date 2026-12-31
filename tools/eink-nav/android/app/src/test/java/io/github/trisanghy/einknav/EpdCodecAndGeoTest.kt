@@ -53,19 +53,21 @@ class EpdCodecAndGeoTest {
         val sched = NavRefreshScheduler(preferPartial = true, fullRefreshEveryN = 5)
         // Initial frame -> Full
         assertTrue(sched.evaluate(0, 600, 30, false, 1000L).fullRefresh)
-        // 5 stepped updates -> Partial
+        // 5 stepped updates while far from turn -> Partial distance-only (left map stays frozen!)
         var now = 4000L
         val dists = listOf(500, 400, 300, 200, 150)
         for (d in dists) {
             val dec = sched.evaluate(0, d, 30, false, now)
             assertTrue(dec.shouldSend)
             assertFalse(dec.fullRefresh)
+            assertFalse(dec.updateMap)
             now += 3000L
         }
-        // 6th partial attempt triggers anti-ghost Full Refresh
+        // 6th partial attempt triggers anti-ghost Full Refresh (and refreshes map)
         val clean = sched.evaluate(0, 90, 30, false, now)
         assertTrue(clean.shouldSend)
         assertTrue(clean.fullRefresh)
+        assertTrue(clean.updateMap)
         assertEquals("150m", GeoMath.formatDistanceCompact(148))
     }
 

@@ -132,6 +132,8 @@ final class EpdBleManager: NSObject, ObservableObject {
         }
     }
 
+    private var hasInitializedEpdInSession = false
+
     @MainActor
     private func sendFrameNow(bwPlane: Data, fullRefresh: Bool) async {
         guard isConnected, let p = activePeripheral, let ch = epdChar else { return }
@@ -139,33 +141,42 @@ final class EpdBleManager: NSObject, ObservableObject {
         let t0 = Date()
 
         let effectiveMtu = min(mtu, max(20, p.maximumWriteValueLength(for: .withoutResponse)))
-        _ = await writeAndWait(Data([EpdCodec.cmdInit]), to: p, char: ch, withResponse: true)
-        try? await Task.sleep(nanoseconds: 25_000_000)
+        if fullRefresh || !hasInitializedEpdInSession {
+            _ = await writeAndWait(Data([EpdCodec.cmdInit]), to: p, char: ch, withResponse: true)
+            try? await Task.sleep(nanoseconds: 20_000_000)
+            hasInitializedEpdInSession = true
+        }
 
         let batch = EpdCodec.buildWriteImagePackets(bwPlane: bwPlane, mtu: effectiveMtu, rleSupport: rleSupport)
-        var noReplyLeft = 5
+        var noReplyLeft = 8
         for (idx, pkt) in batch.packets.enumerated() {
             let isLast = (idx == batch.packets.count - 1)
             let withResp = isLast || noReplyLeft <= 0
             _ = await writeAndWait(pkt, to: p, char: ch, withResponse: withResp)
             if withResp {
-                noReplyLeft = 5
+                noReplyLeft = 8
             } else {
                 noReplyLeft -= 1
-                try? await Task.sleep(nanoseconds: 14_000_000)
+                try? await Task.sleep(nanoseconds: 7_000_000)
             }
         }
 
         if fullRefresh {
             _ = await writeAndWait(Data([EpdCodec.cmdRefresh]), to: p, char: ch, withResponse: true)
         } else {
-            // Fast / Partial Refresh via SSD16xx Display Mode 2 raw SPI commands
-            _ = await writeAndWait(Data([EpdCodec.cmdSendCmd, 0x3C]), to: p, char: ch, withResponse: true)
-            _ = await writeAndWait(Data([EpdCodec.cmdSendData, 0x80]), to: p, char: ch, withResponse: true)
-            _ = await writeAndWait(Data([EpdCodec.cmdSendCmd, 0x21]), to: p, char: ch, withResponse: true)
-            _ = await writeAndWait(Data([EpdCodec.cmdSendData, 0x00, 0x00]), to: p, char: ch, withResponse: true)
-            _ = await writeAndWait(Data([EpdCodec.cmdSendCmd, 0x22]), to: p, char: ch, withResponse: true)
-            _ = await writeAndWait(Data([EpdCodec.cmdSendData, 0xFF]), to: p, char: ch, withResponse: true)
+            // Fast / Partial Refresh via SSD16xx Display Mode 2 (only changed distance digits update!)
+            _ = await writeAndWait(Data([EpdCodec.cmdSendCmd, 0x3C]), to: p, char: ch, withResponse: false)
+            try? await Task.sleep(nanoseconds: 5_000_000)
+            _ = await writeAndWait(Data([EpdCodec.cmdSendData, 0x80]), to: p, char: ch, withResponse: false)
+            try? await Task.sleep(nanoseconds: 5_000_000)
+            _ = await writeAndWait(Data([EpdCodec.cmdSendCmd, 0x21]), to: p, char: ch, withResponse: false)
+            try? await Task.sleep(nanoseconds: 5_000_000)
+            _ = await writeAndWait(Data([EpdCodec.cmdSendData, 0x00, 0x00]), to: p, char: ch, withResponse: false)
+            try? await Task.sleep(nanoseconds: 5_000_000)
+            _ = await writeAndWait(Data([EpdCodec.cmdSendCmd, 0x22]), to: p, char: ch, withResponse: false)
+            try? await Task.sleep(nanoseconds: 5_000_000)
+            _ = await writeAndWait(Data([EpdCodec.cmdSendData, 0xFF]), to: p, char: ch, withResponse: false)
+            try? await Task.sleep(nanoseconds: 5_000_000)
             _ = await writeAndWait(Data([EpdCodec.cmdSendCmd, 0x20]), to: p, char: ch, withResponse: true)
         }
 
@@ -236,6 +247,7 @@ extension EpdBleManager: CBCentralManagerDelegate {
         isConnected = false
         isBusySending = false
         epdChar = nil
+        hasInitializedEpdInSession = false
         if let cont = writeContinuation {
             writeContinuation = nil
             cont.resume(returning: false)

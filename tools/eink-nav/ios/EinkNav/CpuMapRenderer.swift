@@ -92,16 +92,22 @@ enum CpuMapRenderer {
 
     private static func drawLeftHeadingUpMap(ctx: CGContext, state: NavFrameState) {
         ctx.saveGState()
-        ctx.clip(to: CGRect(x: 0, y: 0, width: splitX - 1, height: height))
+        ctx.clip(to: CGRect(x: 0, y: 6, width: splitX - 1, height: height - 12))
+
+        let anchorPos = state.mapAnchorPos ?? state.currentPos
+        let anchorBearing = state.mapAnchorBearing ?? state.bearingDeg
+        let anchorDist = state.mapAnchorDistanceMeters ?? state.distanceToTurnMeters
 
         let originX = CGFloat(splitX) / 2.0 // 64
         let originY: CGFloat = 98.0
-        let scale: Double = state.distanceToTurnMeters > 400 ? 0.22 : (state.distanceToTurnMeters > 150 ? 0.38 : 0.55)
+        // Zoom wide enough so the upcoming turn corner is ALWAYS clearly visible ahead!
+        let lookaheadMeters = min(1400.0, max(260.0, Double(anchorDist) * 1.35))
+        let scale: Double = 82.0 / lookaheadMeters
 
-        let bearingRad = state.bearingDeg * .pi / 180.0
+        let bearingRad = anchorBearing * .pi / 180.0
         let cosB = cos(bearingRad)
         let sinB = sin(bearingRad)
-        let cosLat = cos(state.currentPos.lat * .pi / 180.0)
+        let cosLat = cos(anchorPos.lat * .pi / 180.0)
         let mPerDegLat = 111132.92
         let mPerDegLng = 111412.84 * cosLat
 
@@ -114,39 +120,41 @@ enum CpuMapRenderer {
             )
         }
 
-        // Subtle secondary street outlines (1px thin black lines)
+        // Clean airy secondary street outlines scaled with zoom
         ctx.setStrokeColor(gray: 0.0, alpha: 1.0)
         ctx.setLineWidth(1.0)
-        let gridSpacing = 95.0
-        let offX = (state.currentPos.lng * mPerDegLng).truncatingRemainder(dividingBy: gridSpacing)
-        let offY = (state.currentPos.lat * mPerDegLat).truncatingRemainder(dividingBy: gridSpacing)
+        let gridSpacing = max(120.0, lookaheadMeters * 0.44)
+        let roadWidth = gridSpacing * 0.11
+        let offX = (anchorPos.lng * mPerDegLng).truncatingRemainder(dividingBy: gridSpacing)
+        let offY = (anchorPos.lat * mPerDegLat).truncatingRemainder(dividingBy: gridSpacing)
+        let spanM = lookaheadMeters * 1.6
 
         for gx in -3...3 {
             let east = Double(gx) * gridSpacing - offX
-            let a = worldToScreen(eastM: east, northM: -260)
-            let b = worldToScreen(eastM: east, northM: 360)
+            let a = worldToScreen(eastM: east, northM: -spanM)
+            let b = worldToScreen(eastM: east, northM: spanM)
             ctx.move(to: a); ctx.addLine(to: b)
-            let a2 = worldToScreen(eastM: east + 14, northM: -260)
-            let b2 = worldToScreen(eastM: east + 14, northM: 360)
+            let a2 = worldToScreen(eastM: east + roadWidth, northM: -spanM)
+            let b2 = worldToScreen(eastM: east + roadWidth, northM: spanM)
             ctx.move(to: a2); ctx.addLine(to: b2)
         }
         for gy in -2...4 {
             let north = Double(gy) * gridSpacing - offY
-            let a = worldToScreen(eastM: -320, northM: north)
-            let b = worldToScreen(eastM: 320, northM: north)
+            let a = worldToScreen(eastM: -spanM, northM: north)
+            let b = worldToScreen(eastM: spanM, northM: north)
             ctx.move(to: a); ctx.addLine(to: b)
-            let a2 = worldToScreen(eastM: -320, northM: north + 14)
-            let b2 = worldToScreen(eastM: 320, northM: north + 14)
+            let a2 = worldToScreen(eastM: -spanM, northM: north + roadWidth)
+            let b2 = worldToScreen(eastM: spanM, northM: north + roadWidth)
             ctx.move(to: a2); ctx.addLine(to: b2)
         }
         ctx.strokePath()
 
-        // Primary route path
+        // Primary route path anchored to frozen map pose
         let path = CGMutablePath()
         if state.routePolyline.count >= 2 {
             for (idx, pt) in state.routePolyline.enumerated() {
-                let eastM = (pt.lng - state.currentPos.lng) * mPerDegLng
-                let northM = (pt.lat - state.currentPos.lat) * mPerDegLat
+                let eastM = (pt.lng - anchorPos.lng) * mPerDegLng
+                let northM = (pt.lat - anchorPos.lat) * mPerDegLat
                 let sp = worldToScreen(eastM: eastM, northM: northM)
                 if idx == 0 { path.move(to: sp) } else { path.addLine(to: sp) }
             }

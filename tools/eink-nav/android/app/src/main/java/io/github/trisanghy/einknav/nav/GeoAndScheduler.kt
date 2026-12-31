@@ -137,14 +137,14 @@ class OffRouteDetector(
 data class RefreshDecision(
     val shouldSend: Boolean,
     val fullRefresh: Boolean,
+    val updateMap: Boolean,
     val reason: String
 )
 
 /**
- * Event-driven E-Ink refresh scheduler matching spec:
- * - Immediate send on maneuver change (Full Refresh to clear ghosting cleanly)
- * - Stepped distance buckets: 100m (>500m), 50m (100-500m), 15m (<100m)
- * - Heading-up mini-map refresh every 4s when moving near intersection (<300m)
+ * Event-driven E-Ink refresh scheduler:
+ * - Left map updates ONLY on step change, entering close-up (<150m), sharp heading change (>28°), or Full Refresh
+ * - Right distance (m/km) updates fast via Partial Refresh (only digits change pixels on E-Ink!)
  * - Auto Full Refresh anti-ghosting every N updates (default 6)
  */
 class NavRefreshScheduler(
@@ -154,20 +154,32 @@ class NavRefreshScheduler(
     private var lastStepIndex: Int = -1
     private var lastBucket: String? = null
     private var lastSendMs: Long = Long.MIN_VALUE / 2
+    private var lastMapUpdateMs: Long = Long.MIN_VALUE / 2
+    private var lastMapBearingDeg: Double = Double.NaN
+    private var enteredCloseUpForStep: Boolean = false
     private var partialStreak: Int = 0
 
     fun reset() {
         lastStepIndex = -1
         lastBucket = null
         lastSendMs = Long.MIN_VALUE / 2
+        lastMapUpdateMs = Long.MIN_VALUE / 2
+        lastMapBearingDeg = Double.NaN
+        enteredCloseUpForStep = false
         partialStreak = 0
     }
 
     private fun distanceBucket(meters: Int): String = when {
         meters > 500 -> "far_${meters / 100}"
-        meters >= 100 -> "mid_${meters / 50}"
-        meters > 15 -> "near_${meters / 15}"
+        meters >= 150 -> "mid_${meters / 50}"
+        meters > 20 -> "near_${meters / 20}"
         else -> "now"
+    }
+
+    private fun angleDelta(a: Double, b: Double): Double {
+        if (a.isNaN() || b.isNaN()) return 0.0
+        val d = abs(a - b) % 360.0
+        return if (d > 180.0) 360.0 - d else d
     }
 
     fun evaluate(
@@ -175,52 +187,66 @@ class NavRefreshScheduler(
         distanceMeters: Int,
         speedKmh: Int,
         offRoute: Boolean,
-        nowMs: Long
+        nowMs: Long,
+        bearingDeg: Double = 0.0
     ): RefreshDecision {
         val bucket = distanceBucket(distanceMeters)
 
         if (lastStepIndex == -1) {
-            return commit(full = true, stepIndex, bucket, nowMs, "Khởi tạo khung nền")
+            enteredCloseUpForStep = distanceMeters < 150
+            return commit(full = true, updateMap = true, stepIndex, bucket, nowMs, bearingDeg, "Khởi tạo bản đồ & số mét")
         }
         if (stepIndex != lastStepIndex) {
-            // Immediately clear ghosting after completing a turn
-            return commit(full = true, stepIndex, bucket, nowMs, "Đổi bước rẽ → Full Refresh")
+            enteredCloseUpForStep = distanceMeters < 150
+            return commit(full = true, updateMap = true, stepIndex, bucket, nowMs, bearingDeg, "Đổi bước rẽ → Full Refresh")
         }
         if (offRoute && nowMs - lastSendMs >= 3000L) {
-            return commit(full = true, stepIndex, bucket, nowMs, "Lệch tuyến → Cập nhật ngay")
+            return commit(full = true, updateMap = true, stepIndex, bucket, nowMs, bearingDeg, "Lệch tuyến → Cập nhật ngay")
         }
 
         val bucketChanged = bucket != lastBucket
-        val nearIntersectionMapTick = distanceMeters < 300 && speedKmh >= 4 && (nowMs - lastSendMs >= 4000L)
+        val justEnteredCloseUp = distanceMeters < 150 && !enteredCloseUpForStep
+        val headingShifted = angleDelta(bearingDeg, lastMapBearingDeg) > 28.0 && (nowMs - lastMapUpdateMs >= 4500L)
+        val closeUpMapTick = distanceMeters < 120 && speedKmh >= 4 && (nowMs - lastMapUpdateMs >= 5000L)
+        val shouldUpdateMap = justEnteredCloseUp || headingShifted || closeUpMapTick
 
-        if (!bucketChanged && !nearIntersectionMapTick) {
-            return RefreshDecision(false, false, "Giữ khung hình")
+        if (!bucketChanged && !shouldUpdateMap) {
+            return RefreshDecision(false, false, false, "Giữ khung hình")
         }
         if (nowMs - lastSendMs < 1100L) {
-            return RefreshDecision(false, false, "Chờ chống nghẽn BLE")
+            return RefreshDecision(false, false, false, "Chờ chống nghẽn BLE")
         }
 
         val needAntiGhostFull = !preferPartial || partialStreak >= maxOf(fullRefreshEveryN, 2)
+        val finalUpdateMap = shouldUpdateMap || needAntiGhostFull
+        if (justEnteredCloseUp) enteredCloseUpForStep = true
+
         val reason = when {
             !preferPartial -> "Full Refresh (cấu hình)"
             needAntiGhostFull -> "Khử bóng mờ định kỳ (${fullRefreshEveryN} lần)"
-            bucketChanged -> "Đổi mốc khoảng cách (${distanceMeters}m)"
-            else -> "Cập nhật bản đồ mini gần giao lộ"
+            finalUpdateMap -> "Cập nhật bản đồ gần lối rẽ (${distanceMeters}m)"
+            else -> "Cập nhật 1 phần số mét (${distanceMeters}m)"
         }
-        return commit(full = needAntiGhostFull, stepIndex, bucket, nowMs, reason)
+        return commit(full = needAntiGhostFull, updateMap = finalUpdateMap, stepIndex, bucket, nowMs, bearingDeg, reason)
     }
 
     private fun commit(
         full: Boolean,
+        updateMap: Boolean,
         stepIndex: Int,
         bucket: String,
         nowMs: Long,
+        bearingDeg: Double,
         reason: String
     ): RefreshDecision {
         lastStepIndex = stepIndex
         lastBucket = bucket
         lastSendMs = nowMs
+        if (updateMap) {
+            lastMapUpdateMs = nowMs
+            lastMapBearingDeg = bearingDeg
+        }
         partialStreak = if (full) 0 else partialStreak + 1
-        return RefreshDecision(true, full, reason)
+        return RefreshDecision(true, full, updateMap, reason)
     }
 }

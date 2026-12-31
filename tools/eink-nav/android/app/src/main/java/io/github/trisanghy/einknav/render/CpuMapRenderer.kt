@@ -255,36 +255,39 @@ object CpuMapRenderer {
 
     private fun drawLeftHeadingUpMap(canvas: Canvas, state: NavFrameState) {
         canvas.save()
-        canvas.clipRect(0, 0, SPLIT_X - 1, HEIGHT)
+        canvas.clipRect(0, 6, SPLIT_X - 1, HEIGHT - 6)
+
+        val anchorPos = state.mapAnchorPos ?: state.currentPos
+        val anchorBearing = state.mapAnchorBearing ?: state.bearingDeg
+        val anchorDist = state.mapAnchorDistanceMeters ?: state.distanceToTurnMeters
 
         val originX = SPLIT_X / 2f // 64
         val originY = 98f          // Vehicle anchor near bottom-center
-        val scalePxPerMeter = when {
-            state.distanceToTurnMeters > 400 -> 0.22f
-            state.distanceToTurnMeters > 150 -> 0.38f
-            else -> 0.55f
-        }
+        // Zoom wide enough so the upcoming turn corner is ALWAYS clearly visible ahead!
+        val lookaheadMeters = (anchorDist * 1.35).coerceIn(260.0, 1400.0)
+        val scalePxPerMeter = (82.0 / lookaheadMeters).toFloat()
 
-        val bearingRad = Math.toRadians(state.bearingDeg)
+        val bearingRad = Math.toRadians(anchorBearing)
         val cosB = cos(bearingRad)
         val sinB = sin(bearingRad)
-        val cosLat = cos(Math.toRadians(state.currentPos.lat))
+        val cosLat = cos(Math.toRadians(anchorPos.lat))
         val mPerDegLat = 111132.92
         val mPerDegLng = 111412.84 * cosLat
 
-        // Subtle crisp secondary street blocks (double thin lines rotated by heading for clean urban map context)
+        // Clean airy secondary street blocks scaled with zoom level
         val streetPaint = Paint().apply {
             color = Color.BLACK
             style = Paint.Style.STROKE
             strokeWidth = 1f
             isAntiAlias = false
         }
-        val gridSpacingM = 95.0
-        val worldOffsetX = ((state.currentPos.lng * mPerDegLng) % gridSpacingM)
-        val worldOffsetY = ((state.currentPos.lat * mPerDegLat) % gridSpacingM)
+        val gridSpacingM = (lookaheadMeters * 0.44).coerceAtLeast(120.0)
+        val roadWidthM = gridSpacingM * 0.11
+        val worldOffsetX = ((anchorPos.lng * mPerDegLng) % gridSpacingM)
+        val worldOffsetY = ((anchorPos.lat * mPerDegLat) % gridSpacingM)
+        val spanM = lookaheadMeters * 1.6
 
         fun worldToScreen(eastM: Double, northM: Double): Pair<Float, Float> {
-            // Rotate by -bearing so heading points straight UP (-Y)
             val rx = eastM * cosB - northM * sinB
             val ry = eastM * sinB + northM * cosB
             return Pair(
@@ -293,33 +296,32 @@ object CpuMapRenderer {
             )
         }
 
-        // Draw lightweight double-line city street cues (1px crisp outlines, matching the clean map look)
         for (gx in -3..3) {
             val east = gx * gridSpacingM - worldOffsetX
-            val (x1, y1) = worldToScreen(east, -260.0)
-            val (x2, y2) = worldToScreen(east, 360.0)
+            val (x1, y1) = worldToScreen(east, -spanM)
+            val (x2, y2) = worldToScreen(east, spanM)
             canvas.drawLine(x1, y1, x2, y2, streetPaint)
-            val (x1b, y1b) = worldToScreen(east + 14.0, -260.0)
-            val (x2b, y2b) = worldToScreen(east + 14.0, 360.0)
+            val (x1b, y1b) = worldToScreen(east + roadWidthM, -spanM)
+            val (x2b, y2b) = worldToScreen(east + roadWidthM, spanM)
             canvas.drawLine(x1b, y1b, x2b, y2b, streetPaint)
         }
         for (gy in -2..4) {
             val north = gy * gridSpacingM - worldOffsetY
-            val (x1, y1) = worldToScreen(-320.0, north)
-            val (x2, y2) = worldToScreen(320.0, north)
+            val (x1, y1) = worldToScreen(-spanM, north)
+            val (x2, y2) = worldToScreen(spanM, north)
             canvas.drawLine(x1, y1, x2, y2, streetPaint)
-            val (x1b, y1b) = worldToScreen(-320.0, north + 14.0)
-            val (x2b, y2b) = worldToScreen(320.0, north + 14.0)
+            val (x1b, y1b) = worldToScreen(-spanM, north + roadWidthM)
+            val (x2b, y2b) = worldToScreen(spanM, north + roadWidthM)
             canvas.drawLine(x1b, y1b, x2b, y2b, streetPaint)
         }
 
-        // Build primary route path
+        // Build primary route path anchored to frozen map pose
         val routePath = Path()
         if (state.routePolyline.size >= 2) {
             var started = false
             for (pt in state.routePolyline) {
-                val eastM = (pt.lng - state.currentPos.lng) * mPerDegLng
-                val northM = (pt.lat - state.currentPos.lat) * mPerDegLat
+                val eastM = (pt.lng - anchorPos.lng) * mPerDegLng
+                val northM = (pt.lat - anchorPos.lat) * mPerDegLat
                 val (sx, sy) = worldToScreen(eastM, northM)
                 if (!started) {
                     routePath.moveTo(sx, sy)

@@ -88,6 +88,7 @@ class EpdBleManager(private val context: Context) {
                 g.discoverServices()
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                 epdChar = null
+                hasInitializedEpdInSession = false
                 writeAck?.complete(false)
                 _state.value = _state.value.copy(
                     isConnected = false,
@@ -230,6 +231,8 @@ class EpdBleManager(private val context: Context) {
         }
     }
 
+    private var hasInitializedEpdInSession = false
+
     private suspend fun sendBwFrameInternal(bwPlane: ByteArray, fullRefresh: Boolean) {
         if (!_state.value.isConnected || epdChar == null) return
         _state.value = _state.value.copy(isBusySending = true)
@@ -237,33 +240,37 @@ class EpdBleManager(private val context: Context) {
         val mtu = _state.value.mtu
         val rle = _state.value.rleSupport
 
-        writePacket(byteArrayOf(EpdCodec.CMD_INIT), withResponse = true)
-        delay(25)
+        // Only run heavy CMD_INIT reset on Full Refresh or first frame (saves ~1.5s on Partial!)
+        if (fullRefresh || !hasInitializedEpdInSession) {
+            writePacket(byteArrayOf(EpdCodec.CMD_INIT), withResponse = true)
+            delay(20)
+            hasInitializedEpdInSession = true
+        }
 
         val batch = EpdCodec.buildWriteImagePackets(bwPlane, mtu = mtu, rleSupport = rle)
-        var noReplyLeft = 5
+        var noReplyLeft = 8
         for (i in batch.packets.indices) {
             val isLast = i == batch.packets.lastIndex
             val withResp = isLast || noReplyLeft <= 0
             writePacket(batch.packets[i], withResponse = withResp)
             if (withResp) {
-                noReplyLeft = 5
+                noReplyLeft = 8
             } else {
                 noReplyLeft--
-                delay(14)
+                delay(7)
             }
         }
 
         if (fullRefresh) {
             writePacket(byteArrayOf(EpdCodec.CMD_REFRESH), withResponse = true)
         } else {
-            // Fast / Partial Refresh via SSD16xx Display Mode 2 raw SPI commands
-            writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x3C), true)
-            writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x80.toByte()), true)
-            writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x21), true)
-            writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x00, 0x00), true)
-            writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x22), true)
-            writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0xFF.toByte()), true)
+            // Fast / Partial Refresh via SSD16xx Display Mode 2 (only changed distance digits update!)
+            writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x3C), false); delay(5)
+            writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x80.toByte()), false); delay(5)
+            writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x21), false); delay(5)
+            writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x00, 0x00), false); delay(5)
+            writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x22), false); delay(5)
+            writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0xFF.toByte()), false); delay(5)
             writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x20), true)
         }
 

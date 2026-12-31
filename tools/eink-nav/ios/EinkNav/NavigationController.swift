@@ -130,17 +130,24 @@ final class NavigationController: NSObject, ObservableObject {
         beginRoute(route, mockMode: true)
     }
 
+    private var frozenMapPos: LatLng?
+    private var frozenMapBearing: Double?
+    private var frozenMapDist: Int?
+
     private func beginRoute(_ route: NavRoute, mockMode: Bool) {
         stopNavigation(keepRoute: true)
         activeRoute = route
         currentStepIdx = 0
+        frozenMapPos = nil
+        frozenMapBearing = nil
+        frozenMapDist = nil
         scheduler.reset()
         offRouteDetector.reset()
 
         isNavigating = true
         isMockMode = mockMode
         statusMessage = mockMode
-            ? "Giả lập GPS: \(route.destinationName)"
+            ? "Chạy thử: \(route.destinationName)"
             : "Đang dẫn đường: \(route.destinationName)"
 
         // Keep CoreLocation active in both live and mock mode so iOS keeps CPU + BLE alive when screen locks!
@@ -221,6 +228,21 @@ final class NavigationController: NSObject, ObservableObject {
             }
         }
 
+        let decision = scheduler.evaluate(
+            stepIndex: currentStepIdx,
+            distanceMeters: distToTurn,
+            speedKmh: speedKmh,
+            offRoute: isOffRoute,
+            now: now,
+            bearingDeg: bearingDeg
+        )
+
+        if frozenMapPos == nil || decision.updateMap {
+            frozenMapPos = pos
+            frozenMapBearing = bearingDeg
+            frozenMapDist = distToTurn
+        }
+
         let frame = NavFrameState(
             stepIndex: currentStepIdx,
             maneuver: step.maneuver,
@@ -231,18 +253,13 @@ final class NavigationController: NSObject, ObservableObject {
             speedKmh: speedKmh,
             bearingDeg: bearingDeg,
             currentPos: pos,
+            mapAnchorPos: frozenMapPos,
+            mapAnchorBearing: frozenMapBearing,
+            mapAnchorDistanceMeters: frozenMapDist,
             routePolyline: route.polyline,
             timeText: nowHHMM(),
             batteryPercent: readBatteryPercent(),
             offRoute: isOffRoute
-        )
-
-        let decision = scheduler.evaluate(
-            stepIndex: currentStepIdx,
-            distanceMeters: distToTurn,
-            speedKmh: speedKmh,
-            offRoute: isOffRoute,
-            now: now
         )
 
         renderAndOptionallySend(

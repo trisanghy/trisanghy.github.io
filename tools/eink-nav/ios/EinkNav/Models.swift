@@ -50,6 +50,9 @@ struct NavFrameState {
     var speedKmh: Int = 0
     var bearingDeg: Double = 0.0
     var currentPos: LatLng = LatLng(lat: 21.0285, lng: 105.8542)
+    var mapAnchorPos: LatLng? = nil
+    var mapAnchorBearing: Double? = nil
+    var mapAnchorDistanceMeters: Int? = nil
     var routePolyline: [LatLng] = []
     var timeText: String = "14:08"
     var batteryPercent: Int = 85

@@ -324,6 +324,9 @@ class NavigationForegroundService : Service() {
         stopNavigation(keepRoute = true)
         activeRoute = route
         currentStepIdx = 0
+        frozenMapPos = null
+        frozenMapBearing = null
+        frozenMapDist = null
         scheduler.reset()
         offRouteDetector.reset()
 
@@ -408,6 +411,10 @@ class NavigationForegroundService : Service() {
         updateNotification("E-Ink Nav · Đã dừng dẫn đường")
     }
 
+    private var frozenMapPos: LatLng? = null
+    private var frozenMapBearing: Double? = null
+    private var frozenMapDist: Int? = null
+
     private fun processPositionUpdate(pos: LatLng, bearingDeg: Double, speedKmh: Int) {
         val route = activeRoute ?: return
         val steps = route.steps
@@ -434,6 +441,22 @@ class NavigationForegroundService : Service() {
             }
         }
 
+        val decision = scheduler.evaluate(
+            stepIndex = currentStepIdx,
+            distanceMeters = distToTurn,
+            speedKmh = speedKmh,
+            offRoute = isOffRoute,
+            nowMs = nowMs,
+            bearingDeg = bearingDeg
+        )
+
+        // Only refresh left map geometry when scheduler says updateMap (step change, <150m close-up, >28° turn, or Full Refresh)
+        if (frozenMapPos == null || decision.updateMap) {
+            frozenMapPos = pos
+            frozenMapBearing = bearingDeg
+            frozenMapDist = distToTurn
+        }
+
         val frame = NavFrameState(
             stepIndex = currentStepIdx,
             maneuver = step.maneuver,
@@ -444,18 +467,13 @@ class NavigationForegroundService : Service() {
             speedKmh = speedKmh,
             bearingDeg = bearingDeg,
             currentPos = pos,
+            mapAnchorPos = frozenMapPos,
+            mapAnchorBearing = frozenMapBearing,
+            mapAnchorDistanceMeters = frozenMapDist,
             routePolyline = route.polyline,
             timeText = nowHHMM(),
             batteryPercent = readBatteryPercent(),
             offRoute = isOffRoute
-        )
-
-        val decision = scheduler.evaluate(
-            stepIndex = currentStepIdx,
-            distanceMeters = distToTurn,
-            speedKmh = speedKmh,
-            offRoute = isOffRoute,
-            nowMs = nowMs
         )
 
         val notifTitle = "${GeoMath.formatDistanceCompact(distToTurn)} · ${step.shortLabel}"

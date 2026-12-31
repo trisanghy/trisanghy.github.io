@@ -136,6 +136,7 @@ final class OffRouteDetector {
 struct RefreshDecision {
     let shouldSend: Bool
     let fullRefresh: Bool
+    let updateMap: Bool
     let reason: String
 }
 
@@ -145,6 +146,9 @@ final class NavRefreshScheduler {
     private var lastStepIndex: Int = -1
     private var lastBucket: String?
     private var lastSend: TimeInterval = -9999
+    private var lastMapUpdate: TimeInterval = -9999
+    private var lastMapBearing: Double?
+    private var enteredCloseUpForStep = false
     private var partialStreak: Int = 0
 
     init(preferPartial: Bool = true, fullRefreshEveryN: Int = 6) {
@@ -156,58 +160,79 @@ final class NavRefreshScheduler {
         lastStepIndex = -1
         lastBucket = nil
         lastSend = -9999
+        lastMapUpdate = -9999
+        lastMapBearing = nil
+        enteredCloseUpForStep = false
         partialStreak = 0
     }
 
     private func distanceBucket(_ meters: Int) -> String {
         if meters > 500 { return "far_\(meters / 100)" }
-        if meters >= 100 { return "mid_\(meters / 50)" }
-        if meters > 15 { return "near_\(meters / 15)" }
+        if meters >= 150 { return "mid_\(meters / 50)" }
+        if meters > 20 { return "near_\(meters / 20)" }
         return "now"
     }
 
-    func evaluate(stepIndex: Int, distanceMeters: Int, speedKmh: Int, offRoute: Bool, now: TimeInterval) -> RefreshDecision {
+    private func angleDelta(_ a: Double, _ b: Double?) -> Double {
+        guard let b = b else { return 0 }
+        let d = abs(a - b).truncatingRemainder(dividingBy: 360.0)
+        return d > 180.0 ? 360.0 - d : d
+    }
+
+    func evaluate(stepIndex: Int, distanceMeters: Int, speedKmh: Int, offRoute: Bool, now: TimeInterval, bearingDeg: Double = 0) -> RefreshDecision {
         let bucket = distanceBucket(distanceMeters)
 
         if lastStepIndex == -1 {
-            return commit(full: true, stepIndex: stepIndex, bucket: bucket, now: now, reason: "Khởi tạo khung nền")
+            enteredCloseUpForStep = distanceMeters < 150
+            return commit(full: true, updateMap: true, stepIndex: stepIndex, bucket: bucket, now: now, bearing: bearingDeg, reason: "Khởi tạo bản đồ & số mét")
         }
         if stepIndex != lastStepIndex {
-            return commit(full: true, stepIndex: stepIndex, bucket: bucket, now: now, reason: "Đổi bước rẽ → Full Refresh")
+            enteredCloseUpForStep = distanceMeters < 150
+            return commit(full: true, updateMap: true, stepIndex: stepIndex, bucket: bucket, now: now, bearing: bearingDeg, reason: "Đổi bước rẽ → Full Refresh")
         }
         if offRoute && (now - lastSend >= 3.0) {
-            return commit(full: true, stepIndex: stepIndex, bucket: bucket, now: now, reason: "Lệch tuyến → Cập nhật ngay")
+            return commit(full: true, updateMap: true, stepIndex: stepIndex, bucket: bucket, now: now, bearing: bearingDeg, reason: "Lệch tuyến → Cập nhật ngay")
         }
 
         let bucketChanged = (bucket != lastBucket)
-        let nearIntersectionTick = distanceMeters < 300 && speedKmh >= 4 && (now - lastSend >= 4.0)
+        let justEnteredCloseUp = distanceMeters < 150 && !enteredCloseUpForStep
+        let headingShifted = angleDelta(bearingDeg, lastMapBearing) > 28.0 && (now - lastMapUpdate >= 4.5)
+        let closeUpMapTick = distanceMeters < 120 && speedKmh >= 4 && (now - lastMapUpdate >= 5.0)
+        let shouldUpdateMap = justEnteredCloseUp || headingShifted || closeUpMapTick
 
-        if !bucketChanged && !nearIntersectionTick {
-            return RefreshDecision(shouldSend: false, fullRefresh: false, reason: "Giữ khung hình")
+        if !bucketChanged && !shouldUpdateMap {
+            return RefreshDecision(shouldSend: false, fullRefresh: false, updateMap: false, reason: "Giữ khung hình")
         }
         if now - lastSend < 1.1 {
-            return RefreshDecision(shouldSend: false, fullRefresh: false, reason: "Chờ chống nghẽn BLE")
+            return RefreshDecision(shouldSend: false, fullRefresh: false, updateMap: false, reason: "Chờ chống nghẽn BLE")
         }
 
         let needFull = !preferPartial || partialStreak >= max(fullRefreshEveryN, 2)
+        let finalUpdateMap = shouldUpdateMap || needFull
+        if justEnteredCloseUp { enteredCloseUpForStep = true }
+
         let reason: String
         if !preferPartial {
             reason = "Full Refresh (cấu hình)"
         } else if needFull {
             reason = "Khử bóng mờ định kỳ (\(fullRefreshEveryN) lần)"
-        } else if bucketChanged {
-            reason = "Đổi mốc khoảng cách (\(distanceMeters)m)"
+        } else if finalUpdateMap {
+            reason = "Cập nhật bản đồ gần lối rẽ (\(distanceMeters)m)"
         } else {
-            reason = "Cập nhật bản đồ mini gần giao lộ"
+            reason = "Cập nhật 1 phần số mét (\(distanceMeters)m)"
         }
-        return commit(full: needFull, stepIndex: stepIndex, bucket: bucket, now: now, reason: reason)
+        return commit(full: needFull, updateMap: finalUpdateMap, stepIndex: stepIndex, bucket: bucket, now: now, bearing: bearingDeg, reason: reason)
     }
 
-    private func commit(full: Bool, stepIndex: Int, bucket: String, now: TimeInterval, reason: String) -> RefreshDecision {
+    private func commit(full: Bool, updateMap: Bool, stepIndex: Int, bucket: String, now: TimeInterval, bearing: Double, reason: String) -> RefreshDecision {
         lastStepIndex = stepIndex
         lastBucket = bucket
         lastSend = now
+        if updateMap {
+            lastMapUpdate = now
+            lastMapBearing = bearing
+        }
         partialStreak = full ? 0 : (partialStreak + 1)
-        return RefreshDecision(shouldSend: true, fullRefresh: full, reason: reason)
+        return RefreshDecision(shouldSend: true, fullRefresh: full, updateMap: updateMap, reason: reason)
     }
 }
