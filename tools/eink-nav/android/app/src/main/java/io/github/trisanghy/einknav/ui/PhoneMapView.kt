@@ -231,10 +231,10 @@ class PhoneMapView(
               <div id="map"></div>
               <script>
                 const map = L.map('map', { zoomControl: false, attributionControl: true }).setView([21.0285, 105.8542], 15);
-                L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
-                  maxZoom: 19,
-                  subdomains: 'abcd',
-                  attribution: '© OpenStreetMap · CARTO'
+                L.tileLayer('https://' + 'mt{s}' + '.google.com/' + 'vt?lyrs=m&hl=vi&x={x}&y={y}&z={z}', {
+                  maxZoom: 20,
+                  subdomains: ['0','1','2','3'],
+                  attribution: '© Google Maps'
                 }).addTo(map);
 
                 let followVehicle = true;
