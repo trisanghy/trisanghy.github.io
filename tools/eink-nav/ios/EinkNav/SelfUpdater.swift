@@ -16,7 +16,7 @@ final class SelfUpdater: ObservableObject {
     @Published var isChecking = false
 
     private static let autoUpdateKey = "eink_nav_auto_update_enabled"
-    private let releasesApi = "https://api.github.com/repos/trisanghy/trisanghy.github.io/releases?per_page=25"
+    private let latestJsonUrl = ["https://github.com", "trisanghy/trisanghy.github.io", "releases", "download", "eink-nav-latest", "ios-latest.json"].joined(separator: "/")
     private let tagPrefix = "eink-nav-v"
     private let ipaAssetName = "eink-nav-ios-unsigned.ipa"
 
@@ -68,8 +68,11 @@ final class SelfUpdater: ObservableObject {
         }
 
         do {
-            var req = URLRequest(url: URL(string: releasesApi)!, timeoutInterval: 6)
-            req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+            let urlString = forceFresh
+                ? "\(latestJsonUrl)?t=\(Int(Date().timeIntervalSince1970))"
+                : latestJsonUrl
+            var req = URLRequest(url: URL(string: urlString)!, timeoutInterval: 6)
+            req.setValue("application/json", forHTTPHeaderField: "Accept")
             req.setValue("EinkNav-iOS/\(currentVersion)", forHTTPHeaderField: "User-Agent")
             if !forceFresh, let etag = cachedEtag, !etag.isEmpty {
                 req.setValue(etag, forHTTPHeaderField: "If-None-Match")
@@ -86,30 +89,45 @@ final class SelfUpdater: ObservableObject {
                 return
             }
 
-            guard (200...299).contains(code),
-                  let list = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
+            guard (200...299).contains(code) else {
                 if !silentIfUpToDate { statusText = "Không kiểm tra được GitHub (HTTP \(code))" }
                 return
             }
 
+            let jsonObj = try JSONSerialization.jsonObject(with: data)
             if let etag = http?.value(forHTTPHeaderField: "ETag"), !etag.isEmpty {
                 cachedEtag = etag
             }
 
             var bestVer: String?
             var bestUrl: String?
-            for rel in list {
-                if (rel["draft"] as? Bool) == true { continue }
-                guard let tag = rel["tag_name"] as? String, tag.hasPrefix(tagPrefix) else { continue }
-                let ver = String(tag.dropFirst(tagPrefix.count))
-                guard compareSemver(ver, currentVersion) > 0 else { continue }
-                guard let assets = rel["assets"] as? [[String: Any]],
-                      let ipa = assets.first(where: { ($0["name"] as? String) == ipaAssetName }),
-                      let dlUrl = ipa["browser_download_url"] as? String else { continue }
-                if bestVer == nil || compareSemver(ver, bestVer!) > 0 {
-                    bestVer = ver
-                    bestUrl = dlUrl
+            if let dict = jsonObj as? [String: Any] {
+                if let rawVer = dict["version"] as? String,
+                   let dlUrl = dict["ipaDownloadUrl"] as? String,
+                   !dlUrl.isEmpty {
+                    let ver = rawVer.hasPrefix("v") ? String(rawVer.dropFirst()) : rawVer
+                    if compareSemver(ver, currentVersion) > 0 {
+                        bestVer = ver
+                        bestUrl = dlUrl
+                    }
                 }
+            } else if let list = jsonObj as? [[String: Any]] {
+                for rel in list {
+                    if (rel["draft"] as? Bool) == true { continue }
+                    guard let tag = rel["tag_name"] as? String, tag.hasPrefix(tagPrefix) else { continue }
+                    let ver = String(tag.dropFirst(tagPrefix.count))
+                    guard compareSemver(ver, currentVersion) > 0 else { continue }
+                    guard let assets = rel["assets"] as? [[String: Any]],
+                          let ipa = assets.first(where: { ($0["name"] as? String) == ipaAssetName }),
+                          let dlUrl = ipa["browser_download_url"] as? String else { continue }
+                    if bestVer == nil || compareSemver(ver, bestVer!) > 0 {
+                        bestVer = ver
+                        bestUrl = dlUrl
+                    }
+                }
+            } else {
+                if !silentIfUpToDate { statusText = "Không đọc được dữ liệu bản mới (HTTP \(code))" }
+                return
             }
 
             guard let newVer = bestVer, let dlUrlStr = bestUrl, let dlUrl = URL(string: dlUrlStr) else {
