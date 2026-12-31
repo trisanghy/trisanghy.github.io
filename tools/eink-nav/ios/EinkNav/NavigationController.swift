@@ -107,7 +107,7 @@ final class NavigationController: NSObject, ObservableObject {
         isSearching = true
         Task {
             do {
-                let results = try await api.searchPlaces(query: trimmed, near: lastKnownLocation, settings: settings)
+                let results = try await api.searchPlaces(query: trimmed, bias: lastKnownLocation, settings: settings)
                 self.searchResults = results
                 self.statusMessage = results.isEmpty ? "Không tìm thấy địa điểm" : "Tìm thấy \(results.count) kết quả"
             } catch {
@@ -426,7 +426,8 @@ final class NavigationController: NSObject, ObservableObject {
         self.previewImage = rendered.cgImage
         self.lastRefreshReason = reason
         if shouldSend && ble.isConnected {
-            let bwPlane = EpdCodec.packRgbaTo1BitBw(rgba: rendered.rgbaBytes, width: CpuMapRenderer.width, height: CpuMapRenderer.height, rotationDeg: settings.rotationDeg)
+            let gray = stride(from: 0, to: rendered.rgbaBytes.count, by: 4).map { rendered.rgbaBytes[$0] }
+            let bwPlane = EpdCodec.packGray8To1BitBw(gray: gray, width: CpuMapRenderer.width, height: CpuMapRenderer.height, rotationDeg: settings.rotationDeg)
             ble.enqueueBwFrame(bwPlane, fullRefresh: fullRefresh)
         }
     }

@@ -419,7 +419,7 @@ struct ContentView: View {
 
     private var bleScannerSheet: some View {
         NavigationStack {
-            List(nav.ble.discovered) { dev in
+            List(nav.ble.devices) { dev in
                 Button {
                     nav.ble.connect(device: dev)
                     showBleSheet = false
