@@ -89,6 +89,7 @@ class EpdBleManager(private val context: Context) {
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                 epdChar = null
                 hasInitializedEpdInSession = false
+                lastDisplayedBwPlane = null
                 writeAck?.complete(false)
                 _state.value = _state.value.copy(
                     isConnected = false,
@@ -232,6 +233,7 @@ class EpdBleManager(private val context: Context) {
     }
 
     private var hasInitializedEpdInSession = false
+    private var lastDisplayedBwPlane: ByteArray? = null
 
     private suspend fun sendBwFrameInternal(bwPlane: ByteArray, fullRefresh: Boolean) {
         if (!_state.value.isConnected || epdChar == null) return
@@ -240,45 +242,90 @@ class EpdBleManager(private val context: Context) {
         val mtu = _state.value.mtu
         val rle = _state.value.rleSupport
 
-        // Only run heavy CMD_INIT reset on Full Refresh or first frame (saves ~1.5s on Partial!)
-        if (fullRefresh || !hasInitializedEpdInSession) {
+        // Force Full B&W baseline on first frame so RAM2 is cleanly synchronized
+        val effectiveFull = fullRefresh || !hasInitializedEpdInSession || lastDisplayedBwPlane == null
+
+        if (effectiveFull) {
             writePacket(byteArrayOf(EpdCodec.CMD_INIT), withResponse = true)
-            delay(20)
+            delay(35)
             hasInitializedEpdInSession = true
-        }
 
-        val batch = EpdCodec.buildWriteImagePackets(bwPlane, mtu = mtu, rleSupport = rle)
-        var noReplyLeft = 8
-        for (i in batch.packets.indices) {
-            val isLast = i == batch.packets.lastIndex
-            val withResp = isLast || noReplyLeft <= 0
-            writePacket(batch.packets[i], withResponse = withResp)
-            if (withResp) {
-                noReplyLeft = 8
-            } else {
-                noReplyLeft--
-                delay(7)
-            }
-        }
+            // 1. Clear RAM2 (0x26 RED RAM) to 0xFF (ZERO RED!) so a 3-color BWR tag can NEVER show red
+            val allWhite = ByteArray(bwPlane.size) { 0xFF.toByte() }
+            writeRam2Raw(allWhite, mtu)
 
-        if (fullRefresh) {
-            writePacket(byteArrayOf(EpdCodec.CMD_REFRESH), withResponse = true)
-        } else {
-            // Fast / Partial Refresh via SSD16xx Display Mode 2 (only changed distance digits update!)
-            writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x3C), false); delay(5)
-            writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x80.toByte()), false); delay(5)
-            writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x21), false); delay(5)
-            writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x00, 0x00), false); delay(5)
-            writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x22), false); delay(5)
-            writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0xFF.toByte()), false); delay(5)
+            // 2. Write new B&W frame to RAM1 (0x24)
+            val batch = EpdCodec.buildWriteImagePackets(bwPlane, mtu = mtu, rleSupport = rle)
+            sendPacketListReliably(batch.packets)
+
+            // 3. Trigger pure B&W Full Refresh: 0x21=[0x40, 0x00] BYPASSES RED RAM AS 0!
+            writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x3C), true)
+            writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x01), true)
+            writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x21), true)
+            writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x40, 0x00), true)
+            writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x22), true)
+            writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0xF7.toByte()), true)
             writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x20), true)
-        }
 
-        val elapsed = System.currentTimeMillis() - t0
-        val modeLabel = if (fullRefresh) "Full" else "Partial"
-        _state.value = _state.value.copy(
-            lastTransferInfo = "$modeLabel · ${batch.wireBytes}B/${batch.rawBytes}B (${batch.packets.size} gói · ${elapsed}ms)"
-        )
+            lastDisplayedBwPlane = bwPlane.copyOf()
+            val elapsed = System.currentTimeMillis() - t0
+            _state.value = _state.value.copy(
+                lastTransferInfo = "Full B&W · ${batch.wireBytes}B (${elapsed}ms)"
+            )
+            // Wait for EPD hardware BUSY cycle to complete so next frame is never dropped
+            delay(3200)
+        } else {
+            val prevPlane = lastDisplayedBwPlane!!
+
+            // 1. Write EXACT previous B&W frame to RAM2 (0x26) so Display Mode 2 diffs cleanly (ZERO gray noise, ZERO red!)
+            writeRam2Raw(prevPlane, mtu)
+
+            // 2. Write NEW B&W frame to RAM1 (0x24)
+            val batch = EpdCodec.buildWriteImagePackets(bwPlane, mtu = mtu, rleSupport = rle)
+            sendPacketListReliably(batch.packets)
+
+            // 3. Trigger SSD16xx Display Mode 2 Partial Refresh (ONLY changed distance pixels drive!)
+            writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x3C), true)
+            writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x80.toByte()), true)
+            writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x21), true)
+            writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x00, 0x00), true)
+            writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x22), true)
+            writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0xFF.toByte()), true)
+            writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x20), true)
+
+            lastDisplayedBwPlane = bwPlane.copyOf()
+            val elapsed = System.currentTimeMillis() - t0
+            _state.value = _state.value.copy(
+                lastTransferInfo = "Partial B&W · ${batch.wireBytes}B (${elapsed}ms)"
+            )
+            // Wait for fast partial glass update (~0.6-0.9s) to finish before accepting next frame
+            delay(1100)
+        }
+    }
+
+    /**
+     * Resets SSD16xx RAM address pointers to (0,0) and streams raw bytes into RAM2 (0x26).
+     */
+    private suspend fun writeRam2Raw(plane: ByteArray, mtu: Int) {
+        writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x11), true)
+        writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x03), true)
+        writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x4E), true)
+        writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x00), true)
+        writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x4F), true)
+        writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x00, 0x00), true)
+        writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x26), true)
+        val rawPackets = EpdCodec.buildRawSendDataPackets(plane, mtu)
+        sendPacketListReliably(rawPackets)
+    }
+
+    private suspend fun sendPacketListReliably(packets: List<ByteArray>) {
+        var noReplyLeft = 6
+        for (i in packets.indices) {
+            val isLast = i == packets.lastIndex
+            val withResp = isLast || noReplyLeft <= 0
+            writePacket(packets[i], withResponse = withResp)
+            noReplyLeft = if (withResp) 6 else noReplyLeft - 1
+        }
     }
 
     fun returnToClockMode() {
@@ -296,6 +343,8 @@ class EpdBleManager(private val context: Context) {
                     2 // Clock mode
                 )
                 writePacket(cmd, true)
+                hasInitializedEpdInSession = false
+                lastDisplayedBwPlane = null
             }
         }
     }
@@ -303,7 +352,8 @@ class EpdBleManager(private val context: Context) {
     private suspend fun writePacket(payload: ByteArray, withResponse: Boolean): Boolean {
         val g = gatt ?: return false
         val ch = epdChar ?: return false
-        val deferred = if (withResponse) CompletableDeferred<Boolean>() else null
+        // Always await onCharacteristicWrite on Android (even for NO_RESPONSE!) so BluetoothGatt never drops a packet
+        val deferred = CompletableDeferred<Boolean>()
         writeAck = deferred
 
         val writeType = if (withResponse) {
@@ -323,12 +373,12 @@ class EpdBleManager(private val context: Context) {
             g.writeCharacteristic(ch)
         }
 
-        if (!ok) return false
-        return if (deferred != null) {
-            withTimeoutOrNull(2500L) { deferred.await() } ?: false
-        } else {
-            true
+        if (!ok) {
+            writeAck = null
+            return false
         }
+        val timeoutMs = if (withResponse) 2500L else 250L
+        return withTimeoutOrNull(timeoutMs) { deferred.await() } ?: false
     }
 
     fun close() {

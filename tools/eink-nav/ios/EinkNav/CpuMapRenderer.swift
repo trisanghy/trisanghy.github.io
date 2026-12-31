@@ -206,6 +206,8 @@ enum CpuMapRenderer {
     }
 
     private static func drawRightTurnHud(ctx: CGContext, state: NavFrameState) {
+        ctx.saveGState()
+        ctx.clip(to: CGRect(x: splitX + 2, y: 0, width: width - splitX - 2, height: height))
         let rightCenterX = CGFloat(splitX) + CGFloat(width - splitX) / 2.0 // 189
 
         // Safe 6px top/bottom bezel margins for physical 250x122 glass inside 250x128 RAM
@@ -238,8 +240,10 @@ enum CpuMapRenderer {
         )
 
         // 4. Short Vietnamese instruction label
-        let label = state.offRoute ? "Tìm lại đường" : state.shortLabel
+        let rawLabel = state.offRoute ? "Tìm lại đường" : state.shortLabel
+        let label = rawLabel.count > 16 ? String(rawLabel.prefix(15)) + "…" : rawLabel
         drawText(ctx: ctx, text: label, x: rightCenterX, y: 115, fontSize: 13.0, bold: true, align: .center)
+        ctx.restoreGState()
     }
 
     private enum TextAlign { case left, center, right }

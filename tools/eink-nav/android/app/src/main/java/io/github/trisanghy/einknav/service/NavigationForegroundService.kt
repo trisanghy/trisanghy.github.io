@@ -288,16 +288,21 @@ class NavigationForegroundService : Service() {
         apiClient.searchPlaces(query, lastKnownLocation)
 
     fun sendTestFrameNow() {
-        val frame = _state.value.frameState.copy(
+        val frame = NavFrameState(
+            stepIndex = 0,
+            maneuver = "TURN_RIGHT",
+            shortLabel = "Rẽ phải",
+            streetName = "Phố Tràng Tiền",
+            distanceToTurnMeters = 150,
             timeText = nowHHMM(),
             batteryPercent = readBatteryPercent()
         )
-        renderAndOptionallySend(frame, forceSend = true, forceFull = true, reason = "Ảnh test 1 chạm (Full)")
+        renderAndOptionallySend(frame, forceSend = true, forceFull = true, reason = "Ảnh test B&W (Full)")
     }
 
     fun startRealNavigation(destination: PlaceResult, onError: (String) -> Unit) {
         scope.launch {
-            _state.value = _state.value.copy(statusMessage = "Đang tính tuyến Google Maps...")
+            _state.value = _state.value.copy(statusMessage = "Đang tính tuyến...")
             val origin = readLastKnownGps() ?: lastKnownLocation
             val res = apiClient.computeRoute(
                 origin = origin,
@@ -339,7 +344,7 @@ class NavigationForegroundService : Service() {
             isNavigating = true,
             isMockMode = mockMode,
             activeRoute = route,
-            statusMessage = if (mockMode) "Đang giả lập GPS (${route.destinationName})" else "Đang dẫn đường (${route.destinationName})"
+            statusMessage = if (mockMode) "Đang chạy thử (${route.destinationName})" else "Đang dẫn đường (${route.destinationName})"
         )
 
         if (mockMode) {
@@ -366,7 +371,8 @@ class NavigationForegroundService : Service() {
         mockJob = scope.launch {
             var segIdx = 0
             var frac = 0.0
-            val speedMps = 10.0 // 36 km/h simulated city motorbike speed
+            // Comfortable desk-test pace (~16 km/h, ~6.8m per 1.5s tick) so E-Ink Partial updates are crystal clear!
+            val stepMetersPerTick = 6.8
             while (isActive && segIdx < poly.size - 1) {
                 val a = poly[segIdx]
                 val b = poly[segIdx + 1]
@@ -376,10 +382,10 @@ class NavigationForegroundService : Service() {
                     a.lng + (b.lng - a.lng) * frac
                 )
                 val bearing = GeoMath.bearingDegrees(a, b)
-                processPositionUpdate(pos, bearing, 36)
+                processPositionUpdate(pos, bearing, 16)
 
-                delay(1000L)
-                frac += speedMps / segDist
+                delay(1500L)
+                frac += stepMetersPerTick / segDist
                 while (frac >= 1.0 && segIdx < poly.size - 1) {
                     frac -= 1.0
                     segIdx++

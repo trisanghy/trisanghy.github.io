@@ -108,15 +108,19 @@ jobs:
           cd dist
           sha256sum eink-nav-android.apk eink-nav-ios-unsigned.ipa > SHA256SUMS.txt
           ls -lh
-          TAG="eink-nav-v1.0.1"
-          TITLE="E-Ink Google Maps Nav v1.0.1 (Android APK & iOS LiveContainer IPA)"
+          TAG="eink-nav-v1.0.2"
+          TITLE="E-Ink Google Maps Nav v1.0.2 (Zero-Red B&W + True Partial Refresh)"
           NOTES=$(cat <<'EOF'
-          ### E-Ink Google Maps Navigator v1.0.1 — Cài là dùng ngay! (250×128 1-bit · `NRF_EPD`)
+          ### E-Ink Google Maps Navigator v1.0.2 — Đen/Trắng thuần 100% + Partial Refresh chuẩn SSD16xx
 
-          - **Đã sửa ngược màn hình**: Tự động xoay đúng chiều `270°` chuẩn thẻ `NRF_EPD` + chừa lề an toàn 6px cho kính hiển thị `250×122` (không bị cắt giờ/pin).
-          - **Cài là tìm đường & dẫn đường ngay 100% (không cần API key / Cloudflare Worker)**: Tích hợp sẵn tìm địa điểm tiếng Việt (Photon + Nominatim VN + giải mã link Chia sẻ Google Maps) & định tuyến từng ngã rẽ (OSRM).
-          - **Mới trên Android — Chế độ đọc thông báo app Google Maps gốc (0đ)**: Bật 1 lần quyền đọc thông báo → mở Google Maps gốc đi bình thường → thẻ E-Ink tự hiện **giao diện rẽ hướng gọn gàng** (mũi tên rẽ lớn, số mét, tên đường tiếng Việt 2 dòng, thời gian đến).
-          - **Sửa giao diện Android 15 & Dark Mode**: Không đè lên thanh trạng thái, chữ sắc nét tương phản cao, ẩn phần cấu hình Proxy nâng cao cho người dùng phổ thông.
+          - **Sửa triệt để lỗi loang ĐỎ trên thẻ 3 màu BWR (`NRF_EPD_AAF3`)**:
+            - Sửa lỗi cờ `WRITE_IMG` cũ (`0x0F`/`0xFF`) ghi nhầm dữ liệu vào kênh ĐỎ (`RAM2`); nay luôn dùng cờ chuẩn v1.6 (`0x02`/`0x00` cho `RAM1`).
+            - Xóa trắng `RAM2 (0x26)` = `0xFF` + bật `DISP_CTRL1 = 0x40` (Bypass RED RAM) khi Full Refresh → **100% Đen/Trắng sắc nét, tuyệt đối không bao giờ hiện đỏ**.
+          - **Sửa triệt để Partial Refresh 1 phần màn hình (hết nền xám mờ & hết đơ số mét)**:
+            - Ghi chuẩn khung cũ vào `RAM2 (0x26)` và khung mới vào `RAM1 (0x24)` trước khi kích hoạt Display Mode 2 (`0x22 = 0xFF`) — chỉ pixel số mét thay đổi mới quét lại, bản đồ bên trái đứng yên tuyệt đối!
+            - Chờ xác nhận `onCharacteristicWrite` từng gói BLE (không rơi gói trên Android) và chờ hết chu kỳ BUSY trước khi đẩy khung kế tiếp.
+          - **Hạ tốc độ Giả lập GPS (Chạy thử)** xuống ~16 km/h (1.5s/nhịp) để nhìn rõ từng bước cập nhật 1 phần màn hình ngay tại bàn.
+          - **Cắt gọn chữ nhãn bên phải** không tràn qua đường kẻ giữa bản đồ.
           EOF
           )
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then

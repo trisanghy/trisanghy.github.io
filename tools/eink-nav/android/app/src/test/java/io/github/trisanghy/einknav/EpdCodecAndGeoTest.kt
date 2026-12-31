@@ -25,6 +25,11 @@ class EpdCodecAndGeoTest {
         assertEquals(EpdCodec.CMD_WRITE_IMG, batch.packets[0][0])
         assertEquals(0x06.toByte(), batch.packets[0][1])
         batch.packets.forEach { assertTrue(it.size <= 244) }
+
+        val rawBatch = EpdCodec.buildWriteImagePackets(raw, mtu = 244, rleSupport = false)
+        assertFalse(rawBatch.usedRle)
+        assertEquals(0x02.toByte(), rawBatch.packets[0][1]) // BW RAM1 begin, never 0x0F!
+        assertEquals(0x00.toByte(), rawBatch.packets[1][1]) // BW RAM1 cont, never 0xFF!
     }
 
     @Test

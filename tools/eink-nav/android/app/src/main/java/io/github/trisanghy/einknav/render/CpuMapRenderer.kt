@@ -383,6 +383,8 @@ object CpuMapRenderer {
     }
 
     private fun drawRightTurnHud(canvas: Canvas, state: NavFrameState) {
+        canvas.save()
+        canvas.clipRect(SPLIT_X + 2, 0, WIDTH, HEIGHT)
         val rightCenterX = SPLIT_X + (WIDTH - SPLIT_X) / 2f // 189
 
         // Safe vertical margins for physical 250x122 glass inside 250x128 RAM (top 6px, bottom 6px)
@@ -429,8 +431,8 @@ object CpuMapRenderer {
         }
         canvas.drawText(distText, rightCenterX, 95f, distPaint)
 
-        // 4. Concise Vietnamese instruction label ("Rẽ phải", "Rẽ trái", ...)
-        val label = if (state.offRoute) "Tìm lại đường" else state.shortLabel
+        // 4. Concise Vietnamese instruction label ("Rẽ phải", "Rẽ trái", ...) clipped & trimmed
+        val rawLabel = if (state.offRoute) "Tìm lại đường" else state.shortLabel
         val labelPaint = Paint().apply {
             color = Color.BLACK
             textSize = 13.5f
@@ -438,7 +440,9 @@ object CpuMapRenderer {
             textAlign = Paint.Align.CENTER
             isAntiAlias = false
         }
+        val label = trimToWidth(rawLabel, labelPaint, (WIDTH - SPLIT_X - 8).toFloat())
         canvas.drawText(label, rightCenterX, 115f, labelPaint)
+        canvas.restore()
     }
 
     private fun drawManeuverIcon(

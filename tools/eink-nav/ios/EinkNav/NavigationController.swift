@@ -74,10 +74,16 @@ final class NavigationController: NSObject, ObservableObject {
     }
 
     func sendTestFrameNow() {
-        var f = frameState
-        f.timeText = nowHHMM()
-        f.batteryPercent = readBatteryPercent()
-        renderAndOptionallySend(frame: f, shouldSend: true, fullRefresh: true, reason: "Ảnh test 1 chạm (Full)")
+        let f = NavFrameState(
+            stepIndex: 0,
+            maneuver: "TURN_RIGHT",
+            shortLabel: "Rẽ phải",
+            streetName: "Phố Tràng Tiền",
+            distanceToTurnMeters: 150,
+            timeText: nowHHMM(),
+            batteryPercent: readBatteryPercent()
+        )
+        renderAndOptionallySend(frame: f, shouldSend: true, fullRefresh: true, reason: "Ảnh test B&W (Full)")
     }
 
     func search(query: String) {
@@ -167,7 +173,7 @@ final class NavigationController: NSObject, ObservableObject {
         mockTask = Task {
             var segIdx = 0
             var frac = 0.0
-            let speedMps = 10.0 // 36 km/h
+            let stepMetersPerTick = 6.8 // ~16 km/h desk-test pace so E-Ink Partial updates are crystal clear
             while !Task.isCancelled && segIdx < poly.count - 1 {
                 let a = poly[segIdx]
                 let b = poly[segIdx + 1]
@@ -177,10 +183,10 @@ final class NavigationController: NSObject, ObservableObject {
                     lng: a.lng + (b.lng - a.lng) * frac
                 )
                 let bearing = GeoMath.bearingDegrees(from: a, to: b)
-                processPositionUpdate(pos: pos, bearingDeg: bearing, speedKmh: 36)
+                processPositionUpdate(pos: pos, bearingDeg: bearing, speedKmh: 16)
 
-                try? await Task.sleep(nanoseconds: 1_000_000_000)
-                frac += speedMps / segDist
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                frac += stepMetersPerTick / segDist
                 while frac >= 1.0 && segIdx < poly.count - 1 {
                     frac -= 1.0
                     segIdx += 1

@@ -142,13 +142,10 @@ enum EpdCodec {
             chunks = list
         }
 
+        // EPD-nRF5 v1.6 flags: BIT0=0(BW RAM1), BIT1=begin(0x02), BIT2=rle(0x04)
+        // NEVER send legacy 0x0F/0xFF on nRF52 because BIT0=1 writes into RED RAM & BIT2=1 corrupts raw bytes!
         let packets: [Data] = chunks.enumerated().map { idx, chunk in
-            let flags: UInt8
-            if rleSupport {
-                flags = UInt8((idx == 0 ? 0x02 : 0x00) | (useRle ? 0x04 : 0x00))
-            } else {
-                flags = UInt8(0x0F | (idx == 0 ? 0x00 : 0xF0))
-            }
+            let flags = UInt8((idx == 0 ? 0x02 : 0x00) | (useRle ? 0x04 : 0x00))
             var pkt = Data(capacity: 2 + chunk.count)
             pkt.append(cmdWriteImg)
             pkt.append(flags)
@@ -162,5 +159,20 @@ enum EpdCodec {
             wireBytes: packets.reduce(0) { $0 + $1.count },
             usedRle: useRle
         )
+    }
+
+    static func buildRawSendDataPackets(_ data: Data, mtu: Int = 185) -> [Data] {
+        let maxChunk = max(mtu - 1, 19)
+        var packets: [Data] = []
+        var off = 0
+        while off < data.count {
+            let end = min(off + maxChunk, data.count)
+            var pkt = Data(capacity: 1 + (end - off))
+            pkt.append(cmdSendData)
+            pkt.append(data.subdata(in: off..<end))
+            packets.append(pkt)
+            off = end
+        }
+        return packets
     }
 }

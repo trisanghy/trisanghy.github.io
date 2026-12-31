@@ -179,12 +179,10 @@ object EpdCodec {
             list
         }
 
+        // EPD-nRF5 v1.6 flags: BIT0=0(BW RAM1), BIT1=begin(0x02), BIT2=rle(0x04)
+        // NEVER send legacy 0x0F/0xFF on nRF52 because BIT0=1 writes into RED RAM & BIT2=1 corrupts raw bytes!
         val packets = chunks.mapIndexed { idx, chunk ->
-            val flags = if (rleSupport) {
-                (if (idx == 0) 0x02 else 0x00) or (if (useRle) 0x04 else 0x00)
-            } else {
-                0x0F or (if (idx == 0) 0x00 else 0xF0)
-            }
+            val flags = (if (idx == 0) 0x02 else 0x00) or (if (useRle) 0x04 else 0x00)
             ByteArray(2 + chunk.size).apply {
                 this[0] = CMD_WRITE_IMG
                 this[1] = flags.toByte()
@@ -198,5 +196,24 @@ object EpdCodec {
             wireBytes = packets.sumOf { it.size },
             usedRle = useRle
         )
+    }
+
+    /**
+     * Split a raw byte plane into CMD_SEND_DATA (0x04) packets fitting inside ATT MTU.
+     */
+    fun buildRawSendDataPackets(data: ByteArray, mtu: Int = 244): List<ByteArray> {
+        val maxChunk = maxOf(mtu - 1, 19)
+        val packets = mutableListOf<ByteArray>()
+        var off = 0
+        while (off < data.size) {
+            val end = minOf(off + maxChunk, data.size)
+            val len = end - off
+            val pkt = ByteArray(1 + len)
+            pkt[0] = CMD_SEND_DATA
+            System.arraycopy(data, off, pkt, 1, len)
+            packets.add(pkt)
+            off = end
+        }
+        return packets
     }
 }
