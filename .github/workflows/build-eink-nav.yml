@@ -81,3 +81,51 @@ jobs:
           name: eink-nav-ios-unsigned.ipa
           path: eink-nav-ios-unsigned.ipa
           if-no-files-found: error
+
+  publish-release:
+    name: Publish GitHub Release (Direct APK & IPA Links)
+    needs: [test-worker-and-codec, build-android, build-ios]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download Android APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: eink-nav-android.apk
+          path: dist
+
+      - name: Download iOS Unsigned IPA artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: eink-nav-ios-unsigned.ipa
+          path: dist
+
+      - name: Generate SHA256SUMS and publish eink-nav-v1.0.0 release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd dist
+          sha256sum eink-nav-android.apk eink-nav-ios-unsigned.ipa > SHA256SUMS.txt
+          ls -lh
+          TAG="eink-nav-v1.0.0"
+          TITLE="E-Ink Google Maps Nav v1.0.0 (Android APK & iOS LiveContainer IPA)"
+          NOTES=$(cat <<'EOF'
+          ### E-Ink Google Maps Navigator v1.0.0 (250×128 1-bit · `NRF_EPD`)
+
+          - **Android (`eink-nav-android.apk`)**: Cài trực tiếp, chạy nền tắt màn hình (`ForegroundService location|connectedDevice`), render 100% CPU `Bitmap + Canvas`, BLE `EPD-nRF5` RLE v1.6 + Fast/Partial Refresh & khử bóng mờ định kỳ.
+          - **iOS (`eink-nav-ios-unsigned.ipa`)**: Bản unsigned cho **LiveContainer** (không có App Extensions), render 100% CPU `CGContext + CoreText`, chạy nền `CoreLocation` + `CoreBluetooth`.
+          - **Tích hợp sẵn**: Live Preview `250×128` 1-bit, quét/nhớ thẻ `NRF_EPD_*`, gửi test 1 chạm, và **Giả lập GPS tại bàn** (tuyến mẫu Hoàn Kiếm) để test ngay cả khi khóa màn hình.
+          EOF
+          )
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" eink-nav-android.apk eink-nav-ios-unsigned.ipa SHA256SUMS.txt --clobber --repo "$GITHUB_REPOSITORY"
+            gh release edit "$TAG" --title "$TITLE" --notes "$NOTES" --latest=false --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" eink-nav-android.apk eink-nav-ios-unsigned.ipa SHA256SUMS.txt \
+              --target "$GITHUB_SHA" \
+              --title "$TITLE" \
+              --notes "$NOTES" \
+              --latest=false \
+              --repo "$GITHUB_REPOSITORY"
+          fi
