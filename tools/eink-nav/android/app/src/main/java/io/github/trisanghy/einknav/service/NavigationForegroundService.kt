@@ -472,7 +472,7 @@ class NavigationForegroundService : Service() {
 
         val step = steps[currentStepIdx]
         val hasValidStepEnd = kotlin.math.abs(step.end.lat) > 0.001 || kotlin.math.abs(step.end.lng) > 0.001
-        val distToTurn = if (hasValidStepEnd) GeoMath.distanceMeters(pos, step.end).toInt() else step.distanceMeters.coerceAtLeast(0)
+        val fallbackEnd = route.polyline.lastOrNull(); val distToTurn = if (hasValidStepEnd) GeoMath.distanceMeters(pos, step.end).toInt() else if (fallbackEnd != null) GeoMath.distanceMeters(pos, fallbackEnd).toInt() else step.distanceMeters.coerceAtLeast(0)
         val remainingTotal = distToTurn + steps.drop(currentStepIdx + 1).sumOf { it.distanceMeters }
 
         // Check off-route (>40m continuously for >5s) only in live GPS mode
