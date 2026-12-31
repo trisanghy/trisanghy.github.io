@@ -263,10 +263,10 @@ object CpuMapRenderer {
         val anchorDist = state.mapAnchorDistanceMeters ?: state.distanceToTurnMeters
 
         val originX = SPLIT_X / 2f // 64
-        val originY = 92f          // Vehicle anchor near bottom-center
-        // Zoom wide enough so the upcoming turn corner is ALWAYS clearly visible ahead!
-        val lookaheadMeters = (anchorDist * 1.85).coerceIn(550.0, 2600.0)
-        val scalePxPerMeter = (82.0 / lookaheadMeters).toFloat()
+        val originY = 98f          // Vehicle starts near bottom so arrow travels smoothly upward
+        // Tight neighborhood zoom (~260m ahead) matching Chi's reference map view
+        val lookaheadMeters = 260.0
+        val scalePxPerMeter = (88.0 / lookaheadMeters).toFloat()
 
         val bearingRad = Math.toRadians(anchorBearing)
         val cosB = cos(bearingRad)
@@ -352,23 +352,34 @@ object CpuMapRenderer {
         }
                if (state.routePolyline.size >= 2) { canvas.drawPath(routePath, casingPaint); canvas.drawPath(routePath, routePaint) }
 
-        // Vehicle heading triangle (bottom-center, pointing up) with crisp white halo
+        // Project live vehicle position onto the FROZEN minimap & rotate arrow relative to anchorBearing
+        val carEastM = (state.currentPos.lng - anchorPos.lng) * mPerDegLng
+        val carNorthM = (state.currentPos.lat - anchorPos.lat) * mPerDegLat
+        val (rawCarX, rawCarY) = worldToScreen(carEastM, carNorthM)
+        val carX = rawCarX.coerceIn(14f, SPLIT_X - 14f)
+        val carY = rawCarY.coerceIn(16f, HEIGHT - 14f)
+        val relHeadingDeg = ((state.bearingDeg - anchorBearing + 540.0) % 360.0 - 180.0).toFloat()
+
+        canvas.save()
+        canvas.translate(carX, carY)
+        canvas.rotate(relHeadingDeg)
         val haloTri = Path().apply {
-            moveTo(originX, originY - 14f)
-            lineTo(originX - 10f, originY + 10f)
-            lineTo(originX, originY + 5f)
-            lineTo(originX + 10f, originY + 10f)
+            moveTo(0f, -13f)
+            lineTo(-9.5f, 9.5f)
+            lineTo(0f, 4.5f)
+            lineTo(9.5f, 9.5f)
             close()
         }
         val carTri = Path().apply {
-            moveTo(originX, originY - 11f)
-            lineTo(originX - 7.5f, originY + 7.5f)
-            lineTo(originX, originY + 3.5f)
-            lineTo(originX + 7.5f, originY + 7.5f)
+            moveTo(0f, -10f)
+            lineTo(-7f, 7f)
+            lineTo(0f, 3.2f)
+            lineTo(7f, 7f)
             close()
         }
         canvas.drawPath(haloTri, Paint().apply { color = Color.WHITE; style = Paint.Style.FILL; isAntiAlias = false })
         canvas.drawPath(carTri, Paint().apply { color = Color.BLACK; style = Paint.Style.FILL; isAntiAlias = false })
+        canvas.restore()
         val compassBg = Paint().apply { color = Color.WHITE; style = Paint.Style.FILL; isAntiAlias = false }
         val compassText = Paint().apply { color = Color.BLACK; textSize = 10.5f; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD); textAlign = Paint.Align.CENTER; isAntiAlias = false }
         val boxCx = SPLIT_X / 2f; val boxCy = HEIGHT / 2f; val halfW = (SPLIT_X / 2f) - 11f; val halfH = (HEIGHT / 2f) - 15f

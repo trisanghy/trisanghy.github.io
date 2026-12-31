@@ -246,22 +246,35 @@ class EpdBleManager(private val context: Context) {
   private var hasInitializedEpdInSession = false
     private var lastDisplayedBwPlane: ByteArray? = null
 
-    // Hema / Alibaba 2.13" ESL 10-step (100B) High-Contrast Fast B&W LUT (~1.1s, ZERO red)
+    // Modes 0..3 (<5s): 1-phase direct drive, ZERO flash, ZERO invert!
     // Proven polarity on NRF_EPD_AAF3: 0x40 (VSH1) = JET BLACK, 0x80 (VSL) = PURE WHITE
-    private val HEMA_FAST_BW_100 = byteArrayOf(
-        // LUT0 (0->0 black): clear white -> drive JET BLACK
-        0x80.toByte(), 0x40, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-        // LUT1 (0->1 white): clear black -> drive PURE WHITE
-        0x40, 0x80.toByte(), 0x80.toByte(), 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-        // LUT2 (1->0 black): clear white -> drive JET BLACK
-        0x80.toByte(), 0x40, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-        // LUT3 (1->1 white): clear black -> drive PURE WHITE
-        0x40, 0x80.toByte(), 0x80.toByte(), 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-        // LUT4 (VCOM)
+    private fun buildDirectNoFlashLut(frames: Byte): ByteArray = byteArrayOf(
+        0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x80.toByte(), 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x80.toByte(), 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
         0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-        // Timing: 3 active groups (~1.1s, deep black on pure white, zero ghosting)
-        0x06, 0x00, 0x00, 0x00, 0x01,
-        0x0C, 0x00, 0x00, 0x00, 0x01,
+        frames, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00
+    )
+
+    // Mode 4 (>=5s) & destination >20s clean: gentle B&W anti-ghosting clear (ZERO red)
+    private val HEMA_CLEAN_BW_100 = byteArrayOf(
+        0x80.toByte(), 0x40, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x40, 0x80.toByte(), 0x80.toByte(), 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x80.toByte(), 0x40, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x40, 0x80.toByte(), 0x80.toByte(), 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x08, 0x00, 0x00, 0x00, 0x01,
+        0x0E, 0x00, 0x00, 0x00, 0x01,
         0x0A, 0x00, 0x00, 0x00, 0x01,
         0x00, 0x00, 0x00, 0x00, 0x00,
         0x00, 0x00, 0x00, 0x00, 0x00,
@@ -272,31 +285,15 @@ class EpdBleManager(private val context: Context) {
         0x00, 0x00, 0x00, 0x00, 0x00
     )
 
-    // Hema / Alibaba 2.13" ESL 10-step (100B) Ultra-Fast Zero-Flash B&W LUT (~0.5s, ZERO red)
-    // 0x40 (VSH1) = JET BLACK for text/arrow, 0x80 (VSL) = PURE WHITE for background
-    private val HEMA_PARTIAL_100 = byteArrayOf(
-        // LUT0 (0->0 black): direct JET BLACK
-        0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-        // LUT1 (0->1 white): direct PURE WHITE
-        0x80.toByte(), 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-        // LUT2 (1->0 black): direct JET BLACK
-        0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-        // LUT3 (1->1 white): direct PURE WHITE
-        0x80.toByte(), 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-        // LUT4 (VCOM)
-        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-        // Timing: 12 frames (~0.47s, no flash, crisp B&W)
-        0x09, 0x00, 0x00, 0x00, 0x00,
-        0x00, 0x00, 0x00, 0x00, 0x00,
-        0x00, 0x00, 0x00, 0x00, 0x00,
-        0x00, 0x00, 0x00, 0x00, 0x00,
-        0x00, 0x00, 0x00, 0x00, 0x00,
-        0x00, 0x00, 0x00, 0x00, 0x00,
-        0x00, 0x00, 0x00, 0x00, 0x00,
-        0x00, 0x00, 0x00, 0x00, 0x00,
-        0x00, 0x00, 0x00, 0x00, 0x00,
-        0x00, 0x00, 0x00, 0x00, 0x00
-    )
+    private fun lutForMode(mode: Int, forceGentleClean: Boolean): Pair<ByteArray, Long> {
+        if (forceGentleClean || mode == 4) return HEMA_CLEAN_BW_100 to 1200L
+        return when (mode) {
+            0 -> buildDirectNoFlashLut(0x06) to 260L  // Siêu tốc ~0.25s (0 nháy)
+            1 -> buildDirectNoFlashLut(0x09) to 360L  // Cục bộ ~0.35s (0 nháy, mặc định)
+            2 -> buildDirectNoFlashLut(0x0E) to 560L  // Rõ nét ~0.55s (0 nháy)
+            else -> buildDirectNoFlashLut(0x16) to 900L // Đậm ~0.9s (0 nháy)
+        }
+    }
 
     private suspend fun sendBwFrameInternal(bwPlane: ByteArray, fullRefresh: Boolean) {
         if (!_state.value.isConnected || epdChar == null) return
@@ -340,20 +337,29 @@ class EpdBleManager(private val context: Context) {
             writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x80.toByte()), true)
             writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x21), true)
             writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x40, 0x00), true)
-            if (fastRefreshMode == 2) {
+            val waitMs: Long
+            val tag: String
+            if (fastRefreshMode == 5) {
                 writePacket(byteArrayOf(EpdCodec.CMD_REFRESH), withResponse = true)
+                waitMs = 3200L
+                tag = "Full 0x05"
             } else {
-                triggerHemaLutRefresh(isPartial = false)
+                // Only use gentle anti-ghosting clear on explicit fullRefresh (e.g. >=5s mode or destination >20s);
+                // first-init in <5s modes stays 100% zero-flash!
+                val useClean = fullRefresh || fastRefreshMode == 4
+                val (lut, dMs) = lutForMode(fastRefreshMode, forceGentleClean = useClean)
+                triggerHemaLutRefresh(lut, vcom = if (useClean) 0x36 else 0x26)
+                waitMs = dMs
+                tag = if (useClean) "Khử mờ nhẹ" else "Khởi tạo nhanh"
             }
 
             lastDisplayedBwPlane = bwPlane.copyOf()
             val elapsed = System.currentTimeMillis() - t0
             val proto = if (rle) "RLE" else "Legacy"
-            val tag = if (fastRefreshMode == 2) "Full 0x05" else "Khử mờ 1.1s"
             _state.value = _state.value.copy(
                 lastTransferInfo = "$tag ($proto) · ${batch.wireBytes}B (${elapsed}ms)"
             )
-            delay(if (fastRefreshMode == 2) 3200 else 650)
+            delay(waitMs)
         } else {
             if (lastDisplayedBwPlane != null && bwPlane.contentEquals(lastDisplayedBwPlane!!)) return
             var initOk = false
@@ -370,7 +376,14 @@ class EpdBleManager(private val context: Context) {
             sendPacketListReliably(batch.packets)
             val sentBytes = batch.wireBytes
             val proto = if (rle) "RLE" else "Legacy"
-                val modeTag = when (fastRefreshMode) { 0 -> "Nhanh 1.4s"; 1 -> "Cuc bo 0.35s"; else -> "Full 0x05" }
+                val modeTag = when (fastRefreshMode) {
+                    0 -> "0.25s"
+                    1 -> "0.35s"
+                    2 -> "0.55s"
+                    3 -> "0.9s"
+                    4 -> "Khu mo 5s"
+                    else -> "Full 0x05"
+                }
             val modeLabel = "Fast[$modeTag] ($proto)"
 
             // 2. Configure border & bypass RED RAM as 0 (0x21 = 0x40, 0x00) so it never turns red
@@ -379,14 +392,14 @@ class EpdBleManager(private val context: Context) {
             writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x21), true)
             writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x40, 0x00), true)
 
-            when (fastRefreshMode) {
-                0, 1 -> {
-                    triggerHemaLutRefresh(isPartial = (fastRefreshMode == 1))
-                }
-                else -> {
-                    // Mode 2: Guaranteed firmware CMD_REFRESH (0x05)
-                    writePacket(byteArrayOf(EpdCodec.CMD_REFRESH), withResponse = true)
-                }
+            val waitMs: Long
+            if (fastRefreshMode == 5) {
+                writePacket(byteArrayOf(EpdCodec.CMD_REFRESH), withResponse = true)
+                waitMs = 3200L
+            } else {
+                val (lut, dMs) = lutForMode(fastRefreshMode, forceGentleClean = (fastRefreshMode == 4))
+                triggerHemaLutRefresh(lut, vcom = if (fastRefreshMode == 4) 0x36 else 0x26)
+                waitMs = dMs
             }
 
             lastDisplayedBwPlane = bwPlane.copyOf()
@@ -394,15 +407,13 @@ class EpdBleManager(private val context: Context) {
             _state.value = _state.value.copy(
                 lastTransferInfo = "$modeLabel · ${sentBytes}B (${elapsed}ms)"
             )
-            // Wait for fast B&W glass update to complete before accepting next frame
-            delay(if (fastRefreshMode == 1) 380 else 650)
+            delay(waitMs)
         }
     }
 
-    private suspend fun triggerHemaLutRefresh(isPartial: Boolean) {
-        val lut = if (isPartial) HEMA_PARTIAL_100 else HEMA_FAST_BW_100
+    private suspend fun triggerHemaLutRefresh(lut: ByteArray, vcom: Int = 0x26) {
         writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x2C), true)
-        writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, if (isPartial) 0x26 else 0x36), true)
+        writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, vcom.toByte()), true)
         writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x03), true)
         writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x15), true)
         writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x04), true)

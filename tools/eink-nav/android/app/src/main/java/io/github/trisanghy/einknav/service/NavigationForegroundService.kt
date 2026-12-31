@@ -410,15 +410,18 @@ class NavigationForegroundService : Service() {
     fun getFastRefreshModeLabel(): String {
         if (!::bleManager.isInitialized) return "Chế độ: Cục bộ 0.35s"
         return when (bleManager.fastRefreshMode) {
-            0 -> "Chế độ: Nhanh 1.4s"
+            0 -> "Chế độ: Siêu tốc 0.25s"
             1 -> "Chế độ: Cục bộ 0.35s"
+            2 -> "Chế độ: Rõ nét 0.55s"
+            3 -> "Chế độ: Đậm 0.9s"
+            4 -> "Chế độ: Khử mờ 5s"
             else -> "Chế độ: Full 0x05"
         }
     }
 
     fun cycleFastRefreshMode(): String {
         if (!::bleManager.isInitialized) return "Chế độ: Cục bộ 0.35s"
-        bleManager.fastRefreshMode = (bleManager.fastRefreshMode + 1) % 3
+        bleManager.fastRefreshMode = (bleManager.fastRefreshMode + 1) % 6
         val label = getFastRefreshModeLabel()
         _state.value = _state.value.copy(statusMessage = "Đã đổi $label")
         return label
@@ -679,8 +682,25 @@ class NavigationForegroundService : Service() {
             bearingDeg = bearingDeg
         )
 
-        // Only refresh left map geometry when scheduler says updateMap (step change, <150m close-up, >28° turn, or Full Refresh)
-        if (frozenMapPos == null || decision.updateMap) {
+        // Check if moving vehicle arrow has reached the edge of the frozen minimap frame (~260m lookahead)
+        var arrowLeftFrame = false
+        val anchor = frozenMapPos
+        val anchorB = frozenMapBearing
+        if (anchor != null && anchorB != null) {
+            val cosLat = kotlin.math.cos(Math.toRadians(anchor.lat))
+            val eastM = (pos.lng - anchor.lng) * (111412.84 * cosLat)
+            val northM = (pos.lat - anchor.lat) * 111132.92
+            val bRad = Math.toRadians(anchorB)
+            val rx = eastM * kotlin.math.cos(bRad) - northM * kotlin.math.sin(bRad)
+            val ry = eastM * kotlin.math.sin(bRad) + northM * kotlin.math.cos(bRad)
+            val scale = 88.0 / 260.0
+            val carX = 64.0 + rx * scale
+            val carY = 98.0 - ry * scale
+            arrowLeftFrame = (carX < 20.0 || carX > 108.0 || carY < 22.0 || carY > 114.0)
+        }
+
+        // Only shift minimap background when turning/changing heading, arrow reaches frame edge, or anti-ghost refresh
+        if (frozenMapPos == null || decision.updateMap || arrowLeftFrame) {
             frozenMapPos = pos
             frozenMapBearing = bearingDeg
             frozenMapDist = distToTurn
@@ -711,7 +731,7 @@ class NavigationForegroundService : Service() {
 
         renderAndOptionallySend(
             frame = frame,
-            forceSend = decision.shouldSend,
+            forceSend = decision.shouldSend || arrowLeftFrame,
             forceFull = decision.fullRefresh,
             reason = decision.reason
         )

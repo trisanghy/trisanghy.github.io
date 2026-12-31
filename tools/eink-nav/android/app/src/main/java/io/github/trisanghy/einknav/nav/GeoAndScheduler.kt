@@ -209,11 +209,10 @@ class NavRefreshScheduler(
         }
 
         val bucketChanged = bucket != lastBucket
-        val justEnteredCloseUp = distanceMeters < 150 && !enteredCloseUpForStep
-        val headingShifted = angleDelta(bearingDeg, lastMapBearingDeg) > 28.0 && (nowMs - lastMapUpdateMs >= 4500L)
-        val closeUpMapTick = distanceMeters < 120 && speedKmh >= 4 && (nowMs - lastMapUpdateMs >= 5000L)
+        val justEnteredCloseUp = false
+        val headingShifted = angleDelta(bearingDeg, lastMapBearingDeg) > 32.0 && (nowMs - lastMapUpdateMs >= 2500L)
         val postTurnMapReady = postTurnMapPending && (nowMs - stepChangedMs >= 5000L)
-        val shouldUpdateMap = justEnteredCloseUp || headingShifted || closeUpMapTick || postTurnMapReady
+        val shouldUpdateMap = headingShifted || postTurnMapReady
 
         if (!bucketChanged && !shouldUpdateMap) {
             return RefreshDecision(false, false, false, "Giữ khung hình")
