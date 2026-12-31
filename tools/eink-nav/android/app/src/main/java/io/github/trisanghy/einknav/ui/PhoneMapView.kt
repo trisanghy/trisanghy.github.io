@@ -342,6 +342,9 @@ class PhoneMapView(
         }
 
         btnFitRoute.visibility = if (route != null && route.polyline.size >= 2) View.VISIBLE else View.GONE
+        if (!pinModeActive) {
+            btnPinMode.visibility = if (isNavigating) View.GONE else View.VISIBLE
+        }
 
         if (route !== lastRouteRef) {
             lastRouteRef = route
@@ -364,13 +367,24 @@ class PhoneMapView(
             return
         }
         val pts = JSONArray()
-        val step = maxOf(1, route.polyline.size / 350)
-        for (i in route.polyline.indices step step) {
+        val n = route.polyline.size
+        // Keep full detail for the first 500 points (local streets & turns) + up to 4000 points across long 300km+ trips
+        val detailEnd = minOf(n, 500)
+        for (i in 0 until detailEnd) {
             val p = route.polyline[i]
             pts.put(JSONArray().put(p.lat).put(p.lng))
         }
-        val last = route.polyline.last()
-        pts.put(JSONArray().put(last.lat).put(last.lng))
+        if (n > detailEnd) {
+            val step = maxOf(1, (n - detailEnd) / 3500)
+            var i = detailEnd
+            while (i < n - 1) {
+                val p = route.polyline[i]
+                pts.put(JSONArray().put(p.lat).put(p.lng))
+                i += step
+            }
+            val last = route.polyline.last()
+            pts.put(JSONArray().put(last.lat).put(last.lng))
+        }
         val safeName = route.destinationName.replace("\\", "\\\\").replace("'", "\\'")
         webView.evaluateJavascript("window.setRoute && window.setRoute($pts, '$safeName');", null)
     }

@@ -903,9 +903,9 @@ class MainActivity : AppCompatActivity() {
             }
             NavigationForegroundService.instance?.startMockNavigation()
         }
-        btnSendTag = makeActionPill("Gửi thẻ", "#F1F3F4", "#1F1F1F", weight = 0.9f) {
-            NavigationForegroundService.instance?.sendTestFrameNow()
-            showFloatingNotice("Đã gửi khung hình lên thẻ E-Ink")
+        btnSendTag = makeActionPill("🕐 Đồng hồ", "#F1F3F4", "#1F1F1F", weight = 1.0f) {
+            NavigationForegroundService.instance?.returnTagToClock()
+            showFloatingNotice("Đã chuyển thẻ E-Ink về Đồng hồ")
         }
         btnCancelNav = makeActionPill("✕ Huỷ", "#FCE8E6", "#C5221F", weight = 0.85f) {
             etSearch.setText("")
@@ -981,7 +981,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         val btnNavSend = TextView(this).apply {
-            text = "Gửi thẻ"
+            text = "🕐 Đồng hồ"
             textSize = 12f
             setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER
@@ -989,8 +989,9 @@ class MainActivity : AppCompatActivity() {
             background = pillDrawable("#F1F3F4", "#DADCE0", 18)
             setPadding(dp(10), dp(9), dp(10), dp(9))
             setOnClickListener {
-                NavigationForegroundService.instance?.sendTestFrameNow()
-                showFloatingNotice("Đã đẩy khung hình lên thẻ E-Ink")
+                NavigationForegroundService.instance?.stopNavigation(keepRoute = false)
+                NavigationForegroundService.instance?.returnTagToClock()
+                showFloatingNotice("Kết thúc hành trình · Đã về Đồng hồ")
             }
         }
         navBottomBar.addView(btnExitNav)

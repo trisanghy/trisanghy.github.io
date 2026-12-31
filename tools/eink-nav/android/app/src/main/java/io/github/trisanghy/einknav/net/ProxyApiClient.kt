@@ -224,7 +224,14 @@ class ProxyApiClient(
             val type = m.optString("type", "continue")
             val mod = m.optString("modifier", "straight")
             val exitNum = m.optInt("exit", 0)
-            val street = s.optString("name", "").ifBlank { "Đường phía trước" }
+            val rawName = s.optString("name", "").trim()
+            val rawRef = s.optString("ref", "").trim()
+            val street = when {
+                rawName.isNotBlank() && rawRef.isNotBlank() && !rawName.contains(rawRef, ignoreCase = true) -> "$rawRef · $rawName"
+                rawName.isNotBlank() -> rawName
+                rawRef.isNotBlank() -> rawRef
+                else -> ""
+            }
             val dist = s.optDouble("distance", 0.0).toInt()
             val loc = m.optJSONArray("location")
             val startPt = if (loc != null && loc.length() >= 2) LatLng(loc.getDouble(1), loc.getDouble(0)) else origin
@@ -361,13 +368,16 @@ class ProxyApiClient(
                 val endLat = s.optDouble("endLat", endObj?.optDouble("lat", 0.0) ?: 0.0)
                 val endLng = s.optDouble("endLng", endObj?.optDouble("lng", 0.0) ?: 0.0)
                 val resolvedEnd = if (kotlin.math.abs(endLat) < 0.001 && kotlin.math.abs(endLng) < 0.001) stepPoly.lastOrNull() ?: if (i == stepsArr.length() - 1) (fullPoly.lastOrNull() ?: destination) else fullPoly.getOrNull(((i + 1) * fullPoly.lastIndex) / stepsArr.length().coerceAtLeast(1)) ?: destination else LatLng(endLat, endLng)
+                val instr = s.optString("instruction", "Đi thẳng")
+                val rawStreet = s.optString("streetName", "").trim()
+                val parsedStreet = extractStreetName(rawStreet, instr)
                 add(
                     RouteStep(
                         index = s.optInt("index", i),
                         maneuver = s.optString("maneuver", "STRAIGHT"),
-                        instruction = s.optString("instruction", "Đi thẳng"),
+                        instruction = instr,
                         shortLabel = s.optString("shortLabel", "Đi thẳng"),
-                        streetName = s.optString("streetName", ""),
+                        streetName = parsedStreet,
                         distanceMeters = s.optInt("distanceMeters", 0),
                         start = resolvedStart,
                         end = resolvedEnd,
@@ -384,6 +394,27 @@ class ProxyApiClient(
             polyline = fullPoly,
             steps = steps
         )
+    }
+
+    private fun extractStreetName(rawStreet: String, instruction: String): String {
+        if (rawStreet.isNotBlank() && !rawStreet.equals("Đường phía trước", ignoreCase = true)) {
+            return rawStreet
+        }
+        val clean = instruction.replace(Regex("<[^>]+>"), " ").replace(Regex("\s+"), " ").trim()
+        if (clean.isBlank()) return ""
+        val patterns = listOf(
+            Regex("(?:vào|trên|theo|tại|qua|về hướng)\s+([^,.;/]+)", RegexOption.IGNORE_CASE),
+            Regex("(?:onto|on|toward|via)\s+([^,.;/]+)", RegexOption.IGNORE_CASE)
+        )
+        for (rx in patterns) {
+            val m = rx.find(clean)
+            if (m != null) {
+                var candidate = m.groupValues[1].trim()
+                candidate = candidate.replace(Regex("\s+(?:về hướng|đi qua|tiếp tục|tại).*$", RegexOption.IGNORE_CASE), "").trim()
+                if (candidate.length >= 2) return candidate
+            }
+        }
+        return ""
     }
 
     private fun httpGet(url: URL, headers: Map<String, String>): String {
