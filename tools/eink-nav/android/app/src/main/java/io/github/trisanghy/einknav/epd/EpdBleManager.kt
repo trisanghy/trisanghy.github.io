@@ -246,30 +246,39 @@ class EpdBleManager(private val context: Context) {
   private var hasInitializedEpdInSession = false
     private var lastDisplayedBwPlane: ByteArray? = null
 
-    // Official Waveshare WS_20_30_2IN13_V3 SSD1680 Fast B&W LUT (153 bytes for 0x32)
-    // Driving voltages (0x3F, 0x03, 0x04, 0x2C) are sent separately after 0x32
-    private val SSD1680_FAST_BW_LUT = byteArrayOf(
-        // LUT0..LUT4 (60 bytes)
-        0x80.toByte(), 0x4A, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-        0x40, 0x4A, 0x80.toByte(), 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-        0x80.toByte(), 0x4A, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-        0x40, 0x4A, 0x80.toByte(), 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-        // Groups 0..11 (84 bytes)
-        0x0F, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-        0x0F, 0x00, 0x00, 0x0F, 0x00, 0x00, 0x02,
-        0x0F, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-        0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    // Hema / Alibaba 2.13" ESL 7-step Fast B&W LUT (70 bytes, ~1.4s, zero red)
+    private val HEMA_LUT_70 = byteArrayOf(
+        0x80.toByte(), 0x60, 0x40, 0x00, 0x00, 0x00, 0x00,
+        0x10, 0x60, 0x20, 0x00, 0x00, 0x00, 0x00,
+        0x80.toByte(), 0x60, 0x40, 0x00, 0x00, 0x00, 0x00,
+        0x10, 0x60, 0x20, 0x00, 0x00, 0x00, 0x00,
         0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-        // Frame rate & timing tail (9 bytes) -> total 153 bytes
-        0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x00, 0x00, 0x00
+        0x03, 0x03, 0x00, 0x00, 0x02,
+        0x09, 0x09, 0x00, 0x00, 0x02,
+        0x03, 0x03, 0x00, 0x00, 0x02,
+        0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00
+    )
+
+    // Hema / Alibaba 2.13" ESL 10-step Fast B&W LUT (100 bytes, ~1.4s, zero red)
+    private val HEMA_LUT_100 = byteArrayOf(
+        0x80.toByte(), 0x60, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x10, 0x60, 0x20, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x80.toByte(), 0x60, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x10, 0x60, 0x20, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x03, 0x03, 0x00, 0x00, 0x02,
+        0x09, 0x09, 0x00, 0x00, 0x02,
+        0x03, 0x03, 0x00, 0x00, 0x02,
+        0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00
     )
 
     private suspend fun sendBwFrameInternal(bwPlane: ByteArray, fullRefresh: Boolean) {
@@ -338,7 +347,7 @@ class EpdBleManager(private val context: Context) {
             sendPacketListReliably(batch.packets)
             val sentBytes = batch.wireBytes
             val proto = if (rle) "RLE" else "Legacy"
-                val modeTag = when (fastRefreshMode) { 0 -> "LUT 1.5s"; 1 -> "SSD 0xF7"; else -> "Full 0x05" }
+                val modeTag = when (fastRefreshMode) { 0 -> "Hema 70B"; 1 -> "Hema 100B"; else -> "Full 0x05" }
             val modeLabel = "Fast[$modeTag] ($proto)"
 
             // 2. Configure border & bypass RED RAM as 0 (0x21 = 0x40, 0x00) so it never turns red
@@ -347,37 +356,28 @@ class EpdBleManager(private val context: Context) {
             writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x21), true)
             writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x40, 0x00), true)
 
-                when (fastRefreshMode) {
-                0 -> {
-                    // Mode 0: SSD1680 Fast B&W LUT (153B 0x32 + 4 separate voltage cmds + 0x22=0xC7 -> 0x20)
-                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x32), true)
-                    var off = 0
-                    while (off < SSD1680_FAST_BW_LUT.size) {
-                        val end = minOf(off + 16, SSD1680_FAST_BW_LUT.size)
-                        val chunk = ByteArray(1 + (end - off))
-                        chunk[0] = EpdCodec.CMD_SEND_DATA
-                        SSD1680_FAST_BW_LUT.copyInto(chunk, 1, off, end)
-                        writePacket(chunk, true)
-                        off = end
-                    }
-                    // Required SSD1680 driving voltages (EOPT, VGH, VSH1/VSH2/VSL, VCOM)
-                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x3F), true)
-                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x22), true)
-                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x03), true)
-                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x17), true)
-                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x04), true)
-                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x41, 0x00, 0x32), true)
+            when (fastRefreshMode) {
+                0, 1 -> {
+                    // Hema / Alibaba ESL fast B&W LUT (Mode 0 = 7-step 70B, Mode 1 = 10-step 100B)
+                    // Exact 5 Hema trailer registers: 0x2C, 0x03, 0x04, 0x3A, 0x3B + 1-packet 0x32
+                    val lut = if (fastRefreshMode == 0) HEMA_LUT_70 else HEMA_LUT_100
                     writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x2C), true)
-                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x36), true)
-                    // Trigger Mode 1 LUT refresh (0x22 = 0xC7 -> 0x20)
+                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x55), true)
+                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x03), true)
+                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x15), true)
+                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x04), true)
+                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x41, 0xA8.toByte(), 0x32), true)
+                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x3A), true)
+                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x30), true)
+                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x3B), true)
+                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x0A), true)
+                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x32), true)
+                    val lutPkt = ByteArray(1 + lut.size)
+                    lutPkt[0] = EpdCodec.CMD_SEND_DATA
+                    lut.copyInto(lutPkt, 1)
+                    writePacket(lutPkt, true)
                     writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x22), true)
                     writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0xC7.toByte()), true)
-                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x20), true)
-                }
-                1 -> {
-                    // Mode 1: Test raw SSD1680 Full OTP via CMD_SEND_CMD (0x22=0xF7 -> 0x20)
-                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x22), true)
-                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0xF7.toByte()), true)
                     writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x20), true)
                 }
                 else -> {
