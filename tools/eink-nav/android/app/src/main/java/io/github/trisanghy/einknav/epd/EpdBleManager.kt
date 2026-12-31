@@ -241,7 +241,7 @@ class EpdBleManager(private val context: Context) {
     }
 
       @Volatile
-    var fastRefreshMode: Int = 0
+    var fastRefreshMode: Int = 1
 
   private var hasInitializedEpdInSession = false
     private var lastDisplayedBwPlane: ByteArray? = null
@@ -286,7 +286,7 @@ class EpdBleManager(private val context: Context) {
         // LUT4 (VCOM)
         0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
         // Timing: 12 frames (~0.47s, no flash, crisp B&W)
-        0x0C, 0x00, 0x00, 0x00, 0x00,
+        0x09, 0x00, 0x00, 0x00, 0x00,
         0x00, 0x00, 0x00, 0x00, 0x00,
         0x00, 0x00, 0x00, 0x00, 0x00,
         0x00, 0x00, 0x00, 0x00, 0x00,
@@ -409,7 +409,7 @@ class EpdBleManager(private val context: Context) {
                 lastTransferInfo = "$modeLabel · ${sentBytes}B (${elapsed}ms)"
             )
             // Wait for fast B&W glass update to complete before accepting next frame
-            delay(650)
+            delay(if (fastRefreshMode == 1) 380 else 650)
         }
     }
 
