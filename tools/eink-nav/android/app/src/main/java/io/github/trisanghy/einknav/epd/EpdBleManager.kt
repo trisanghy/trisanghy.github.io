@@ -237,13 +237,13 @@ class EpdBleManager(private val context: Context) {
 
     private val SSD1680_FAST_BW_LUT = byteArrayOf(
         // LUT0..LUT4 (60 bytes: short B/W pulses ~1.5s, zero red phase)
-        0x80.toByte(), 0x4A, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-        0x40, 0x4A, 0x80.toByte(), 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-        0x80.toByte(), 0x4A, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-        0x40, 0x4A, 0x80.toByte(), 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x80.toByte(), 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
         0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
         // Groups 0..11 (84 bytes)
-        0x0A, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x0F, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
         0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
         0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
         0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -305,7 +305,16 @@ class EpdBleManager(private val context: Context) {
             // Wait for EPD hardware BUSY cycle to complete so next frame is never dropped
             delay(3200)
         } else {
-            // 1. Write only 1 plane bwPlane into RAM1 (0x24, isBlack=true)
+            // 0. Write previous plane into RAM2 (0x26, isBlack=false) for SSD1680 differential partial
+            val prevBatch = EpdCodec.buildWriteImagePackets(
+                bwPlane = lastDisplayedBwPlane!!,
+                mtu = mtu,
+                rleSupport = rle,
+                isBlack = false
+            )
+            sendPacketListReliably(prevBatch.packets)
+
+            // 1. Write new bwPlane into RAM1 (0x24, isBlack=true)
             val batch = EpdCodec.buildWriteImagePackets(
                 bwPlane = bwPlane,
                 mtu = mtu,
@@ -318,7 +327,7 @@ class EpdBleManager(private val context: Context) {
             writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x3C), true)
             writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x80.toByte()), true)
             writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x21), true)
-            writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x40, 0x00), true)
+            writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x00, 0x00), true)
 
             // 3. Load 153-byte SSD1680 Fast B&W LUT via CMD_SEND_CMD(0x32) + chunked CMD_SEND_DATA(0x04)
             writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x32), true)
@@ -335,17 +344,17 @@ class EpdBleManager(private val context: Context) {
 
             // 4. Trigger refresh: CMD_SEND_CMD(0x22) -> CMD_SEND_DATA(0xC7) -> CMD_SEND_CMD(0x20)
             writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x22), true)
-            writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0xC7.toByte()), true)
+            writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0xCF.toByte()), true)
             writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x20), true)
 
             lastDisplayedBwPlane = bwPlane.copyOf()
             val elapsed = System.currentTimeMillis() - t0
             val proto = if (rle) "RLE" else "Legacy"
             _state.value = _state.value.copy(
-                lastTransferInfo = "Live B&W ($proto) · ${batch.wireBytes}B (${elapsed}ms)"
+                lastTransferInfo = "Fast Partial B&W ($proto) · ${batch.wireBytes}B (${elapsed}ms)"
             )
             // Wait for fast B&W glass update to complete before accepting next frame
-            delay(2300)
+            delay(1100)
         }
     }
 
