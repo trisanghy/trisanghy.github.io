@@ -16,10 +16,8 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
-import android.view.GestureDetector
 import android.view.Gravity
 import android.view.MotionEvent
-import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
@@ -46,13 +44,19 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.hypot
+import kotlin.math.pow
 import kotlin.math.roundToInt
 
 class MainActivity : AppCompatActivity() {
 
-    // Main full-screen map & floating UI
+    // Main full-screen map & floating overlays
     private lateinit var phoneMapView: PhoneMapView
     private lateinit var topOverlayContainer: LinearLayout
+    private lateinit var searchPill: LinearLayout
     private lateinit var etSearch: EditText
     private lateinit var btnClearSearch: TextView
     private lateinit var tvBlePill: TextView
@@ -62,27 +66,53 @@ class MainActivity : AppCompatActivity() {
     private lateinit var resultsCard: ScrollView
     private lateinit var resultsContainer: LinearLayout
 
-    // Floating E-Ink LiveView PiP (supports tap expand + 2-finger pinch-to-zoom minimap radius)
+    // Translucent top-notch notification pill (replaces dark system Android Toast)
+    private lateinit var tvFloatingNotice: TextView
+    private var noticeHideJob: Job? = null
+
+    // Google Maps Navigation Mode top banner ("về hướng ..." + "Sau đó ↰")
+    private lateinit var navTopContainer: LinearLayout
+    private lateinit var tvNavBannerArrow: TextView
+    private lateinit var tvNavBannerDist: TextView
+    private lateinit var tvNavBannerRoad: TextView
+    private lateinit var tvThenBadge: TextView
+
+    // Floating E-Ink LiveView PiP (tap = full width, 2-finger pinch anywhere on card = 100m..5km)
     private lateinit var einkPipCard: LinearLayout
     private lateinit var previewImage: ImageView
     private lateinit var tvPipRadius: TextView
     private lateinit var tvPipMode: TextView
     private var pipExpanded = false
-    private var pinchRadiusFloat = 260f
+    private var isPinching = false
+    private var pinchStartSpan = 1f
+    private var pinchStartRadius = 260f
     private var lastAppliedPinchRadius = 260
+    private var touchDownX = 0f
+    private var touchDownY = 0f
+    private var touchDownTime = 0L
+    private var touchMovedFar = false
 
-    // Material 3 Bottom Sheet
-    private lateinit var bottomSheetCard: LinearLayout
+    // Speedometer circle (Navigation Mode bottom-left)
+    private lateinit var speedBadge: LinearLayout
+    private lateinit var tvSpeedVal: TextView
+
+    // Bottom sheets: Explore mode vs Google Maps Navigation mode
+    private lateinit var bottomContainer: LinearLayout
+    private lateinit var exploreSheet: LinearLayout
     private lateinit var tvNavStatus: TextView
     private lateinit var tvTransferInfo: TextView
     private lateinit var btnPrimaryStart: TextView
     private lateinit var btnMockNav: TextView
     private lateinit var btnSendTag: TextView
     private lateinit var btnCancelNav: TextView
+
+    private lateinit var navBottomBar: LinearLayout
+    private lateinit var tvEtaDuration: TextView
+    private lateinit var tvEtaDetail: TextView
     private lateinit var mockSpeedBox: LinearLayout
     private lateinit var tvMockSpeed: TextView
 
-    // Settings dialog live references (nullable when dialog is closed)
+    // Settings dialog live references
     private var settingsDialog: Dialog? = null
     private var tvSettingsBleStatus: TextView? = null
     private var btnSettingsSpeedTest: Button? = null
@@ -93,8 +123,10 @@ class MainActivity : AppCompatActivity() {
     private var modeChipViews: List<TextView> = emptyList()
 
     private val fullRefreshOptions = listOf(0, 5, 6, 7, 8, 10, 15, 20, 30, 50, 75, 100)
+    private val etaTimeFmt = SimpleDateFormat("HH:mm", Locale.getDefault())
     private var topBarInsetPx = 0
     private var navBarInsetPx = 0
+    private var lastIsNavigating = false
 
     private var pendingInstallApk: File? = null
     private var isUpdateCheckRunning = false
@@ -146,8 +178,29 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         autoUpdateJob?.cancel()
+        noticeHideJob?.cancel()
         settingsDialog?.dismiss()
         super.onDestroy()
+    }
+
+    /**
+     * Translucent top-notch pill notification replacing the bulky dark Android system Toast.
+     */
+    private fun showFloatingNotice(message: String, durationMs: Long = 2200L) {
+        if (!::tvFloatingNotice.isInitialized) return
+        runOnUiThread {
+            noticeHideJob?.cancel()
+            tvFloatingNotice.text = message
+            tvFloatingNotice.alpha = 0f
+            tvFloatingNotice.visibility = View.VISIBLE
+            tvFloatingNotice.animate().alpha(1f).setDuration(160).start()
+            noticeHideJob = lifecycleScope.launch {
+                delay(durationMs)
+                tvFloatingNotice.animate().alpha(0f).setDuration(220).withEndAction {
+                    tvFloatingNotice.visibility = View.GONE
+                }.start()
+            }
+        }
     }
 
     private fun syncAutoUpdateListener() {
@@ -200,15 +253,10 @@ class MainActivity : AppCompatActivity() {
             }
             is UpdateProgress.UpToDate -> {
                 if (!silentIfUpToDate) {
-                    updateCard.visibility = View.VISIBLE
                     val msg = "✓ Đang dùng bản mới nhất (v${progress.currentVersion})"
-                    tvUpdateBanner.text = msg
-                    btnUpdateAction.visibility = View.GONE
+                    showFloatingNotice(msg)
                     tvSettingsAutoUpdateHint?.text = msg
-                    lifecycleScope.launch {
-                        delay(3000)
-                        if (tvUpdateBanner.text == msg) updateCard.visibility = View.GONE
-                    }
+                    updateCard.visibility = View.GONE
                 } else {
                     updateCard.visibility = View.GONE
                     updateAutoUpdateHintText(SelfUpdater.isAutoUpdateEnabled(this))
@@ -284,7 +332,6 @@ class MainActivity : AppCompatActivity() {
             refreshGmapsPermissionBadge()
             NavigationForegroundService.instance?.let { svc ->
                 val r = svc.getSettings().minimapRadiusMeters
-                pinchRadiusFloat = r.toFloat()
                 lastAppliedPinchRadius = r
                 tvPipRadius.text = formatRadius(r)
                 tvPipMode.text = svc.getFastRefreshModeShortLabel()
@@ -337,7 +384,7 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(phoneMapView)
 
-        // LAYER 2: Top floating Google Maps Pill Search Bar + Auto-update banner + Results dropdown
+        // LAYER 2: Top overlay (Explore Search Pill OR Google Maps Emerald Navigation Banner + Auto-update + Search Dropdown)
         topOverlayContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = FrameLayout.LayoutParams(
@@ -349,7 +396,8 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(12), dp(10), dp(12), 0)
         }
 
-        val searchPill = LinearLayout(this).apply {
+        // 2A. Explore Mode Search Pill
+        searchPill = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             background = GradientDrawable().apply {
@@ -410,7 +458,6 @@ class MainActivity : AppCompatActivity() {
         }
         searchPill.addView(btnClearSearch)
 
-        // Compact BLE connection status pill right inside the top bar
         tvBlePill = TextView(this).apply {
             text = "E-Ink"
             textSize = 11.5f
@@ -426,7 +473,6 @@ class MainActivity : AppCompatActivity() {
         }
         searchPill.addView(tvBlePill)
 
-        // Gear icon button (all settings live cleanly inside)
         val btnGear = TextView(this).apply {
             text = "⚙"
             textSize = 20f
@@ -442,7 +488,100 @@ class MainActivity : AppCompatActivity() {
         searchPill.addView(btnGear)
         topOverlayContainer.addView(searchPill)
 
-        // Auto-Update Banner (floating neatly below search bar only when active)
+        // 2B. Google Maps Emerald Navigation Banner (shown automatically when navigating)
+        navTopContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+        val primaryTurnBanner = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#005B4F"))
+                cornerRadius = dp(18).toFloat()
+            }
+            elevation = dp(7).toFloat()
+            setPadding(dp(16), dp(12), dp(14), dp(12))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+        tvNavBannerArrow = TextView(this).apply {
+            text = "↑"
+            textSize = 34f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            setPadding(0, 0, dp(14), 0)
+        }
+        val turnTextCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        tvNavBannerDist = TextView(this).apply {
+            text = "150m · Rẽ phải"
+            textSize = 19f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            maxLines = 1
+        }
+        tvNavBannerRoad = TextView(this).apply {
+            text = "về hướng Phố Tràng Tiền"
+            textSize = 14f
+            setTextColor(Color.parseColor("#D1FAE5"))
+            maxLines = 1
+        }
+        turnTextCol.addView(tvNavBannerDist)
+        turnTextCol.addView(tvNavBannerRoad)
+
+        val btnNavGear = TextView(this).apply {
+            text = "⚙"
+            textSize = 19f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#33FFFFFF"))
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(36), dp(36))
+            setOnClickListener { openSettingsDialog() }
+        }
+        primaryTurnBanner.addView(tvNavBannerArrow)
+        primaryTurnBanner.addView(turnTextCol)
+        primaryTurnBanner.addView(btnNavGear)
+        navTopContainer.addView(primaryTurnBanner)
+
+        tvThenBadge = TextView(this).apply {
+            text = "Sau đó ↰"
+            textSize = 13.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#00473E"))
+                cornerRadii = floatArrayOf(
+                    0f, 0f, 0f, 0f,
+                    dp(14).toFloat(), dp(14).toFloat(),
+                    dp(14).toFloat(), dp(14).toFloat()
+                )
+            }
+            elevation = dp(5).toFloat()
+            setPadding(dp(14), dp(5), dp(14), dp(6))
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                marginStart = dp(12)
+            }
+        }
+        navTopContainer.addView(tvThenBadge)
+        topOverlayContainer.addView(navTopContainer)
+
+        // Auto-Update Banner
         updateCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = pillDrawable("#ECFDF5", "#10B981", 16)
@@ -472,7 +611,7 @@ class MainActivity : AppCompatActivity() {
         updateCard.addView(btnUpdateAction)
         topOverlayContainer.addView(updateCard)
 
-        // Floating Search Results Dropdown Card
+        // Search Results Dropdown Card
         resultsCard = ScrollView(this).apply {
             background = pillDrawable("#FAFFFFFF", "#DADCE0", 18)
             elevation = dp(8).toFloat()
@@ -488,15 +627,26 @@ class MainActivity : AppCompatActivity() {
         resultsCard.addView(resultsContainer)
         topOverlayContainer.addView(resultsCard)
 
-        // LAYER 3: Floating E-Ink LiveView PiP Card (top-left below search bar, tap to expand, 2-finger pinch to zoom radius!)
-        einkPipCard = LinearLayout(this).apply {
+        // LAYER 3: Floating E-Ink LiveView PiP Card
+        // - Tap anywhere on screen -> expands to FULL WIDTH (MATCH_PARENT)
+        // - 2-finger pinch anywhere on the entire black/white E-Ink card -> zooms 100m..5km effortlessly!
+        einkPipCard = object : LinearLayout(this) {
+            override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+                // Immediately intercept whenever 2 fingers touch ANY part of the E-Ink card!
+                if (ev.pointerCount >= 2 || isPinching) {
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    return true
+                }
+                return super.onInterceptTouchEvent(ev)
+            }
+        }.apply {
             orientation = LinearLayout.VERTICAL
             background = pillDrawable("#FAFFFFFF", "#DADCE0", 14)
             elevation = dp(8).toFloat()
             setPadding(dp(6), dp(6), dp(6), dp(5))
-            layoutParams = FrameLayout.LayoutParams(dp(178), FrameLayout.LayoutParams.WRAP_CONTENT).apply {
+            layoutParams = FrameLayout.LayoutParams(dp(186), FrameLayout.LayoutParams.WRAP_CONTENT).apply {
                 gravity = Gravity.TOP or Gravity.START
-                setMargins(dp(12), dp(74), 0, 0)
+                setMargins(dp(12), dp(74), dp(12), 0)
             }
         }
 
@@ -509,7 +659,7 @@ class MainActivity : AppCompatActivity() {
             setBackgroundColor(Color.WHITE)
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
-                dp(82)
+                dp(88)
             )
         }
         bezel.addView(previewImage)
@@ -529,9 +679,10 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(6), dp(2), dp(6), dp(2))
         }
         val tvPinchHint = TextView(this).apply {
-            text = " 2 ngón"
+            text = " 2 ngón · chạm mở rộng"
             textSize = 9.5f
             setTextColor(Color.parseColor("#5F6368"))
+            maxLines = 1
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         tvPipMode = TextView(this).apply {
@@ -545,7 +696,7 @@ class MainActivity : AppCompatActivity() {
                 val svc = NavigationForegroundService.instance ?: return@setOnClickListener
                 svc.cycleFastRefreshMode()
                 tvPipMode.text = svc.getFastRefreshModeShortLabel()
-                Toast.makeText(this@MainActivity, svc.getFastRefreshModeLabel(), Toast.LENGTH_SHORT).show()
+                showFloatingNotice(svc.getFastRefreshModeLabel())
             }
         }
         pipFooter.addView(tvPipRadius)
@@ -553,22 +704,28 @@ class MainActivity : AppCompatActivity() {
         pipFooter.addView(tvPipMode)
         einkPipCard.addView(pipFooter)
 
-        // Attach 2-finger pinch-to-zoom (minimap radius 100m..1000m) + single-tap expand/collapse on E-Ink LiveView!
-        val scaleDetector = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
-            override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
-                val cur = NavigationForegroundService.instance?.getSettings()?.minimapRadiusMeters ?: 260
-                pinchRadiusFloat = cur.toFloat()
-                lastAppliedPinchRadius = cur
-                return true
-            }
+        // Direct, ultra-responsive 2-finger pinch-to-zoom across the ENTIRE E-Ink card (black bezel + white screen + footer)
+        val pipTouchHandler = View.OnTouchListener { v, event ->
+            val action = event.actionMasked
+            if (event.pointerCount >= 2) {
+                v.parent?.requestDisallowInterceptTouchEvent(true)
+                val dx = event.getX(1) - event.getX(0)
+                val dy = event.getY(1) - event.getY(0)
+                val span = hypot(dx.toDouble(), dy.toDouble()).toFloat().coerceAtLeast(dp(18).toFloat())
 
-            override fun onScale(detector: ScaleGestureDetector): Boolean {
-                val sf = detector.scaleFactor
-                if (sf > 0.5f && sf < 2.0f) {
-                    // Pinch out (sf > 1) => zoom in => smaller radius; pinch in (sf < 1) => zoom out => larger radius
-                    pinchRadiusFloat = (pinchRadiusFloat / sf).coerceIn(100f, 5000f)
-                    val step = if (pinchRadiusFloat < 1000f) 10f else 50f
-                    val snapped = ((pinchRadiusFloat / step).roundToInt() * step.toInt()).coerceIn(100, 5000)
+                if (!isPinching || action == MotionEvent.ACTION_POINTER_DOWN) {
+                    isPinching = true
+                    touchMovedFar = true
+                    pinchStartSpan = span
+                    val cur = NavigationForegroundService.instance?.getSettings()?.minimapRadiusMeters ?: lastAppliedPinchRadius
+                    pinchStartRadius = cur.toFloat()
+                    lastAppliedPinchRadius = cur
+                } else if (action == MotionEvent.ACTION_MOVE) {
+                    val rawRatio = (span / pinchStartSpan).coerceIn(0.15f, 6.0f)
+                    val boostedRatio = rawRatio.toDouble().pow(1.3).toFloat()
+                    val target = (pinchStartRadius / boostedRatio).coerceIn(100f, 5000f)
+                    val step = if (target < 1000f) 10 else 50
+                    val snapped = ((target / step).roundToInt() * step).coerceIn(100, 5000)
                     if (snapped != lastAppliedPinchRadius) {
                         lastAppliedPinchRadius = snapped
                         val label = formatRadius(snapped)
@@ -578,39 +735,80 @@ class MainActivity : AppCompatActivity() {
                         NavigationForegroundService.instance?.setMinimapRadiusMeters(snapped, pushToTag = false)
                     }
                 }
-                return true
+                return@OnTouchListener true
             }
 
-            override fun onScaleEnd(detector: ScaleGestureDetector) {
-                val finalRadius = lastAppliedPinchRadius.coerceIn(100, 5000)
-                NavigationForegroundService.instance?.setMinimapRadiusMeters(finalRadius, pushToTag = true)
-            }
-        })
-
-        val tapDetector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
-            override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
-                toggleEinkPipSize()
-                return true
-            }
-        })
-
-        bezel.setOnTouchListener { v, event ->
-            if (event.pointerCount >= 2 || scaleDetector.isInProgress) {
-                v.parent?.requestDisallowInterceptTouchEvent(true)
-            }
-            scaleDetector.onTouchEvent(event)
-            if (!scaleDetector.isInProgress) {
-                tapDetector.onTouchEvent(event)
+            when (action) {
+                MotionEvent.ACTION_DOWN -> {
+                    touchDownX = event.x
+                    touchDownY = event.y
+                    touchDownTime = System.currentTimeMillis()
+                    touchMovedFar = false
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (hypot((event.x - touchDownX).toDouble(), (event.y - touchDownY).toDouble()) > dp(12)) {
+                        touchMovedFar = true
+                    }
+                }
+                MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (isPinching) {
+                        if (event.pointerCount <= 2) {
+                            isPinching = false
+                            val finalRadius = lastAppliedPinchRadius.coerceIn(100, 5000)
+                            NavigationForegroundService.instance?.setMinimapRadiusMeters(finalRadius, pushToTag = true)
+                            showFloatingNotice("Bán kính bản đồ mini: ${formatRadius(finalRadius)}", 1500L)
+                        }
+                        return@OnTouchListener true
+                    }
+                    if (action == MotionEvent.ACTION_UP && !touchMovedFar && (System.currentTimeMillis() - touchDownTime) < 350L) {
+                        toggleEinkPipSize()
+                    }
+                }
             }
             true
         }
+        einkPipCard.setOnTouchListener(pipTouchHandler)
+        bezel.setOnTouchListener(pipTouchHandler)
+        previewImage.setOnTouchListener(pipTouchHandler)
 
         root.addView(einkPipCard)
-        // Add topOverlayContainer AFTER einkPipCard so search results dropdown floats cleanly above PiP!
         root.addView(topOverlayContainer)
 
-        // LAYER 4: Sleek Material 3 Google Maps Bottom Sheet
-        bottomSheetCard = LinearLayout(this).apply {
+        // LAYER 4: Speedometer Badge (Navigation Mode bottom-left above bottom bar)
+        speedBadge = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#E61F2937"))
+                setStroke(dp(2), Color.parseColor("#4B5563"))
+            }
+            elevation = dp(6).toFloat()
+            visibility = View.GONE
+            layoutParams = FrameLayout.LayoutParams(dp(56), dp(56)).apply {
+                gravity = Gravity.BOTTOM or Gravity.START
+                setMargins(dp(12), 0, 0, dp(120))
+            }
+        }
+        tvSpeedVal = TextView(this).apply {
+            text = "0"
+            textSize = 18f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+        }
+        val tvSpeedUnit = TextView(this).apply {
+            text = "km/h"
+            textSize = 9.5f
+            setTextColor(Color.parseColor("#D1D5DB"))
+            gravity = Gravity.CENTER
+        }
+        speedBadge.addView(tvSpeedVal)
+        speedBadge.addView(tvSpeedUnit)
+        root.addView(speedBadge)
+
+        // LAYER 5: Bottom Sheet Container (Explore Sheet + Google Maps Navigation Bottom Bar)
+        bottomContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable().apply {
                 setColor(Color.WHITE)
@@ -630,7 +828,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // Drag handle pill
         val handle = View(this).apply {
             background = pillDrawable("#DADCE0", "#DADCE0", 4)
             layoutParams = LinearLayout.LayoutParams(dp(36), dp(4)).apply {
@@ -638,8 +835,12 @@ class MainActivity : AppCompatActivity() {
                 bottomMargin = dp(8)
             }
         }
-        bottomSheetCard.addView(handle)
+        bottomContainer.addView(handle)
 
+        // 5A. Explore Mode Sheet
+        exploreSheet = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
         tvNavStatus = TextView(this).apply {
             text = "Sẵn sàng dẫn đường"
             textSize = 16f
@@ -647,7 +848,7 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.parseColor("#1F1F1F"))
             maxLines = 1
         }
-        bottomSheetCard.addView(tvNavStatus)
+        exploreSheet.addView(tvNavStatus)
 
         tvTransferInfo = TextView(this).apply {
             text = "Chạm bản đồ hoặc tìm địa điểm để bắt đầu"
@@ -656,9 +857,8 @@ class MainActivity : AppCompatActivity() {
             maxLines = 2
             setPadding(0, dp(2), 0, dp(10))
         }
-        bottomSheetCard.addView(tvTransferInfo)
+        exploreSheet.addView(tvTransferInfo)
 
-        // Action pills row (Bắt đầu | Chạy thử | Gửi thẻ | Huỷ)
         val actionRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -667,7 +867,6 @@ class MainActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.WRAP_CONTENT
             )
         }
-
         btnPrimaryStart = makeActionPill("▶ Bắt đầu", "#1A73E8", "#FFFFFF", weight = 1.2f) {
             val q = etSearch.text.toString().trim()
             val st = NavigationForegroundService.state.value
@@ -681,7 +880,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 else -> {
                     etSearch.requestFocus()
-                    Toast.makeText(this, "Nhập điểm đến hoặc chạm trực tiếp lên bản đồ", Toast.LENGTH_SHORT).show()
+                    showFloatingNotice("Nhập điểm đến hoặc chạm trực tiếp lên bản đồ")
                 }
             }
         }
@@ -689,13 +888,13 @@ class MainActivity : AppCompatActivity() {
             hideSearchResults()
             hideKeyboard()
             if (NavigationForegroundService.state.value.activeRoute == null) {
-                Toast.makeText(this, "Đang chạy tuyến mẫu Hoàn Kiếm", Toast.LENGTH_SHORT).show()
+                showFloatingNotice("Đang chạy tuyến mẫu Hoàn Kiếm")
             }
             NavigationForegroundService.instance?.startMockNavigation()
         }
         btnSendTag = makeActionPill("Gửi thẻ", "#F1F3F4", "#1F1F1F", weight = 0.9f) {
             NavigationForegroundService.instance?.sendTestFrameNow()
-            Toast.makeText(this, "Đã gửi khung hình lên thẻ E-Ink", Toast.LENGTH_SHORT).show()
+            showFloatingNotice("Đã gửi khung hình lên thẻ E-Ink")
         }
         btnCancelNav = makeActionPill("✕ Huỷ", "#FCE8E6", "#C5221F", weight = 0.85f) {
             etSearch.setText("")
@@ -707,9 +906,72 @@ class MainActivity : AppCompatActivity() {
         actionRow.addView(btnMockNav)
         actionRow.addView(btnSendTag)
         actionRow.addView(btnCancelNav)
-        bottomSheetCard.addView(actionRow)
+        exploreSheet.addView(actionRow)
+        bottomContainer.addView(exploreSheet)
 
-        // Collapsible Mock Speed slider (auto-shown only when running Mock GPS)
+        // 5B. Google Maps Navigation Bottom Bar (✕ | ETA green + km · arrival | Gửi thẻ)
+        navBottomBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = View.GONE
+            setPadding(0, dp(2), 0, dp(2))
+        }
+        val btnExitNav = TextView(this).apply {
+            text = "✕"
+            textSize = 18f
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setTextColor(Color.parseColor("#1F1F1F"))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#F1F3F4"))
+                setStroke(dp(1), Color.parseColor("#DADCE0"))
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
+            setOnClickListener {
+                etSearch.setText("")
+                hideSearchResults()
+                NavigationForegroundService.instance?.stopNavigation(keepRoute = false)
+            }
+        }
+        val etaCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        tvEtaDuration = TextView(this).apply {
+            text = "5 phút"
+            textSize = 21f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#137333"))
+        }
+        tvEtaDetail = TextView(this).apply {
+            text = "1,4 km · 02:45"
+            textSize = 13f
+            setTextColor(Color.parseColor("#5F6368"))
+        }
+        etaCol.addView(tvEtaDuration)
+        etaCol.addView(tvEtaDetail)
+
+        val btnNavSend = TextView(this).apply {
+            text = "Gửi thẻ"
+            textSize = 12.5f
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setTextColor(Color.parseColor("#1967D2"))
+            background = pillDrawable("#E8F0FE", "#D2E3FC", 20)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setOnClickListener {
+                NavigationForegroundService.instance?.sendTestFrameNow()
+                showFloatingNotice("Đã đẩy khung hình lên thẻ E-Ink")
+            }
+        }
+        navBottomBar.addView(btnExitNav)
+        navBottomBar.addView(etaCol)
+        navBottomBar.addView(btnNavSend)
+        bottomContainer.addView(navBottomBar)
+
+        // Collapsible Mock Speed slider (shown cleanly when running Mock GPS)
         mockSpeedBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
@@ -736,45 +998,92 @@ class MainActivity : AppCompatActivity() {
         }
         mockSpeedBox.addView(tvMockSpeed)
         mockSpeedBox.addView(sbMockSpeed)
-        bottomSheetCard.addView(mockSpeedBox)
+        bottomContainer.addView(mockSpeedBox)
+        root.addView(bottomContainer)
 
-        root.addView(bottomSheetCard)
+        // LAYER 6 (Top-most): Translucent Top-Notch Notification Pill
+        tvFloatingNotice = TextView(this).apply {
+            text = ""
+            textSize = 12.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#111827"))
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#CCFFFFFF")) // Translucent frosted white glass
+                setStroke(dp(1), Color.parseColor("#44111827"))
+                cornerRadius = dp(20).toFloat()
+            }
+            elevation = dp(14).toFloat()
+            setPadding(dp(14), dp(7), dp(14), dp(7))
+            visibility = View.GONE
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                setMargins(dp(20), dp(14), dp(20), 0)
+            }
+        }
+        root.addView(tvFloatingNotice)
 
-        // Sync safe insets with Android 15 edge-to-edge system bars
+        // Android 15 edge-to-edge safe insets
         ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             topBarInsetPx = bars.top
             navBarInsetPx = bars.bottom
 
             topOverlayContainer.setPadding(dp(12), bars.top + dp(10), dp(12), 0)
-            (einkPipCard.layoutParams as FrameLayout.LayoutParams).topMargin = bars.top + dp(72)
-            einkPipCard.requestLayout()
+            (tvFloatingNotice.layoutParams as FrameLayout.LayoutParams).topMargin = bars.top + dp(6)
+            tvFloatingNotice.requestLayout()
 
-            bottomSheetCard.setPadding(dp(16), dp(8), dp(16), bars.bottom + dp(14))
-            updatePhoneMapSafeInsets()
+            bottomContainer.setPadding(dp(16), dp(8), dp(16), bars.bottom + dp(14))
+            updateOverlayPositions()
             insets
         }
 
-        bottomSheetCard.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-            updatePhoneMapSafeInsets()
+        topOverlayContainer.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            updateOverlayPositions()
+        }
+        bottomContainer.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            updateOverlayPositions()
         }
 
         setContentView(root)
     }
 
-    private fun updatePhoneMapSafeInsets() {
-        val topSafe = topBarInsetPx + dp(72)
-        val sheetH = if (bottomSheetCard.height > 0) bottomSheetCard.height else (navBarInsetPx + dp(156))
-        phoneMapView.setSafeInsets(topSafe, sheetH + dp(10))
+    private fun updateOverlayPositions() {
+        val topBarH = if (lastIsNavigating) {
+            val h = navTopContainer.height
+            topBarInsetPx + (if (h > 0) h + dp(18) else dp(108))
+        } else {
+            topBarInsetPx + dp(70)
+        }
+        (einkPipCard.layoutParams as FrameLayout.LayoutParams).topMargin = topBarH
+        einkPipCard.requestLayout()
+
+        val sheetH = if (bottomContainer.height > 0) bottomContainer.height else (navBarInsetPx + dp(146))
+        (speedBadge.layoutParams as FrameLayout.LayoutParams).bottomMargin = sheetH + dp(12)
+        speedBadge.requestLayout()
+
+        phoneMapView.setSafeInsets(topBarH, sheetH + dp(10))
     }
 
     private fun toggleEinkPipSize() {
         pipExpanded = !pipExpanded
         val lp = einkPipCard.layoutParams as FrameLayout.LayoutParams
-        lp.width = if (pipExpanded) dp(292) else dp(178)
+        if (pipExpanded) {
+            // Full screen width!
+            lp.width = FrameLayout.LayoutParams.MATCH_PARENT
+            lp.marginStart = dp(10)
+            lp.marginEnd = dp(10)
+        } else {
+            lp.width = dp(186)
+            lp.marginStart = dp(12)
+            lp.marginEnd = dp(12)
+        }
         einkPipCard.layoutParams = lp
         val imgLp = previewImage.layoutParams as FrameLayout.LayoutParams
-        imgLp.height = if (pipExpanded) dp(142) else dp(82)
+        imgLp.height = if (pipExpanded) dp(184) else dp(88)
         previewImage.layoutParams = imgLp
     }
 
@@ -790,7 +1099,6 @@ class MainActivity : AppCompatActivity() {
             setBackgroundColor(Color.parseColor("#F1F3F4"))
         }
 
-        // Top AppBar inside Settings
         val appBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -837,7 +1145,7 @@ class MainActivity : AppCompatActivity() {
         scroll.addView(col)
         outer.addView(scroll)
 
-        // CARD 1: BLE Tag Connection & Hardware Tools
+        // CARD 1: BLE Tag
         val bleCard = makeSettingsCard("Thẻ E-Ink (NRF_EPD)")
         val bleState = NavigationForegroundService.state.value.ble
         tvSettingsBleStatus = TextView(this).apply {
@@ -852,9 +1160,11 @@ class MainActivity : AppCompatActivity() {
         bleRow1.addView(makeSettingsButton("Quét thẻ", primary = true) { openBlePickerDialog() })
         bleRow1.addView(makeSettingsButton("Gửi test") {
             NavigationForegroundService.instance?.sendTestFrameNow()
+            showFloatingNotice("Đã gửi ảnh test lên thẻ")
         })
         bleRow1.addView(makeSettingsButton("Về Đồng hồ") {
             NavigationForegroundService.instance?.returnTagToClock()
+            showFloatingNotice("Đã chuyển thẻ về chế độ Đồng hồ")
         })
         bleCard.addView(bleRow1)
 
@@ -870,7 +1180,7 @@ class MainActivity : AppCompatActivity() {
         bleCard.addView(bleRow2)
         col.addView(bleCard)
 
-        // CARD 2: 6 E-Ink Refresh Modes (Interactive Filter Chips)
+        // CARD 2: 6 E-Ink Refresh Modes
         val modeCard = makeSettingsCard("Chế độ làm mới E-Ink")
         modeCard.addView(TextView(this).apply {
             text = "Các mức dưới 5s không chớp đảo màu; từ 5s trở lên tự khử bóng mờ nhẹ."
@@ -937,7 +1247,7 @@ class MainActivity : AppCompatActivity() {
         styleModeChips(activeMode)
         col.addView(modeCard)
 
-        // CARD 3: Minimap Radius (100m-1000m) + Timing & Display Settings
+        // CARD 3: Minimap Radius (100m-5km) + Display Settings
         val mapCard = makeSettingsCard("Bản đồ mini & Hiển thị thẻ")
 
         val radiusHeader = LinearLayout(this).apply {
@@ -962,14 +1272,14 @@ class MainActivity : AppCompatActivity() {
         mapCard.addView(radiusHeader)
 
         mapCard.addView(TextView(this).apply {
-            text = "100m (gần, rõ hẻm) — 5km (toàn vùng). Có thể chụm/phóng 2 ngón trực tiếp trên khung E-Ink."
+            text = "100m (gần, rõ hẻm) — 5km (toàn vùng). Có thể chụm/phóng 2 ngón trực tiếp trên toàn khung E-Ink."
             textSize = 11.5f
             setTextColor(Color.parseColor("#5F6368"))
             setPadding(0, dp(2), 0, dp(4))
         })
 
         val sbRad = SeekBar(this).apply {
-            max = 98 // 100m .. 5000m (5km) step 50m
+            max = 98
             progress = ((cfg.minimapRadiusMeters - 100) / 50).coerceIn(0, 98)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
@@ -977,7 +1287,6 @@ class MainActivity : AppCompatActivity() {
                     val label = formatRadius(m)
                     tvRadVal.text = label
                     tvPipRadius.text = label
-                    pinchRadiusFloat = m.toFloat()
                     lastAppliedPinchRadius = m
                     if (fromUser) {
                         NavigationForegroundService.instance?.setMinimapRadiusMeters(m, pushToTag = false)
@@ -1138,7 +1447,7 @@ class MainActivity : AppCompatActivity() {
                     turnIconBitmap = null
                 )
             )
-            Toast.makeText(this, "Đã gửi giao diện rẽ mẫu lên thẻ", Toast.LENGTH_SHORT).show()
+            showFloatingNotice("Đã gửi giao diện rẽ mẫu lên thẻ")
         })
         gmapsCard.addView(gmapsRow)
         col.addView(gmapsCard)
@@ -1153,11 +1462,7 @@ class MainActivity : AppCompatActivity() {
             setOnCheckedChangeListener { _, checked ->
                 SelfUpdater.setAutoUpdateEnabled(this@MainActivity, checked)
                 syncAutoUpdateListener()
-                Toast.makeText(
-                    this@MainActivity,
-                    if (checked) "Đã bật tự động cập nhật" else "Đã tắt tự động cập nhật",
-                    Toast.LENGTH_SHORT
-                ).show()
+                showFloatingNotice(if (checked) "Đã bật tự động cập nhật" else "Đã tắt tự động cập nhật")
             }
         }
         sysCard.addView(swAutoUpd)
@@ -1200,7 +1505,7 @@ class MainActivity : AppCompatActivity() {
         advBox.addView(makeLabel("X-App-Token (tùy chọn):"))
         advBox.addView(etToken)
         advBox.addView(TextView(this).apply {
-            text = "Để trống URL Proxy = dùng Photon + OSRM 100% miễn phí (không giới hạn số người dùng). Dùng Proxy riêng = dùng Google Places/Routes API (10.000 lượt/tháng miễn phí)."
+            text = "Để trống URL Proxy = dùng Photon + OSRM 100% miễn phí (không giới hạn số người dùng). Dùng Proxy riêng = Google Places/Routes API (10.000 lượt/tháng miễn phí)."
             textSize = 11.5f
             setTextColor(Color.parseColor("#5F6368"))
             setPadding(0, dp(4), 0, dp(4))
@@ -1214,7 +1519,7 @@ class MainActivity : AppCompatActivity() {
                         appToken = etToken.text.toString().trim()
                     )
                 )
-                Toast.makeText(this, "Đã lưu cấu hình Proxy", Toast.LENGTH_SHORT).show()
+                showFloatingNotice("Đã lưu cấu hình Proxy")
             }
         })
         advBtnRow.addView(makeSettingsButton("Dùng 100% Free") {
@@ -1223,7 +1528,7 @@ class MainActivity : AppCompatActivity() {
             NavigationForegroundService.instance?.let { s ->
                 s.updateSettings(s.getSettings().copy(proxyBaseUrl = "", appToken = ""))
             }
-            Toast.makeText(this, "Đã chuyển sang chế độ 100% miễn phí (Photon + OSRM)", Toast.LENGTH_SHORT).show()
+            showFloatingNotice("Đã chuyển sang chế độ 100% miễn phí")
         })
         advBox.addView(advBtnRow)
 
@@ -1280,7 +1585,7 @@ class MainActivity : AppCompatActivity() {
                 NavigationForegroundService.instance?.let { svc ->
                     tvPipMode.text = svc.getFastRefreshModeShortLabel()
                     val r = st.frameState.minimapRadiusMeters
-                    tvPipRadius.text = formatRadius(r)
+                    if (!isPinching) tvPipRadius.text = formatRadius(r)
                     btnSettingsSpeedTest?.text = if (svc.isSpeedTestRunning()) "⏹ Dừng test 00-100m" else "▶ Test chạy số 00-100m"
                 }
 
@@ -1302,13 +1607,54 @@ class MainActivity : AppCompatActivity() {
                     tvSettingsBleStatus?.setTextColor(Color.parseColor("#5F6368"))
                 }
 
-                // Bottom sheet status & route details
+                // Switch seamlessly between Explore Mode & Google Maps Navigation Mode
+                if (st.isNavigating != lastIsNavigating) {
+                    lastIsNavigating = st.isNavigating
+                    searchPill.visibility = if (st.isNavigating) View.GONE else View.VISIBLE
+                    navTopContainer.visibility = if (st.isNavigating) View.VISIBLE else View.GONE
+                    exploreSheet.visibility = if (st.isNavigating) View.GONE else View.VISIBLE
+                    navBottomBar.visibility = if (st.isNavigating) View.VISIBLE else View.GONE
+                    speedBadge.visibility = if (st.isNavigating) View.VISIBLE else View.GONE
+                    if (st.isNavigating) hideSearchResults()
+                    updateOverlayPositions()
+                }
+
                 if (st.isNavigating) {
                     val dist = GeoMath.formatDistanceCompact(st.frameState.distanceToTurnMeters)
-                    val street = if (st.frameState.streetName.isNotBlank()) " · ${st.frameState.streetName}" else ""
-                    tvNavStatus.text = "$dist · ${st.frameState.shortLabel}$street"
-                    val rem = GeoMath.formatDistanceCompact(st.frameState.remainingTotalMeters)
-                    tvTransferInfo.text = "Còn $rem · ${ble.lastTransferInfo} · ${st.lastRefreshReason}"
+                    tvNavBannerArrow.text = maneuverArrow(st.frameState.maneuver)
+                    tvNavBannerDist.text = "$dist · ${st.frameState.shortLabel}"
+                    tvNavBannerRoad.text = if (st.frameState.streetName.isNotBlank()) {
+                        "về hướng ${st.frameState.streetName}"
+                    } else {
+                        st.activeRoute?.destinationName ?: "Đang dẫn đường"
+                    }
+
+                    // Next maneuver "Sau đó ↰" badge
+                    val nextStep = st.activeRoute?.steps?.getOrNull(st.frameState.stepIndex + 1)
+                    if (nextStep != null) {
+                        tvThenBadge.text = "Sau đó ${maneuverArrow(nextStep.maneuver)}"
+                        tvThenBadge.visibility = View.VISIBLE
+                    } else {
+                        tvThenBadge.visibility = View.GONE
+                    }
+
+                    // Speedometer & ETA bar
+                    tvSpeedVal.text = "${st.frameState.speedKmh.coerceAtLeast(0)}"
+                    val remMeters = st.frameState.remainingTotalMeters.coerceAtLeast(0)
+                    val avgKmh = when {
+                        st.isMockMode -> st.frameState.speedKmh.coerceIn(15, 120)
+                        st.frameState.speedKmh >= 12 -> st.frameState.speedKmh
+                        else -> 32
+                    }
+                    val etaMins = ((remMeters / 1000.0) / avgKmh * 60.0).roundToInt().coerceAtLeast(1)
+                    tvEtaDuration.text = if (etaMins >= 60) {
+                        "${etaMins / 60} giờ ${etaMins % 60} phút"
+                    } else {
+                        "$etaMins phút"
+                    }
+                    val arrivalMs = System.currentTimeMillis() + etaMins * 60_000L
+                    val remText = GeoMath.formatDistanceCompact(remMeters)
+                    tvEtaDetail.text = "$remText · ${etaTimeFmt.format(Date(arrivalMs))}"
                 } else if (st.activeRoute != null) {
                     tvNavStatus.text = st.activeRoute.destinationName
                     val total = GeoMath.formatDistanceCompact(st.activeRoute.distanceMeters)
@@ -1324,6 +1670,17 @@ class MainActivity : AppCompatActivity() {
                 mockSpeedBox.visibility = if (st.isMockMode) View.VISIBLE else View.GONE
             }
         }
+    }
+
+    private fun maneuverArrow(maneuver: String): String = when (maneuver.uppercase()) {
+        "TURN_LEFT", "TURN_SHARP_LEFT" -> "↰"
+        "TURN_RIGHT", "TURN_SHARP_RIGHT" -> "↱"
+        "TURN_SLIGHT_LEFT", "FORK_LEFT", "RAMP_LEFT" -> "↖"
+        "TURN_SLIGHT_RIGHT", "FORK_RIGHT", "RAMP_RIGHT" -> "↗"
+        "UTURN_LEFT", "UTURN_RIGHT" -> "↶"
+        "ROUNDABOUT_LEFT", "ROUNDABOUT_RIGHT" -> "⟳"
+        "ARRIVE" -> "⚑"
+        else -> "↑"
     }
 
     private fun openBlePickerDialog() {
@@ -1369,7 +1726,7 @@ class MainActivity : AppCompatActivity() {
     private fun performSearch(autoStartIfSingle: Boolean) {
         val q = etSearch.text.toString().trim()
         if (q.length < 2) {
-            Toast.makeText(this, "Nhập ít nhất 2 ký tự để tìm", Toast.LENGTH_SHORT).show()
+            showFloatingNotice("Nhập ít nhất 2 ký tự để tìm")
             return
         }
         hideKeyboard()
@@ -1388,7 +1745,7 @@ class MainActivity : AppCompatActivity() {
                     if (autoStartIfSingle && places.size == 1) {
                         hideSearchResults()
                         svc.startRealNavigation(places[0]) { msg ->
-                            runOnUiThread { Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show() }
+                            showFloatingNotice(msg, 3000L)
                         }
                     } else {
                         places.take(6).forEach { place -> addPlaceRow(place) }
@@ -1435,9 +1792,9 @@ class MainActivity : AppCompatActivity() {
     private fun startNavToPlace(place: PlaceResult) {
         hideSearchResults()
         hideKeyboard()
-        Toast.makeText(this, "Đang tính đường tới ${place.name}...", Toast.LENGTH_SHORT).show()
+        showFloatingNotice("Đang tính đường tới ${place.name}...")
         NavigationForegroundService.instance?.startRealNavigation(place) { msg ->
-            runOnUiThread { Toast.makeText(this, msg, Toast.LENGTH_LONG).show() }
+            showFloatingNotice(msg, 3000L)
         }
     }
 
@@ -1460,7 +1817,7 @@ class MainActivity : AppCompatActivity() {
             }
             startActivity(intent)
         } else {
-            Toast.makeText(this, "App đã được miễn tối ưu pin nền!", Toast.LENGTH_SHORT).show()
+            showFloatingNotice("App đã được miễn tối ưu pin nền!")
         }
     }
 
@@ -1577,7 +1934,7 @@ class MainActivity : AppCompatActivity() {
             .setPositiveButton("📋 Copy lệnh Terminal") { _, _ ->
                 val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
                 cm.setPrimaryClip(ClipData.newPlainText("E-Ink Nav Proxy Setup", cmd))
-                Toast.makeText(this, "Đã copy lệnh cài Proxy vào clipboard!", Toast.LENGTH_SHORT).show()
+                showFloatingNotice("Đã copy lệnh cài Proxy vào clipboard!")
             }
             .setNegativeButton("Đóng", null)
             .show()
