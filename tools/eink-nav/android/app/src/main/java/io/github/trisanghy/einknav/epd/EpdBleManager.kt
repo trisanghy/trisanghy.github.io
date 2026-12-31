@@ -240,7 +240,10 @@ class EpdBleManager(private val context: Context) {
         }
     }
 
-    private var hasInitializedEpdInSession = false
+      @Volatile
+    var fastRefreshMode: Int = 0
+
+  private var hasInitializedEpdInSession = false
     private var lastDisplayedBwPlane: ByteArray? = null
 
     private val SSD1680_FAST_BW_LUT = byteArrayOf(
@@ -320,7 +323,8 @@ class EpdBleManager(private val context: Context) {
             sendPacketListReliably(batch.packets)
             val sentBytes = batch.wireBytes
             val proto = if (rle) "RLE" else "Legacy"
-            val modeLabel = "Fast B&W ($proto)"
+                val modeTag = when (fastRefreshMode) { 0 -> "OTP 0xFF"; 1 -> "LUT B1+C7"; else -> "Full 0x05" }
+            val modeLabel = "Fast[$modeTag] ($proto)"
 
             // 2. Configure border & bypass RED RAM as 0 (0x21 = 0x40, 0x00) so it never turns red
             writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x3C), true)
@@ -328,23 +332,36 @@ class EpdBleManager(private val context: Context) {
             writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x21), true)
             writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x40, 0x00), true)
 
-            // 3. Load 153-byte SSD1680 Fast B&W LUT via CMD_SEND_CMD(0x32) + chunked CMD_SEND_DATA(0x04)
-            writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x32), true)
-            val lutChunkSize = minOf(mtu - 1, 18).coerceAtLeast(1)
-            var offset = 0
-            while (offset < SSD1680_FAST_BW_LUT.size) {
-                val end = minOf(offset + lutChunkSize, SSD1680_FAST_BW_LUT.size)
-                val pkt = ByteArray(1 + (end - offset))
-                pkt[0] = EpdCodec.CMD_SEND_DATA
-                SSD1680_FAST_BW_LUT.copyInto(pkt, destinationOffset = 1, startIndex = offset, endIndex = end)
-                writePacket(pkt, withResponse = true)
-                offset = end
-            }
-
-            // 4. Trigger refresh: CMD_SEND_CMD(0x22) -> CMD_SEND_DATA(0xC7) -> CMD_SEND_CMD(0x20)
-            writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x22), true)
-            writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0xC7.toByte()), true)
-            writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x20), true)
+                when (fastRefreshMode) {
+                0 -> {
+                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x22), true)
+                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0xFF.toByte()), true)
+                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x20), true)
+                }
+                1 -> {
+                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x22), true)
+                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0xB1.toByte()), true)
+                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x20), true)
+                    delay(80)
+                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x32), true)
+                    val lutChunkSize = minOf(mtu - 1, 18).coerceAtLeast(1)
+                    var offset = 0
+                    while (offset < SSD1680_FAST_BW_LUT.size) {
+                        val end = minOf(offset + lutChunkSize, SSD1680_FAST_BW_LUT.size)
+                        val pkt = ByteArray(1 + (end - offset))
+                        pkt[0] = EpdCodec.CMD_SEND_DATA
+                        SSD1680_FAST_BW_LUT.copyInto(pkt, destinationOffset = 1, startIndex = offset, endIndex = end)
+                        writePacket(pkt, withResponse = true)
+                        offset = end
+                    }
+                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x22), true)
+                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0xC7.toByte()), true)
+                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x20), true)
+                }
+                else -> {
+                    writePacket(byteArrayOf(EpdCodec.CMD_REFRESH), withResponse = true)
+                }
+                }
 
             lastDisplayedBwPlane = bwPlane.copyOf()
             val elapsed = System.currentTimeMillis() - t0
