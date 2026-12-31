@@ -75,7 +75,7 @@ class NavigationForegroundService : Service() {
     private var currentStepIdx = 0
     private var mockJob: Job? = null
     private var lastKnownLocation: LatLng = LatLng(21.0285, 105.8542)
-    @Volatile var mockSpeedKmh: Int = 40
+    @set:JvmName("assignMockSpeedKmh") @Volatile var mockSpeedKmh: Int = 40
     fun setMockSpeedKmh(kmh: Int) { mockSpeedKmh = kmh.coerceIn(10, 250) }
 
     private val initialLocationListener = object : LocationListener {
