@@ -54,6 +54,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var etProxyUrl: EditText
     private lateinit var etAppToken: EditText
     private lateinit var swFastPartial: Switch
+    private lateinit var tvPartialInterval: TextView
+    private lateinit var sbPartialInterval: android.widget.SeekBar
     private lateinit var spFullEveryN: Spinner
     private lateinit var spRotation: Spinner
     private lateinit var spTravelMode: Spinner
@@ -364,6 +366,14 @@ class MainActivity : AppCompatActivity() {
             NavigationForegroundService.instance?.returnTagToClock()
         })
         bleCard.addView(bleBtnRow)
+        val testSpeedRow = makeButtonRow()
+        lateinit var btnSpeedTest: Button
+        btnSpeedTest = makeButton("▶ Test chạy số 00-100m") {
+            val running = NavigationForegroundService.instance?.toggleMeterSpeedTest() == true
+            btnSpeedTest.text = if (running) "⏹ Dừng test 00-100m" else "▶ Test chạy số 00-100m"
+        }
+        testSpeedRow.addView(btnSpeedTest)
+        bleCard.addView(testSpeedRow)
         col.addView(bleCard)
 
         // 3. Mode A: Official Google Maps Notification Bridge (Turn-only HUD!)
@@ -477,6 +487,22 @@ class MainActivity : AppCompatActivity() {
             setOnCheckedChangeListener { _, _ -> saveSettingsFromUi() }
         }
         cfgCard.addView(swFastPartial)
+        tvPartialInterval = makeLabel("Nhịp cập nhật nhanh: 2.0 giây")
+        sbPartialInterval = android.widget.SeekBar(this).apply {
+            max = 19
+            progress = 3
+            setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: android.widget.SeekBar?, p: Int, fromUser: Boolean) {
+                    val ms = (p + 1) * 500L
+                    tvPartialInterval.text = "Nhịp cập nhật nhanh: ${String.format("%.1f", ms / 1000.0)} giây"
+                    if (fromUser) NavigationForegroundService.instance?.setPartialIntervalMs(ms)
+                }
+                override fun onStartTrackingTouch(s: android.widget.SeekBar?) {}
+                override fun onStopTrackingTouch(s: android.widget.SeekBar?) {}
+            })
+        }
+        cfgCard.addView(tvPartialInterval)
+        cfgCard.addView(sbPartialInterval)
 
         cfgCard.addView(makeLabel("Hướng xoay màn hình thẻ 2.13\":"))
         spRotation = Spinner(this).apply {
@@ -767,6 +793,8 @@ class MainActivity : AppCompatActivity() {
         spFullEveryN.setSelection((cfg.fullRefreshEveryN - 5).coerceIn(0, 3))
         spRotation.setSelection(when (cfg.rotationDeg) { 270 -> 0; 90 -> 1; 0 -> 2; 180 -> 3; else -> 0 })
         spTravelMode.setSelection(if (cfg.travelMode == "DRIVE") 1 else 0)
+        sbPartialInterval.progress = ((cfg.partialIntervalMs / 500L) - 1L).toInt().coerceIn(0, 19)
+        tvPartialInterval.text = "Nhịp cập nhật nhanh: ${String.format("%.1f", cfg.partialIntervalMs / 1000.0)} giây"
     }
 
     private fun saveSettingsFromUi() {
@@ -781,7 +809,8 @@ class MainActivity : AppCompatActivity() {
                 fastPartialRefresh = swFastPartial.isChecked,
                 fullRefreshEveryN = fullN,
                 rotationDeg = rot,
-                travelMode = mode
+                travelMode = mode,
+                partialIntervalMs = (sbPartialInterval.progress + 1) * 500L
             )
         )
     }
