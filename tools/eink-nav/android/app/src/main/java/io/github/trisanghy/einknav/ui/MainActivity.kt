@@ -373,7 +373,12 @@ class MainActivity : AppCompatActivity() {
             btnSpeedTest.text = if (running) "⏹ Dừng test 00-100m" else "▶ Test chạy số 00-100m"
         }
         testSpeedRow.addView(btnSpeedTest)
-        bleCard.addView(testSpeedRow)
+          lateinit var btnMode: Button
+        btnMode = makeButton(NavigationForegroundService.instance?.getFastRefreshModeLabel() ?: "Chế độ: OTP 0xFF") {
+            btnMode.text = NavigationForegroundService.instance?.cycleFastRefreshMode() ?: "Chế độ: OTP 0xFF"
+        }
+        testSpeedRow.addView(btnMode)
+      bleCard.addView(testSpeedRow)
         col.addView(bleCard)
 
         // 3. Mode A: Official Google Maps Notification Bridge (Turn-only HUD!)
