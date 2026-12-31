@@ -261,6 +261,7 @@ class NavigationForegroundService : Service() {
             .putString("travel_mode", newSettings.travelMode)
             .putLong("partial_interval_ms", newSettings.partialIntervalMs)
             .putInt("minimap_radius_m", newSettings.minimapRadiusMeters.coerceIn(100, 5000))
+            .putString("theme_mode", newSettings.themeMode)
             .putInt("schema_ver", 3)
             .apply()
     }
@@ -293,7 +294,8 @@ class NavigationForegroundService : Service() {
             rotationDeg = sp.getInt("rotation_deg", 270),
             travelMode = sp.getString("travel_mode", "TWO_WHEELER") ?: "TWO_WHEELER",
             partialIntervalMs = sp.getLong("partial_interval_ms", 2000L).coerceIn(500L, 10000L),
-            minimapRadiusMeters = sp.getInt("minimap_radius_m", 260).coerceIn(100, 5000)
+            minimapRadiusMeters = sp.getInt("minimap_radius_m", 260).coerceIn(100, 5000),
+            themeMode = sp.getString("theme_mode", "AUTO") ?: "AUTO"
         )
         scheduler.preferPartial = currentSettings.fastPartialRefresh
         scheduler.minPartialIntervalMs = currentSettings.partialIntervalMs

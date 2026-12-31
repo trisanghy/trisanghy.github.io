@@ -65,6 +65,7 @@ class PhoneMapView(
     private var safeTopPx = dp(82)
     private var safeBottomPx = dp(176)
     private var showBuiltInBanner = false
+    private var darkModeEnabled = false
 
     init {
         setBackgroundColor(Color.parseColor("#EEF2F6"))
@@ -79,6 +80,7 @@ class PhoneMapView(
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     mapReady = true
+                    webView.evaluateJavascript("window.setDarkMode && window.setDarkMode($darkModeEnabled);", null)
                     pendingRoute?.let { pushRouteToJs(it) }
                     pendingPos?.let { pushVehicleToJs(it, pendingBearing, pendingAccuracy, pendingHasFix) }
                 }
@@ -291,6 +293,47 @@ class PhoneMapView(
         pinConfirmBar.requestLayout()
     }
 
+    fun setDarkMode(enabled: Boolean) {
+        darkModeEnabled = enabled
+        val bgHex = if (enabled) "#F01F2227" else "#FAFFFFFF"
+        val strokeHex = if (enabled) "#353942" else "#E0E3E7"
+        val fgColor = Color.parseColor(if (enabled) "#E8EAED" else "#1F1F1F")
+        val greenColor = Color.parseColor(if (enabled) "#81C995" else "#137333")
+        tvGpsBadge.background = pillBg(bgHex, strokeHex)
+        tvGpsBadge.setTextColor(greenColor)
+        btnPinMode.background = pillBg(bgHex, strokeHex)
+        btnPinMode.setTextColor(fgColor)
+        listOf(btnLayer, btnFitRoute, btnMyLocation).forEach { b ->
+            b.background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor(bgHex))
+                setStroke(dp(1), Color.parseColor(strokeHex))
+            }
+            b.setTextColor(fgColor)
+        }
+        for (i in 0 until childCount) {
+            val child = getChildAt(i)
+            if (child is LinearLayout && child !== pinConfirmBar && child !== navBanner) {
+                for (j in 0 until child.childCount) {
+                    val v = child.getChildAt(j)
+                    if (v is TextView && v.text in listOf("+", "−")) {
+                        v.background = GradientDrawable().apply {
+                            shape = GradientDrawable.OVAL
+                            setColor(Color.parseColor(bgHex))
+                            setStroke(dp(1), Color.parseColor(strokeHex))
+                        }
+                        v.setTextColor(fgColor)
+                    }
+                }
+            }
+        }
+        pinConfirmBar.background = pillBg(bgHex, strokeHex)
+        tvPinCoords.setTextColor(fgColor)
+        if (mapReady) {
+            webView.evaluateJavascript("window.setDarkMode && window.setDarkMode($enabled);", null)
+        }
+    }
+
     fun setShowBuiltInBanner(show: Boolean) {
         showBuiltInBanner = show
         if (!show) navBanner.visibility = View.GONE
@@ -482,6 +525,8 @@ class PhoneMapView(
               <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
               <style>
                 html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; background: #eef2f6; font-family: -apple-system, Roboto, sans-serif; }
+                body.dark, body.dark #map { background: #141E2B; }
+                body.dark.road-layer .leaflet-tile-pane { filter: invert(92%) hue-rotate(180deg) brightness(86%) contrast(94%) saturate(80%); }
                 .leaflet-control-attribution { display: none !important; }
                 .veh-wrap { width: 34px; height: 34px; display:flex; align-items:center; justify-content:center; }
                 .veh-arrow { width: 28px; height: 28px; transition: transform 0.25s linear; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.35)); }
@@ -496,10 +541,14 @@ class PhoneMapView(
                 let tileLayer = null;
                 window.setMapLayer = function(lyrs) {
                   if (tileLayer) map.removeLayer(tileLayer);
+                  document.body.classList.toggle('road-layer', lyrs === 'm');
                   tileLayer = L.tileLayer('https://' + 'mt{s}' + '.google.com/' + 'vt?lyrs=' + lyrs + '&hl=vi&x={x}&y={y}&z={z}', {
                     maxZoom: 20,
                     subdomains: ['0','1','2','3']
                   }).addTo(map);
+                };
+                window.setDarkMode = function(isDark) {
+                  document.body.classList.toggle('dark', !!isDark);
                 };
                 window.setMapLayer('m');
 

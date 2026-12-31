@@ -6,7 +6,9 @@ import android.app.Dialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Color
+import java.util.Calendar
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
@@ -113,6 +115,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvEtaDetail: TextView
     private lateinit var btnNavMock: TextView
     private lateinit var btnNavSend: TextView
+    private lateinit var btnExitNav: TextView
+    private lateinit var rootView: FrameLayout
+    private var currentIsDark = false
     private lateinit var mockSpeedBox: LinearLayout
     private lateinit var tvMockSpeed: TextView
 
@@ -156,6 +161,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         buildUi()
+        refreshTheme()
         requestRequiredPermissions()
         startAndBindService()
         observeServiceState()
@@ -170,6 +176,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        refreshTheme()
         refreshGmapsPermissionBadge()
         NavigationForegroundService.instance?.refreshInitialLocation()
         val pending = pendingInstallApk
@@ -340,6 +347,7 @@ class MainActivity : AppCompatActivity() {
                 lastAppliedPinchRadius = r
                 tvPipRadius.text = formatRadius(r)
                 tvPipMode.text = svc.getFastRefreshModeShortLabel()
+                refreshTheme()
             }
         }
     }
@@ -362,6 +370,7 @@ class MainActivity : AppCompatActivity() {
     @SuppressLint("ClickableViewAccessibility")
     private fun buildUi() {
         val root = FrameLayout(this).apply {
+            rootView = this
             setBackgroundColor(Color.parseColor("#EEF2F6"))
         }
 
@@ -948,7 +957,7 @@ class MainActivity : AppCompatActivity() {
             visibility = View.GONE
             setPadding(0, dp(2), 0, dp(2))
         }
-        val btnExitNav = TextView(this).apply {
+        btnExitNav = TextView(this).apply {
             text = "✕"
             textSize = 18f
             setTypeface(null, Typeface.BOLD)
@@ -1435,6 +1444,29 @@ class MainActivity : AppCompatActivity() {
             }
         }
         mapCard.addView(spRot)
+
+        mapCard.addView(makeLabel("Giao diện (Sáng / Tối):"))
+        val spTheme = Spinner(this).apply {
+            adapter = ArrayAdapter(
+                this@MainActivity,
+                android.R.layout.simple_spinner_dropdown_item,
+                listOf("Tự động (Hệ thống & ban đêm)", "Luôn tối (Dark Mode)", "Luôn sáng (Light Mode)")
+            )
+            setSelection(when (cfg.themeMode) { "DARK" -> 1; "LIGHT" -> 2; else -> 0 })
+            onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
+                    val tm = when (pos) { 1 -> "DARK"; 2 -> "LIGHT"; else -> "AUTO" }
+                    NavigationForegroundService.instance?.let { svc ->
+                        if (svc.getSettings().themeMode != tm) {
+                            svc.updateSettings(svc.getSettings().copy(themeMode = tm))
+                            refreshTheme()
+                        }
+                    }
+                }
+                override fun onNothingSelected(parent: AdapterView<*>?) {}
+            }
+        }
+        mapCard.addView(spTheme)
 
         mapCard.addView(makeLabel("Phương tiện:"))
         val spMode = Spinner(this).apply {
@@ -1940,9 +1972,83 @@ class MainActivity : AppCompatActivity() {
         setOnClickListener { onClick() }
     }
 
+    private fun resolveEffectiveDarkMode(mode: String): Boolean = when (mode.uppercase()) {
+        "DARK" -> true
+        "LIGHT" -> false
+        else -> {
+            val sysNight = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+            val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+            sysNight || hour >= 18 || hour < 6
+        }
+    }
+
+    private fun refreshTheme() {
+        val mode = NavigationForegroundService.instance?.getSettings()?.themeMode
+            ?: getSharedPreferences("eink_nav_prefs", MODE_PRIVATE).getString("theme_mode", "AUTO")
+            ?: "AUTO"
+        applyTheme(resolveEffectiveDarkMode(mode))
+    }
+
+    private fun applyTheme(isDark: Boolean) {
+        currentIsDark = isDark
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            isAppearanceLightStatusBars = !isDark
+            isAppearanceLightNavigationBars = !isDark
+        }
+        phoneMapView.setDarkMode(isDark)
+
+        val surface = if (isDark) "#1F2227" else "#FFFFFF"
+        val surfaceAlt = if (isDark) "#2B2F36" else "#F1F3F4"
+        val border = if (isDark) "#353942" else "#E0E3E7"
+        val textPrimary = Color.parseColor(if (isDark) "#E8EAED" else "#1F1F1F")
+        val textSecondary = Color.parseColor(if (isDark) "#9AA0A6" else "#5F6368")
+
+        rootView.setBackgroundColor(Color.parseColor(if (isDark) "#121212" else "#EEF2F6"))
+        searchPill.background = GradientDrawable().apply {
+            setColor(Color.parseColor(surface))
+            cornerRadius = dp(28).toFloat()
+            setStroke(dp(1), Color.parseColor(border))
+        }
+        etSearch.setTextColor(textPrimary)
+        etSearch.setHintTextColor(textSecondary)
+        btnClearSearch.setTextColor(textSecondary)
+
+        searchResultsCard.background = pillDrawable(surface, border, 20)
+        pipCard.background = pillDrawable(surface, border, 16)
+        tvPipMode.background = pillDrawable(surfaceAlt, border, 10)
+        tvPipMode.setTextColor(textSecondary)
+
+        bottomContainer.background = GradientDrawable().apply {
+            setColor(Color.parseColor(surface))
+            cornerRadii = floatArrayOf(
+                dp(24).toFloat(), dp(24).toFloat(),
+                dp(24).toFloat(), dp(24).toFloat(),
+                0f, 0f, 0f, 0f
+            )
+        }
+        tvNavStatus.setTextColor(textPrimary)
+        tvTransferInfo.setTextColor(textSecondary)
+        btnMockNav.background = pillDrawable(if (isDark) "#1B3252" else "#E8F0FE", if (isDark) "#2B4C7E" else "#D2E3FC", 22)
+        btnMockNav.setTextColor(Color.parseColor(if (isDark) "#8AB4F8" else "#1967D2"))
+        btnSendTag.background = pillDrawable(surfaceAlt, border, 22)
+        btnSendTag.setTextColor(textPrimary)
+        btnCancelNav.background = pillDrawable(if (isDark) "#4A1F21" else "#FCE8E6", if (isDark) "#6E2B2F" else "#F6AEA9", 22)
+        btnCancelNav.setTextColor(Color.parseColor(if (isDark) "#F28B82" else "#C5221F"))
+
+        btnExitNav.background = pillDrawable(surfaceAlt, border, 22)
+        btnExitNav.setTextColor(textPrimary)
+        tvEtaDuration.setTextColor(Color.parseColor(if (isDark) "#81C995" else "#137333"))
+        tvEtaDetail.setTextColor(textSecondary)
+        btnNavMock.background = pillDrawable(if (isDark) "#1B3252" else "#E8F0FE", if (isDark) "#2B4C7E" else "#D2E3FC", 18)
+        btnNavMock.setTextColor(Color.parseColor(if (isDark) "#8AB4F8" else "#1967D2"))
+        btnNavSend.background = pillDrawable(surfaceAlt, border, 22)
+        btnNavSend.setTextColor(textPrimary)
+        tvMockSpeed.setTextColor(textSecondary)
+    }
+
     private fun makeSettingsCard(title: String): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        background = pillDrawable("#FFFFFF", "#E0E3E7", 18)
+        background = pillDrawable(if (currentIsDark) "#242830" else "#FFFFFF", if (currentIsDark) "#353942" else "#E0E3E7", 18)
         setPadding(dp(14), dp(14), dp(14), dp(14))
         val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         lp.topMargin = dp(12)

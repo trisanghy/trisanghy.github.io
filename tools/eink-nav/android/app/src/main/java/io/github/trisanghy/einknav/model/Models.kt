@@ -61,7 +61,8 @@ data class AppSettings(
     val rotationDeg: Int = 270,
     val travelMode: String = "TWO_WHEELER",
     val partialIntervalMs: Long = 2000L,
-    val minimapRadiusMeters: Int = 260
+    val minimapRadiusMeters: Int = 260,
+    val themeMode: String = "AUTO"
 ) {
     companion object {
         const val DEFAULT_PROXY_URL = "https://eink-nav-proxy-1059329409677.asia-south1.run.app"
