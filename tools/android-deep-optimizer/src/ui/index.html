@@ -1,3 +1,197 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Android Deep Optimizer</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Sidebar -->
+    <aside class="sidebar glass">
+      <div class="brand">
+        <div class="brand-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M12 2L4 6v6c0 5.5 3.8 10.7 8 12 4.2-1.3 8-6.5 8-12V6l-8-4z"/>
+            <path d="M9 12l2 2 4-4"/>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title">Deep Optimizer</div>
+          <div class="brand-sub" id="appVersion">v1.1.0.5</div>
+        </div>
+      </div>
+
+      <nav class="nav">
+        <button class="nav-btn active" data-tab="overview">Tổng quan &amp; 1 chạm</button>
+        <button class="nav-btn" data-tab="packages">Gói &amp; Hồ sơ hãng</button>
+        <button class="nav-btn" data-tab="vanced">YouTube Không QC</button>
+        <button class="nav-btn" data-tab="processes">Tiến trình &amp; Lượt 2</button>
+        <button class="nav-btn" data-tab="backup">Sao lưu &amp; Khôi phục</button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="adb-pill" id="adbStatus">ADB: Đang kiểm tra...</div>
+        <button class="btn-ghost btn-sm" id="btnEnsureAdb">Tải / Kiểm tra ADB</button>
+        <div class="update-box">
+          <label class="switch-row">
+            <input type="checkbox" id="chkAutoUpdate" checked />
+            <span>Tự kiểm tra bản mới</span>
+          </label>
+          <button class="btn-accent btn-sm" id="btnCheckUpdate">Kiểm tra bản mới</button>
+          <div class="update-status" id="updateStatus">Sẵn sàng quét bản mới</div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main workspace -->
+    <main class="main-area">
+      <!-- Top device bar -->
+      <header class="topbar glass">
+        <div class="device-picker">
+          <span class="dot" id="connDot"></span>
+          <select id="deviceSelect">
+            <option value="">Chưa phát hiện thiết bị USB...</option>
+          </select>
+          <button class="btn-ghost btn-sm" id="btnRefreshDevices">Quét lại</button>
+        </div>
+        <div class="topbar-actions">
+          <label class="toggle-chip">
+            <input type="checkbox" id="chkDryRun" />
+            <span>Mô phỏng Dry-Run</span>
+          </label>
+          <button class="btn-ghost btn-sm" id="btnTestAlarm">Thử chuông</button>
+        </div>
+      </header>
+
+      <!-- Update Available Banner -->
+      <div class="update-banner hidden" id="updateBanner">
+        <div>
+          <strong id="updateBannerTitle">Có bản cập nhật mới!</strong>
+          <span id="updateBannerMeta">Bấm để tự tải và cài đặt bản mới nhất.</span>
+        </div>
+        <button class="btn-primary btn-sm" id="btnInstallUpdate">Cập nhật ngay</button>
+      </div>
+
+      <!-- Progress bar -->
+      <div class="progress-wrap glass hidden" id="progressWrap">
+        <div class="progress-meta">
+          <span id="progressText">Đang xử lý...</span>
+          <span id="progressPct">0%</span>
+        </div>
+        <div class="progress-track">
+          <div class="progress-fill" id="progressFill" style="width:0%"></div>
+        </div>
+      </div>
+
+      <!-- TAB 1: Overview & 1-Tap Optimize -->
+      <section class="tab-panel active" id="tab-overview">
+        <div class="senior-banner hidden" id="seniorBanner">
+          <div>
+            <strong>Phát hiện thiết bị người lớn tuổi</strong>
+            <span id="seniorReason">Cỡ chữ lớn hoặc Chế độ Đơn giản đang bật. Khuyên bật Chế độ máy người già.</span>
+          </div>
+          <button class="btn-accent btn-sm" id="btnAcceptSenior">Bật ngay</button>
+        </div>
+
+        <div class="card glass">
+          <div class="card-header">
+            <h2>Thông tin thiết bị</h2>
+            <span class="badge" id="devSkinBadge">Chưa kết nối</span>
+          </div>
+          <div class="specs-grid" id="deviceSpecsGrid">
+            <div class="spec-item"><span>Hãng / Model</span><strong id="specModel">—</strong></div>
+            <div class="spec-item"><span>Android / Giao diện</span><strong id="specAndroid">—</strong></div>
+            <div class="spec-item"><span>Chip SoC / ABI</span><strong id="specSoc">—</strong></div>
+            <div class="spec-item"><span>RAM trống / Tổng</span><strong id="specRam">—</strong></div>
+            <div class="spec-item"><span>Swap / RAM Plus</span><strong id="specSwap">—</strong></div>
+            <div class="spec-item"><span>Bộ nhớ trống</span><strong id="specStorage">—</strong></div>
+            <div class="spec-item"><span>Pin / Tần số quét</span><strong id="specBatHz">—</strong></div>
+            <div class="spec-item"><span>Cỡ chữ / Private DNS</span><strong id="specFontDns">—</strong></div>
+          </div>
+        </div>
+
+        <div class="card glass">
+          <div class="card-header">
+            <h2>Tối ưu sâu 1 chạm (Chống brick tự động)</h2>
+            <span class="badge badge-ok">Giữ 100% app người dùng &amp; OTP/Knox</span>
+          </div>
+          <div class="options-grid">
+            <label class="opt-row"><input type="checkbox" id="optSenior" /><span><strong>Chế độ máy người già</strong> (giữ cỡ chữ/mắt, gỡ TalkBack, Edge Panel, QC màn khóa)</span></label>
+            <label class="opt-row"><input type="checkbox" id="optOem" checked /><span>Gỡ rác &amp; dịch vụ hãng (tài khoản hãng, OTA, Theme, Bixby, GOS, telemetry)</span></label>
+            <label class="opt-row"><input type="checkbox" id="optGoogle" checked /><span>Gỡ rác Google (chỉ giữ CH Play, GMS/GSF, đồng bộ cơ bản &amp; WebView)</span></label>
+            <label class="opt-row"><input type="checkbox" id="optGames" checked /><span>Xóa sạch Game cài sẵn &amp; dịch vụ cài game ngầm</span></label>
+            <label class="opt-row"><input type="checkbox" id="optBrowsers" checked /><span>Xóa toàn bộ Trình duyệt mặc định (giữ nguyên WebView)</span></label>
+            <label class="opt-row"><input type="checkbox" id="optSim" checked /><span>Gỡ Ứng dụng SIM (STK / SIM App Dialog)</span></label>
+            <label class="opt-row"><input type="checkbox" id="optAdblock" checked /><span>Chặn quảng cáo toàn hệ thống (AdGuard DNS, tắt AdServices &amp; quét nền)</span></label>
+            <label class="opt-row"><input type="checkbox" id="optSmooth" checked /><span>Tối ưu độ mượt (tắt RAM Plus, hiệu ứng 0.5x, Freezer, Hz theo phần cứng)</span></label>
+            <label class="opt-row"><input type="checkbox" id="optCompile" checked /><span>Biên dịch speed-profile cho app chính &amp; app người dùng</span></label>
+            <label class="opt-row"><input type="checkbox" id="optReboot" /><span>Tự khởi động lại máy, chờ lên nguồn &amp; xác nhận lần cuối</span></label>
+            <label class="opt-row"><input type="checkbox" id="optAlarm" checked /><span>Phát chuông báo thức khi hoàn tất</span></label>
+          </div>
+          <div class="cta-row">
+            <button class="btn-primary btn-lg" id="btnDeepOptimize">Tối ưu sâu tự động</button>
+          </div>
+        </div>
+
+        <div class="card glass hidden" id="beforeAfterCard">
+          <div class="card-header">
+            <h2>So sánh Trước / Sau</h2>
+            <span class="badge badge-ok" id="diffSummaryBadge">Hoàn tất</span>
+          </div>
+          <div class="kpi-grid" id="diffKpiGrid"></div>
+        </div>
+      </section>
+
+      <!-- TAB 2: Packages & OEM/UAD -->
+      <section class="tab-panel" id="tab-packages">
+        <div class="card glass">
+          <div class="card-header">
+            <h2>Quản lý Gói &amp; Hồ sơ UAD-NG</h2>
+            <div class="row-actions">
+              <button class="btn-ghost btn-sm" id="btnSyncUad">Đồng bộ UAD-NG online</button>
+              <button class="btn-accent btn-sm" id="btnScanPackages">Quét gói trên máy</button>
+            </div>
+          </div>
+          <div class="uad-status-bar muted" id="uadStatusText">Đang dùng hồ sơ 12+ hãng tích hợp sẵn. Bấm "Đồng bộ UAD-NG online" để cập nhật thêm từ GitHub.</div>
+          <div class="filter-bar">
+            <input type="text" id="pkgSearch" placeholder="Tìm tên gói (vd: gos, bixby, chrome)..." />
+            <select id="pkgTierFilter">
+              <option value="all">Tất cả phân loại</option>
+              <option value="safe">An toàn gỡ</option>
+              <option value="caution">Cần cân nhắc</option>
+              <option value="protected">Lõi hệ thống cấm gỡ</option>
+            </select>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Tên gói</th><th>Phân loại</th><th>Nhóm</th></tr>
+              </thead>
+              <tbody id="pkgTableBody">
+                <tr><td colspan="3" class="muted">Bấm "Quét gói trên máy" để phân tích theo hồ sơ hãng &amp; UAD-NG.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: Vanced.to YouTube -->
+      <section class="tab-panel" id="tab-vanced">
+        <div class="card glass">
+          <div class="card-header">
+            <h2>YouTube Không Quảng Cáo (vanced.to)</h2>
+            <div class="row-actions">
+              <button class="btn-ghost btn-sm" id="btnCheckVanced">Kiểm tra bản mới từ vanced.to</button>
+              <button class="btn-primary btn-sm" id="btnInstallVanced">Tải &amp; Cài các mục đã chọn</button>
+            </div>
+          </div>
+          <p class="hint">Tự động khớp CPU ABI của thiết bị và lưu Bộ nhớ đệm APK cục bộ để cài lại trong vài giây.</p>
+          <div class="vanced-grid" id="vancedGrid"></div>
+        </div>
+      </section>
+
       <!-- TAB 4: Processes & Round 2 -->
       <section class="tab-panel" id="tab-processes">
         <div class="card glass">
@@ -23,3 +217,33 @@
           </div>
         </div>
       </section>
+
+      <!-- TAB 5: Backup & Restore -->
+      <section class="tab-panel" id="tab-backup">
+        <div class="card glass">
+          <div class="card-header">
+            <h2>Sao lưu &amp; Khôi phục 1 chạm</h2>
+            <button class="btn-ghost btn-sm" id="btnReloadBackups">Làm mới danh sách</button>
+          </div>
+          <div id="backupList" class="backup-list">
+            <div class="muted">Chưa có bản sao lưu nào.</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Collapsible Log Drawer -->
+      <footer class="log-drawer glass" id="logDrawer">
+        <div class="log-header" id="logToggle">
+          <span>Nhật ký thực thi chi tiết (ADB / Hệ thống)</span>
+          <div class="row-actions">
+            <button class="btn-ghost btn-xs" id="btnClearLog">Xóa log</button>
+            <span id="logChevron">▲</span>
+          </div>
+        </div>
+        <div class="log-body" id="logBody"></div>
+      </footer>
+    </main>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>
