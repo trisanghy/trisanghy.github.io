@@ -330,15 +330,36 @@ final class ProxyApiClient {
     }
 
     func fetchNearbyBranchRoads(around center: LatLng, radiusMeters: Int) async -> [[LatLng]] {
-        let r = min(max(radiusMeters, 300), 2200)
-        let query = "[out:json][timeout:8];way(around:\(r),\(center.lat),\(center.lng))[\"highway\"~\"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service)$\"];out geom qt 220;"
+        let clampedRad = min(max(radiusMeters, 150), 5000)
+        let coverMeters = min(max(Double(clampedRad) * 1.55, 450.0), 7500.0)
+        let degHalfLat = coverMeters / 111132.0
+        let cosLat = max(cos(center.lat * .pi / 180.0), 0.25)
+        let degHalfLng = degHalfLat / cosLat
+        let s = center.lat - degHalfLat
+        let n = center.lat + degHalfLat
+        let w = center.lng - degHalfLng
+        let e = center.lng + degHalfLng
+
+        let highwayFilter: String
+        if clampedRad <= 450 {
+            highwayFilter = "^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service)$"
+        } else if clampedRad <= 1200 {
+            highwayFilter = "^(motorway|trunk|primary|secondary|tertiary|unclassified|residential)$"
+        } else if clampedRad <= 2800 {
+            highwayFilter = "^(motorway|trunk|primary|secondary|tertiary|unclassified)$"
+        } else {
+            highwayFilter = "^(motorway|trunk|primary|secondary|tertiary)$"
+        }
+
+        let query = "[out:json][timeout:12];way[\"highway\"~\"\(highwayFilter)\"](\(s),\(w),\(n),\(e));out geom qt;"
         let endpoints = [
             "https://overpass-api.de/api/interpreter",
-            "https://overpass.kumi.systems/api/interpreter"
+            "https://overpass.kumi.systems/api/interpreter",
+            "https://maps.mail.ru/osm/tools/overpass/api/interpreter"
         ]
         for ep in endpoints {
             guard let url = URL(string: ep) else { continue }
-            var req = URLRequest(url: url, timeoutInterval: 9)
+            var req = URLRequest(url: url, timeoutInterval: 12)
             req.httpMethod = "POST"
             req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
             req.httpBody = "data=\(query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")".data(using: .utf8)
@@ -348,7 +369,9 @@ final class ProxyApiClient {
                       let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                       let elems = obj["elements"] as? [[String: Any]] else { continue }
                 var roads: [[LatLng]] = []
+                roads.reserveCapacity(min(elems.count, 2500))
                 for el in elems {
+                    if roads.count >= 2500 { break }
                     guard let geom = el["geometry"] as? [[String: Any]], geom.count >= 2 else { continue }
                     let pts: [LatLng] = geom.compactMap { g in
                         guard let la = g["lat"] as? Double, let lo = g["lon"] as? Double else { return nil }

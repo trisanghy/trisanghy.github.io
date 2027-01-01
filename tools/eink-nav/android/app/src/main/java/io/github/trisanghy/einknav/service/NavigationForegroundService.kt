@@ -78,7 +78,9 @@ class NavigationForegroundService : Service() {
     private var activeRoute: NavRoute? = null
     @Volatile private var cachedNearbyRoads: List<List<LatLng>> = emptyList()
     private var nearbyRoadsJob: Job? = null
+    private var zoomRefetchJob: Job? = null
     @Volatile private var lastRoadsFetchPos: LatLng? = null
+    @Volatile private var lastRoadsFetchRadius: Int = 0
     @Volatile private var lastRoadsFetchMs: Long = 0L
     @Volatile private var lastRerouteMs: Long = 0L
     @Volatile private var currentGpsAccuracyMeters: Float = 999f
@@ -432,6 +434,13 @@ class NavigationForegroundService : Service() {
         }
     }
 
+    private fun roadsZoomTier(rad: Int): Int = when {
+        rad <= 450 -> 0
+        rad <= 1200 -> 1
+        rad <= 2800 -> 2
+        else -> 3
+    }
+
     fun setMinimapRadiusMeters(meters: Int, pushToTag: Boolean = false) {
         val clamped = meters.coerceIn(100, 5000)
         currentSettings = currentSettings.copy(minimapRadiusMeters = clamped)
@@ -443,6 +452,24 @@ class NavigationForegroundService : Service() {
             forceFull = false,
             reason = "Bán kính minimap: ${clamped}m"
         )
+        val route = activeRoute
+        val needRefetch = lastRoadsFetchRadius == 0 ||
+            clamped > (lastRoadsFetchRadius * 1.15).toInt() ||
+            roadsZoomTier(clamped) != roadsZoomTier(lastRoadsFetchRadius)
+        if (route != null && needRefetch) {
+            zoomRefetchJob?.cancel()
+            val pos = updatedFrame.currentPos
+            if (pushToTag) {
+                ensureNearbyRoadsAround(pos, route, force = true)
+            } else {
+                zoomRefetchJob = scope.launch {
+                    delay(350L)
+                    if (isActive && activeRoute === route) {
+                        ensureNearbyRoadsAround(pos, route, force = true)
+                    }
+                }
+            }
+        }
     }
 
     fun getFastRefreshMode(): Int = if (::bleManager.isInitialized) bleManager.fastRefreshMode else 1
@@ -1021,27 +1048,37 @@ class NavigationForegroundService : Service() {
 
     private fun ensureNearbyRoadsAround(pos: LatLng, route: NavRoute, force: Boolean) {
         val nowMs = System.currentTimeMillis()
+        val rad = currentSettings.minimapRadiusMeters.coerceIn(150, 5000)
         val prevPos = lastRoadsFetchPos
-        val movedFar = prevPos == null || GeoMath.distanceMeters(prevPos, pos) >= 800.0
+        val moveThreshold = (lastRoadsFetchRadius * 0.45).coerceIn(220.0, 900.0)
+        val movedFar = prevPos == null || GeoMath.distanceMeters(prevPos, pos) >= moveThreshold
+        val radiusChanged = lastRoadsFetchRadius == 0 ||
+            rad > (lastRoadsFetchRadius * 1.15).toInt() ||
+            roadsZoomTier(rad) != roadsZoomTier(lastRoadsFetchRadius)
         val retryEmpty = cachedNearbyRoads.isEmpty() && (nowMs - lastRoadsFetchMs) >= 12_000L
-        if (!force && !movedFar && !retryEmpty) return
-        if (nearbyRoadsJob?.isActive == true) return
+        if (!force && !movedFar && !radiusChanged && !retryEmpty) return
+        if (nearbyRoadsJob?.isActive == true) {
+            if (!force && !radiusChanged) return
+            nearbyRoadsJob?.cancel()
+        }
 
         lastRoadsFetchPos = pos
+        lastRoadsFetchRadius = rad
         lastRoadsFetchMs = nowMs
         nearbyRoadsJob = scope.launch {
-            val rad = currentSettings.minimapRadiusMeters.coerceIn(300, 2200)
             val roads = apiClient.fetchNearbyBranchRoads(route.polyline, pos, rad)
-            if (isActive && activeRoute === route && roads.isNotEmpty()) {
-                cachedNearbyRoads = roads
-                val cur = _state.value.frameState
-                if (_state.value.isNavigating) {
+            if (isActive && activeRoute === route) {
+                if (roads.isNotEmpty()) {
+                    cachedNearbyRoads = roads
+                    val cur = _state.value.frameState
                     renderAndOptionallySend(
                         frame = cur.copy(nearbyRoads = roads),
-                        forceSend = true,
+                        forceSend = _state.value.isNavigating || bleManager.state.value.isConnected,
                         forceFull = false,
-                        reason = "Đã tải ${roads.size} đường nhánh"
+                        reason = "Đã tải ${roads.size} đường bản đồ"
                     )
+                } else {
+                    lastRoadsFetchRadius = 0
                 }
             }
         }

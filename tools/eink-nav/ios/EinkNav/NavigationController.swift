@@ -35,6 +35,9 @@ final class NavigationController: NSObject, ObservableObject {
     private var stepEndPolyIdx: [Int] = []
     private var cachedNearbyRoads: [[LatLng]] = []
     private var lastRoadsFetchPos: LatLng?
+    private var lastRoadsFetchRadius: Int = 0
+    private var roadsFetchTask: Task<Void, Never>?
+    private var zoomRefetchTask: Task<Void, Never>?
     private var mockTask: Task<Void, Never>?
     private var frozenMapPos: LatLng?
     private var frozenMapBearing: Double?
@@ -99,12 +102,32 @@ final class NavigationController: NSObject, ObservableObject {
         setFastRefreshMode((settings.fastRefreshMode + 1) % 6)
     }
 
+    private func roadsZoomTier(_ rad: Int) -> Int {
+        if rad <= 450 { return 0 }
+        if rad <= 1200 { return 1 }
+        if rad <= 2800 { return 2 }
+        return 3
+    }
+
     func setMinimapRadius(_ meters: Int) {
         let clamped = min(max(meters, 100), 5000)
         settings.minimapRadiusMeters = clamped
         var cur = frameState
         cur.minimapRadiusMeters = clamped
         renderAndOptionallySend(frame: cur, shouldSend: ble.isConnected, fullRefresh: false, reason: "Thu phóng \(clamped)m")
+        let needRefetch = lastRoadsFetchRadius == 0 ||
+            clamped > Int(Double(lastRoadsFetchRadius) * 1.15) ||
+            roadsZoomTier(clamped) != roadsZoomTier(lastRoadsFetchRadius)
+        if needRefetch {
+            zoomRefetchTask?.cancel()
+            let pos = cur.currentPos
+            zoomRefetchTask = Task {
+                try? await Task.sleep(nanoseconds: 350_000_000)
+                if !Task.isCancelled {
+                    self.fetchBranchRoadsIfNeeded(around: pos, force: true)
+                }
+            }
+        }
     }
 
     func sendTestFrameNow() {
@@ -325,13 +348,26 @@ final class NavigationController: NSObject, ObservableObject {
     }
 
     private func fetchBranchRoadsIfNeeded(around pos: LatLng, force: Bool) {
-        if !force, let prev = lastRoadsFetchPos, GeoMath.distanceMeters(prev, pos) < 800 { return }
+        let rad = min(max(settings.minimapRadiusMeters, 150), 5000)
+        let moveThreshold = min(max(Double(lastRoadsFetchRadius) * 0.45, 220.0), 900.0)
+        let movedFar = lastRoadsFetchPos.map { GeoMath.distanceMeters($0, pos) >= moveThreshold } ?? true
+        let radiusChanged = lastRoadsFetchRadius == 0 ||
+            rad > Int(Double(lastRoadsFetchRadius) * 1.15) ||
+            roadsZoomTier(rad) != roadsZoomTier(lastRoadsFetchRadius)
+        if !force && !movedFar && !radiusChanged { return }
+        roadsFetchTask?.cancel()
         lastRoadsFetchPos = pos
-        Task {
-            let roads = await api.fetchNearbyBranchRoads(around: pos, radiusMeters: settings.minimapRadiusMeters)
+        lastRoadsFetchRadius = rad
+        roadsFetchTask = Task {
+            let roads = await api.fetchNearbyBranchRoads(around: pos, radiusMeters: rad)
+            if Task.isCancelled { return }
             if !roads.isEmpty {
                 self.cachedNearbyRoads = roads
-                self.frameState.nearbyRoads = roads
+                var cur = self.frameState
+                cur.nearbyRoads = roads
+                self.renderAndOptionallySend(frame: cur, shouldSend: self.ble.isConnected, fullRefresh: false, reason: "Đã tải \(roads.count) đường bản đồ")
+            } else {
+                self.lastRoadsFetchRadius = 0
             }
         }
     }

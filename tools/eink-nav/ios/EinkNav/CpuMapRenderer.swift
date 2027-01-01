@@ -105,18 +105,22 @@ enum CpuMapRenderer {
             ctx.setLineJoin(.round)
             for road in state.nearbyRoads where road.count >= 2 {
                 let path = CGMutablePath()
-                var anyVis = false
+                var minX = CGFloat.greatestFiniteMagnitude
+                var maxX = -CGFloat.greatestFiniteMagnitude
+                var minY = CGFloat.greatestFiniteMagnitude
+                var maxY = -CGFloat.greatestFiniteMagnitude
                 for (i, pt) in road.enumerated() {
                     let s = worldToScreen(
                         eastM: (pt.lng - anchorPos.lng) * mPerDegLng,
                         northM: (pt.lat - anchorPos.lat) * mPerDegLat
                     )
-                    if s.x >= -30 && s.x <= CGFloat(splitX) + 30 && s.y >= -30 && s.y <= CGFloat(height) + 30 {
-                        anyVis = true
-                    }
+                    if s.x < minX { minX = s.x }
+                    if s.x > maxX { maxX = s.x }
+                    if s.y < minY { minY = s.y }
+                    if s.y > maxY { maxY = s.y }
                     if i == 0 { path.move(to: s) } else { path.addLine(to: s) }
                 }
-                if anyVis {
+                if maxX >= -8 && minX <= CGFloat(splitX) + 8 && maxY >= -8 && minY <= CGFloat(height) + 8 {
                     ctx.addPath(path)
                     ctx.strokePath()
                 }

@@ -300,18 +300,24 @@ object CpuMapRenderer {
             for (road in state.nearbyRoads) {
                 if (road.size < 2) continue
                 val p = Path()
-                var anyVisible = false
+                var minX = Float.POSITIVE_INFINITY
+                var maxX = Float.NEGATIVE_INFINITY
+                var minY = Float.POSITIVE_INFINITY
+                var maxY = Float.NEGATIVE_INFINITY
                 for (i in road.indices) {
                     val pt = road[i]
                     val eastM = (pt.lng - anchorPos.lng) * mPerDegLng
                     val northM = (pt.lat - anchorPos.lat) * mPerDegLat
                     val (sx, sy) = worldToScreen(eastM, northM)
-                    if (sx >= -30f && sx <= SPLIT_X + 30f && sy >= -30f && sy <= HEIGHT + 30f) {
-                        anyVisible = true
-                    }
+                    if (sx < minX) minX = sx
+                    if (sx > maxX) maxX = sx
+                    if (sy < minY) minY = sy
+                    if (sy > maxY) maxY = sy
                     if (i == 0) p.moveTo(sx, sy) else p.lineTo(sx, sy)
                 }
-                if (anyVisible) canvas.drawPath(p, branchPaint)
+                if (maxX >= -8f && minX <= SPLIT_X + 8f && maxY >= -8f && minY <= HEIGHT + 8f) {
+                    canvas.drawPath(p, branchPaint)
+                }
             }
         }
 

@@ -497,14 +497,25 @@ class ProxyApiClient(
     ): List<List<LatLng>> =
         withContext(Dispatchers.IO) {
             val center = centerHint ?: polyline.firstOrNull() ?: return@withContext emptyList()
-            // Fast local box around current position (~1.3km..2.2km) so 300km+ routes NEVER time out Overpass
-            val degHalf = ((radiusMeters.coerceIn(300, 2200) * 1.6) / 111000.0).coerceIn(0.011, 0.022)
-            val s = center.lat - degHalf
-            val n = center.lat + degHalf
-            val w = center.lng - degHalf
-            val e = center.lng + degHalf
+            val clampedRad = radiusMeters.coerceIn(150, 5000)
+            // Cover full minimap diagonals + forward lookahead (originY=98/128 -> ~1.55x radius)
+            val coverMeters = (clampedRad * 1.55).coerceIn(450.0, 7500.0)
+            val degHalfLat = coverMeters / 111132.0
+            val cosLat = kotlin.math.cos(Math.toRadians(center.lat)).coerceAtLeast(0.25)
+            val degHalfLng = degHalfLat / cosLat
+            val s = center.lat - degHalfLat
+            val n = center.lat + degHalfLat
+            val w = center.lng - degHalfLng
+            val e = center.lng + degHalfLng
 
-            val query = "[out:json][timeout:10];way[\"highway\"~\"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|service|living_street)$\"]($s,$w,$n,$e);out geom qt 260;"
+            // Zoom-tiered road classes WITHOUT quadtile truncation cap so roads cover 100% of minimap evenly
+            val highwayFilter = when {
+                clampedRad <= 450 -> "^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service)$"
+                clampedRad <= 1200 -> "^(motorway|trunk|primary|secondary|tertiary|unclassified|residential)$"
+                clampedRad <= 2800 -> "^(motorway|trunk|primary|secondary|tertiary|unclassified)$"
+                else -> "^(motorway|trunk|primary|secondary|tertiary)$"
+            }
+            val query = "[out:json][timeout:12];way[\"highway\"~\"$highwayFilter\"]($s,$w,$n,$e);out geom qt;"
             val endpoints = listOf(
                 "https://overpass-api.de/api/interpreter",
                 "https://overpass.kumi.systems/api/interpreter",
@@ -515,7 +526,7 @@ class ProxyApiClient(
                     val conn = (URL(ep).openConnection() as HttpURLConnection).apply {
                         requestMethod = "POST"
                         connectTimeout = 5000
-                        readTimeout = 10000
+                        readTimeout = 12000
                         doOutput = true
                         setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
                         setRequestProperty("User-Agent", "EinkNav/1.0 (Android)")
@@ -526,9 +537,9 @@ class ProxyApiClient(
                         val body = conn.inputStream.bufferedReader().use { it.readText() }
                         val root = JSONObject(body)
                         val elements = root.optJSONArray("elements") ?: continue
-                        val roads = ArrayList<List<LatLng>>(minOf(elements.length(), 260))
+                        val roads = ArrayList<List<LatLng>>(minOf(elements.length(), 2500))
                         for (i in 0 until elements.length()) {
-                            if (roads.size >= 260) break
+                            if (roads.size >= 2500) break
                             val el = elements.optJSONObject(i) ?: continue
                             val geom = el.optJSONArray("geometry") ?: continue
                             if (geom.length() < 2) continue
