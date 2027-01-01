@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 import CoreLocation
 import CoreGraphics
 import UIKit
@@ -18,6 +19,14 @@ final class NavigationController: NSObject, ObservableObject {
     @Published var isSearching = false
     @Published var savedPlaces: [SavedPlace] = []
     @Published var recentPlaces: [SavedPlace] = []
+    @Published var tripHistory: [TripRecord] = []
+    @Published var quickConnectSuggestion: SavedPlace?
+    @Published var activeWaypoint: PlaceResult?
+    @Published var weatherSnapshot: WeatherSnapshot?
+    @Published var batteryLowAlertText: String?
+    @Published var batteryLastPercent: Int = -1
+    @Published var batteryFramesSinceRef: Int = 0
+    @Published var batteryFramesPerPercent: Double = 0
     @Published var mockSpeedKmh: Double = 30 {
         didSet {
             if settings.mockSpeedKmh != mockSpeedKmh {
@@ -37,6 +46,17 @@ final class NavigationController: NSObject, ObservableObject {
     private let locationManager = CLLocationManager()
     private let scheduler = NavRefreshScheduler()
     private let offRouteDetector = OffRouteDetector()
+    private let speechSynthesizer = AVSpeechSynthesizer()
+    private var bleSub: AnyCancellable?
+    private var wasBleConnected = false
+    private var pendingFinalDestination: PlaceResult?
+    private var lastSpokenStepKey = ""
+    private var lastSpeedAlertAt: TimeInterval = 0
+    private var lastRerouteAlertAt: TimeInterval = 0
+    private var lastRecordedTripKey = ""
+    private var batteryWarnedLow = false
+    private static let tripHistoryKey = "eink_nav_trip_history_v1"
+    private static let batteryStatsKey = "eink_nav_battery_stats_v1"
 
     private var lastKnownLocation = LatLng(lat: 21.0285, lng: 105.8542)
     private var currentStepIdx = 0
@@ -109,6 +129,9 @@ final class NavigationController: NSObject, ObservableObject {
         locationManager.headingFilter = 3.0
 
         applySchedulerSettings()
+        loadTripHistoryAndBatteryStats()
+        observeBleQuickConnect()
+        Task { await self.fetchWeatherIfNeeded(at: self.lastKnownLocation) }
 
         var initial = NavFrameState()
         initial.timeText = nowHHMM()
@@ -1209,7 +1232,7 @@ final class NavigationController: NSObject, ObservableObject {
             mapAnchorDistanceMeters: frozenMapDist,
             routePolyline: route.polyline,
             nearbyRoads: cachedNearbyRoads,
-            minimapRadiusMeters: settings.minimapRadiusMeters,
+            minimapRadiusMeters: effectiveMinimapRadius(distToTurn: displayDistToTurn, maneuver: displayManeuver, speedKmh: speedKmh),
             timeText: nowHHMM(),
             etaText: etaStr,
             batteryPercent: readBatteryPercent(),
@@ -1238,10 +1261,35 @@ final class NavigationController: NSObject, ObservableObject {
             progress: progress
         )
 
+        handleVoiceAndHapticAlerts(
+            stepIdx: currentStepIdx,
+            distToTurn: displayDistToTurn,
+            maneuver: displayManeuver,
+            shortLabel: displayShortLabel,
+            streetName: displayStreetName,
+            speedKmh: speedKmh,
+            speedLimit: signs.0,
+            isOffRoute: isOffRoute,
+            isArrived: isArrived
+        )
         renderAndOptionallySend(frame: frame, shouldSend: decision.shouldSend || stepChanged, fullRefresh: decision.fullRefresh, reason: wrongWayChanged ? (isWrongWay ? (noUturnRoad ? "Đường 1 chiều/Cao tốc → Tìm lại đường" : "Đi ngược chiều → Quay đầu") : "Đã quay đúng hướng") : (stepChanged ? "Vừa qua lối rẽ" : decision.reason))
 
         let stoppedAtDest = isArrived || (currentStepIdx >= activeSteps.count - 1 && distToTurn <= 30 && speedKmh <= 3)
         if stoppedAtDest {
+            if let finalDest = pendingFinalDestination {
+                let wpName = activeWaypoint?.name ?? "điểm dừng"
+                pendingFinalDestination = nil
+                activeWaypoint = nil
+                speakAndHaptic("Đã tới \(wpName). Tiếp tục đi tới \(finalDest.name)", haptic: .success)
+                statusMessage = "Qua điểm dừng → Đang dẫn tới \(finalDest.name)"
+                previewRoute(to: finalDest)
+                Task { @MainActor [weak self] in
+                    try? await Task.sleep(nanoseconds: 1_500_000_000)
+                    self?.startActiveRouteReal()
+                }
+                return
+            }
+            recordTripHistoryIfNeeded(route: route, distanceMeters: tripDistMeters, durationSeconds: tripDurSec, avgSpeedKmh: tripAvgKmh, maxSpeedKmh: tripMaxSpeedKmh)
             if arrivedActionTask == nil {
                 arrivedActionTask = Task { @MainActor [weak self] in
                     guard let self = self else { return }
@@ -1290,6 +1338,7 @@ final class NavigationController: NSObject, ObservableObject {
             let bwPlane = EpdCodec.packGray8To1BitBw(gray: gray, width: CpuMapRenderer.width, height: CpuMapRenderer.height, rotationDeg: settings.rotationDeg)
             let packMs = Int(Date().timeIntervalSince(tPack) * 1000.0)
             ble.enqueueBwFrame(bwPlane, fullRefresh: fullRefresh, renderMs: packMs, hardwareFull: hardwareFull)
+            trackBatteryDrainOnFrameSent(percent: frame.batteryPercent)
         }
     }
 
@@ -1360,10 +1409,292 @@ extension NavigationController: CLLocationManagerDelegate {
             }
         }
     }
+
+    // MARK: - v1.0.61 Features
+
+    private func effectiveMinimapRadius(distToTurn: Int, maneuver: String, speedKmh: Int) -> Int {
+        let base = min(max(settings.minimapRadiusMeters, 100), 5000)
+        guard settings.smartZoomEnabled else { return base }
+        let m = maneuver.uppercased()
+        if (m.contains("ROUNDABOUT") || m.contains("ROTARY") || m.contains("UTURN")) && distToTurn <= 250 {
+            return max(120, min(base, 180))
+        }
+        if distToTurn <= 120 { return max(140, min(base, 220)) }
+        if distToTurn <= 250 { return max(180, min(base, 300)) }
+        if distToTurn >= 700 && speedKmh >= 45 { return min(1500, max(base, base * 3 / 2)) }
+        return base
+    }
+
+    private func handleVoiceAndHapticAlerts(
+        stepIdx: Int,
+        distToTurn: Int,
+        maneuver: String,
+        shortLabel: String,
+        streetName: String,
+        speedKmh: Int,
+        speedLimit: Int?,
+        isOffRoute: Bool,
+        isArrived: Bool
+    ) {
+        guard settings.voiceAlertsEnabled else { return }
+        let now = Date().timeIntervalSince1970
+        if isArrived {
+            let key = "arrived-\(activeRoute?.destinationName ?? "")"
+            if lastSpokenStepKey != key {
+                lastSpokenStepKey = key
+                speakAndHaptic("Bạn đã đến nơi", haptic: .success)
+            }
+            return
+        }
+        if isOffRoute && now - lastRerouteAlertAt >= 15 {
+            lastRerouteAlertAt = now
+            speakAndHaptic("Đang tìm lại đường", haptic: .warning)
+            return
+        }
+        if let limit = speedLimit, limit > 0, speedKmh > limit + 3, now - lastSpeedAlertAt >= 30 {
+            lastSpeedAlertAt = now
+            speakAndHaptic("Quá tốc độ giới hạn \(limit) ki lô mét trên giờ", haptic: .warning)
+            return
+        }
+        let roadClean = streetName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if distToTurn <= 35 {
+            let key = "now-\(stepIdx)"
+            if lastSpokenStepKey != key {
+                lastSpokenStepKey = key
+                let phrase = roadClean.isEmpty ? shortLabel : "\(shortLabel) \(roadClean)"
+                speakAndHaptic(phrase, haptic: .warning)
+            }
+        } else if distToTurn <= 160 && distToTurn >= 80 {
+            let key = "soon-\(stepIdx)"
+            if lastSpokenStepKey != key {
+                lastSpokenStepKey = key
+                let rounded = max(50, (distToTurn / 10) * 10)
+                let phrase = roadClean.isEmpty
+                    ? "Còn \(rounded) mét nữa, \(shortLabel)"
+                    : "Còn \(rounded) mét nữa, \(shortLabel) vào \(roadClean)"
+                speakAndHaptic(phrase, haptic: .success)
+            }
+        }
+    }
+
+    private func speakAndHaptic(_ text: String, haptic: UINotificationFeedbackGenerator.FeedbackType) {
+        let gen = UINotificationFeedbackGenerator()
+        gen.notificationOccurred(haptic)
+        if speechSynthesizer.isSpeaking {
+            speechSynthesizer.stopSpeaking(at: .immediate)
+        }
+        let utt = AVSpeechUtterance(string: text)
+        utt.voice = AVSpeechSynthesisVoice(language: "vi-VN")
+        utt.rate = 0.50
+        speechSynthesizer.speak(utt)
+    }
+
+    private func observeBleQuickConnect() {
+        bleSub = ble.$isConnected
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] connected in
+                guard let self = self else { return }
+                if connected && !self.wasBleConnected && !self.isNavigating {
+                    self.updateQuickConnectSuggestion()
+                }
+                if !connected {
+                    self.quickConnectSuggestion = nil
+                }
+                self.wasBleConnected = connected
+            }
+    }
+
+    private func updateQuickConnectSuggestion() {
+        let hour = Calendar.current.component(.hour, from: Date())
+        let preferCat = (hour >= 5 && hour < 16) ? "work" : "home"
+        let altCat = (preferCat == "work") ? "home" : "work"
+        if let hit = savedPlaces.first(where: { $0.category == preferCat }) ?? savedPlaces.first(where: { $0.category == altCat }) {
+            quickConnectSuggestion = hit
+        }
+    }
+
+    func acceptQuickConnectSuggestion() {
+        guard let sp = quickConnectSuggestion else { return }
+        quickConnectSuggestion = nil
+        let p = PlaceResult(name: sp.name, address: sp.address, lat: sp.lat, lng: sp.lng, placeId: "")
+        previewRoute(to: p)
+    }
+
+    func dismissQuickConnectSuggestion() {
+        quickConnectSuggestion = nil
+    }
+
+    func setWaypoint(_ place: PlaceResult) {
+        guard let currentRoute = activeRoute, let finalPt = currentRoute.polyline.last else {
+            previewRoute(to: place)
+            return
+        }
+        pendingFinalDestination = PlaceResult(name: currentRoute.destinationName, address: "", lat: finalPt.lat, lng: finalPt.lng, placeId: "")
+        activeWaypoint = place
+        statusMessage = "Đã thêm điểm dừng: \(place.name)"
+        previewRoute(to: place)
+    }
+
+    func clearWaypoint() {
+        let finalDest = pendingFinalDestination
+        activeWaypoint = nil
+        pendingFinalDestination = nil
+        if let d = finalDest {
+            previewRoute(to: d)
+        }
+    }
+
+    private func loadTripHistoryAndBatteryStats() {
+        if let data = UserDefaults.standard.data(forKey: Self.tripHistoryKey),
+           let decoded = try? JSONDecoder().decode([TripRecord].self, from: data) {
+            tripHistory = decoded
+        }
+        if let dict = UserDefaults.standard.dictionary(forKey: Self.batteryStatsKey) {
+            batteryLastPercent = dict["lastPct"] as? Int ?? -1
+            batteryFramesSinceRef = dict["frames"] as? Int ?? 0
+            batteryFramesPerPercent = dict["fpp"] as? Double ?? 0
+        }
+    }
+
+    private func recordTripHistoryIfNeeded(route: NavRoute, distanceMeters: Int, durationSeconds: Int, avgSpeedKmh: Int, maxSpeedKmh: Int) {
+        let key = "\(route.destinationName)-\(tripStartTimeText)"
+        guard !key.isEmpty, lastRecordedTripKey != key, distanceMeters >= 50 else { return }
+        lastRecordedTripKey = key
+        let df = DateFormatter()
+        df.dateFormat = "dd/MM"
+        let endPt = route.polyline.last ?? lastKnownLocation
+        let rec = TripRecord(
+            startedAtText: tripStartTimeText.isEmpty ? nowHHMM() : tripStartTimeText,
+            endedAtText: tripEndTimeText.isEmpty ? nowHHMM() : tripEndTimeText,
+            dateText: df.string(from: Date()),
+            startLabel: "Vị trí xuất phát",
+            endLabel: route.destinationName,
+            destLat: endPt.lat,
+            destLng: endPt.lng,
+            distanceMeters: distanceMeters,
+            durationSeconds: max(1, durationSeconds),
+            avgSpeedKmh: avgSpeedKmh,
+            maxSpeedKmh: maxSpeedKmh,
+            travelMode: settings.travelMode
+        )
+        tripHistory.insert(rec, at: 0)
+        if tripHistory.count > 50 { tripHistory = Array(tripHistory.prefix(50)) }
+        if let data = try? JSONEncoder().encode(tripHistory) {
+            UserDefaults.standard.set(data, forKey: Self.tripHistoryKey)
+        }
+    }
+
+    func deleteTripRecord(id: String) {
+        tripHistory.removeAll { $0.id == id }
+        if let data = try? JSONEncoder().encode(tripHistory) {
+            UserDefaults.standard.set(data, forKey: Self.tripHistoryKey)
+        }
+    }
+
+    func replayTrip(_ trip: TripRecord) {
+        let p = PlaceResult(name: trip.endLabel, address: "", lat: trip.destLat, lng: trip.destLng, placeId: "")
+        previewRoute(to: p)
+    }
+
+    private func trackBatteryDrainOnFrameSent(percent: Int) {
+        guard percent > 0 && percent <= 100 else { return }
+        if batteryLastPercent <= 0 || percent > batteryLastPercent + 5 {
+            batteryLastPercent = percent
+            batteryFramesSinceRef = 1
+            if percent > 25 { batteryWarnedLow = false; batteryLowAlertText = nil }
+        } else if percent < batteryLastPercent {
+            let deltaPct = batteryLastPercent - percent
+            if batteryFramesSinceRef >= 1 {
+                let sample = Double(batteryFramesSinceRef) / Double(max(1, deltaPct))
+                batteryFramesPerPercent = batteryFramesPerPercent > 0 ? (batteryFramesPerPercent * 0.7 + sample * 0.3) : sample
+            }
+            batteryLastPercent = percent
+            batteryFramesSinceRef = 1
+        } else {
+            batteryFramesSinceRef += 1
+        }
+        UserDefaults.standard.set([
+            "lastPct": batteryLastPercent,
+            "frames": batteryFramesSinceRef,
+            "fpp": batteryFramesPerPercent
+        ], forKey: Self.batteryStatsKey)
+        if percent <= 20 && !batteryWarnedLow {
+            batteryWarnedLow = true
+            batteryLowAlertText = "Pin thẻ còn \(percent)% — nên sạc sớm"
+        }
+    }
+
+    func batteryStatsSummary() -> String {
+        let pct = readBatteryPercent()
+        if batteryFramesPerPercent > 0 {
+            let est = Int(Double(max(0, pct)) * batteryFramesPerPercent)
+            return "Pin thẻ: \(pct)% · ~\(String(format: "%.1f", batteryFramesPerPercent)) khung/% · còn ~\(est) khung"
+        }
+        return "Pin thẻ: \(pct)% · Đang đo hao pin (\(batteryFramesSinceRef) khung)"
+    }
+
+    func fetchWeatherIfNeeded(at pos: LatLng, force: Bool = false) async {
+        guard settings.smartClockWeatherEnabled else { return }
+        let now = Date().timeIntervalSince1970
+        if !force, let cached = weatherSnapshot, now - cached.fetchedAt < 1800 { return }
+        let urlStr = "https://api.open-meteo.com/v1/forecast?latitude=\(pos.lat)&longitude=\(pos.lng)&current=temperature_2m,weather_code&timezone=auto"
+        guard let url = URL(string: urlStr) else { return }
+        do {
+            let (data, _) = try await URLSession.shared.data(from: url)
+            if let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let cur = obj["current"] as? [String: Any],
+               let temp = cur["temperature_2m"] as? Double {
+                let code = (cur["weather_code"] as? Int) ?? 0
+                let label = Self.weatherCodeToVietnamese(code)
+                self.weatherSnapshot = WeatherSnapshot(tempC: temp, weatherCode: code, label: label, fetchedAt: now)
+            }
+        } catch {
+            // Silent weather fallback
+        }
+    }
+
+    private static func weatherCodeToVietnamese(_ code: Int) -> String {
+        switch code {
+        case 0: return "Trời quang"
+        case 1, 2: return "Ít mây"
+        case 3: return "Nhiều mây"
+        case 45, 48: return "Sương mù"
+        case 51...57: return "Mưa phùn"
+        case 61...67: return "Có mưa"
+        case 71...77: return "Tuyết"
+        case 80...82: return "Mưa rào"
+        case 95...99: return "Có giông"
+        default: return "Thời tiết"
+        }
+    }
+
+    func sendSmartStandbyClock() {
+        Task { @MainActor in
+            await self.fetchWeatherIfNeeded(at: self.lastKnownLocation, force: false)
+            let df = DateFormatter()
+            df.dateFormat = "dd/MM"
+            let dateStr = df.string(from: Date())
+            let tempStr = self.weatherSnapshot.map { "\(Int($0.tempC.rounded()))°C" } ?? ""
+            let wLabel = self.weatherSnapshot?.label ?? ""
+            let rendered = CpuMapRenderer.renderSmartClock(
+                timeText: self.nowHHMM(),
+                dateText: dateStr,
+                batteryPercent: self.readBatteryPercent(),
+                weatherTempText: tempStr,
+                weatherLabel: wLabel
+            )
+            self.previewImage = rendered.cgImage
+            self.lastRefreshReason = "Mặt đồng hồ thông minh (\(dateStr)\(tempStr.isEmpty ? "" : " · " + tempStr))"
+            if self.ble.isConnected {
+                let gray = stride(from: 0, to: rendered.rgbaBytes.count, by: 4).map { rendered.rgbaBytes[$0] }
+                let bwPlane = EpdCodec.packGray8To1BitBw(gray: gray, width: CpuMapRenderer.width, height: CpuMapRenderer.height, rotationDeg: self.settings.rotationDeg)
+                self.ble.enqueueBwFrame(bwPlane, fullRefresh: true, renderMs: 12, hardwareFull: false)
+            }
+        }
+    }
+
 }
 
-
-@MainActor
 final class VoiceSearchManager: ObservableObject {
     @Published var isListening = false
     @Published var errorMessage: String?

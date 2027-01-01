@@ -122,6 +122,61 @@ struct ContentView: View {
                     nearbyChipsBar
                 }
 
+                if let qc = nav.quickConnectSuggestion {
+                    HStack(spacing: 8) {
+                        Image(systemName: "bolt.fill").foregroundStyle(.green)
+                        Text("Đã nối thẻ · Đi tới \(qc.name)")
+                            .font(.caption.bold())
+                            .lineLimit(1)
+                        Spacer()
+                        Button("Đi ngay") { nav.acceptQuickConnectSuggestion() }
+                            .font(.caption.bold())
+                            .padding(.horizontal, 10).padding(.vertical, 5)
+                            .background(Color.blue, in: Capsule())
+                            .foregroundStyle(.white)
+                            .buttonStyle(.plain)
+                        Button { nav.dismissQuickConnectSuggestion() } label: {
+                            Image(systemName: "xmark").font(.caption2.bold())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(.horizontal, 12).padding(.vertical, 8)
+                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
+                    .padding(.horizontal, 12)
+                }
+
+                if let wp = nav.activeWaypoint {
+                    HStack(spacing: 6) {
+                        Image(systemName: "flag.checkered").font(.caption2)
+                        Text("Điểm dừng: \(wp.name)").font(.caption.bold()).lineLimit(1)
+                        Spacer()
+                        Button { nav.clearWaypoint() } label: {
+                            Image(systemName: "xmark.circle.fill").font(.caption)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+                    .background(Color.orange.opacity(0.9), in: Capsule())
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 12)
+                }
+
+                if let lowBat = nav.batteryLowAlertText {
+                    HStack(spacing: 6) {
+                        Image(systemName: "battery.25").font(.caption2)
+                        Text(lowBat).font(.caption.bold())
+                        Spacer()
+                        Button { nav.batteryLowAlertText = nil } label: {
+                            Image(systemName: "xmark").font(.caption2.bold())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+                    .background(Color.red.opacity(0.88), in: Capsule())
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 12)
+                }
+
                 HStack {
                     Spacer()
                     if !pipExpanded {
@@ -1273,9 +1328,42 @@ struct ContentView: View {
                         Text("0°").tag(0)
                         Text("180°").tag(180)
                     }
+                    Toggle("Smart Zoom minimap", isOn: $nav.settings.smartZoomEnabled)
+                    Toggle("Cảnh báo giọng nói & rung", isOn: $nav.settings.voiceAlertsEnabled)
+                    Toggle("Thời tiết trên mặt đồng hồ chờ", isOn: $nav.settings.smartClockWeatherEnabled)
                     Toggle("Đến nơi tự chuyển về đồng hồ", isOn: $nav.settings.autoClockOnArrive)
+                    Text(nav.batteryStatsSummary()).font(.caption).foregroundStyle(.secondary)
+                    Button("Gửi mặt đồng hồ thông minh") { nav.sendSmartStandbyClock() }.disabled(!nav.ble.isConnected)
                     Button("Quét thẻ BLE") { showSettings = false; nav.ble.startScan(); showBleSheet = true }
                     Button("Gửi test 1 chạm") { nav.sendTestFrameNow() }.disabled(!nav.ble.isConnected)
+                }
+
+                Section("Nhật ký chuyến đi (\(nav.tripHistory.count))") {
+                    if nav.tripHistory.isEmpty {
+                        Text("Chưa có chuyến đi nào được lưu.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    } else {
+                        ForEach(Array(nav.tripHistory.prefix(15))) { trip in
+                            HStack(spacing: 8) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(trip.endLabel).font(.subheadline.bold()).lineLimit(1)
+                                    Text("\(trip.dateText) · \(trip.startedAtText)→\(trip.endedAtText) · \(String(format: "%.1f", Double(trip.distanceMeters) / 1000.0)) km · TB \(trip.avgSpeedKmh) km/h")
+                                        .font(.caption2).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Button("Chạy lại") {
+                                    showSettings = false
+                                    nav.replayTrip(trip)
+                                }
+                                .font(.caption.bold())
+                                Button(role: .destructive) {
+                                    nav.deleteTripRecord(id: trip.id)
+                                } label: {
+                                    Image(systemName: "trash").font(.caption)
+                                }
+                            }
+                        }
+                    }
                 }
 
                 Section("Cập nhật & Proxy (v\(updater.currentVersion))") {

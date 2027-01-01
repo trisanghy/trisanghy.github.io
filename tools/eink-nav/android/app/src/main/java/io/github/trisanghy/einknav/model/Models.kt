@@ -99,7 +99,10 @@ data class AppSettings(
     val showTraffic: Boolean = false,
     val showTransit: Boolean = false,
     val showBike: Boolean = false,
-    val autoClockOnArrive: Boolean = true
+    val autoClockOnArrive: Boolean = true,
+    val smartZoomEnabled: Boolean = true,
+    val voiceAlertsEnabled: Boolean = true,
+    val smartClockWeatherEnabled: Boolean = true
 ) {
     fun composeMapLyrs(): String {
         val base = when (mapType.lowercase()) {
@@ -195,3 +198,20 @@ object DemoRoutes {
         )
     }
 }
+
+
+data class TripRecord(
+    val id: String,
+    val startedAtText: String,
+    val endedAtText: String,
+    val dateText: String,
+    val startLabel: String,
+    val endLabel: String,
+    val destLat: Double,
+    val destLng: Double,
+    val distanceMeters: Int,
+    val durationSeconds: Int,
+    val avgSpeedKmh: Int,
+    val maxSpeedKmh: Int,
+    val travelMode: String
+)

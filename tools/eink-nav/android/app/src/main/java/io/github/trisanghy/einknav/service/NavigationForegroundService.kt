@@ -42,7 +42,12 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
+import android.speech.tts.TextToSpeech
+import org.json.JSONArray
 import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.UUID
 
 data class NavServiceState(
     val isNavigating: Boolean = false,
@@ -495,6 +500,9 @@ class NavigationForegroundService : Service() {
             .putBoolean("map_transit", newSettings.showTransit)
             .putBoolean("map_bike", newSettings.showBike)
             .putBoolean("auto_clock_on_arrive", newSettings.autoClockOnArrive)
+            .putBoolean("smart_zoom_enabled", newSettings.smartZoomEnabled)
+            .putBoolean("voice_alerts_enabled", newSettings.voiceAlertsEnabled)
+            .putBoolean("smart_clock_weather_enabled", newSettings.smartClockWeatherEnabled)
             .putInt("schema_ver", 3)
             .apply()
     }
@@ -535,7 +543,10 @@ class NavigationForegroundService : Service() {
             showTraffic = sp.getBoolean("map_traffic", false),
             showTransit = sp.getBoolean("map_transit", false),
             showBike = sp.getBoolean("map_bike", false),
-            autoClockOnArrive = sp.getBoolean("auto_clock_on_arrive", true)
+            autoClockOnArrive = sp.getBoolean("auto_clock_on_arrive", true),
+            smartZoomEnabled = sp.getBoolean("smart_zoom_enabled", true),
+            voiceAlertsEnabled = sp.getBoolean("voice_alerts_enabled", true),
+            smartClockWeatherEnabled = sp.getBoolean("smart_clock_weather_enabled", true)
         )
         if (::bleManager.isInitialized) {
             bleManager.fastRefreshMode = currentSettings.fastRefreshMode
@@ -1541,7 +1552,7 @@ class NavigationForegroundService : Service() {
             mapAnchorDistanceMeters = frozenMapDist,
             routePolyline = route.polyline,
             nearbyRoads = cachedNearbyRoads,
-            minimapRadiusMeters = currentSettings.minimapRadiusMeters,
+            minimapRadiusMeters = effectiveMinimapRadius(displayDistToTurn, displayManeuver, speedKmh),
             timeText = nowHHMM(),
             etaText = etaText,
             batteryPercent = readBatteryPercent(),
@@ -1578,6 +1589,16 @@ class NavigationForegroundService : Service() {
             isNavigating = true
         )
 
+        handleVoiceAndVibration(
+            stepIdx = currentStepIdx,
+            distToTurn = displayDistToTurn,
+            shortLabel = displayShortLabel,
+            streetName = displayStreetName,
+            speedKmh = speedKmh,
+            speedLimit = roadSpeedLimit,
+            isOffRoute = isOffRoute,
+            isArrived = isArrived
+        )
         renderAndOptionallySend(
             frame = frame,
             forceSend = decision.shouldSend || arrowLeftFrame || stepChanged,
@@ -1587,6 +1608,7 @@ class NavigationForegroundService : Service() {
 
         val stoppedAtDestination = isArrived || (currentStepIdx >= activeSteps.lastIndex && distToTurn <= 30 && speedKmh <= 3)
         if (stoppedAtDestination) {
+            recordTripHistoryIfNeeded(route, tripDistMeters, tripDurSec, tripAvgKmh, tripMaxSpeedKmh)
             if (arrivedCleanJob == null) {
                 arrivedCleanJob = scope.launch {
                     // Always run a true hardware Full 0x05 refresh 5s after arrival to clear ghosting on Trip Summary
@@ -1787,6 +1809,7 @@ class NavigationForegroundService : Service() {
             )
             val renderMs = System.currentTimeMillis() - tRender
             bleManager.enqueueBwFrame(bwPlane, fullRefresh = forceFull, renderMs = renderMs, hardwareFull = hardwareFull)
+            trackBatteryDrainOnFrameSent(frame.batteryPercent)
         }
     }
 
@@ -2048,4 +2071,266 @@ class NavigationForegroundService : Service() {
         instance = null
         super.onDestroy()
     }
+
+    private var ttsEngine: TextToSpeech? = null
+    private var lastSpokenStepKey: String = ""
+    private var lastSpeedAlertMs: Long = 0L
+    private var lastRerouteAlertMs: Long = 0L
+    private var lastRecordedTripKey: String = ""
+    private var cachedWeatherTemp: String = ""
+    private var cachedWeatherLabel: String = ""
+    private var cachedWeatherMs: Long = 0L
+    private var batteryLastPct: Int = -1
+    private var batteryFramesSinceRef: Int = 0
+    private var batteryFramesPerPct: Double = 0.0
+    private var batteryWarnedLow: Boolean = false
+
+    private fun effectiveMinimapRadius(distToTurn: Int, maneuver: String, speedKmh: Int): Int {
+        val base = currentSettings.minimapRadiusMeters.coerceIn(100, 5000)
+        if (!currentSettings.smartZoomEnabled) return base
+        val m = maneuver.uppercase(Locale.US)
+        if ((m.contains("ROUNDABOUT") || m.contains("ROTARY") || m.contains("UTURN")) && distToTurn <= 250) {
+            return minOf(base, 180).coerceAtLeast(120)
+        }
+        if (distToTurn <= 120) return minOf(base, 220).coerceAtLeast(140)
+        if (distToTurn <= 250) return minOf(base, 300).coerceAtLeast(180)
+        if (distToTurn >= 700 && speedKmh >= 45) return maxOf(base, base * 3 / 2).coerceAtMost(1500)
+        return base
+    }
+
+    private fun handleVoiceAndVibration(
+        stepIdx: Int,
+        distToTurn: Int,
+        shortLabel: String,
+        streetName: String,
+        speedKmh: Int,
+        speedLimit: Int?,
+        isOffRoute: Boolean,
+        isArrived: Boolean
+    ) {
+        if (!currentSettings.voiceAlertsEnabled) return
+        val now = System.currentTimeMillis()
+        if (isArrived) {
+            val key = "arrived-${activeRoute?.destinationName ?: ""}"
+            if (lastSpokenStepKey != key) {
+                lastSpokenStepKey = key
+                speakAndVibrate("Bạn đã đến nơi", 180L)
+            }
+            return
+        }
+        if (isOffRoute && now - lastRerouteAlertMs >= 15_000L) {
+            lastRerouteAlertMs = now
+            speakAndVibrate("Đang tìm lại đường", 150L)
+            return
+        }
+        if (speedLimit != null && speedLimit > 0 && speedKmh > speedLimit + 3 && now - lastSpeedAlertMs >= 30_000L) {
+            lastSpeedAlertMs = now
+            speakAndVibrate("Quá tốc độ giới hạn $speedLimit ki lô mét trên giờ", 220L)
+            return
+        }
+        val roadClean = streetName.trim()
+        if (distToTurn <= 35) {
+            val key = "now-$stepIdx"
+            if (lastSpokenStepKey != key) {
+                lastSpokenStepKey = key
+                val phrase = if (roadClean.isEmpty()) shortLabel else "$shortLabel $roadClean"
+                speakAndVibrate(phrase, 120L)
+            }
+        } else if (distToTurn in 80..160) {
+            val key = "soon-$stepIdx"
+            if (lastSpokenStepKey != key) {
+                lastSpokenStepKey = key
+                val rounded = ((distToTurn / 10) * 10).coerceAtLeast(50)
+                val phrase = if (roadClean.isEmpty()) "Còn $rounded mét nữa, $shortLabel" else "Còn $rounded mét nữa, $shortLabel vào $roadClean"
+                speakAndVibrate(phrase, 60L)
+            }
+        }
+    }
+
+    private fun speakAndVibrate(text: String, vibeMs: Long) {
+        try {
+            val vib = getSystemService(VIBRATOR_SERVICE) as? Vibrator
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                vib?.vibrate(VibrationEffect.createOneShot(vibeMs, VibrationEffect.DEFAULT_AMPLITUDE))
+            } else {
+                @Suppress("DEPRECATION")
+                vib?.vibrate(vibeMs)
+            }
+        } catch (_: Throwable) {}
+        try {
+            if (ttsEngine == null) {
+                ttsEngine = TextToSpeech(this) { status ->
+                    if (status == TextToSpeech.SUCCESS) {
+                        ttsEngine?.language = Locale("vi", "VN")
+                        ttsEngine?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "eink_nav_tts")
+                    }
+                }
+            } else {
+                ttsEngine?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "eink_nav_tts")
+            }
+        } catch (_: Throwable) {}
+    }
+
+    private fun trackBatteryDrainOnFrameSent(percent: Int) {
+        if (percent <= 0 || percent > 100) return
+        val sp = getSharedPreferences(PREFS, MODE_PRIVATE)
+        if (batteryLastPct <= 0) {
+            batteryLastPct = sp.getInt("bat_last_pct", -1)
+            batteryFramesSinceRef = sp.getInt("bat_frames_ref", 0)
+            batteryFramesPerPct = sp.getFloat("bat_fpp", 0f).toDouble()
+        }
+        if (batteryLastPct <= 0 || percent > batteryLastPct + 5) {
+            batteryLastPct = percent
+            batteryFramesSinceRef = 1
+            if (percent > 25) batteryWarnedLow = false
+        } else if (percent < batteryLastPct) {
+            val delta = (batteryLastPct - percent).coerceAtLeast(1)
+            val sample = batteryFramesSinceRef.toDouble() / delta.toDouble()
+            batteryFramesPerPct = if (batteryFramesPerPct > 0.0) batteryFramesPerPct * 0.7 + sample * 0.3 else sample
+            batteryLastPct = percent
+            batteryFramesSinceRef = 1
+        } else {
+            batteryFramesSinceRef += 1
+        }
+        sp.edit()
+            .putInt("bat_last_pct", batteryLastPct)
+            .putInt("bat_frames_ref", batteryFramesSinceRef)
+            .putFloat("bat_fpp", batteryFramesPerPct.toFloat())
+            .apply()
+        if (percent <= 20 && !batteryWarnedLow) {
+            batteryWarnedLow = true
+            _state.value = _state.value.copy(statusMessage = "Pin thẻ còn $percent% — nên sạc sớm")
+        }
+    }
+
+    fun getBatteryStatsSummary(): String {
+        val pct = readBatteryPercent()
+        val sp = getSharedPreferences(PREFS, MODE_PRIVATE)
+        val fpp = if (batteryFramesPerPct > 0.0) batteryFramesPerPct else sp.getFloat("bat_fpp", 0f).toDouble()
+        val frames = if (batteryFramesSinceRef > 0) batteryFramesSinceRef else sp.getInt("bat_frames_ref", 0)
+        return if (fpp > 0.0) {
+            val est = (pct.coerceAtLeast(0) * fpp).roundToInt()
+            "Pin thẻ: $pct% · ~${String.format(Locale.US, "%.1f", fpp)} khung/% · còn ~$est khung"
+        } else {
+            "Pin thẻ: $pct% · Đang đo hao pin ($frames khung)"
+        }
+    }
+
+    private fun recordTripHistoryIfNeeded(route: NavRoute, distanceMeters: Int, durationSeconds: Int, avgSpeedKmh: Int, maxSpeedKmh: Int) {
+        val key = "${route.destinationName}-$tripStartTimeText"
+        if (lastRecordedTripKey == key || distanceMeters < 50) return
+        lastRecordedTripKey = key
+        val df = SimpleDateFormat("dd/MM", Locale.getDefault())
+        val endPt = route.polyline.lastOrNull() ?: lastKnownLocation
+        val sp = getSharedPreferences(PREFS, MODE_PRIVATE)
+        val arr = try { JSONArray(sp.getString("trip_history_v1", "[]")) } catch (_: Throwable) { JSONArray() }
+        val obj = JSONObject()
+            .put("id", UUID.randomUUID().toString())
+            .put("startedAtText", if (tripStartTimeText.isEmpty()) nowHHMM() else tripStartTimeText)
+            .put("endedAtText", if (tripEndTimeText.isEmpty()) nowHHMM() else tripEndTimeText)
+            .put("dateText", df.format(Date()))
+            .put("startLabel", "Vị trí xuất phát")
+            .put("endLabel", route.destinationName)
+            .put("destLat", endPt.lat)
+            .put("destLng", endPt.lng)
+            .put("distanceMeters", distanceMeters)
+            .put("durationSeconds", durationSeconds.coerceAtLeast(1))
+            .put("avgSpeedKmh", avgSpeedKmh)
+            .put("maxSpeedKmh", maxSpeedKmh)
+            .put("travelMode", currentSettings.travelMode)
+        val newArr = JSONArray()
+        newArr.put(obj)
+        val maxKeep = minOf(arr.length(), 49)
+        for (i in 0 until maxKeep) {
+            newArr.put(arr.getJSONObject(i))
+        }
+        sp.edit().putString("trip_history_v1", newArr.toString()).apply()
+    }
+
+    fun getTripHistory(): List<TripRecord> {
+        val sp = getSharedPreferences(PREFS, MODE_PRIVATE)
+        val out = mutableListOf<TripRecord>()
+        try {
+            val arr = JSONArray(sp.getString("trip_history_v1", "[]"))
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                out.add(
+                    TripRecord(
+                        id = o.optString("id"),
+                        startedAtText = o.optString("startedAtText"),
+                        endedAtText = o.optString("endedAtText"),
+                        dateText = o.optString("dateText"),
+                        startLabel = o.optString("startLabel"),
+                        endLabel = o.optString("endLabel"),
+                        destLat = o.optDouble("destLat"),
+                        destLng = o.optDouble("destLng"),
+                        distanceMeters = o.optInt("distanceMeters"),
+                        durationSeconds = o.optInt("durationSeconds"),
+                        avgSpeedKmh = o.optInt("avgSpeedKmh"),
+                        maxSpeedKmh = o.optInt("maxSpeedKmh"),
+                        travelMode = o.optString("travelMode")
+                    )
+                )
+            }
+        } catch (_: Throwable) {}
+        return out
+    }
+
+    private fun weatherCodeToVi(code: Int): String = when (code) {
+        0 -> "Trời quang"
+        1, 2 -> "Ít mây"
+        3 -> "Nhiều mây"
+        45, 48 -> "Sương mù"
+        in 51..57 -> "Mưa phùn"
+        in 61..67 -> "Có mưa"
+        in 71..77 -> "Tuyết"
+        in 80..82 -> "Mưa rào"
+        in 95..99 -> "Có giông"
+        else -> "Thời tiết"
+    }
+
+    fun sendSmartStandbyClock() {
+        scope.launch {
+            val now = System.currentTimeMillis()
+            if (currentSettings.smartClockWeatherEnabled && now - cachedWeatherMs > 1_800_000L) {
+                withContext(Dispatchers.IO) {
+                    try {
+                        val pos = lastKnownLocation
+                        val url = URL("https://api.open-meteo.com/v1/forecast?latitude=${pos.lat}&longitude=${pos.lng}&current=temperature_2m,weather_code&timezone=auto")
+                        val conn = (url.openConnection() as HttpURLConnection).apply {
+                            connectTimeout = 5000
+                            readTimeout = 5000
+                        }
+                        val body = conn.inputStream.bufferedReader().readText()
+                        conn.disconnect()
+                        val cur = JSONObject(body).optJSONObject("current")
+                        if (cur != null) {
+                            cachedWeatherTemp = "${cur.optDouble("temperature_2m").roundToInt()}°C"
+                            cachedWeatherLabel = weatherCodeToVi(cur.optInt("weather_code"))
+                            cachedWeatherMs = now
+                        }
+                    } catch (_: Throwable) {}
+                }
+            }
+            val dateStr = SimpleDateFormat("dd/MM", Locale.getDefault()).format(Date())
+            val bmp = CpuMapRenderer.renderSmartClock(
+                timeText = nowHHMM(),
+                dateText = dateStr,
+                batteryPercent = readBatteryPercent(),
+                weatherTempText = cachedWeatherTemp,
+                weatherLabel = cachedWeatherLabel
+            )
+            _state.value = _state.value.copy(
+                previewBitmap = bmp,
+                lastRefreshReason = "Mặt đồng hồ thông minh ($dateStr${if (cachedWeatherTemp.isEmpty()) "" else " · $cachedWeatherTemp"})"
+            )
+            if (bleManager.state.value.isConnected) {
+                val pixels = IntArray(CpuMapRenderer.WIDTH * CpuMapRenderer.HEIGHT)
+                bmp.getPixels(pixels, 0, CpuMapRenderer.WIDTH, 0, 0, CpuMapRenderer.WIDTH, CpuMapRenderer.HEIGHT)
+                val bwPlane = EpdCodec.packArgbTo1BitBw(pixels, CpuMapRenderer.WIDTH, CpuMapRenderer.HEIGHT, currentSettings.rotationDeg)
+                bleManager.enqueueBwFrame(bwPlane, fullRefresh = true, renderMs = 12L, hardwareFull = false)
+            }
+        }
+    }
+
 }

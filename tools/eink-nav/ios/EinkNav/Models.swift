@@ -165,6 +165,9 @@ struct AppSettings: Codable {
     var showTransit: Bool = false
     var showBike: Bool = false
     var autoClockOnArrive: Bool = true
+    var smartZoomEnabled: Bool = true
+    var voiceAlertsEnabled: Bool = true
+    var smartClockWeatherEnabled: Bool = true
 
     var composedMapLyrs: String {
         let base = (mapType == "y" || mapType == "p") ? mapType : "m"
@@ -195,6 +198,9 @@ struct AppSettings: Codable {
         showTransit = try c.decodeIfPresent(Bool.self, forKey: .showTransit) ?? false
         showBike = try c.decodeIfPresent(Bool.self, forKey: .showBike) ?? false
         autoClockOnArrive = try c.decodeIfPresent(Bool.self, forKey: .autoClockOnArrive) ?? true
+        smartZoomEnabled = try c.decodeIfPresent(Bool.self, forKey: .smartZoomEnabled) ?? true
+        voiceAlertsEnabled = try c.decodeIfPresent(Bool.self, forKey: .voiceAlertsEnabled) ?? true
+        smartClockWeatherEnabled = try c.decodeIfPresent(Bool.self, forKey: .smartClockWeatherEnabled) ?? true
     }
 }
 
@@ -230,4 +236,28 @@ enum DemoRoutes {
             steps: steps
         )
     }
+}
+
+
+struct TripRecord: Identifiable, Codable, Equatable {
+    var id: String = UUID().uuidString
+    var startedAtText: String
+    var endedAtText: String
+    var dateText: String
+    var startLabel: String
+    var endLabel: String
+    var destLat: Double
+    var destLng: Double
+    var distanceMeters: Int
+    var durationSeconds: Int
+    var avgSpeedKmh: Int
+    var maxSpeedKmh: Int
+    var travelMode: String
+}
+
+struct WeatherSnapshot: Codable, Equatable {
+    var tempC: Double
+    var weatherCode: Int
+    var label: String
+    var fetchedAt: TimeInterval
 }

@@ -606,4 +606,67 @@ enum CpuMapRenderer {
         ns.draw(at: CGPoint(x: drawX, y: y), withAttributes: attrs)
         UIGraphicsPopContext()
     }
+
+    static func renderSmartClock(
+        timeText: String,
+        dateText: String,
+        batteryPercent: Int,
+        weatherTempText: String,
+        weatherLabel: String
+    ) -> (cgImage: CGImage, rgbaBytes: [UInt8]) {
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        let bytesPerRow = width * 4
+        var rgba = [UInt8](repeating: 255, count: width * height * 4)
+        rgba.withUnsafeMutableBytes { rawBuf in
+            guard let ctx = CGContext(
+                data: rawBuf.baseAddress,
+                width: width,
+                height: height,
+                bitsPerComponent: 8,
+                bytesPerRow: bytesPerRow,
+                space: colorSpace,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else { return }
+            ctx.translateBy(x: 0, y: CGFloat(height))
+            ctx.scaleBy(x: 1, y: -1)
+            ctx.setAllowsAntialiasing(false)
+            ctx.setShouldAntialias(false)
+            ctx.setFillColor(UIColor.white.cgColor)
+            ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+
+            ctx.setStrokeColor(UIColor.black.cgColor)
+            ctx.setLineWidth(1.5)
+            ctx.stroke(CGRect(x: 3, y: 3, width: width - 6, height: height - 6))
+
+            drawText(ctx: ctx, text: dateText, x: 10, y: 9, size: 12.0, weight: .bold, align: .left)
+            let batText = "\(batteryPercent)%"
+            drawText(ctx: ctx, text: batText, x: CGFloat(width - 10), y: 9, size: 12.0, weight: .bold, align: .right)
+
+            drawText(ctx: ctx, text: timeText, x: CGFloat(width) / 2.0, y: 34, size: 46.0, weight: .heavy, align: .center)
+
+            ctx.setFillColor(UIColor.black.cgColor)
+            ctx.fill(CGRect(x: 10, y: 90, width: width - 20, height: 1.5))
+
+            let leftInfo = weatherTempText.isEmpty ? "Chế độ chờ" : weatherTempText
+            let rightInfo = weatherLabel.isEmpty ? "E-Ink Nav" : weatherLabel
+            drawText(ctx: ctx, text: leftInfo, x: 12, y: 98, size: 15.0, weight: .bold, align: .left)
+            let fitLbl = fitFontSize(rightInfo, maxW: 145, maxSize: 13.0, minSize: 9.5)
+            drawText(ctx: ctx, text: rightInfo, x: CGFloat(width - 12), y: 100, size: fitLbl, weight: .bold, align: .right)
+        }
+
+        for i in stride(from: 0, to: rgba.count, by: 4) {
+            let lum = Int(rgba[i]) * 299 + Int(rgba[i + 1]) * 587 + Int(rgba[i + 2]) * 114
+            let v: UInt8 = lum < 160000 ? 0 : 255
+            rgba[i] = v; rgba[i + 1] = v; rgba[i + 2] = v; rgba[i + 3] = 255
+        }
+        let provider = CGDataProvider(data: Data(rgba) as CFData)!
+        let cg = CGImage(
+            width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
+            bytesPerRow: bytesPerRow, space: colorSpace,
+            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+            provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent
+        )!
+        return (cg, rgba)
+    }
+
 }

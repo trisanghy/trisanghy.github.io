@@ -908,4 +908,77 @@ object CpuMapRenderer {
             }
         }
     }
+
+    fun renderSmartClock(
+        timeText: String,
+        dateText: String,
+        batteryPercent: Int,
+        weatherTempText: String,
+        weatherLabel: String
+    ): Bitmap {
+        val bmp = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        canvas.drawColor(Color.WHITE)
+
+        val borderP = Paint().apply {
+            color = Color.BLACK
+            style = Paint.Style.STROKE
+            strokeWidth = 2f
+            isAntiAlias = false
+        }
+        canvas.drawRect(3f, 3f, (WIDTH - 3).toFloat(), (HEIGHT - 3).toFloat(), borderP)
+
+        val topP = Paint().apply {
+            color = Color.BLACK
+            textSize = 12f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            isAntiAlias = false
+        }
+        canvas.drawText(dateText, 10f, 20f, topP)
+        topP.textAlign = Paint.Align.RIGHT
+        canvas.drawText("$batteryPercent%", (WIDTH - 10).toFloat(), 20f, topP)
+
+        val clockP = Paint().apply {
+            color = Color.BLACK
+            textSize = 46f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+            isAntiAlias = false
+        }
+        canvas.drawText(timeText, WIDTH / 2f, 76f, clockP)
+
+        val lineP = Paint().apply { color = Color.BLACK; strokeWidth = 2f; isAntiAlias = false }
+        canvas.drawLine(10f, 90f, (WIDTH - 10).toFloat(), 90f, lineP)
+
+        val botLeftP = Paint().apply {
+            color = Color.BLACK
+            textSize = 15f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            isAntiAlias = false
+        }
+        canvas.drawText(if (weatherTempText.isEmpty()) "Chế độ chờ" else weatherTempText, 12f, 114f, botLeftP)
+
+        val botRightP = Paint().apply {
+            color = Color.BLACK
+            textSize = 12.5f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textAlign = Paint.Align.RIGHT
+            isAntiAlias = false
+        }
+        canvas.drawText(if (weatherLabel.isEmpty()) "E-Ink Nav" else weatherLabel, (WIDTH - 12).toFloat(), 114f, botRightP)
+
+        val pixels = IntArray(WIDTH * HEIGHT)
+        bmp.getPixels(pixels, 0, WIDTH, 0, 0, WIDTH, HEIGHT)
+        for (i in pixels.indices) {
+            val c = pixels[i]
+            val r = (c shr 16) and 0xFF
+            val g = (c shr 8) and 0xFF
+            val b = c and 0xFF
+            val lum = r * 299 + g * 587 + b * 114
+            pixels[i] = if (lum < 160000) Color.BLACK else Color.WHITE
+        }
+        bmp.setPixels(pixels, 0, WIDTH, 0, 0, WIDTH, HEIGHT)
+        return bmp
+    }
+
 }

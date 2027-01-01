@@ -1737,6 +1737,66 @@ class MainActivity : AppCompatActivity() {
             }
         }
         mapCard.addView(swAutoClock)
+        val swSmartZoom = Switch(this).apply {
+            text = "Smart Zoom minimap"
+            textSize = 13.5f
+            setTextColor(cText)
+            isChecked = cfg.smartZoomEnabled
+            setPadding(0, dp(6), 0, dp(4))
+            setOnCheckedChangeListener { _, checked ->
+                NavigationForegroundService.instance?.let { s ->
+                    s.updateSettings(s.getSettings().copy(smartZoomEnabled = checked))
+                }
+            }
+        }
+        mapCard.addView(swSmartZoom)
+        val swVoiceAlerts = Switch(this).apply {
+            text = "Cảnh báo giọng nói & rung"
+            textSize = 13.5f
+            setTextColor(cText)
+            isChecked = cfg.voiceAlertsEnabled
+            setPadding(0, dp(6), 0, dp(4))
+            setOnCheckedChangeListener { _, checked ->
+                NavigationForegroundService.instance?.let { s ->
+                    s.updateSettings(s.getSettings().copy(voiceAlertsEnabled = checked))
+                }
+            }
+        }
+        mapCard.addView(swVoiceAlerts)
+        val swWeatherClock = Switch(this).apply {
+            text = "Thời tiết trên mặt đồng hồ chờ"
+            textSize = 13.5f
+            setTextColor(cText)
+            isChecked = cfg.smartClockWeatherEnabled
+            setPadding(0, dp(6), 0, dp(6))
+            setOnCheckedChangeListener { _, checked ->
+                NavigationForegroundService.instance?.let { s ->
+                    s.updateSettings(s.getSettings().copy(smartClockWeatherEnabled = checked))
+                }
+            }
+        }
+        mapCard.addView(swWeatherClock)
+        NavigationForegroundService.instance?.let { s ->
+            mapCard.addView(makeLabel(s.getBatteryStatsSummary()))
+        }
+        mapCard.addView(makeSettingsButton("Gửi mặt đồng hồ thông minh") {
+            NavigationForegroundService.instance?.sendSmartStandbyClock()
+            showFloatingNotice("Đã gửi mặt đồng hồ thông minh")
+        })
+        val trips = NavigationForegroundService.instance?.getTripHistory() ?: emptyList()
+        if (trips.isNotEmpty()) {
+            mapCard.addView(makeLabel("Nhật ký chuyến đi (${trips.size} chuyến):"))
+            for (t in trips.take(10)) {
+                val km = String.format(Locale.US, "%.1f", t.distanceMeters / 1000.0)
+                val btn = makeSettingsButton("${t.endLabel} · ${km}km · TB ${t.avgSpeedKmh}km/h") {
+                    NavigationForegroundService.instance?.previewRoute(
+                        PlaceResult(name = t.endLabel, address = "", lat = t.destLat, lng = t.destLng, placeId = "")
+                    ) {}
+                    showFloatingNotice("Đã chọn chạy lại: ${t.endLabel}")
+                }
+                mapCard.addView(btn)
+            }
+        }
 
         mapCard.addView(makeLabel("Khử bóng mờ (Full Refresh) sau mỗi:"))
         val spFull = Spinner(this).apply {
