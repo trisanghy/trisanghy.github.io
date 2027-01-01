@@ -1,12 +1,12 @@
-"""Anti-brick & anti-bootloop protection layer."""
+"""Anti-brick & anti-bootloop protection layer (Android 8-15 compatible)."""
 from __future__ import annotations
 
 import re
-from typing import Dict, Iterable, Set
+from typing import Dict, Iterable, Optional, Set
 
 from .adb_runner import ADBRunner
+from .oem_profiles_db import OEM_SENTINEL_PROTECTED, get_all_sentinel_protected, resolve_oem_family
 
-# Packages that must NEVER be removed on any device (Banking, VNeID, Core OS, Play Store, WebView)
 GLOBAL_NEVER_REMOVE: Set[str] = {
     "android",
     "com.android.systemui",
@@ -32,44 +32,18 @@ GLOBAL_NEVER_REMOVE: Set[str] = {
     "com.android.webview",
     "com.google.android.syncadapters.contacts",
     "com.google.android.syncadapters.calendar",
-    # Xiaomi / HyperOS critical bootloop guard
-    "com.miui.securitycenter",
-    "com.miui.home",
-    "com.xiaomi.finddevice",
-    # Samsung Knox core (Banking / VNeID / Keystore integrity)
-    "com.samsung.android.knox.containercore",
-    "com.samsung.android.knox.kpecore",
-    "com.samsung.android.knox.attestation",
-    "com.samsung.android.knox.analytics.uploader",
-    "com.knox.vpn.proxyhandler",
-    "com.sec.enterprise.knox.cloudmdm.smdms",
-    "com.samsung.android.kgclient",
-    "com.sec.android.app.launcher",
-    "com.samsung.android.dialer",
-    "com.samsung.android.incallui",
-    "com.samsung.android.app.contacts",
-    "com.sec.android.app.camera",
-    "com.sec.android.gallery3d",
-    "com.sec.android.app.myfiles",
-    "com.samsung.android.honeyboard",
-    # Common keyboards / dialers / cameras / galleries
     "com.google.android.inputmethod.latin",
     "com.google.android.dialer",
     "com.google.android.contacts",
     "com.google.android.apps.messaging",
     "com.android.mms",
+    "com.android.contacts",
+    "com.android.incallui",
     "com.android.camera",
     "com.android.camera2",
     "com.android.gallery3d",
-    "com.miui.gallery",
-    "com.miui.fileexplorer",
-    "com.coloros.gallery3d",
-    "com.coloros.filemanager",
-    "com.oneplus.gallery",
-    "com.vivo.gallery",
-}
+} | get_all_sentinel_protected()
 
-# Prefix-level guards for critical subsystems (Knox, Keystore, Biometrics, Auth, Core Providers)
 PROTECTED_PREFIXES = (
     "com.samsung.android.knox",
     "com.android.providers.",
@@ -109,6 +83,18 @@ class SafetyGuard:
     def __init__(self, adb: Optional[ADBRunner] = None):
         self.adb = adb
 
+    def _resolve_activity_pkg(self, serial: str, intent_args: str) -> Set[str]:
+        if not self.adb:
+            return set()
+        _, out, _ = self.adb.shell(
+            f"cmd package resolve-activity --brief {intent_args}", serial, timeout=8
+        )
+        for line in reversed(out.splitlines()):
+            line = line.strip()
+            if "/" in line and "." in line.split("/")[0]:
+                return {line.split("/")[0]}
+        return set()
+
     def read_default_roles(self, serial: str) -> Dict[str, Set[str]]:
         roles: Dict[str, Set[str]] = {}
         if not self.adb:
@@ -118,19 +104,33 @@ class SafetyGuard:
             holders = {
                 tok.strip()
                 for tok in re.split(r"[\s,]+", out.strip())
-                if "." in tok and not tok.startswith("Error")
+                if "." in tok and not tok.startswith("Error") and "unknown" not in tok.lower()
             }
             roles[role] = holders
 
-        # Also read active IME (keyboard)
+        # Android 8/9 fallback when cmd role is unavailable
+        if not roles.get("android.app.role.HOME"):
+            roles["android.app.role.HOME"] = self._resolve_activity_pkg(
+                serial, "-a android.intent.action.MAIN -c android.intent.category.HOME"
+            )
+        if not roles.get("android.app.role.SMS"):
+            _, sms_out, _ = self.adb.shell(
+                "settings get secure sms_default_application", serial, timeout=8
+            )
+            sms_pkg = sms_out.strip()
+            if "." in sms_pkg and sms_pkg != "null":
+                roles["android.app.role.SMS"] = {sms_pkg}
+        if not roles.get("android.app.role.DIALER"):
+            roles["android.app.role.DIALER"] = self._resolve_activity_pkg(
+                serial, "-a android.intent.action.DIAL"
+            )
+
+        # Active IME (keyboard)
         _, ime_out, _ = self.adb.shell(
             "settings get secure default_input_method", serial, timeout=8
         )
         ime_pkg = ime_out.strip().split("/")[0] if "/" in ime_out else ""
-        if ime_pkg and "." in ime_pkg:
-            roles["IME"] = {ime_pkg}
-        else:
-            roles["IME"] = set()
+        roles["IME"] = {ime_pkg} if (ime_pkg and "." in ime_pkg) else set()
         return roles
 
     def compute_protected_set(
@@ -144,8 +144,12 @@ class SafetyGuard:
         installed = set(installed_packages)
         protected: Set[str] = set(GLOBAL_NEVER_REMOVE)
 
-        # Preserve 100% of user-installed apps
+        # Preserve 100% of user-installed apps by default
         protected.update(user_packages)
+
+        # Preserve OEM-specific sentinels
+        oem_family = resolve_oem_family(manufacturer)
+        protected.update(OEM_SENTINEL_PROTECTED.get(oem_family, set()))
 
         # Preserve active default roles (HOME, DIALER, SMS, IME)
         for role_key, pkgs in roles.items():
@@ -160,18 +164,12 @@ class SafetyGuard:
             if any(pkg.startswith(pref) for pref in PROTECTED_PREFIXES):
                 protected.add(pkg)
 
-        # Sole SMS guard: never remove the only SMS app (preserve Samsung Messages for OTP)
+        # Sole SMS guard: never remove the only SMS app (preserve OTP reception)
         installed_sms = installed.intersection(SMS_PACKAGES)
         if len(installed_sms) <= 1:
             protected.update(installed_sms)
         elif "com.google.android.apps.messaging" not in installed_sms:
             protected.update(installed_sms)
-
-        # Explicit Xiaomi/HyperOS bootloop guard
-        if any(k in manufacturer.lower() for k in ("xiaomi", "redmi", "poco")):
-            protected.add("com.miui.securitycenter")
-            protected.add("com.miui.home")
-            protected.add("com.lbe.security.miui")
 
         return protected
 

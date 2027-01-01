@@ -21,7 +21,7 @@ from core.profile_engine import ProfileEngine
 from core.safety_guard import SafetyGuard
 from core.vanced_manager import VancedManager
 
-APP_VERSION = "1.0.0"
+APP_VERSION = "1.1.0"
 
 
 def get_ui_index_path() -> Path:
@@ -104,7 +104,7 @@ class DesktopAPI:
         protected = self.safety_guard.compute_protected_set(
             all_pkgs, usr_pkgs, roles, manufacturer=info.get("manufacturer", "")
         )
-        classified = self.profile_engine.classify_packages(all_pkgs, usr_pkgs, protected)
+        classified = self.profile_engine.classify_packages(all_pkgs, usr_pkgs, protected, ram_total_gb=info.get('ram_total_gb', 0.0))
         return {
             "total": len(classified),
             "user_count": len(usr_pkgs),

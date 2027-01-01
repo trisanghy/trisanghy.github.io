@@ -1,10 +1,11 @@
-"""Device inspection: OEM skin, SoC, RAM/Swap, Storage, Refresh Rate, ABI, Senior Mode hints."""
+"""Device inspection: 12+ OEM skins, SoC, RAM/Swap, Storage, Refresh Rate, ABI, Senior Mode hints."""
 from __future__ import annotations
 
 import re
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
 from .adb_runner import ADBRunner
+from .oem_profiles_db import resolve_oem_family
 
 
 def detect_oem_skin(manufacturer: str, props: Dict[str, str]) -> str:
@@ -26,13 +27,34 @@ def detect_oem_skin(manufacturer: str, props: Dict[str, str]) -> str:
     if "realme" in m:
         return "Realme UI"
     if "oppo" in m:
-        return "ColorOS"
+        color = props.get("ro.build.version.opporom", "")
+        return f"ColorOS {color}".strip()
     if any(k in m for k in ("vivo", "iqoo")):
         os_name = props.get("ro.vivo.os.name", "")
         if "origin" in os_name.lower():
             return "OriginOS"
         return "FuntouchOS"
-    if any(k in m for k in ("google", "motorola", "sony", "nokia", "nothing")):
+    if "honor" in m:
+        return "MagicOS"
+    if "huawei" in m:
+        return "EMUI / HarmonyOS"
+    if "tecno" in m:
+        return "HiOS (Transsion)"
+    if "infinix" in m:
+        return "XOS (Transsion)"
+    if "itel" in m:
+        return "itel OS (Transsion)"
+    if "motorola" in m:
+        return "MyUX / Hello UI"
+    if "lenovo" in m:
+        return "ZUI"
+    if "asus" in m:
+        return "ZenUI / ROG UI"
+    if "sony" in m:
+        return "Xperia UI"
+    if "amazon" in m:
+        return "Fire OS"
+    if any(k in m for k in ("google", "nokia", "hmd", "nothing")):
         return "Stock Android"
     return "Android"
 
@@ -81,24 +103,11 @@ def parse_supported_refresh_rates(display_dump: str) -> List[int]:
     return sorted(rates)
 
 
-def detect_senior_mode_hint(font_scale: float, easy_mode: str) -> bool:
-    if font_scale >= 1.3:
-        return True
-    if easy_mode.strip() in ("0", "1") and easy_mode.strip() == "1":
-        return True
-    return False
-
-
 class DeviceInspector:
     def __init__(self, adb: ADBRunner):
         self.adb = adb
 
-    def _getprop(self, serial: str, prop: str) -> str:
-        _, out, _ = self.adb.shell(f"getprop {prop}", serial, timeout=8)
-        return out.strip()
-
     def inspect(self, serial: str) -> Dict[str, Any]:
-        # Batch fast property query in 1 shell call
         cmd = (
             "echo MFR=$(getprop ro.product.manufacturer); "
             "echo BRAND=$(getprop ro.product.brand); "
@@ -110,6 +119,7 @@ class DeviceInspector:
             "echo SOC=$(getprop ro.soc.model); "
             "echo BOARD=$(getprop ro.board.platform); "
             "echo ONEUI=$(getprop ro.build.version.oneui); "
+            "echo OPPOROM=$(getprop ro.build.version.opporom); "
             "echo HYPEROS=$(getprop ro.mi.os.version.name); "
             "echo MIUI=$(getprop ro.miui.ui.version.name); "
             "echo VIVOOS=$(getprop ro.vivo.os.name); "
@@ -131,12 +141,14 @@ class DeviceInspector:
         manufacturer = kv.get("MFR") or kv.get("BRAND") or "Unknown"
         props_map = {
             "ro.build.version.oneui": kv.get("ONEUI", ""),
+            "ro.build.version.opporom": kv.get("OPPOROM", ""),
             "ro.mi.os.version.name": kv.get("HYPEROS", ""),
             "ro.miui.ui.version.name": kv.get("MIUI", ""),
             "ro.vivo.os.name": kv.get("VIVOOS", ""),
         }
         skin = detect_oem_skin(manufacturer, props_map)
         soc = kv.get("SOC") or kv.get("BOARD") or "Unknown"
+        sdk_int = int(kv.get("SDK") or 0)
 
         _, mem_raw, _ = self.adb.shell("cat /proc/meminfo", serial, timeout=10)
         mem = parse_meminfo(mem_raw)
@@ -168,16 +180,17 @@ class DeviceInspector:
             font_scale = 1.0
 
         easy_raw = kv.get("EASY", "")
-        # Note: on Samsung easy_mode_switch == 0 means Easy Mode ON, 1 means OFF
         easy_mode_on = (easy_raw == "0") if "samsung" in manufacturer.lower() else (easy_raw == "1")
         senior_suggested = font_scale >= 1.3 or easy_mode_on
 
         return {
             "serial": serial,
             "manufacturer": manufacturer,
+            "oem_family": resolve_oem_family(manufacturer),
             "model": kv.get("MODEL") or serial,
             "android_version": kv.get("ANDROID") or "?",
-            "sdk_int": int(kv.get("SDK") or 0),
+            "sdk_int": sdk_int,
+            "supports_private_dns": sdk_int == 0 or sdk_int >= 28,
             "skin": skin,
             "soc": soc,
             "cpu_abi": kv.get("ABI") or "arm64-v8a",
@@ -196,6 +209,6 @@ class DeviceInspector:
             "font_scale": font_scale,
             "easy_mode_on": easy_mode_on,
             "senior_mode_suggested": senior_suggested,
-            "private_dns_mode": kv.get("DNS_MODE") or "off",
+            "private_dns_mode": kv.get("DNS_MODE") or ("n/a (Android <9)" if 0 < sdk_int < 28 else "off"),
             "private_dns_specifier": kv.get("DNS_SPEC") or "",
         }

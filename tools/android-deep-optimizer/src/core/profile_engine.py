@@ -5,10 +5,14 @@ import gzip
 import json
 import time
 import urllib.request
-from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Set
+from typing import Any, Dict, Iterable, List, Set
 
 from .adb_runner import get_app_data_dir
+from .oem_profiles_db import (
+    detect_suspicious_user_apps,
+    get_all_oem_bloat,
+    resolve_oem_family,
+)
 from .safety_guard import SafetyGuard
 
 UAD_LISTS_URL = (
@@ -16,87 +20,11 @@ UAD_LISTS_URL = (
     "universal-android-debloater-next-generation/main/resources/assets/uad_lists.json"
 )
 
-# Built-in curated rules per category (cross-OEM)
 CATEGORY_PACKAGES: Dict[str, Set[str]] = {
-    "oem_bloat": {
-        # Samsung
-        "com.osp.app.signin",
-        "com.samsung.android.game.gos",
-        "com.samsung.android.game.gametools",
-        "com.samsung.android.game.gamehome",
-        "com.samsung.android.bixby.agent",
-        "com.samsung.android.bixby.wakeup",
-        "com.samsung.android.app.spage",
-        "com.samsung.android.visionintelligence",
-        "com.samsung.android.themestore",
-        "com.samsung.android.themecenter",
-        "com.samsung.android.arzone",
-        "com.samsung.android.aremoji",
-        "com.samsung.android.ardrawing",
-        "com.sec.android.app.samsungapps",
-        "com.wssyncmldm",
-        "com.sec.android.soagent",
-        "com.samsung.android.rubin.app",
-        "com.samsung.android.beaconmanager",
-        "com.samsung.android.scloud",
-        "com.samsung.android.app.tips",
-        "com.samsung.android.voc",
-        "com.samsung.android.mateagent",
-        "com.samsung.android.samsungpass",
-        "com.samsung.android.samsungpassautofill",
-        "com.samsung.android.spay",
-        "com.samsung.android.app.watchmanagerstub",
-        "com.samsung.android.kidsinstaller",
-        "com.samsung.android.mdx",
-        "com.samsung.android.mdecservice",
-        # Xiaomi / Redmi / POCO
-        "com.miui.msa.global",
-        "com.miui.analytics",
-        "com.miui.daemon",
-        "com.miui.hybrid",
-        "com.miui.hybrid.accessory",
-        "com.miui.yellowpage",
-        "com.xiaomi.mipicks",
-        "com.xiaomi.glgm",
-        "com.xiaomi.joyose",
-        "com.xiaomi.payment",
-        "com.miui.cloudservice",
-        "com.miui.cloudbackup",
-        "com.miui.micloudsync",
-        "com.android.thememanager",
-        "com.miui.miservice",
-        "com.miui.bugreport",
-        "com.miui.player",
-        "com.miui.videoplayer",
-        "com.android.updater",
-        "com.xiaomi.account",
-        # OPPO / Realme / OnePlus
-        "com.heytap.market",
-        "com.heytap.themestore",
-        "com.heytap.cloud",
-        "com.heytap.usercenter",
-        "com.heytap.pictorial",
-        "com.oplus.games",
-        "com.oplus.ota",
-        "com.oplus.statistics.rom",
-        "com.oplus.logkit",
-        "com.coloros.gamespace",
-        "com.nearme.gamecenter",
-        "com.nearme.statistics.rom",
-        # Vivo / iQOO
-        "com.vivo.appstore",
-        "com.vivo.game",
-        "com.vivo.gamecube",
-        "com.vivo.easyshare",
-        "com.vivo.website",
-        "com.vivo.abe",
-        "com.bbk.account",
-        "com.bbk.cloud",
-        "com.bbk.theme",
-        "com.bbk.updater",
-    },
+    "oem_bloat": get_all_oem_bloat(),
     "google_bloat": {
         "com.google.android.apps.tachyon",
+        "com.google.android.music",
         "com.google.android.videos",
         "com.google.android.apps.youtube.music",
         "com.google.android.youtube",
@@ -123,6 +51,8 @@ CATEGORY_PACKAGES: Dict[str, Set[str]] = {
         "com.google.android.adservices.api",
         "com.google.android.ondevicepersonalization.services",
         "com.google.mainline.adservices",
+        "com.google.mainline.telemetry",
+        "com.google.android.safetycore",
         "com.google.android.apps.turbo",
     },
     "browsers": {
@@ -132,6 +62,9 @@ CATEGORY_PACKAGES: Dict[str, Set[str]] = {
         "com.android.browser",
         "com.heytap.browser",
         "com.vivo.browser",
+        "com.transsion.phoenix",
+        "com.huawei.browser",
+        "com.hihonor.browser",
         "com.opera.browser",
         "com.opera.mini.native",
         "com.microsoft.emmx",
@@ -166,21 +99,32 @@ CATEGORY_PACKAGES: Dict[str, Set[str]] = {
         "com.glance.internet",
         "com.miui.android.fashiongallery",
         "com.heytap.pictorial",
+        "com.coloros.pictorial",
+        "com.coloros.avastofferwall",
+        "com.huawei.magazine",
+        "com.hihonor.magazine",
+        "com.vivo.magazine",
+        "com.transsion.magazineservice",
+        "com.transsion.magazineservice.hios",
+        "com.transsion.magazineservice.xos",
     },
     "round2_extras": {
         "com.samsung.android.app.aodservice",
+        "com.oppo.aod",
         "com.google.android.settings.intelligence",
         "com.samsung.android.settings.intelligence",
         "com.samsung.cmh",
         "com.android.printspooler",
         "com.android.bips",
         "com.google.android.printservice.recommendation",
+        "com.android.providers.partnerbookmarks",
+        "com.caf.fmradio",
+        "com.dsi.ant.server",
         "com.samsung.android.forest",
         "com.samsung.android.smartmirroring",
     },
 }
 
-# Packages known to be OS-locked on many devices (eligible for 2nd-pass fallback)
 OS_LOCKED_KNOWN: Set[str] = {
     "com.samsung.android.game.gos",
     "com.samsung.android.themecenter",
@@ -190,6 +134,9 @@ OS_LOCKED_KNOWN: Set[str] = {
     "com.miui.msa.global",
     "com.miui.analytics",
     "com.oplus.ota",
+    "com.oppo.ota",
+    "com.coloros.sau",
+    "com.nearme.romupdate",
 }
 
 
@@ -216,7 +163,7 @@ class ProfileEngine:
             req = urllib.request.Request(
                 UAD_LISTS_URL,
                 headers={
-                    "User-Agent": "AndroidDeepOptimizer/1.0",
+                    "User-Agent": "AndroidDeepOptimizer/1.1",
                     "Accept-Encoding": "gzip",
                 },
             )
@@ -240,16 +187,24 @@ class ProfileEngine:
         installed_packages: Iterable[str],
         user_packages: Iterable[str],
         protected_set: Set[str],
+        ram_total_gb: float = 0.0,
     ) -> List[Dict[str, Any]]:
         user_set = set(user_packages)
+        adware_map = {
+            item["package"]: item
+            for item in detect_suspicious_user_apps(user_set, ram_total_gb=ram_total_gb)
+        }
         results: List[Dict[str, Any]] = []
         for pkg in sorted(set(installed_packages)):
-            if self.safety_guard.is_protected(pkg, protected_set):
+            if pkg in adware_map and adware_map[pkg]["severity"] == "high":
+                tier = "safe"
+                label = "Nghi ngờ Adware / Rác QC"
+                cat = "adware"
+                desc = adware_map[pkg]["reason"]
+            elif self.safety_guard.is_protected(pkg, protected_set):
                 tier = "protected"
-                label = "Lõi hệ thống cấm gỡ"
-                if pkg in user_set:
-                    label = "App người dùng (Giữ 100%)"
-                desc = self.uad_data.get(pkg, {}).get("description", "")
+                label = "App người dùng (Giữ 100%)" if pkg in user_set else "Lõi hệ thống cấm gỡ"
+                desc = adware_map[pkg]["reason"] if pkg in adware_map else self.uad_data.get(pkg, {}).get("description", "")
                 cat = "user" if pkg in user_set else "core"
             else:
                 cat = self._match_category(pkg)
@@ -296,6 +251,7 @@ class ProfileEngine:
         installed_packages: Iterable[str],
         protected_set: Set[str],
         options: Dict[str, Any],
+        manufacturer: str = "",
     ) -> List[str]:
         installed = set(installed_packages)
         targets: Set[str] = set()
@@ -312,9 +268,13 @@ class ProfileEngine:
         if options.get("senior_mode", False):
             targets.update(CATEGORY_PACKAGES["senior_hazards"])
 
-        # Only keep packages currently installed and not protected
+        # Never touch protected packages, except explicitly flagged high-severity adware if opted in
         final = [
             p for p in sorted(targets.intersection(installed))
             if not self.safety_guard.is_protected(p, protected_set)
         ]
-        return final
+        if options.get("remove_adware", True):
+            for item in detect_suspicious_user_apps(installed):
+                if item["severity"] == "high" and item["package"] not in final:
+                    final.append(item["package"])
+        return sorted(set(final))

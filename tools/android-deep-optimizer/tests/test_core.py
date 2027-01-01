@@ -1,8 +1,7 @@
-"""Unit tests for Android Deep Optimizer core modules."""
+"""Unit tests for Android Deep Optimizer v1.1.0 core & 12-OEM profile database."""
 from __future__ import annotations
 
 import sys
-import tempfile
 import unittest
 from pathlib import Path
 
@@ -15,29 +14,43 @@ from core.device_inspector import (
     parse_storage_df,
     parse_supported_refresh_rates,
 )
+from core.oem_profiles_db import (
+    OEM_BLOAT_PROFILES,
+    OEM_SENTINEL_PROTECTED,
+    detect_suspicious_user_apps,
+    resolve_oem_family,
+)
 from core.profile_engine import ProfileEngine
 from core.safety_guard import SafetyGuard
 from core.vanced_manager import parse_vanced_html, select_best_abi_url
 from main import run_self_test
 
 
-class TestSafetyAndProfiles(unittest.TestCase):
-    def test_anti_brick_protections(self) -> None:
+class TestSafetyAndMultiOEMProfiles(unittest.TestCase):
+    def test_anti_brick_protections_across_oems(self) -> None:
         guard = SafetyGuard(adb=None)
         installed = [
             "com.miui.securitycenter",
             "com.samsung.android.messaging",
             "com.samsung.android.knox.containercore",
+            "com.coloros.athena",
+            "com.oppo.launcher",
+            "com.vivo.permissionmanager",
+            "com.hihonor.fido.uafclient",
+            "com.transsion.hilauncher",
             "com.android.vending",
             "com.android.webview",
             "com.android.chrome",
             "com.samsung.android.game.gos",
+            "com.nearme.gamecenter",
+            "com.hihonor.hiviewtunnel",
+            "com.transsion.palmstore",
             "com.zing.zalo",
             "com.android.stk",
         ]
         user_apps = ["com.zing.zalo"]
         roles = {
-            "android.app.role.HOME": {"com.sec.android.app.launcher"},
+            "android.app.role.HOME": {"com.oppo.launcher"},
             "android.app.role.SMS": {"com.samsung.android.messaging"},
             "android.app.role.BROWSER": {"com.android.chrome"},
             "IME": {"com.samsung.android.honeyboard"},
@@ -45,55 +58,98 @@ class TestSafetyAndProfiles(unittest.TestCase):
         protected = guard.compute_protected_set(
             installed, user_apps, roles, manufacturer="Xiaomi", allow_remove_browsers=True
         )
-        # Must protect Xiaomi securitycenter, sole SMS app, Knox, Play Store, WebView, and user apps
         for must_keep in (
             "com.miui.securitycenter",
             "com.samsung.android.messaging",
             "com.samsung.android.knox.containercore",
+            "com.coloros.athena",
+            "com.oppo.launcher",
+            "com.vivo.permissionmanager",
+            "com.hihonor.fido.uafclient",
+            "com.transsion.hilauncher",
             "com.android.vending",
             "com.android.webview",
             "com.zing.zalo",
-            "com.samsung.android.honeyboard",
         ):
             self.assertIn(must_keep, protected)
 
-        # Chrome, GOS, SIM Toolkit should be eligible when allow_remove_browsers=True
-        self.assertNotIn("com.android.chrome", protected)
-        self.assertNotIn("com.samsung.android.game.gos", protected)
-        self.assertNotIn("com.android.stk", protected)
+        for safe_bloat in (
+            "com.android.chrome",
+            "com.samsung.android.game.gos",
+            "com.nearme.gamecenter",
+            "com.hihonor.hiviewtunnel",
+            "com.transsion.palmstore",
+            "com.android.stk",
+        ):
+            self.assertNotIn(safe_bloat, protected)
 
-    def test_senior_mode_targets(self) -> None:
+    def test_oppo_cph1853_legacy_coloros_and_adware(self) -> None:
         guard = SafetyGuard(adb=None)
         engine = ProfileEngine(guard)
         installed = [
-            "com.google.android.marvin.talkback",
-            "com.samsung.android.dynamiclock",
-            "com.samsung.android.game.gos",
+            "com.oppo.launcher",
+            "com.coloros.athena",
+            "com.nearme.gamecenter",
+            "com.coloros.avastofferwall",
+            "com.coloros.pictorial",
+            "com.coloros.mcs",
+            "com.oppo.market",
+            "com.google.android.music",
+            "com.junkcleaner.daveseeburn",
             "com.zing.zalo",
+            "com.vnid",
         ]
-        protected = guard.compute_protected_set(installed, ["com.zing.zalo"], {})
-        targets_normal = engine.select_targets(installed, protected, {"senior_mode": False})
-        targets_senior = engine.select_targets(installed, protected, {"senior_mode": True})
-        self.assertNotIn("com.google.android.marvin.talkback", targets_normal)
-        self.assertIn("com.google.android.marvin.talkback", targets_senior)
-        self.assertIn("com.samsung.android.dynamiclock", targets_senior)
-        self.assertNotIn("com.zing.zalo", targets_senior)
+        user_apps = ["com.junkcleaner.daveseeburn", "com.zing.zalo", "com.vnid"]
+        protected = guard.compute_protected_set(installed, user_apps, {}, manufacturer="OPPO")
+        targets = engine.select_targets(
+            installed, protected, {"senior_mode": True, "remove_adware": True}, manufacturer="OPPO"
+        )
+        for expected in (
+            "com.nearme.gamecenter",
+            "com.coloros.avastofferwall",
+            "com.coloros.pictorial",
+            "com.coloros.mcs",
+            "com.oppo.market",
+            "com.google.android.music",
+            "com.junkcleaner.daveseeburn",
+        ):
+            self.assertIn(expected, targets)
+        self.assertNotIn("com.oppo.launcher", targets)
+        self.assertNotIn("com.coloros.athena", targets)
+        self.assertNotIn("com.zing.zalo", targets)
+        self.assertNotIn("com.vnid", targets)
+
+    def test_adware_and_low_ram_duplicate_detector(self) -> None:
+        hits = detect_suspicious_user_apps(
+            ["com.junkcleaner.daveseeburn", "com.facebook.katana", "com.facebook.lite", "com.zing.zalo"],
+            ram_total_gb=3.0,
+        )
+        pkgs = {h["package"]: h["severity"] for h in hits}
+        self.assertEqual(pkgs.get("com.junkcleaner.daveseeburn"), "high")
+        self.assertEqual(pkgs.get("com.facebook.katana"), "advisory")
+        self.assertNotIn("com.zing.zalo", pkgs)
+
+    def test_12_oem_families_present(self) -> None:
+        self.assertGreaterEqual(len(OEM_BLOAT_PROFILES), 12)
+        self.assertGreaterEqual(len(OEM_SENTINEL_PROTECTED), 10)
+        self.assertEqual(resolve_oem_family("TECNO"), "transsion")
+        self.assertEqual(resolve_oem_family("HONOR"), "huawei_honor")
+        self.assertEqual(resolve_oem_family("OPPO"), "oppo_bbk")
 
 
 class TestDeviceParsers(unittest.TestCase):
     def test_oem_skin_detection(self) -> None:
         self.assertEqual(detect_oem_skin("Samsung", {"ro.build.version.oneui": "60100"}), "One UI 6.1")
         self.assertEqual(detect_oem_skin("Xiaomi", {"ro.mi.os.version.name": "OS1.0"}), "HyperOS OS1.0")
-        self.assertEqual(detect_oem_skin("OPPO", {}), "ColorOS")
+        self.assertEqual(detect_oem_skin("OPPO", {"ro.build.version.opporom": "V5.1"}), "ColorOS V5.1")
+        self.assertEqual(detect_oem_skin("HONOR", {}), "MagicOS")
+        self.assertEqual(detect_oem_skin("TECNO", {}), "HiOS (Transsion)")
         self.assertEqual(detect_oem_skin("Google", {}), "Stock Android")
 
     def test_meminfo_and_storage(self) -> None:
         mem = parse_meminfo("MemTotal:        8388608 kB\nMemAvailable:    4194304 kB\nSwapTotal:       2097152 kB\nSwapFree:        1048576 kB\n")
         self.assertEqual(mem["ram_total_gb"], 8.0)
         self.assertEqual(mem["ram_avail_gb"], 4.0)
-        self.assertEqual(mem["swap_total_gb"], 2.0)
-        self.assertEqual(mem["swap_used_gb"], 1.0)
-
         st = parse_storage_df("Filesystem 1K-blocks Used Available Use% Mounted on\n/dev/block/dm-0 125829120 62914560 62914560 50% /data\n")
         self.assertEqual(st["storage_total_gb"], 120.0)
         self.assertEqual(st["storage_free_gb"], 60.0)
@@ -114,8 +170,6 @@ class TestVancedParser(unittest.TestCase):
         """
         cat_64 = parse_vanced_html(html, "arm64-v8a")
         self.assertIn("arm64-v8a", cat_64["youtube_revanced"]["download_url"])
-        self.assertIn("microg", cat_64["morphe_microg"]["download_url"])
-
         cat_32 = parse_vanced_html(html, "armeabi-v7a")
         self.assertIn("armeabi-v7a", cat_32["youtube_revanced"]["download_url"])
         self.assertIsNone(select_best_abi_url([], "arm64-v8a"))

@@ -1,4 +1,4 @@
-"""1-Tap Deep Optimizer, 2-Pass Uninstall + OS-Locked Fallback, System Tuning & Round-2 Scan."""
+"""1-Tap Deep Optimizer, 2-Pass Uninstall + OS-Locked Fallback, SDK-Aware System Tuning & Round-2 Scan."""
 from __future__ import annotations
 
 import re
@@ -8,6 +8,7 @@ from .adb_runner import ADBRunner
 from .backup_restore import BackupRestoreManager
 from .device_inspector import DeviceInspector
 from .notifier import play_completion_alarm
+from .oem_profiles_db import detect_suspicious_user_apps
 from .profile_engine import CATEGORY_PACKAGES, OS_LOCKED_KNOWN, ProfileEngine
 from .safety_guard import SafetyGuard
 
@@ -49,17 +50,20 @@ class OptimizerEngine:
         serial: str,
         packages: List[str],
         protected_set: Set[str],
+        sdk_int: int = 34,
         dry_run: bool = False,
+        allow_adware_override: Optional[Set[str]] = None,
     ) -> Dict[str, Any]:
         removed: List[str] = []
         restricted: List[str] = []
         skipped_protected: List[str] = []
         failed: List[Dict[str, str]] = []
+        override_set = allow_adware_override or set()
 
         # Pass 1: uninstall --user 0 (+ /data/app update cleanup)
         pass1_retry: List[str] = []
         for pkg in packages:
-            if self.safety_guard.is_protected(pkg, protected_set):
+            if pkg not in override_set and self.safety_guard.is_protected(pkg, protected_set):
                 skipped_protected.append(pkg)
                 continue
             if dry_run:
@@ -69,7 +73,6 @@ class OptimizerEngine:
             if code == 0 and "success" in out.lower():
                 removed.append(pkg)
                 continue
-            # Try removing /data/app update first then user 0 uninstall
             self.adb.shell(f"pm uninstall {pkg}", serial, timeout=15)
             code2, out2, err2 = self.adb.shell(f"pm uninstall --user 0 {pkg}", serial, timeout=20)
             if code2 == 0 and "success" in out2.lower():
@@ -77,18 +80,21 @@ class OptimizerEngine:
             else:
                 pass1_retry.append(pkg)
 
-        # Pass 2: OS-locked fallback (disable-user + suspend + appops ignore + restricted)
+        # Pass 2: OS-locked fallback (SDK-aware: pm suspend & standby-bucket on SDK >= 28)
         for pkg in pass1_retry:
             if dry_run:
                 restricted.append(pkg)
                 continue
             cmds = [
                 f"pm disable-user --user 0 {pkg}",
-                f"pm suspend {pkg}",
                 f"cmd appops set {pkg} RUN_IN_BACKGROUND ignore",
-                f"cmd appops set {pkg} RUN_ANY_IN_BACKGROUND ignore",
-                f"am set-standby-bucket {pkg} restricted",
             ]
+            if sdk_int == 0 or sdk_int >= 28:
+                cmds.extend([
+                    f"pm suspend {pkg}",
+                    f"cmd appops set {pkg} RUN_ANY_IN_BACKGROUND ignore",
+                    f"am set-standby-bucket {pkg} restricted",
+                ])
             ok_any = False
             last_err = ""
             for cmd in cmds:
@@ -109,18 +115,29 @@ class OptimizerEngine:
             "failed": failed,
         }
 
-    def apply_adblock_and_privacy(self, serial: str, dry_run: bool = False) -> List[str]:
+    def apply_adblock_and_privacy(
+        self, serial: str, sdk_int: int = 34, dry_run: bool = False
+    ) -> List[str]:
         cmds = [
-            "settings put global private_dns_mode hostname",
-            "settings put global private_dns_specifier dns.adguard-dns.com",
-            "settings put global adservices_enabled 0",
-            "settings put global privacy_sandbox_enabled 0",
             "settings put secure send_action_app_error 0",
             "settings put global upload_log_pref 0",
             "settings put global wifi_scan_always_enabled 0",
             "settings put global ble_scan_always_enabled 0",
-            "settings put secure nearby_sharing_slice_uri ''",
         ]
+        # Private DNS requires Android 9+ (SDK >= 28)
+        if sdk_int == 0 or sdk_int >= 28:
+            cmds.insert(0, "settings put global private_dns_specifier dns.adguard-dns.com")
+            cmds.insert(0, "settings put global private_dns_mode hostname")
+        else:
+            self.adb.log("Thiết bị chạy Android < 9: bỏ qua Private DNS hệ thống (chỉ hỗ trợ từ Android 9+).", "warn")
+
+        if sdk_int == 0 or sdk_int >= 31:
+            cmds.extend([
+                "settings put global adservices_enabled 0",
+                "settings put global privacy_sandbox_enabled 0",
+                "settings put secure nearby_sharing_slice_uri ''",
+            ])
+
         if dry_run:
             return cmds
         for cmd in cmds:
@@ -134,30 +151,31 @@ class OptimizerEngine:
         senior_mode: bool = False,
         dry_run: bool = False,
     ) -> List[str]:
+        sdk_int = int(device_info.get("sdk_int", 0))
         cmds = [
-            # Disable RAM Plus / Swap expansion
-            "settings put global ram_expand_size 0",
-            "settings put global zram_enabled 0",
-            # Snappy 0.5x animations
             "settings put global window_animation_scale 0.5",
             "settings put global transition_animation_scale 0.5",
             "settings put global animator_duration_scale 0.5",
-            # Cached Apps Freezer & responsiveness
-            "settings put global cached_apps_freezer enabled",
             "settings put global activity_starts_logging_enabled 0",
         ]
-        # Only enable 90/120Hz if hardware supports > 60Hz
+        if sdk_int == 0 or sdk_int >= 29:
+            cmds.extend([
+                "settings put global ram_expand_size 0",
+                "settings put global zram_enabled 0",
+            ])
+        if sdk_int == 0 or sdk_int >= 30:
+            cmds.append("settings put global cached_apps_freezer enabled")
+
         max_hz = int(device_info.get("max_hz", 60))
         if max_hz >= 90:
             target_hz = 120 if max_hz >= 120 else 90
             cmds.append(f"settings put system peak_refresh_rate {target_hz}.0")
-            cmds.append(f"settings put system min_refresh_rate 60.0")
+            cmds.append("settings put system min_refresh_rate 60.0")
 
-        # Note: in senior_mode, explicitly DO NOT alter font_scale, screen_off_timeout, or eye_comfort
+        # Never alter font_scale, screen_off_timeout, or eye_protect in senior_mode
         if not dry_run:
             for cmd in cmds:
                 self.adb.shell(cmd, serial, timeout=10)
-            # Trim caches
             self.adb.shell("pm trim-caches 999999999999", serial, timeout=30)
         return cmds
 
@@ -167,7 +185,6 @@ class OptimizerEngine:
         if dry_run:
             return len(user_packages)
         compiled = 0
-        # Compile core + user packages with speed-profile (capped cleanly per timeout)
         core_targets = ["com.android.systemui", "com.android.vending"]
         for pkg in core_targets + user_packages[:40]:
             code, _, _ = self.adb.shell(
@@ -195,6 +212,7 @@ class OptimizerEngine:
 
         step(5, "Đang đọc thông số thiết bị trước khi tối ưu...")
         before = self.inspector.inspect(serial)
+        sdk_int = int(before.get("sdk_int", 0))
 
         step(15, "Đang đọc danh sách gói & quyền Role mặc định (chống brick)...")
         all_pkgs, usr_pkgs = self.list_packages(serial)
@@ -207,8 +225,15 @@ class OptimizerEngine:
             allow_remove_browsers=bool(options.get("remove_browsers", True)),
         )
 
-        targets = self.profile_engine.select_targets(all_pkgs, protected, options)
-        step(25, f"Xác định {len(targets)} gói rác mục tiêu (giữ nguyên {len(usr_pkgs)} app người dùng).")
+        adware_hits = [
+            x["package"]
+            for x in detect_suspicious_user_apps(usr_pkgs, ram_total_gb=before.get("ram_total_gb", 0.0))
+            if x["severity"] == "high"
+        ]
+        targets = self.profile_engine.select_targets(
+            all_pkgs, protected, options, manufacturer=before.get("manufacturer", "")
+        )
+        step(25, f"Xác định {len(targets)} gói mục tiêu (hồ sơ {before.get('oem_family', 'stock')}, giữ nguyên app người dùng thật).")
 
         backup_rec = None
         if not dry_run and targets:
@@ -218,14 +243,21 @@ class OptimizerEngine:
             self.adb.log(f"Đã lưu bản sao lưu khôi phục: {backup_rec['id']}", "success")
 
         step(40, "Đang thực thi gỡ 2 lượt (kèm khóa cứng fallback cho gói bị OS khóa)...")
-        debloat_res = self.uninstall_two_pass(serial, targets, protected, dry_run=dry_run)
+        debloat_res = self.uninstall_two_pass(
+            serial,
+            targets,
+            protected,
+            sdk_int=sdk_int,
+            dry_run=dry_run,
+            allow_adware_override=set(adware_hits) if options.get("remove_adware", True) else set(),
+        )
 
         if options.get("enable_adblock", True):
-            step(62, "Đang bật AdGuard Private DNS & tắt telemetry / quét nền...")
-            self.apply_adblock_and_privacy(serial, dry_run=dry_run)
+            step(62, "Đang bật chặn quảng cáo & tắt telemetry / quét nền (tương thích theo Android SDK)...")
+            self.apply_adblock_and_privacy(serial, sdk_int=sdk_int, dry_run=dry_run)
 
         if options.get("enable_smoothness", True):
-            step(75, "Đang tắt RAM Plus, đặt hiệu ứng 0.5x & tối ưu tần số quét theo phần cứng...")
+            step(75, "Đang đặt hiệu ứng 0.5x & tối ưu RAM/Hz theo phần cứng...")
             self.apply_hardware_smoothness(serial, before, senior_mode=senior_mode, dry_run=dry_run)
 
         compiled_count = 0
@@ -320,7 +352,9 @@ class OptimizerEngine:
         targets = packages if packages is not None else list(
             CATEGORY_PACKAGES["round2_extras"].intersection(all_pkgs)
         )
+        info = self.inspector.inspect(serial)
         if targets:
-            info = self.inspector.inspect(serial)
             self.backup_manager.create_backup(serial, info.get("model", serial), targets, info)
-        return self.uninstall_two_pass(serial, targets, protected, dry_run=False)
+        return self.uninstall_two_pass(
+            serial, targets, protected, sdk_int=int(info.get("sdk_int", 0)), dry_run=False
+        )
