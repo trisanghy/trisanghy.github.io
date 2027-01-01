@@ -6,7 +6,8 @@ compatibility_date = "2026-01-01"
 DEFAULT_PROVIDER = "gemini"
 GEMINI_MODEL = "gemini-3.5-flash-lite"
 OPENAI_MODEL = "gpt-4o-mini"
-SYSTEM_PROMPT = "Bạn là trợ lý ngắn gọn, thẳng vào việc, trả lời tiếng Việt."
+# Để trống để dùng DEFAULT_SYSTEM_PROMPT đầy đủ (Giang–Chi + bối cảnh trisanghy/*) trong worker.js
+# SYSTEM_PROMPT = "..."
 
 # Tuỳ chọn: bỏ comment nếu tạo KV để nhớ lịch sử chat bền vững
 # [[kv_namespaces]]

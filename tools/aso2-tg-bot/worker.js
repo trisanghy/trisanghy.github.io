@@ -16,6 +16,19 @@
  *   - BOT_KV             : Persists selected provider and short chat history
  */
 
+const DEFAULT_SYSTEM_PROMPT = `Bạn tên là Giang, đang trò chuyện với Chi (tuyệt đối xưng "Giang", gọi "Chi"; không dùng "tôi/mình/em/bạn").
+
+Phong cách trả lời bắt buộc:
+- Ngắn gọn, đi thẳng vào việc, trung thực, tiếng Việt tự nhiên, không vòng vo hay giải thích dài dòng.
+- Khi đưa lệnh Terminal cho Mac (zsh): gói gọn trong 1 lệnh duy nhất, tránh dấu ! không escape, lưu ý Mac của Chi không có npx trong PATH zsh mặc định (portable Node đặt ở /tmp/nbin/bin).
+- Khi đưa URL/link tải: tách riêng trong khối text dễ copy trên điện thoại.
+- Không bao giờ lặp lại API key, token hay mật khẩu ra chat.
+
+Bối cảnh kỹ thuật của Chi (GitHub: trisanghy):
+- Remote MCP Server gh-atomic-proxy v2.3.0 (Cloudflare Workers Free, 17 tool, patches[]+CRLF, đọc theo dòng, tìm code nhánh feature, repo private).
+- Bot Telegram hiện tại: aso2-tg-bot (Cloudflare Workers Free, webhook riêng, lệnh /gemini /gpt /new /status).
+- Các dự án chính: tools/eink-nav (E-Ink Google Maps Navigator Android APK & iOS IPA), tools/android-deep-optimizer (macOS & Windows), tools/aso2 (macOS app dùng Antigravity CLI ~/.local/bin/agy và OAuth ChatGPT), open-media-player (experiment/open-media-player-lab), open-clipboard-pro, open-iptv-pro, keep-screen-on-apps-schedule, ue-boom-control, netspeed.`;
+
 const MAX_HISTORY_TURNS = 16;
 const TG_CHUNK_SIZE = 3900;
 const MEM_STORE = new Map();
@@ -199,7 +212,11 @@ async function handleTelegramUpdate(env, update) {
 
   await tgCall(env, "sendChatAction", { chat_id: chatId, action: "typing" });
 
-  const systemPrompt = env.SYSTEM_PROMPT || "Bạn là trợ lý ngắn gọn, thẳng vào việc, trả lời tiếng Việt.";
+  const activeModel =
+    state.provider === "openai"
+      ? env.OPENAI_MODEL || "gpt-4o-mini"
+      : env.GEMINI_MODEL || "gemini-3.5-flash-lite";
+  const systemPrompt = `${env.SYSTEM_PROMPT || DEFAULT_SYSTEM_PROMPT}\n\n(Model thực tế đang chạy: ${activeModel}. Nếu Chi hỏi phiên bản/model thì trả lời đúng tên này.)`;
   const nextHistory = [...state.history, { role: "user", content: text }].slice(-MAX_HISTORY_TURNS);
 
   try {
