@@ -95,9 +95,7 @@ async function tgSend(env, chatId, text) {
   }
 }
 
-async function callGemini(env, history, systemPrompt) {
-  if (!env.GEMINI_API_KEY) throw new Error("Chưa cấu hình secret GEMINI_API_KEY.");
-  const model = env.GEMINI_MODEL || "gemini-3.5-flash-lite";
+async function callGeminiSingle(env, model, history, systemPrompt) {
   const contents = history.map((m) => ({
     role: m.role === "assistant" ? "model" : "user",
     parts: [{ text: m.content }],
@@ -115,7 +113,9 @@ async function callGemini(env, history, systemPrompt) {
   });
   const data = await resp.json().catch(() => ({}));
   if (!resp.ok) {
-    throw new Error(`Gemini API ${resp.status}: ${data?.error?.message || "Request failed"}`);
+    const err = new Error(`Gemini API ${resp.status}: ${data?.error?.message || "Request failed"}`);
+    err.status = resp.status;
+    throw err;
   }
   const text = (data?.candidates?.[0]?.content?.parts || [])
     .map((p) => p.text || "")
@@ -123,6 +123,31 @@ async function callGemini(env, history, systemPrompt) {
     .trim();
   if (!text) throw new Error("Gemini không trả về nội dung văn bản.");
   return text;
+}
+
+async function callGemini(env, history, systemPrompt) {
+  if (!env.GEMINI_API_KEY) throw new Error("Chưa cấu hình secret GEMINI_API_KEY.");
+  const primary = env.GEMINI_MODEL || "gemini-3.5-flash-lite";
+  const candidates = [primary, "gemini-3.1-flash-lite", "gemini-3.6-flash", "gemma-4-31b-it"].filter(
+    (v, i, a) => a.indexOf(v) === i
+  );
+  let lastErr = null;
+  for (const model of candidates) {
+    try {
+      return await callGeminiSingle(env, model, history, systemPrompt);
+    } catch (err) {
+      lastErr = err;
+      if (err.status !== 429 && err.status !== 404 && err.status !== 503) throw err;
+    }
+  }
+  // If all free models hit 429 per-minute, wait briefly and retry primary once
+  if (lastErr?.status === 429) {
+    const m = /retry in\s+([\d.]+)s/i.exec(lastErr.message || "");
+    const waitMs = Math.min(Math.max(Math.ceil((Number(m?.[1]) || 3) * 1000), 1500), 7000);
+    await new Promise((r) => setTimeout(r, waitMs));
+    return await callGeminiSingle(env, primary, history, systemPrompt);
+  }
+  throw lastErr || new Error("Gemini không phản hồi.");
 }
 
 async function callOpenAI(env, history, systemPrompt) {
