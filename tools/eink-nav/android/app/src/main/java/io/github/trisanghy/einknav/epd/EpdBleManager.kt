@@ -5,8 +5,11 @@ import android.bluetooth.*
 import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.os.Build
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -31,6 +34,7 @@ data class BleUiState(
     val mtu: Int = 20,
     val rleSupport: Boolean = false,
     val lastTransferInfo: String = "Chưa gửi khung hình",
+    val scanError: String? = null,
     val devices: List<ScannedEpdDevice> = emptyList()
 )
 
@@ -44,6 +48,7 @@ class EpdBleManager(private val context: Context) {
     val state: StateFlow<BleUiState> = _state.asStateFlow()
 
     private val discoveredMap = LinkedHashMap<String, ScannedEpdDevice>()
+    private var scanTimeoutJob: Job? = null
     private var gatt: BluetoothGatt? = null
     private var epdChar: BluetoothGattCharacteristic? = null
     private var desiredAddress: String? = null
@@ -60,9 +65,10 @@ class EpdBleManager(private val context: Context) {
     private val scanCallback = object : ScanCallback() {
         override fun onScanResult(callbackType: Int, result: ScanResult) {
             val dev = result.device ?: return
-            val name = dev.name ?: result.scanRecord?.deviceName ?: return
+            val safeDevName = try { dev.name } catch (_: SecurityException) { null }
+            val name = result.scanRecord?.deviceName?.takeIf { it.isNotBlank() } ?: safeDevName ?: return
             if (name.isBlank()) return
-            val isNrf = name.startsWith("NRF_EPD", ignoreCase = true)
+            val isNrf = name.startsWith("NRF_EPD", ignoreCase = true) || name.startsWith("EINK", ignoreCase = true)
             discoveredMap[dev.address] = ScannedEpdDevice(
                 name = name,
                 address = dev.address,
@@ -73,7 +79,15 @@ class EpdBleManager(private val context: Context) {
                 compareByDescending<ScannedEpdDevice> { it.isNrfEpd }
                     .thenByDescending { it.rssi }
             )
-            _state.value = _state.value.copy(devices = sorted)
+            _state.value = _state.value.copy(devices = sorted, scanError = null)
+        }
+
+        override fun onScanFailed(errorCode: Int) {
+            scanTimeoutJob?.cancel()
+            _state.value = _state.value.copy(
+                isScanning = false,
+                scanError = "Lỗi quét BLE (mã $errorCode) — bấm Quét lại"
+            )
         }
     }
 
@@ -166,20 +180,66 @@ class EpdBleManager(private val context: Context) {
     }
 
     fun startScan() {
-        val scanner = adapter?.bluetoothLeScanner ?: return
+        stopScan()
+        val ad = adapter
+        if (ad == null || !ad.isEnabled) {
+            _state.value = _state.value.copy(
+                isScanning = false,
+                devices = emptyList(),
+                scanError = "Bluetooth đang tắt — hãy bật Bluetooth rồi bấm Quét lại"
+            )
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val hasScan = ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED
+            if (!hasScan) {
+                _state.value = _state.value.copy(
+                    isScanning = false,
+                    devices = emptyList(),
+                    scanError = "Chưa cấp quyền Thiết bị lân cận (Bluetooth) — bấm Quét lại để cấp quyền"
+                )
+                return
+            }
+        }
+        val scanner = ad.bluetoothLeScanner
+        if (scanner == null) {
+            _state.value = _state.value.copy(
+                isScanning = false,
+                devices = emptyList(),
+                scanError = "Không khởi tạo được bộ quét BLE — thử tắt/bật lại Bluetooth"
+            )
+            return
+        }
         discoveredMap.clear()
-        _state.value = _state.value.copy(isScanning = true, devices = emptyList())
+        _state.value = _state.value.copy(isScanning = true, devices = emptyList(), scanError = null)
         val settings = ScanSettings.Builder()
             .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
             .build()
-        scanner.startScan(null, settings, scanCallback)
-        scope.launch {
-            delay(8000)
+        try {
+            scanner.startScan(null, settings, scanCallback)
+        } catch (e: SecurityException) {
+            _state.value = _state.value.copy(
+                isScanning = false,
+                scanError = "Thiếu quyền Bluetooth (${e.message ?: "SecurityException"})"
+            )
+            return
+        } catch (e: Exception) {
+            _state.value = _state.value.copy(
+                isScanning = false,
+                scanError = "Lỗi bật quét BLE: ${e.message ?: "Không xác định"}"
+            )
+            return
+        }
+        scanTimeoutJob?.cancel()
+        scanTimeoutJob = scope.launch {
+            delay(12000)
             stopScan()
         }
     }
 
     fun stopScan() {
+        scanTimeoutJob?.cancel()
+        scanTimeoutJob = null
         if (!_state.value.isScanning) return
         try {
             adapter?.bluetoothLeScanner?.stopScan(scanCallback)

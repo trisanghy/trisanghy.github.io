@@ -18,6 +18,7 @@ struct ContentView: View {
     @State private var fitTrigger = 0
     @State private var pinchBaseRadius = 260
     @State private var searchTask: Task<Void, Never>?
+    @State private var suppressNextSearch = false
 
     private var effectiveDark: Bool {
         switch nav.settings.themeMode.uppercased() {
@@ -151,6 +152,8 @@ struct ContentView: View {
                     .onSubmit { nav.search(query: searchQuery) }
                     .onChange(of: searchQuery) { newVal in
                         searchTask?.cancel()
+                        if suppressNextSearch { suppressNextSearch = false; return }
+                        if nav.isNavigating { nav.searchResults = []; return }
                         let trimmed = newVal.trimmingCharacters(in: .whitespaces)
                         if trimmed.count < 2 { nav.searchResults = []; return }
                         searchTask = Task {
@@ -201,6 +204,8 @@ struct ContentView: View {
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(nav.searchResults.prefix(6)) { place in
                             Button {
+                                searchTask?.cancel()
+                                suppressNextSearch = true
                                 searchQuery = place.name
                                 nav.searchResults = []
                                 nav.previewRoute(to: place)
@@ -371,7 +376,7 @@ struct ContentView: View {
                             .font(.subheadline.bold()).frame(maxWidth: .infinity).padding(.vertical, 11)
                             .background(Color.blue, in: Capsule()).foregroundStyle(.white)
                     }
-                    Button { nav.startMockNavigation() } label: {
+                    Button { searchTask?.cancel(); nav.searchResults = []; nav.startMockNavigation() } label: {
                         Text("Chạy thử").font(.subheadline.bold()).frame(maxWidth: .infinity).padding(.vertical, 11)
                             .background(Color.blue.opacity(0.16), in: Capsule())
                     }

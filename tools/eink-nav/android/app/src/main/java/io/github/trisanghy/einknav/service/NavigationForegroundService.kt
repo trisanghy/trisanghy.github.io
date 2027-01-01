@@ -628,9 +628,33 @@ class NavigationForegroundService : Service() {
         }
     }
 
+    private var cachedOldQuarterDemoRoute: NavRoute? = null
+
     fun startMockNavigation(routeOverride: NavRoute? = null) {
-        val route = routeOverride ?: activeRoute ?: DemoRoutes.hanoiHoanKiemDemo()
-        beginRoute(route, mockMode = true)
+        val direct = routeOverride ?: activeRoute ?: cachedOldQuarterDemoRoute
+        if (direct != null) {
+            beginRoute(direct, mockMode = true)
+            return
+        }
+        // Fetch a real ~3km turn-by-turn route across Hanoi Old Quarter (Nhà Hát Lớn -> Cửa Bắc / Phố cổ)
+        serviceScope.launch {
+            _state.value = _state.value.copy(statusMessage = "Đang tải tuyến mẫu ~3km Phố cổ Hà Nội...")
+            val origin = LatLng(21.0243, 105.8576) // Nhà Hát Lớn
+            val dest = LatLng(21.0402, 105.8442)   // Phố cổ - Cửa Bắc / Phan Đình Phùng (~3km)
+            val fetched = api.computeRoute(
+                origin = origin,
+                destination = dest,
+                destinationName = "Phố cổ Hà Nội (~3km)",
+                travelMode = currentSettings.travelMode
+            ).getOrNull()
+            val route = if (fetched != null && fetched.polyline.size >= 4) {
+                cachedOldQuarterDemoRoute = fetched
+                fetched
+            } else {
+                DemoRoutes.hanoiHoanKiemDemo()
+            }
+            beginRoute(route, mockMode = true)
+        }
     }
 
     @SuppressLint("MissingPermission")

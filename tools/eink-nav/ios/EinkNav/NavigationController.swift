@@ -157,8 +157,12 @@ final class NavigationController: NSObject, ObservableObject {
         Task {
             do {
                 let results = try await api.searchPlaces(query: trimmed, bias: lastKnownLocation, settings: settings)
-                self.searchResults = results
-                self.statusMessage = results.isEmpty ? "Không tìm thấy địa điểm" : "Tìm thấy \(results.count) kết quả"
+                if self.isNavigating {
+                    self.searchResults = []
+                } else {
+                    self.searchResults = results
+                    self.statusMessage = results.isEmpty ? "Không tìm thấy địa điểm" : "Tìm thấy \(results.count) kết quả"
+                }
             } catch {
                 self.statusMessage = "Lỗi tìm kiếm: \(error.localizedDescription)"
             }
@@ -202,9 +206,34 @@ final class NavigationController: NSObject, ObservableObject {
         beginRoute(r, mockMode: false)
     }
 
+    private var cachedOldQuarterDemoRoute: NavRoute?
+
     func startMockNavigation() {
-        let route = activeRoute ?? DemoRoutes.hanoiHoanKiemDemo()
-        beginRoute(route, mockMode: true)
+        searchResults = []
+        if let direct = activeRoute ?? cachedOldQuarterDemoRoute {
+            beginRoute(direct, mockMode: true)
+            return
+        }
+        statusMessage = "Đang tải tuyến mẫu ~3km Phố cổ Hà Nội..."
+        Task {
+            let origin = LatLng(lat: 21.0243, lng: 105.8576) // Nhà Hát Lớn
+            let dest = LatLng(lat: 21.0402, lng: 105.8442)   // Phố cổ - Cửa Bắc / Phan Đình Phùng (~3km)
+            let fetched = try? await api.computeRoute(
+                origin: origin,
+                destination: dest,
+                destinationName: "Phố cổ Hà Nội (~3km)",
+                travelMode: settings.travelMode,
+                settings: settings
+            )
+            let route: NavRoute
+            if let f = fetched, f.polyline.count >= 4 {
+                self.cachedOldQuarterDemoRoute = f
+                route = f
+            } else {
+                route = DemoRoutes.hanoiHoanKiemDemo()
+            }
+            self.beginRoute(route, mockMode: true)
+        }
     }
 
     private func beginRoute(_ route: NavRoute, mockMode: Bool) {

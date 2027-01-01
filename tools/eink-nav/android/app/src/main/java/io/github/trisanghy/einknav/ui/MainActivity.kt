@@ -726,7 +726,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(6), dp(2), dp(6), dp(2))
         }
         val tvPinchHint = TextView(this).apply {
-            text = " Chạm mở rộng"
+            text = " Mở rộng"
             textSize = 9.5f
             setTextColor(Color.parseColor("#5F6368"))
             maxLines = 1
@@ -866,7 +866,7 @@ class MainActivity : AppCompatActivity() {
                 )
             }
             elevation = dp(12).toFloat()
-            setPadding(dp(16), dp(10), dp(16), dp(30))
+            setPadding(dp(22), dp(12), dp(22), dp(50))
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT
@@ -929,10 +929,12 @@ class MainActivity : AppCompatActivity() {
             }
         }
         btnMockNav = makeActionPill("Chạy thử", "#E8F0FE", "#1967D2", weight = 1f) {
+            liveSearchJob?.cancel()
             hideSearchResults()
             hideKeyboard()
+            etSearch.clearFocus()
             if (NavigationForegroundService.state.value.activeRoute == null) {
-                showFloatingNotice("Đang chạy tuyến mẫu Hoàn Kiếm")
+                showFloatingNotice("Đang tải tuyến mẫu ~3km Phố cổ Hà Nội...")
             }
             NavigationForegroundService.instance?.startMockNavigation()
         }
@@ -1117,7 +1119,7 @@ class MainActivity : AppCompatActivity() {
             (tvFloatingNotice.layoutParams as FrameLayout.LayoutParams).topMargin = bars.top + dp(6)
             tvFloatingNotice.requestLayout()
 
-            bottomContainer.setPadding(dp(16), dp(10), dp(16), bars.bottom + dp(30))
+            bottomContainer.setPadding(dp(22), dp(12), dp(22), maxOf(bars.bottom, dp(16)) + dp(34))
             updateOverlayPositions()
             insets
         }
@@ -1862,16 +1864,38 @@ class MainActivity : AppCompatActivity() {
 
     private fun openBlePickerDialog() {
         val svc = NavigationForegroundService.instance ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val needScan = ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_SCAN) != android.content.pm.PackageManager.PERMISSION_GRANTED
+            val needConn = ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) != android.content.pm.PackageManager.PERMISSION_GRANTED
+            if (needScan || needConn) {
+                requestRequiredPermissions()
+            }
+        }
         svc.startBleScan()
+
+        val dark = currentIsDark
+        val cBg = Color.parseColor(if (dark) "#1F2227" else "#FFFFFF")
+        val cText = Color.parseColor(if (dark) "#E8EAED" else "#1F1F1F")
+        val cSub = Color.parseColor(if (dark) "#9AA0A6" else "#5F6368")
 
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), dp(8), dp(12), dp(4))
+            setBackgroundColor(cBg)
+            setPadding(dp(16), dp(14), dp(16), dp(8))
         }
+        val tvTitle = TextView(this).apply {
+            text = "Chọn thẻ E-Ink (NRF_EPD)"
+            textSize = 17f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(cText)
+            setPadding(0, 0, 0, dp(10))
+        }
+        container.addView(tvTitle)
+
         val connectedBox = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = pillDrawable(if (currentIsDark) "#173322" else "#E6F4EA", if (currentIsDark) "#275A3A" else "#CEEAD6", 14)
+            background = pillDrawable(if (dark) "#173322" else "#E6F4EA", if (dark) "#275A3A" else "#CEEAD6", 14)
             setPadding(dp(12), dp(10), dp(10), dp(10))
             visibility = View.GONE
             val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
@@ -1881,7 +1905,7 @@ class MainActivity : AppCompatActivity() {
         val tvConnInfo = TextView(this).apply {
             textSize = 13f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor(if (currentIsDark) "#81C995" else "#137333"))
+            setTextColor(Color.parseColor(if (dark) "#81C995" else "#137333"))
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         val btnDisconnect = TextView(this).apply {
@@ -1900,16 +1924,57 @@ class MainActivity : AppCompatActivity() {
         connectedBox.addView(btnDisconnect)
         container.addView(connectedBox)
 
-        val listView = ListView(this)
-        val adapter = ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, mutableListOf("Đang quét thẻ NRF_EPD..."))
+        val listView = ListView(this).apply {
+            setBackgroundColor(cBg)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(260))
+        }
+        val items = mutableListOf("Đang quét thẻ NRF_EPD...")
+        val adapter = object : ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, items) {
+            override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup): View {
+                val v = super.getView(position, convertView, parent) as TextView
+                v.setTextColor(cText)
+                v.textSize = 14f
+                v.setPadding(dp(6), dp(10), dp(6), dp(10))
+                return v
+            }
+        }
         listView.adapter = adapter
         container.addView(listView)
 
+        val btnBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+            setPadding(0, dp(10), 0, dp(4))
+        }
+        val btnRescan = TextView(this).apply {
+            text = "Quét lại"
+            textSize = 13.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor(if (dark) "#8AB4F8" else "#1A73E8"))
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+            setOnClickListener {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    val needScan = ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.BLUETOOTH_SCAN) != android.content.pm.PackageManager.PERMISSION_GRANTED
+                    if (needScan) requestRequiredPermissions()
+                }
+                svc.startBleScan()
+            }
+        }
+        val btnClose = TextView(this).apply {
+            text = "Đóng"
+            textSize = 13.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(cSub)
+            setPadding(dp(14), dp(8), dp(10), dp(8))
+        }
+        btnBar.addView(btnRescan)
+        btnBar.addView(btnClose)
+        container.addView(btnBar)
+
         val dialog = AlertDialog.Builder(this)
-            .setTitle("Chọn thẻ E-Ink (NRF_EPD)")
             .setView(container)
-            .setNegativeButton("Đóng", null)
             .create()
+        btnClose.setOnClickListener { dialog.dismiss() }
 
         var currentList = emptyList<io.github.trisanghy.einknav.epd.ScannedEpdDevice>()
         val job = lifecycleScope.launch {
@@ -1923,7 +1988,9 @@ class MainActivity : AppCompatActivity() {
                 currentList = st.ble.devices
                 adapter.clear()
                 if (currentList.isEmpty()) {
-                    adapter.add(if (st.ble.isScanning) "Đang quét Bluetooth..." else "Không thấy thẻ nào gần đây")
+                    val msg = st.ble.scanError
+                        ?: if (st.ble.isScanning) "Đang quét Bluetooth..." else "Không thấy thẻ nào gần đây (thử bật Bluetooth/Vị trí rồi bấm Quét lại)"
+                    adapter.add(msg)
                 } else {
                     currentList.forEach { d ->
                         val tag = if (d.isNrfEpd) "★ " else ""
@@ -1973,6 +2040,8 @@ class MainActivity : AppCompatActivity() {
                     } else {
                         resultsCard.visibility = View.GONE
                     }
+                } else if (NavigationForegroundService.state.value.isNavigating) {
+                    hideSearchResults()
                 } else {
                     if (autoStartIfSingle && places.size == 1) {
                         hideSearchResults()
@@ -1985,7 +2054,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             }.onFailure { err ->
-                if (!silent) {
+                if (!silent && !NavigationForegroundService.state.value.isNavigating) {
                     resultsCard.visibility = View.VISIBLE
                     resultsContainer.addView(makeLabel("Lỗi mạng tìm kiếm: ${err.message}"))
                 }
@@ -2039,6 +2108,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun hideSearchResults() {
+        liveSearchJob?.cancel()
         resultsContainer.removeAllViews()
         resultsCard.visibility = View.GONE
     }

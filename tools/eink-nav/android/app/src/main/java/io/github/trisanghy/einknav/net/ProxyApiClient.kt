@@ -522,10 +522,10 @@ class ProxyApiClient(
 
             // Zoom-tiered road classes WITHOUT quadtile truncation cap so roads cover 100% of minimap evenly
             val highwayFilter = when {
-                clampedRad <= 450 -> "^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service)$"
-                clampedRad <= 1200 -> "^(motorway|trunk|primary|secondary|tertiary|unclassified|residential)$"
-                clampedRad <= 2800 -> "^(motorway|trunk|primary|secondary|tertiary|unclassified)$"
-                else -> "^(motorway|trunk|primary|secondary|tertiary)$"
+                clampedRad <= 650 -> "^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|pedestrian|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"
+                clampedRad <= 1500 -> "^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|pedestrian|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"
+                clampedRad <= 3000 -> "^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"
+                else -> "^(motorway|trunk|primary|secondary|tertiary|unclassified|motorway_link|trunk_link|primary_link|secondary_link)$"
             }
             val query = "[out:json][timeout:12];way[\"highway\"~\"$highwayFilter\"]($s,$w,$n,$e);out geom qt;"
             val endpoints = listOf(
@@ -549,9 +549,9 @@ class ProxyApiClient(
                         val body = conn.inputStream.bufferedReader().use { it.readText() }
                         val root = JSONObject(body)
                         val elements = root.optJSONArray("elements") ?: continue
-                        val roads = ArrayList<List<LatLng>>(minOf(elements.length(), 2500))
+                        val roads = ArrayList<List<LatLng>>(minOf(elements.length(), 4000))
                         for (i in 0 until elements.length()) {
-                            if (roads.size >= 2500) break
+                            if (roads.size >= 4000) break
                             val el = elements.optJSONObject(i) ?: continue
                             val geom = el.optJSONArray("geometry") ?: continue
                             if (geom.length() < 2) continue

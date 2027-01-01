@@ -444,14 +444,14 @@ final class ProxyApiClient {
         let e = center.lng + degHalfLng
 
         let highwayFilter: String
-        if clampedRad <= 450 {
-            highwayFilter = "^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service)$"
-        } else if clampedRad <= 1200 {
-            highwayFilter = "^(motorway|trunk|primary|secondary|tertiary|unclassified|residential)$"
-        } else if clampedRad <= 2800 {
-            highwayFilter = "^(motorway|trunk|primary|secondary|tertiary|unclassified)$"
+        if clampedRad <= 650 {
+            highwayFilter = "^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|pedestrian|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"
+        } else if clampedRad <= 1500 {
+            highwayFilter = "^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|pedestrian|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"
+        } else if clampedRad <= 3000 {
+            highwayFilter = "^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"
         } else {
-            highwayFilter = "^(motorway|trunk|primary|secondary|tertiary)$"
+            highwayFilter = "^(motorway|trunk|primary|secondary|tertiary|unclassified|motorway_link|trunk_link|primary_link|secondary_link)$"
         }
 
         let query = "[out:json][timeout:12];way[\"highway\"~\"\(highwayFilter)\"](\(s),\(w),\(n),\(e));out geom qt;"
@@ -472,9 +472,9 @@ final class ProxyApiClient {
                       let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                       let elems = obj["elements"] as? [[String: Any]] else { continue }
                 var roads: [[LatLng]] = []
-                roads.reserveCapacity(min(elems.count, 2500))
+                roads.reserveCapacity(min(elems.count, 4000))
                 for el in elems {
-                    if roads.count >= 2500 { break }
+                    if roads.count >= 4000 { break }
                     guard let geom = el["geometry"] as? [[String: Any]], geom.count >= 2 else { continue }
                     let pts: [LatLng] = geom.compactMap { g in
                         guard let la = g["lat"] as? Double, let lo = g["lon"] as? Double else { return nil }
