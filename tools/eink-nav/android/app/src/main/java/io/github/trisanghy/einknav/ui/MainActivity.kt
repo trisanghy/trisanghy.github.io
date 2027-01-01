@@ -1783,10 +1783,14 @@ class MainActivity : AppCompatActivity() {
         NavigationForegroundService.instance?.let { s ->
             mapCard.addView(makeLabel(s.getBatteryStatsSummary()))
         }
-        mapCard.addView(makeSettingsButton("Gửi mặt đồng hồ thông minh") {
+        val clockRow = makeButtonRow()
+        clockRow.addView(makeSettingsButton("Gửi mặt đồng hồ thông minh") {
             NavigationForegroundService.instance?.sendSmartStandbyClock()
             showFloatingNotice("Đã gửi mặt đồng hồ thông minh")
+        }.apply {
+            (layoutParams as? LinearLayout.LayoutParams)?.marginEnd = 0
         })
+        mapCard.addView(clockRow)
         val trips = NavigationForegroundService.instance?.getTripHistory() ?: emptyList()
         if (trips.isNotEmpty()) {
             mapCard.addView(makeLabel("Nhật ký chuyến đi (${trips.size} chuyến):"))
@@ -1797,16 +1801,48 @@ class MainActivity : AppCompatActivity() {
                         PlaceResult(name = t.endLabel, address = "", lat = t.destLat, lng = t.destLng, placeId = "")
                     ) {}
                     showFloatingNotice("Đã chọn chạy lại: ${t.endLabel}")
+                }.apply {
+                    gravity = Gravity.CENTER_VERTICAL or Gravity.START
+                    setPadding(dp(12), dp(10), dp(12), dp(10))
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { topMargin = dp(6) }
                 }
                 mapCard.addView(btn)
             }
         }
 
+        val spinnerBgHex = if (currentIsDark) "#2B2F37" else "#F1F3F4"
+        val spinnerStrokeHex = if (currentIsDark) "#3F4552" else "#DADCE0"
+        fun makeThemedSpinnerAdapter(items: List<String>): ArrayAdapter<String> =
+            object : ArrayAdapter<String>(this@MainActivity, android.R.layout.simple_spinner_item, items) {
+                override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup): View {
+                    val v = super.getView(position, convertView, parent) as TextView
+                    v.setTextColor(cText)
+                    v.textSize = 13.5f
+                    v.setPadding(dp(12), dp(10), dp(28), dp(10))
+                    return v
+                }
+                override fun getDropDownView(position: Int, convertView: View?, parent: android.view.ViewGroup): View {
+                    val v = super.getDropDownView(position, convertView, parent) as TextView
+                    v.setTextColor(cText)
+                    v.setBackgroundColor(Color.parseColor(if (currentIsDark) "#23272F" else "#FFFFFF"))
+                    v.textSize = 13.5f
+                    v.setPadding(dp(14), dp(12), dp(14), dp(12))
+                    return v
+                }
+            }
+
         mapCard.addView(makeLabel("Khử bóng mờ (Full Refresh) sau mỗi:"))
         val spFull = Spinner(this).apply {
-            adapter = ArrayAdapter(
-                this@MainActivity,
-                android.R.layout.simple_spinner_dropdown_item,
+            background = pillDrawable(spinnerBgHex, spinnerStrokeHex, 12)
+            setPopupBackgroundDrawable(pillDrawable(if (currentIsDark) "#23272F" else "#FFFFFF", spinnerStrokeHex, 12))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(4) }
+            adapter = makeThemedSpinnerAdapter(
                 fullRefreshOptions.map { n ->
                     when (n) {
                         0 -> "Không khử bóng mờ (Tắt)"
@@ -1831,9 +1867,13 @@ class MainActivity : AppCompatActivity() {
 
         mapCard.addView(makeLabel("Hướng xoay màn hình thẻ 2.13\":"))
         val spRot = Spinner(this).apply {
-            adapter = ArrayAdapter(
-                this@MainActivity,
-                android.R.layout.simple_spinner_dropdown_item,
+            background = pillDrawable(spinnerBgHex, spinnerStrokeHex, 12)
+            setPopupBackgroundDrawable(pillDrawable(if (currentIsDark) "#23272F" else "#FFFFFF", spinnerStrokeHex, 12))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(4) }
+            adapter = makeThemedSpinnerAdapter(
                 listOf("270° (Đúng chiều chuẩn thẻ)", "90° (Đảo ngược 180°)", "0°", "180°")
             )
             setSelection(when (cfg.rotationDeg) { 270 -> 0; 90 -> 1; 0 -> 2; 180 -> 3; else -> 0 })
