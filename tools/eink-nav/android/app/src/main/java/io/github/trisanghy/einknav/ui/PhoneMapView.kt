@@ -591,6 +591,8 @@ class PhoneMapView(
                 let tileLayer = null;
                 let currentLyrs = 'm';
                 let currentDark = false;
+                let routeOutline = null;
+                let routeLine = null;
                 let altPolylines = [];
                 function isTrafficOn() {
                   return (currentLyrs || '').split(',').indexOf('traffic') >= 0;
@@ -642,8 +644,6 @@ class PhoneMapView(
                 let pinMode = false;
                 let hasAutoCentered = false;
                 let lastPos = [21.0285, 105.8542];
-                let routeOutline = null;
-                let routeLine = null;
                 let altLayers = [];
                 let destMarker = null;
                 let droppedPin = null;
