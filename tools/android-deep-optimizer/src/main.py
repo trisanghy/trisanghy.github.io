@@ -21,7 +21,7 @@ from core.safety_guard import SafetyGuard
 from core.updater import AppUpdater, SettingsStore
 from core.vanced_manager import VancedManager
 
-APP_VERSION = "1.1.0.11"
+APP_VERSION = "1.1.0.12"
 
 
 def get_ui_index_path() -> Path:

@@ -15,7 +15,12 @@ from typing import Any, Dict, List, Optional, Tuple
 from .adb_runner import IS_MACOS, IS_WINDOWS, get_app_data_dir, hidden_subprocess_kwargs
 from .net_utils import urlopen_safe
 
-RELEASES_API_URL = "https://api.github.com/repos/trisanghy/trisanghy.github.io/releases?per_page=15"
+RELEASES_API_URL = "https://api.github.com/repos/trisanghy/trisanghy.github.io/releases?per_page=100"
+RELEASE_BY_TAG_URL = "https://api.github.com/repos/trisanghy/trisanghy.github.io/releases/tags/{tag}"
+RAW_VERSION_URL = (
+    "https://raw.githubusercontent.com/trisanghy/trisanghy.github.io/"
+    "tools/android-deep-optimizer/tools/android-deep-optimizer/VERSION"
+)
 TAG_PREFIX = "android-deep-optimizer-v"
 APP_BUNDLE_NAME = "Android Deep Optimizer.app"
 
@@ -74,18 +79,66 @@ class AppUpdater:
         self.current_version = current_version
         self.settings = settings or SettingsStore()
 
-    def check_for_update(self) -> Dict[str, Any]:
+    def _fetch_json(self, url: str) -> Any:
+        req = urllib.request.Request(
+            url,
+            headers={
+                "User-Agent": f"AndroidDeepOptimizer/{self.current_version}",
+                "Accept": "application/vnd.github+json",
+                "Cache-Control": "no-cache",
+            },
+        )
+        with urlopen_safe(req, timeout=20) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+
+    def _fetch_latest_matching_release(self) -> Optional[Dict[str, Any]]:
+        # 1) Direct lookup via branch VERSION file -> exact release tag (immune to other tools pushing releases)
         try:
             req = urllib.request.Request(
-                RELEASES_API_URL,
+                RAW_VERSION_URL,
                 headers={
                     "User-Agent": f"AndroidDeepOptimizer/{self.current_version}",
-                    "Accept": "application/vnd.github+json",
                     "Cache-Control": "no-cache",
                 },
             )
-            with urlopen_safe(req, timeout=20) as resp:
-                releases = json.loads(resp.read().decode("utf-8"))
+            with urlopen_safe(req, timeout=15) as resp:
+                remote_ver = resp.read().decode("utf-8").strip()
+            if re.match(r"^\d+(?:\.\d+)*$", remote_ver):
+                tag = f"{TAG_PREFIX}{remote_ver}"
+                rel = self._fetch_json(RELEASE_BY_TAG_URL.format(tag=tag))
+                if (
+                    isinstance(rel, dict)
+                    and not rel.get("draft")
+                    and str(rel.get("tag_name", "")).startswith(TAG_PREFIX)
+                ):
+                    return rel
+        except Exception:
+            pass
+
+        # 2) Paginated fallback across repo releases (up to 5 pages x 100 = 500 releases)
+        matching: List[Dict[str, Any]] = []
+        for page in range(1, 6):
+            data = self._fetch_json(f"{RELEASES_API_URL}&page={page}")
+            if not isinstance(data, list) or not data:
+                break
+            for r in data:
+                if (
+                    isinstance(r, dict)
+                    and not r.get("draft")
+                    and str(r.get("tag_name", "")).startswith(TAG_PREFIX)
+                ):
+                    matching.append(r)
+            if matching or len(data) < 100:
+                break
+
+        if not matching:
+            return None
+        matching.sort(key=lambda r: parse_semver(str(r.get("tag_name", ""))), reverse=True)
+        return matching[0]
+
+    def check_for_update(self) -> Dict[str, Any]:
+        try:
+            latest = self._fetch_latest_matching_release()
         except Exception as exc:
             return {
                 "ok": False,
@@ -94,13 +147,7 @@ class AppUpdater:
                 "error": str(exc),
             }
 
-        matching = [
-            r for r in releases
-            if isinstance(r, dict)
-            and not r.get("draft")
-            and str(r.get("tag_name", "")).startswith(TAG_PREFIX)
-        ]
-        if not matching:
+        if not latest:
             return {
                 "ok": True,
                 "has_update": False,
@@ -108,8 +155,6 @@ class AppUpdater:
                 "latest_version": self.current_version,
             }
 
-        matching.sort(key=lambda r: parse_semver(str(r.get("tag_name", ""))), reverse=True)
-        latest = matching[0]
         latest_tag = str(latest["tag_name"])
         latest_ver = latest_tag.replace(TAG_PREFIX, "")
         asset = select_platform_asset(latest.get("assets", []))
