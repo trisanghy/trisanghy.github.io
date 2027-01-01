@@ -1,0 +1,14 @@
+name = "aso2-tg-bot"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+
+[vars]
+DEFAULT_PROVIDER = "gemini"
+GEMINI_MODEL = "gemini-2.5-flash"
+OPENAI_MODEL = "gpt-4o-mini"
+SYSTEM_PROMPT = "Bạn là trợ lý ngắn gọn, thẳng vào việc, trả lời tiếng Việt."
+
+# Tuỳ chọn: bỏ comment nếu tạo KV để nhớ lịch sử chat bền vững
+# [[kv_namespaces]]
+# binding = "BOT_KV"
+# id = "<KV_NAMESPACE_ID>"
