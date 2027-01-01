@@ -420,6 +420,23 @@ final class NavigationController: NSObject, ObservableObject {
         }
     }
 
+    func selectAlternativeRoute(index: Int) {
+        guard let current = activeRoute, index >= 0 && index < current.alternatives.count else { return }
+        var chosen = current.alternatives[index]
+        var remaining: [NavRoute] = []
+        var prevPrimary = current
+        prevPrimary.alternatives = []
+        remaining.append(prevPrimary)
+        for (i, r) in current.alternatives.enumerated() where i != index {
+            var copy = r
+            copy.alternatives = []
+            remaining.append(copy)
+        }
+        chosen.alternatives = remaining
+        self.activeRoute = chosen
+        self.prepareRouteGeometry(chosen)
+    }
+
     func previewRoute(to place: PlaceResult) {
         lastPreviewPlace = place
         statusMessage = "Đang tính đường tới \(place.name)..."

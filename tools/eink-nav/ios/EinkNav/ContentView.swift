@@ -111,6 +111,9 @@ struct ContentView: View {
                 },
                 onPinCenterMoved: { lat, lng in
                     pinCoords = LatLng(lat: lat, lng: lng)
+                },
+                onSelectAltRoute: { idx in
+                    nav.selectAlternativeRoute(index: idx)
                 }
             )
             .ignoresSafeArea()

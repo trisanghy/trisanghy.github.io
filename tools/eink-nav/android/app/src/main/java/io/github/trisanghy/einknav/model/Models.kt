@@ -47,7 +47,8 @@ data class NavRoute(
     val durationSeconds: Int,
     val travelMode: String,
     val polyline: List<LatLng>,
-    val steps: List<RouteStep>
+    val steps: List<RouteStep>,
+    val alternatives: List<NavRoute> = emptyList()
 )
 
 data class NavFrameState(

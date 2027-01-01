@@ -893,6 +893,47 @@ class NavigationForegroundService : Service() {
         }
     }
 
+    fun selectAlternativeRoute(altIndex: Int) {
+        val current = activeRoute ?: return
+        if (altIndex !in current.alternatives.indices) return
+        val chosen = current.alternatives[altIndex]
+        val remainingAlts = buildList {
+            add(current.copy(alternatives = emptyList()))
+            current.alternatives.forEachIndexed { idx, r ->
+                if (idx != altIndex) add(r.copy(alternatives = emptyList()))
+            }
+        }
+        val swapped = chosen.copy(alternatives = remainingAlts)
+        activeRoute = swapped
+        currentStepIdx = 0
+        val origin = readLastKnownGps() ?: lastKnownLocation
+        val firstStep = swapped.steps.firstOrNull()
+        val previewFrame = NavFrameState(
+            stepIndex = 0,
+            maneuver = firstStep?.maneuver ?: "STRAIGHT",
+            shortLabel = firstStep?.shortLabel ?: "Đi thẳng",
+            streetName = firstStep?.streetName ?: swapped.destinationName,
+            distanceToTurnMeters = firstStep?.distanceMeters ?: swapped.distanceMeters,
+            remainingTotalMeters = swapped.distanceMeters,
+            speedKmh = 0,
+            bearingDeg = computeRouteBearing(origin),
+            currentPos = origin,
+            mapAnchorPos = origin,
+            mapAnchorBearing = computeRouteBearing(origin),
+            routePolyline = swapped.polyline,
+            nearbyRoads = cachedNearbyRoads,
+            minimapRadiusMeters = currentSettings.minimapRadiusMeters.coerceIn(100, 5000),
+            timeText = nowHHMM(),
+            batteryPercent = readBatteryPercent(),
+            offRoute = false
+        )
+        _state.value = _state.value.copy(
+            activeRoute = swapped,
+            statusMessage = swapped.destinationName
+        )
+        renderAndOptionallySend(previewFrame, forceSend = false, forceFull = false, reason = "Đổi tuyến phụ")
+    }
+
     fun startActiveRouteReal(): Boolean {
         val route = activeRoute ?: return false
         beginRoute(route, mockMode = false)

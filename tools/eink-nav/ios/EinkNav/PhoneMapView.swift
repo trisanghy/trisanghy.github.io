@@ -14,9 +14,10 @@ struct PhoneNavMapView: UIViewRepresentable {
     let fitTrigger: Int
     var onPickPin: (Double, Double) -> Void
     var onPinCenterMoved: (Double, Double) -> Void
+    var onSelectAltRoute: (Int) -> Void = { _ in }
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(onPickPin: onPickPin, onPinCenterMoved: onPinCenterMoved)
+        Coordinator(onPickPin: onPickPin, onPinCenterMoved: onPinCenterMoved, onSelectAltRoute: onSelectAltRoute)
     }
 
     func makeUIView(context: Context) -> WKWebView {
@@ -35,6 +36,7 @@ struct PhoneNavMapView: UIViewRepresentable {
     func updateUIView(_ wv: WKWebView, context: Context) {
         context.coordinator.onPickPin = onPickPin
         context.coordinator.onPinCenterMoved = onPinCenterMoved
+        context.coordinator.onSelectAltRoute = onSelectAltRoute
         context.coordinator.pushState(
             isNavigating: isNavigating,
             route: route,
@@ -53,6 +55,7 @@ struct PhoneNavMapView: UIViewRepresentable {
         weak var webView: WKWebView?
         var onPickPin: (Double, Double) -> Void
         var onPinCenterMoved: (Double, Double) -> Void
+        var onSelectAltRoute: (Int) -> Void
         private var mapReady = false
         private var lastRouteKey = ""
         private var lastDark: Bool? = nil
@@ -62,9 +65,10 @@ struct PhoneNavMapView: UIViewRepresentable {
         private var lastRecenterTrig = 0
         private var lastFitTrig = 0
 
-        init(onPickPin: @escaping (Double, Double) -> Void, onPinCenterMoved: @escaping (Double, Double) -> Void) {
+        init(onPickPin: @escaping (Double, Double) -> Void, onPinCenterMoved: @escaping (Double, Double) -> Void, onSelectAltRoute: @escaping (Int) -> Void) {
             self.onPickPin = onPickPin
             self.onPinCenterMoved = onPinCenterMoved
+            self.onSelectAltRoute = onSelectAltRoute
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -82,8 +86,12 @@ struct PhoneNavMapView: UIViewRepresentable {
 
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
             guard let dict = message.body as? [String: Any],
-                  let type = dict["type"] as? String,
-                  let lat = dict["lat"] as? Double,
+                  let type = dict["type"] as? String else { return }
+            if type == "selectAlt", let idx = dict["index"] as? Int {
+                DispatchQueue.main.async { self.onSelectAltRoute(idx) }
+                return
+            }
+            guard let lat = dict["lat"] as? Double,
                   let lng = dict["lng"] as? Double else { return }
             DispatchQueue.main.async {
                 if type == "pick" {
@@ -134,15 +142,24 @@ struct PhoneNavMapView: UIViewRepresentable {
                 wv.evaluateJavaScript("window.fitRoute && window.fitRoute();")
             }
 
-            let rKey = route.map { "\($0.destinationName)|\($0.polyline.count)|\($0.distanceMeters)" } ?? ""
+            let rKey = route.map { "\($0.destinationName)|\($0.polyline.count)|\($0.distanceMeters)|\($0.alternatives.count)" } ?? ""
             if rKey != lastRouteKey {
                 lastRouteKey = rKey
                 if let r = route, !r.polyline.isEmpty {
                     let pts = decimate(r.polyline)
                     let coords = pts.map { "[\($0.lat),\($0.lng)]" }.joined(separator: ",")
-                    wv.evaluateJavaScript("window.setRoute && window.setRoute([\(coords)]);")
+                    let altItems: [String] = r.alternatives.enumerated().compactMap { (idx, alt) in
+                        guard alt.polyline.count >= 2 else { return nil }
+                        let aPts = decimate(alt.polyline)
+                        let aCoords = aPts.map { "[\($0.lat),\($0.lng)]" }.joined(separator: ",")
+                        let mins = max(1, (alt.durationSeconds + 30) / 60)
+                        let lbl = mins >= 60 ? "\(mins / 60)g\(mins % 60)p" : "\(mins) phút"
+                        return "{\"index\":\(idx),\"label\":\"\(lbl)\",\"pts\":[\(aCoords)]}"
+                    }
+                    let altsJson = "[\(altItems.joined(separator: ","))]"
+                    wv.evaluateJavaScript("window.setRoute && window.setRoute([\(coords)], \(altsJson));")
                 } else {
-                    wv.evaluateJavaScript("window.setRoute && window.setRoute([]);")
+                    wv.evaluateJavaScript("window.setRoute && window.setRoute([], []);")
                 }
             }
 
@@ -174,6 +191,8 @@ struct PhoneNavMapView: UIViewRepresentable {
         .leaflet-control-attribution { display:none !important; }
         .veh-wrap { width:34px; height:34px; display:flex; align-items:center; justify-content:center; }
         .veh-arrow { width:28px; height:28px; transition:transform 0.25s linear; filter:drop-shadow(0 2px 4px rgba(0,0,0,0.35)); }
+        .alt-badge { background:rgba(255,255,255,0.96); color:#3C4043; border:1px solid #DADCE0; border-radius:12px; padding:2px 8px; font-size:11px; font-weight:700; white-space:nowrap; box-shadow:0 2px 6px rgba(0,0,0,0.22); cursor:pointer; }
+        body.dark .alt-badge { background:rgba(31,34,39,0.95); color:#E8EAED; border-color:#454B54; }
       </style>
     </head>
     <body><div id="map"></div>
@@ -199,7 +218,7 @@ struct PhoneNavMapView: UIViewRepresentable {
       };
       applyTiles();
 
-      let follow = true, pinMode = false, lastPos = [21.0285, 105.8542], routeOut = null, routeLine = null, destPin = null;
+      let follow = true, pinMode = false, lastPos = [21.0285, 105.8542], routeOut = null, routeLine = null, altLayers = [], destPin = null;
       const vehIcon = L.divIcon({ className:'veh-wrap', html:'<svg class="veh-arrow" viewBox="0 0 36 36"><circle cx="18" cy="18" r="14" fill="#fff" stroke="#1A73E8" stroke-width="2.5"/><path d="M18 6 L25 25 L18 20.5 L11 25 Z" fill="#1A73E8"/></svg>', iconSize:[34,34], iconAnchor:[17,17] });
       const vehMarker = L.marker(lastPos, { icon:vehIcon, zIndexOffset:900 }).addTo(map);
 
@@ -223,16 +242,37 @@ struct PhoneNavMapView: UIViewRepresentable {
       };
       window.recenterVehicle = function() { follow = true; map.setView(lastPos, Math.max(map.getZoom(), 16)); };
       window.fitRoute = function() { if (routeLine) { follow = false; map.fitBounds(routeLine.getBounds().pad(0.18)); } };
-      window.setRoute = function(coords) {
+      window.setRoute = function(coords, alts) {
         if (routeOut) { map.removeLayer(routeOut); routeOut = null; }
         if (routeLine) { map.removeLayer(routeLine); routeLine = null; }
         if (destPin) { map.removeLayer(destPin); destPin = null; }
+        altLayers.forEach(l => map.removeLayer(l));
+        altLayers = [];
         if (!coords || coords.length < 2) return;
+        const groups = [];
+        if (Array.isArray(alts)) {
+          alts.forEach((alt) => {
+            if (!alt || !alt.pts || alt.pts.length < 2) return;
+            const altOut = L.polyline(alt.pts, { color:'#5F6368', weight:7, opacity:0.45 }).addTo(map);
+            const altIn = L.polyline(alt.pts, { color:'#9AA0A6', weight:4.5, opacity:0.8 }).addTo(map);
+            const pick = () => window.webkit?.messageHandlers?.iosMap?.postMessage({ type:'selectAlt', index:alt.index });
+            altOut.on('click', pick);
+            altIn.on('click', pick);
+            const mid = alt.pts[Math.floor(alt.pts.length / 2)];
+            const badge = L.marker(mid, {
+              icon: L.divIcon({ className:'', html:'<div class="alt-badge">' + (alt.label || '') + '</div>', iconAnchor:[28,12] })
+            }).addTo(map);
+            badge.on('click', pick);
+            altLayers.push(altOut, altIn, badge);
+            groups.push(altIn);
+          });
+        }
         routeOut = L.polyline(coords, { color:'#174EA6', weight:9, opacity:0.85 }).addTo(map);
         routeLine = L.polyline(coords, { color:'#4285F4', weight:5.5, opacity:1 }).addTo(map);
+        groups.push(routeLine);
         destPin = L.circleMarker(coords[coords.length - 1], { radius:7, color:'#fff', weight:2.5, fillColor:'#EA4335', fillOpacity:1 }).addTo(map);
         follow = false;
-        map.fitBounds(routeLine.getBounds().pad(0.18));
+        map.fitBounds(L.featureGroup(groups).getBounds().pad(0.18));
       };
       window.updateVehicle = function(lat, lng, bearing, isNav) {
         lastPos = [lat, lng];

@@ -161,12 +161,24 @@ export function normalizeRouteResponse(googleJson, requestedMode = 'TWO_WHEELER'
     });
   }
 
+  const alternatives = (googleJson?.routes || []).slice(1, 3).map((alt) => {
+    const altLeg = alt.legs?.[0] || {};
+    return {
+      distanceMeters: alt.distanceMeters || altLeg.distanceMeters || 0,
+      durationSeconds: parseDurationSeconds(alt.duration || altLeg.duration),
+      encodedPolyline: alt.polyline?.encodedPolyline || '',
+      travelMode: requestedMode,
+      steps: [],
+    };
+  });
+
   return {
     distanceMeters: route.distanceMeters || leg.distanceMeters || 0,
     durationSeconds: parseDurationSeconds(route.duration || leg.duration),
     encodedPolyline: route.polyline?.encodedPolyline || '',
     travelMode: requestedMode,
     steps,
+    alternatives,
   };
 }
 
@@ -280,7 +292,7 @@ async function handleRoute(request, env, fetchImpl) {
       travelMode,
       ...(travelMode === 'TWO_WHEELER' ? { routeModifiers: { avoidHighways: true } } : {}),
       routingPreference: 'TRAFFIC_UNAWARE', // Keeps usage inside Essentials 10,000 free calls/month
-      computeAlternativeRoutes: false,
+      computeAlternativeRoutes: true,
       languageCode: 'vi',
       units: 'METRIC',
     };

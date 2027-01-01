@@ -469,6 +469,9 @@ class MainActivity : AppCompatActivity() {
             },
             onOpenMapLayers = {
                 openMapLayersDialog()
+            },
+            onSelectAlternativeRoute = { idx ->
+                NavigationForegroundService.instance?.selectAlternativeRoute(idx)
             }
         ).apply {
             layoutParams = FrameLayout.LayoutParams(

@@ -110,6 +110,7 @@ struct NavRoute {
     let travelMode: String
     let polyline: [LatLng]
     let steps: [RouteStep]
+    var alternatives: [NavRoute] = []
 }
 
 struct NavFrameState {

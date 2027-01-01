@@ -254,6 +254,7 @@ final class ProxyApiClient {
                 ["lat": destination.lat, "lon": destination.lng]
             ],
             "costing": costing,
+            "alternates": 2,
             "directions_options": ["units": "kilometers", "language": "vi-VN"]
         ]
         if !isDrive {
@@ -270,80 +271,95 @@ final class ProxyApiClient {
         guard (200...299).contains(code) else {
             throw ProxyApiError.badStatus(code, String(data: data, encoding: .utf8) ?? "")
         }
-        guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let trip = root["trip"] as? [String: Any],
-              let legs = trip["legs"] as? [[String: Any]],
-              let leg = legs.first else {
-            throw ProxyApiError.noRoute
-        }
-        let shape = (leg["shape"] as? String) ?? ""
-        let fullPoly = shape.isEmpty ? [origin, destination] : decodePolyline6(shape)
-        let rawManeuvers = (leg["maneuvers"] as? [[String: Any]]) ?? []
+        func parseValhallaTrip(_ tripObj: [String: Any]) -> NavRoute? {
+            guard let legs = tripObj["legs"] as? [[String: Any]],
+                  let leg = legs.first else { return nil }
+            let shape = (leg["shape"] as? String) ?? ""
+            let fullPoly = shape.isEmpty ? [origin, destination] : decodePolyline6(shape)
+            let rawManeuvers = (leg["maneuvers"] as? [[String: Any]]) ?? []
 
-        func extractStreet(_ obj: [String: Any]?) -> String {
-            guard let arr = obj?["street_names"] as? [String] else { return "" }
-            var unique: [String] = []
-            for raw in arr {
-                let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !s.isEmpty && !unique.contains(s) { unique.append(s) }
+            func extractStreet(_ obj: [String: Any]?) -> String {
+                guard let arr = obj?["street_names"] as? [String] else { return "" }
+                var unique: [String] = []
+                for raw in arr {
+                    let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !s.isEmpty && !unique.contains(s) { unique.append(s) }
+                }
+                return unique.prefix(2).joined(separator: " · ")
             }
-            return unique.prefix(2).joined(separator: " · ")
-        }
 
-        var steps: [RouteStep] = []
-        let maxIdx = max(0, fullPoly.count - 1)
-        for i in 0..<rawManeuvers.count {
-            let m = rawManeuvers[i]
-            let bIdx = min(maxIdx, max(0, (m["begin_shape_index"] as? Int) ?? 0))
-            let eIdx = min(maxIdx, max(bIdx, (m["end_shape_index"] as? Int) ?? bIdx))
-            let startPt = fullPoly.isEmpty ? origin : fullPoly[bIdx]
-            let endPt = fullPoly.isEmpty ? destination : fullPoly[eIdx]
-            let curStreet = extractStreet(m)
-            let distMeters = max(0, Int(((m["length"] as? Double) ?? 0.0) * 1000.0))
+            var steps: [RouteStep] = []
+            let maxIdx = max(0, fullPoly.count - 1)
+            for i in 0..<rawManeuvers.count {
+                let m = rawManeuvers[i]
+                let bIdx = min(maxIdx, max(0, (m["begin_shape_index"] as? Int) ?? 0))
+                let eIdx = min(maxIdx, max(bIdx, (m["end_shape_index"] as? Int) ?? bIdx))
+                let startPt = fullPoly.isEmpty ? origin : fullPoly[bIdx]
+                let endPt = fullPoly.isEmpty ? destination : fullPoly[eIdx]
+                let curStreet = extractStreet(m)
+                let distMeters = max(0, Int(((m["length"] as? Double) ?? 0.0) * 1000.0))
 
-            let nextM = (i + 1 < rawManeuvers.count) ? rawManeuvers[i + 1] : nil
-            let (maneuverCode, labelVi): (String, String)
-            if let nm = nextM {
-                (maneuverCode, labelVi) = mapValhallaManeuver(
-                    type: (nm["type"] as? Int) ?? 8,
-                    roundaboutExit: (nm["roundabout_exit_count"] as? Int) ?? 0
+                let nextM = (i + 1 < rawManeuvers.count) ? rawManeuvers[i + 1] : nil
+                let (maneuverCode, labelVi): (String, String)
+                if let nm = nextM {
+                    (maneuverCode, labelVi) = mapValhallaManeuver(
+                        type: (nm["type"] as? Int) ?? 8,
+                        roundaboutExit: (nm["roundabout_exit_count"] as? Int) ?? 0
+                    )
+                } else {
+                    (maneuverCode, labelVi) = ("ARRIVE", "Đến đích")
+                }
+                let nextStreet = extractStreet(nextM)
+                let targetStreet = nextStreet.isEmpty ? curStreet : nextStreet
+
+                steps.append(
+                    RouteStep(
+                        index: i,
+                        maneuver: maneuverCode,
+                        instruction: targetStreet.isEmpty ? labelVi : "\(labelVi) · \(targetStreet)",
+                        shortLabel: labelVi,
+                        streetName: targetStreet,
+                        currentRoadName: curStreet,
+                        distanceMeters: distMeters,
+                        startLat: startPt.lat,
+                        startLng: startPt.lng,
+                        endLat: endPt.lat,
+                        endLng: endPt.lng,
+                        encodedPolyline: ""
+                    )
                 )
-            } else {
-                (maneuverCode, labelVi) = ("ARRIVE", "Đến đích")
             }
-            let nextStreet = extractStreet(nextM)
-            let targetStreet = nextStreet.isEmpty ? curStreet : nextStreet
-
-            steps.append(
-                RouteStep(
-                    index: i,
-                    maneuver: maneuverCode,
-                    instruction: targetStreet.isEmpty ? labelVi : "\(labelVi) · \(targetStreet)",
-                    shortLabel: labelVi,
-                    streetName: targetStreet,
-                    currentRoadName: curStreet,
-                    distanceMeters: distMeters,
-                    startLat: startPt.lat,
-                    startLng: startPt.lng,
-                    endLat: endPt.lat,
-                    endLng: endPt.lng,
-                    encodedPolyline: ""
-                )
+            let summary = tripObj["summary"] as? [String: Any]
+            return NavRoute(
+                destinationName: destinationName,
+                distanceMeters: Int(((summary?["length"] as? Double) ?? 0.0) * 1000.0),
+                durationSeconds: Int((summary?["time"] as? Double) ?? 0.0),
+                travelMode: isDrive ? "DRIVE" : "TWO_WHEELER",
+                polyline: fullPoly,
+                steps: steps
             )
         }
-        let summary = trip["summary"] as? [String: Any]
-        return NavRoute(
-            destinationName: destinationName,
-            distanceMeters: Int(((summary?["length"] as? Double) ?? 0.0) * 1000.0),
-            durationSeconds: Int((summary?["time"] as? Double) ?? 0.0),
-            travelMode: isDrive ? "DRIVE" : "TWO_WHEELER",
-            polyline: fullPoly,
-            steps: steps
-        )
+
+        guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let trip = root["trip"] as? [String: Any],
+              var primary = parseValhallaTrip(trip) else {
+            throw ProxyApiError.noRoute
+        }
+        if let altsRaw = root["alternates"] as? [[String: Any]] {
+            var altRoutes: [NavRoute] = []
+            for item in altsRaw.prefix(2) {
+                if let altTrip = item["trip"] as? [String: Any],
+                   let altRoute = parseValhallaTrip(altTrip) {
+                    altRoutes.append(altRoute)
+                }
+            }
+            primary.alternatives = altRoutes
+        }
+        return primary
     }
 
     private func routeViaOsrm(origin: LatLng, destination: LatLng, destinationName: String, travelMode: String) async throws -> NavRoute {
-        let urlStr = "https://router.project-osrm.org/route/v1/driving/\(origin.lng),\(origin.lat);\(destination.lng),\(destination.lat)?steps=true&geometries=polyline&overview=full"
+        let urlStr = "https://router.project-osrm.org/route/v1/driving/\(origin.lng),\(origin.lat);\(destination.lng),\(destination.lat)?alternatives=true&steps=true&geometries=polyline&overview=full"
         var req = URLRequest(url: URL(string: urlStr)!, timeoutInterval: 15)
         req.setValue("EinkNavApp/1.0", forHTTPHeaderField: "User-Agent")
         let (data, resp) = try await URLSession.shared.data(for: req)

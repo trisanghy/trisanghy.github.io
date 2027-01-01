@@ -267,6 +267,7 @@ class ProxyApiClient(
                 }
             )
             put("costing", costing)
+            put("alternates", 2)
             if (!isDrive) {
                 put(
                     "costing_options",
@@ -298,63 +299,76 @@ class ProxyApiClient(
 
         val root = JSONObject(body)
         val trip = root.optJSONObject("trip") ?: throw IllegalStateException("Valhalla missing trip")
-        val leg = trip.optJSONArray("legs")?.optJSONObject(0) ?: throw IllegalStateException("Valhalla missing leg")
-        val shape = leg.optString("shape", "")
-        val fullPoly = if (shape.isNotBlank()) decodePolyline6(shape) else listOf(origin, destination)
-        val rawManeuvers = leg.optJSONArray("maneuvers") ?: JSONArray()
+        fun parseValhallaTrip(tripObj: JSONObject): NavRoute {
+            val leg = tripObj.optJSONArray("legs")?.optJSONObject(0) ?: throw IllegalStateException("Valhalla missing leg")
+            val shape = leg.optString("shape", "")
+            val fullPoly = if (shape.isNotBlank()) decodePolyline6(shape) else listOf(origin, destination)
+            val rawManeuvers = leg.optJSONArray("maneuvers") ?: JSONArray()
 
-        fun extractStreet(obj: JSONObject?): String {
-            val arr = obj?.optJSONArray("street_names") ?: return ""
-            val parts = mutableListOf<String>()
-            for (k in 0 until arr.length()) {
-                val s = arr.optString(k, "").trim()
-                if (s.isNotBlank() && !parts.contains(s)) parts.add(s)
+            fun extractStreet(obj: JSONObject?): String {
+                val arr = obj?.optJSONArray("street_names") ?: return ""
+                val parts = mutableListOf<String>()
+                for (k in 0 until arr.length()) {
+                    val s = arr.optString(k, "").trim()
+                    if (s.isNotBlank() && !parts.contains(s)) parts.add(s)
+                }
+                return parts.take(2).joinToString(" · ")
             }
-            return parts.take(2).joinToString(" · ")
-        }
 
-        val steps = mutableListOf<RouteStep>()
-        for (i in 0 until rawManeuvers.length()) {
-            val m = rawManeuvers.getJSONObject(i)
-            val bIdx = m.optInt("begin_shape_index", 0).coerceIn(0, (fullPoly.size - 1).coerceAtLeast(0))
-            val eIdx = m.optInt("end_shape_index", bIdx).coerceIn(bIdx, (fullPoly.size - 1).coerceAtLeast(0))
-            val startPt = fullPoly.getOrElse(bIdx) { origin }
-            val endPt = fullPoly.getOrElse(eIdx) { destination }
-            val curStreet = extractStreet(m)
-            val distMeters = (m.optDouble("length", 0.0) * 1000.0).toInt().coerceAtLeast(0)
+            val steps = mutableListOf<RouteStep>()
+            for (i in 0 until rawManeuvers.length()) {
+                val m = rawManeuvers.getJSONObject(i)
+                val bIdx = m.optInt("begin_shape_index", 0).coerceIn(0, (fullPoly.size - 1).coerceAtLeast(0))
+                val eIdx = m.optInt("end_shape_index", bIdx).coerceIn(bIdx, (fullPoly.size - 1).coerceAtLeast(0))
+                val startPt = fullPoly.getOrElse(bIdx) { origin }
+                val endPt = fullPoly.getOrElse(eIdx) { destination }
+                val curStreet = extractStreet(m)
+                val distMeters = (m.optDouble("length", 0.0) * 1000.0).toInt().coerceAtLeast(0)
 
-            val nextM = if (i + 1 < rawManeuvers.length()) rawManeuvers.getJSONObject(i + 1) else null
-            val (maneuverCode, labelVi) = if (nextM != null) {
-                mapValhallaManeuver(nextM.optInt("type", 8), nextM.optInt("roundabout_exit_count", 0))
-            } else {
-                "ARRIVE" to "Đến đích"
-            }
-            val nextStreet = extractStreet(nextM)
-            val displayStreet = nextStreet.ifBlank { curStreet }
+                val nextM = if (i + 1 < rawManeuvers.length()) rawManeuvers.getJSONObject(i + 1) else null
+                val (maneuverCode, labelVi) = if (nextM != null) {
+                    mapValhallaManeuver(nextM.optInt("type", 8), nextM.optInt("roundabout_exit_count", 0))
+                } else {
+                    "ARRIVE" to "Đến đích"
+                }
+                val nextStreet = extractStreet(nextM)
+                val displayStreet = nextStreet.ifBlank { curStreet }
 
-            steps.add(
-                RouteStep(
-                    index = i,
-                    maneuver = maneuverCode,
-                    instruction = if (displayStreet.isNotBlank()) "$labelVi · $displayStreet" else labelVi,
-                    shortLabel = labelVi,
-                    streetName = displayStreet,
-                    distanceMeters = distMeters,
-                    currentRoadName = curStreet,
-                    start = startPt,
-                    end = endPt
+                steps.add(
+                    RouteStep(
+                        index = i,
+                        maneuver = maneuverCode,
+                        instruction = if (displayStreet.isNotBlank()) "$labelVi · $displayStreet" else labelVi,
+                        shortLabel = labelVi,
+                        streetName = displayStreet,
+                        distanceMeters = distMeters,
+                        currentRoadName = curStreet,
+                        start = startPt,
+                        end = endPt
+                    )
                 )
+            }
+            val summary = tripObj.optJSONObject("summary")
+            return NavRoute(
+                destinationName = destinationName,
+                distanceMeters = ((summary?.optDouble("length", 0.0) ?: 0.0) * 1000.0).toInt(),
+                durationSeconds = (summary?.optDouble("time", 0.0) ?: 0.0).toInt(),
+                travelMode = if (isDrive) "DRIVE" else "TWO_WHEELER",
+                polyline = fullPoly,
+                steps = steps
             )
         }
-        val summary = trip.optJSONObject("summary")
-        return NavRoute(
-            destinationName = destinationName,
-            distanceMeters = ((summary?.optDouble("length", 0.0) ?: 0.0) * 1000.0).toInt(),
-            durationSeconds = (summary?.optDouble("time", 0.0) ?: 0.0).toInt(),
-            travelMode = if (isDrive) "DRIVE" else "TWO_WHEELER",
-            polyline = fullPoly,
-            steps = steps
-        )
+
+        val primary = parseValhallaTrip(trip)
+        val altRoutes = mutableListOf<NavRoute>()
+        val altsArr = root.optJSONArray("alternates")
+        if (altsArr != null) {
+            for (k in 0 until altsArr.length()) {
+                val altTrip = altsArr.optJSONObject(k)?.optJSONObject("trip") ?: continue
+                runCatching { parseValhallaTrip(altTrip) }.getOrNull()?.let { altRoutes.add(it) }
+            }
+        }
+        return primary.copy(alternatives = altRoutes.take(2))
     }
 
     private fun routeViaOsrm(
@@ -366,7 +380,7 @@ class ProxyApiClient(
         val url = URL(
             "https://router.project-osrm.org/route/v1/driving/" +
                 "${origin.lng},${origin.lat};${destination.lng},${destination.lat}" +
-                "?steps=true&geometries=polyline&overview=full"
+                "?alternatives=true&steps=true&geometries=polyline&overview=full"
         )
         val body = httpGet(url, mapOf("User-Agent" to "EinkNavApp/1.0"))
         val json = JSONObject(body)

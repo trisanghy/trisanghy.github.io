@@ -35,7 +35,8 @@ class PhoneMapView(
     context: Context,
     private val onMapLongPressOrTapRoute: (lat: Double, lng: Double) -> Unit,
     private val onRequestMyLocation: () -> Unit = {},
-    private val onOpenMapLayers: () -> Unit = {}
+    private val onOpenMapLayers: () -> Unit = {},
+    private val onSelectAlternativeRoute: (Int) -> Unit = {}
 ) : FrameLayout(context) {
 
     private val webView: WebView
@@ -453,7 +454,26 @@ class PhoneMapView(
             pts.put(JSONArray().put(last.lat).put(last.lng))
         }
         val safeName = route.destinationName.replace("\\", "\\\\").replace("'", "\\'")
-        webView.evaluateJavascript("window.setRoute && window.setRoute($pts, '$safeName');", null)
+        val altsJson = JSONArray()
+        route.alternatives.forEachIndexed { idx, alt ->
+            if (alt.polyline.size >= 2) {
+                val aPts = JSONArray()
+                val an = alt.polyline.size
+                val aStep = maxOf(1, an / 1200)
+                var ai = 0
+                while (ai < an - 1) {
+                    val p = alt.polyline[ai]
+                    aPts.put(JSONArray().put(p.lat).put(p.lng))
+                    ai += aStep
+                }
+                val aLast = alt.polyline.last()
+                aPts.put(JSONArray().put(aLast.lat).put(aLast.lng))
+                val mins = maxOf(1, (alt.durationSeconds + 30) / 60)
+                val label = if (mins >= 60) "${mins / 60}g${mins % 60}p" else "$mins phút"
+                altsJson.put(org.json.JSONObject().put("index", idx).put("label", label).put("pts", aPts))
+            }
+        }
+        webView.evaluateJavascript("window.setRoute && window.setRoute($pts, '$safeName', $altsJson);", null)
     }
 
     private fun pushVehicleToJs(pos: LatLng, bearing: Double, accuracy: Float, hasFix: Boolean) {
@@ -525,6 +545,11 @@ class PhoneMapView(
         }
 
         @JavascriptInterface
+        fun onSelectAltRoute(index: Int) {
+            post { onSelectAlternativeRoute(index) }
+        }
+
+        @JavascriptInterface
         fun onCenterMoved(lat: Double, lng: Double) {
             post {
                 pinCenterLat = lat
@@ -554,6 +579,8 @@ class PhoneMapView(
                 .veh-arrow { width: 28px; height: 28px; transition: transform 0.25s linear; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.35)); }
                 .tap-btn { background:#1A73E8; color:#fff; border:none; border-radius:18px; padding:7px 12px; font-weight:600; font-size:12px; cursor:pointer; width:100%; margin-top:6px; }
                 .tap-coord { font-size:11px; color:#5F6368; margin-bottom:2px; }
+                .alt-badge { background:rgba(255,255,255,0.96); color:#3C4043; border:1px solid #DADCE0; border-radius:12px; padding:2px 8px; font-size:11px; font-weight:700; white-space:nowrap; box-shadow:0 2px 6px rgba(0,0,0,0.22); cursor:pointer; }
+                body.dark .alt-badge { background:rgba(31,34,39,0.95); color:#E8EAED; border-color:#454B54; }
               </style>
             </head>
             <body>
@@ -591,6 +618,7 @@ class PhoneMapView(
                 let lastPos = [21.0285, 105.8542];
                 let routeOutline = null;
                 let routeLine = null;
+                let altLayers = [];
                 let destMarker = null;
                 let droppedPin = null;
 
@@ -674,19 +702,48 @@ class PhoneMapView(
                   }
                 };
 
-                window.setRoute = function(pts, destName) {
+                window.setRoute = function(pts, destName, alts) {
                   if (routeOutline) { map.removeLayer(routeOutline); routeOutline = null; }
                   if (routeLine) { map.removeLayer(routeLine); routeLine = null; }
                   if (destMarker) { map.removeLayer(destMarker); destMarker = null; }
                   if (droppedPin) { map.removeLayer(droppedPin); droppedPin = null; }
+                  altLayers.forEach(l => map.removeLayer(l));
+                  altLayers = [];
                   if (!pts || pts.length < 2) return;
+                  const allGroups = [];
+                  if (Array.isArray(alts)) {
+                    alts.forEach((alt) => {
+                      if (!alt || !alt.pts || alt.pts.length < 2) return;
+                      const altOut = L.polyline(alt.pts, { color: '#5F6368', weight: 7, opacity: 0.45, lineCap: 'round', lineJoin: 'round' }).addTo(map);
+                      const altIn = L.polyline(alt.pts, { color: '#9AA0A6', weight: 4.5, opacity: 0.8, lineCap: 'round', lineJoin: 'round' }).addTo(map);
+                      const onPickAlt = () => {
+                        if (window.AndroidMap && window.AndroidMap.onSelectAltRoute) {
+                          window.AndroidMap.onSelectAltRoute(alt.index);
+                        }
+                      };
+                      altOut.on('click', onPickAlt);
+                      altIn.on('click', onPickAlt);
+                      const mid = alt.pts[Math.floor(alt.pts.length / 2)];
+                      const badge = L.marker(mid, {
+                        icon: L.divIcon({
+                          className: '',
+                          html: '<div class="alt-badge">' + (alt.label || '') + '</div>',
+                          iconAnchor: [28, 12]
+                        })
+                      }).addTo(map);
+                      badge.on('click', onPickAlt);
+                      altLayers.push(altOut, altIn, badge);
+                      allGroups.push(altIn);
+                    });
+                  }
                   routeOutline = L.polyline(pts, { color: '#0B57D0', weight: 8, opacity: 0.9, lineCap: 'round', lineJoin: 'round' }).addTo(map);
                   routeLine = L.polyline(pts, { color: '#4285F4', weight: 5, opacity: 1.0, lineCap: 'round', lineJoin: 'round' }).addTo(map);
+                  allGroups.push(routeLine);
                   const endPt = pts[pts.length - 1];
                   destMarker = L.circleMarker(endPt, { radius: 8, color: '#ffffff', weight: 2.5, fillColor: '#EA4335', fillOpacity: 1 }).addTo(map);
                   if (destName) destMarker.bindTooltip(destName, { direction: 'top' });
                   followVehicle = false;
-                  map.fitBounds(routeLine.getBounds(), { padding: [56, 120] });
+                  map.fitBounds(L.featureGroup(allGroups).getBounds(), { padding: [56, 120] });
                 };
 
                 window.fitRouteBounds = function() {
