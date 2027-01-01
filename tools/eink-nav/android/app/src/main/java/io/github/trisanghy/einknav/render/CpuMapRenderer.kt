@@ -626,16 +626,16 @@ object CpuMapRenderer {
             textAlign = Paint.Align.LEFT
             isAntiAlias = false
         }
-        canvas.drawText("Bạn đã đến nơi", fx + 17f, 20f, titlePaint)
+        canvas.drawText("Bạn đã đến nơi", fx + 17f, 19f, titlePaint)
 
         // Top divider
-        canvas.drawRect(SPLIT_X + 4f, 28f, WIDTH - 5f, 29.2f, fillPaint)
+        canvas.drawRect(SPLIT_X + 4f, 25f, WIDTH - 4f, 26.2f, fillPaint)
 
-        // 2x2 Trip stats grid
+        // Crisp 4-row key-value layout (large bold labels + right-aligned bold values for 1-bit E-Ink readability)
         val labelPaint = Paint().apply {
             color = Color.BLACK
-            textSize = 8f
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+            textSize = 10f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             textAlign = Paint.Align.LEFT
             isAntiAlias = false
         }
@@ -643,26 +643,25 @@ object CpuMapRenderer {
             color = Color.BLACK
             textSize = 11.5f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-            textAlign = Paint.Align.LEFT
+            textAlign = Paint.Align.RIGHT
             isAntiAlias = false
         }
-        val col1X = SPLIT_X + 5f
-        val col2X = SPLIT_X + 65f
+        val leftX = SPLIT_X + 5f
+        val rightX = WIDTH - 4f
 
-        canvas.drawText("Quãng đường", col1X, 42f, labelPaint)
-        canvas.drawText(formatTripDistance(state.tripDistanceMeters), col1X, 57f, valPaint)
-
-        canvas.drawText("Thời gian", col2X, 42f, labelPaint)
-        canvas.drawText(formatTripDuration(state.tripDurationSeconds), col2X, 57f, valPaint)
-
-        canvas.drawText("Tốc độ TB", col1X, 75f, labelPaint)
-        canvas.drawText("${state.tripAvgSpeedKmh.coerceAtLeast(0)} km/h", col1X, 90f, valPaint)
-
-        canvas.drawText("Tốc độ max", col2X, 75f, labelPaint)
-        canvas.drawText("${state.tripMaxSpeedKmh.coerceAtLeast(0)} km/h", col2X, 90f, valPaint)
+        val rows = listOf(
+            Triple("Quãng đường", formatTripDistance(state.tripDistanceMeters), 41f),
+            Triple("Thời gian", formatTripDuration(state.tripDurationSeconds), 60f),
+            Triple("Tốc độ TB", "${state.tripAvgSpeedKmh.coerceAtLeast(0)} km/h", 79f),
+            Triple("Tối đa", "${state.tripMaxSpeedKmh.coerceAtLeast(0)} km/h", 98f)
+        )
+        for ((lbl, v, baseY) in rows) {
+            canvas.drawText(lbl, leftX, baseY, labelPaint)
+            canvas.drawText(v, rightX, baseY, valPaint)
+        }
 
         // Bottom divider + start -> end time
-        canvas.drawRect(SPLIT_X + 4f, 101f, WIDTH - 5f, 102.2f, fillPaint)
+        canvas.drawRect(SPLIT_X + 4f, 105f, WIDTH - 4f, 106.2f, fillPaint)
         val footPaint = Paint().apply {
             color = Color.BLACK
             textSize = 11.5f
@@ -672,7 +671,7 @@ object CpuMapRenderer {
         }
         val startT = state.tripStartTimeText.ifBlank { state.timeText }
         val endT = state.tripEndTimeText.ifBlank { state.timeText }
-        canvas.drawText("$startT → $endT", rightCenterX, 119f, footPaint)
+        canvas.drawText("$startT → $endT", rightCenterX, 121f, footPaint)
     }
 
     private fun drawRightTurnHud(canvas: Canvas, state: NavFrameState) {

@@ -532,36 +532,35 @@ enum CpuMapRenderer {
         ctx.stroke(CGRect(x: fx + 2.0, y: fy, width: 12.0, height: 9.0))
 
         // Header title
-        drawText(ctx: ctx, text: "Bạn đã đến nơi", x: fx + 17.0, y: 9.0, size: 11.5, weight: .bold, align: .left)
+        drawText(ctx: ctx, text: "Bạn đã đến nơi", x: fx + 17.0, y: 8.0, size: 12.0, weight: .bold, align: .left)
 
         // Top divider
-        ctx.fill(CGRect(x: CGFloat(splitX) + 4.0, y: 28.0, width: CGFloat(width - splitX) - 9.0, height: 1.2))
+        ctx.fill(CGRect(x: CGFloat(splitX) + 4.0, y: 25.0, width: CGFloat(width - splitX) - 8.0, height: 1.2))
 
-        // 2x2 Trip stats grid
-        let col1X: CGFloat = CGFloat(splitX) + 5.0
-        let col2X: CGFloat = CGFloat(splitX) + 65.0
+        // Crisp 4-row key-value layout (large semibold labels + bold right-aligned values for 1-bit E-Ink readability)
+        let leftX: CGFloat = CGFloat(splitX) + 5.0
+        let rightX: CGFloat = CGFloat(width) - 4.0
         let distText = formatTripDistance(state.tripDistanceMeters)
         let durText = formatTripDuration(state.tripDurationSeconds)
         let avgText = "\(max(0, state.tripAvgSpeedKmh)) km/h"
         let maxText = "\(max(0, state.tripMaxSpeedKmh)) km/h"
 
-        drawText(ctx: ctx, text: "Quãng đường", x: col1X, y: 33.0, size: 8.0, weight: .regular, align: .left)
-        drawText(ctx: ctx, text: distText, x: col1X, y: 45.0, size: 11.5, weight: .bold, align: .left)
-
-        drawText(ctx: ctx, text: "Thời gian", x: col2X, y: 33.0, size: 8.0, weight: .regular, align: .left)
-        drawText(ctx: ctx, text: durText, x: col2X, y: 45.0, size: 11.5, weight: .bold, align: .left)
-
-        drawText(ctx: ctx, text: "Tốc độ TB", x: col1X, y: 66.0, size: 8.0, weight: .regular, align: .left)
-        drawText(ctx: ctx, text: avgText, x: col1X, y: 78.0, size: 11.5, weight: .bold, align: .left)
-
-        drawText(ctx: ctx, text: "Tốc độ max", x: col2X, y: 66.0, size: 8.0, weight: .regular, align: .left)
-        drawText(ctx: ctx, text: maxText, x: col2X, y: 78.0, size: 11.5, weight: .bold, align: .left)
+        let rows: [(String, String, CGFloat)] = [
+            ("Quãng đường", distText, 30.0),
+            ("Thời gian", durText, 49.0),
+            ("Tốc độ TB", avgText, 68.0),
+            ("Tối đa", maxText, 87.0)
+        ]
+        for (lbl, val, ry) in rows {
+            drawText(ctx: ctx, text: lbl, x: leftX, y: ry + 1.0, size: 10.0, weight: .semibold, align: .left)
+            drawText(ctx: ctx, text: val, x: rightX, y: ry, size: 11.5, weight: .bold, align: .right)
+        }
 
         // Bottom divider + start -> end time
-        ctx.fill(CGRect(x: CGFloat(splitX) + 4.0, y: 101.0, width: CGFloat(width - splitX) - 9.0, height: 1.2))
+        ctx.fill(CGRect(x: CGFloat(splitX) + 4.0, y: 105.0, width: CGFloat(width - splitX) - 8.0, height: 1.2))
         let startT = state.tripStartTimeText.isEmpty ? state.timeText : state.tripStartTimeText
         let endT = state.tripEndTimeText.isEmpty ? state.timeText : state.tripEndTimeText
-        drawText(ctx: ctx, text: "\(startT) → \(endT)", x: rightCenterX, y: 106.0, size: 11.5, weight: .bold, align: .center)
+        drawText(ctx: ctx, text: "\(startT) → \(endT)", x: rightCenterX, y: 109.0, size: 11.5, weight: .bold, align: .center)
     }
 
     private static func drawText(ctx: CGContext, text: String, x: CGFloat, y: CGFloat, size: CGFloat, weight: UIFont.Weight, align: NSTextAlignment, mono: Bool = false) {
