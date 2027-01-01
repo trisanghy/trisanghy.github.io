@@ -19,7 +19,7 @@
         </div>
         <div>
           <div class="brand-title">Deep Optimizer</div>
-          <div class="brand-sub" id="appVersion">v1.1.0.5</div>
+          <div class="brand-sub" id="appVersion">v1.1.0.6</div>
         </div>
       </div>
 
@@ -223,8 +223,12 @@
         <div class="card glass">
           <div class="card-header">
             <h2>Sao lưu &amp; Khôi phục 1 chạm</h2>
-            <button class="btn-ghost btn-sm" id="btnReloadBackups">Làm mới danh sách</button>
+            <div class="row-actions">
+              <button class="btn-ghost btn-sm" id="btnReloadBackups">Làm mới danh sách</button>
+              <button class="btn-danger-ghost btn-sm" id="btnClearAllBackups">Xóa tất cả</button>
+            </div>
           </div>
+          <div class="uad-status-bar muted" id="backupStatusText">Mỗi thiết bị được gom vào 1 thư mục riêng (tự giữ tối đa 20 bản mới nhất/máy).</div>
           <div id="backupList" class="backup-list">
             <div class="muted">Chưa có bản sao lưu nào.</div>
           </div>

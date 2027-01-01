@@ -7,6 +7,7 @@ const state = {
   vancedApps: [],
   round2Candidates: [],
   pendingUpdate: null,
+  expandedBackupFolders: {},
 };
 
 const $ = (id) => document.getElementById(id);
@@ -167,36 +168,88 @@ function renderVancedCards() {
     .join("");
 }
 
+function setBackupStatus(text, kind = "muted") {
+  const el = $("backupStatusText");
+  if (!el) return;
+  el.className = `uad-status-bar ${kind}`;
+  el.textContent = text;
+}
+
 async function loadBackups() {
   const a = api();
   if (!a) return;
   const res = await a.list_backups();
-  const list = res.backups || [];
+  const groups = res.groups || [];
   const box = $("backupList");
-  if (!list.length) {
+  if (!groups.length) {
     box.innerHTML = `<div class="muted">Chưa có bản sao lưu nào.</div>`;
+    setBackupStatus("Hiện chưa có thư mục sao lưu nào.", "muted");
     return;
   }
-  box.innerHTML = list
-    .map(
-      (b) => `
-      <div class="backup-item">
-        <div>
-          <strong>${escapeHtml(b.model)} (${escapeHtml(b.serial)})</strong>
-          <div class="muted">${escapeHtml(b.created_at)} • ${b.packages.length} gói đã sao lưu</div>
-        </div>
-        <button class="btn-accent btn-sm" onclick="restoreBackupNow('${escapeHtml(b.id)}')">Khôi phục toàn bộ</button>
-      </div>`
-    )
+  const totalBackups = groups.reduce((acc, g) => acc + (g.count || 0), 0);
+  setBackupStatus(`Đang có ${groups.length} thư mục thiết bị (${totalBackups} bản sao lưu). Tự giữ tối đa 20 bản mới nhất/máy.`, "muted");
+
+  groups.forEach((g, idx) => {
+    if (state.expandedBackupFolders[g.device_key] === undefined) {
+      state.expandedBackupFolders[g.device_key] = idx === 0 || g.serial === state.serial;
+    }
+  });
+
+  box.innerHTML = groups
+    .map((g) => {
+      const isOpen = !!state.expandedBackupFolders[g.device_key];
+      const rows = (g.backups || [])
+        .map(
+          (b) => `
+          <div class="backup-item">
+            <div>
+              <strong>${escapeHtml(b.created_at)}</strong>
+              <div class="muted">${(b.packages || []).length} gói đã sao lưu</div>
+            </div>
+            <div class="backup-actions">
+              <button class="btn-accent btn-xs" data-action="restore" data-id="${escapeHtml(b.id)}">Khôi phục</button>
+              <button class="btn-danger-ghost btn-xs" data-action="delete-backup" data-id="${escapeHtml(b.id)}">Xóa</button>
+            </div>
+          </div>`
+        )
+        .join("");
+
+      return `
+        <div class="backup-folder ${isOpen ? "" : "collapsed"}" data-folder="${escapeHtml(g.device_key)}">
+          <div class="backup-folder-header" data-action="toggle-folder" data-key="${escapeHtml(g.device_key)}">
+            <div class="backup-folder-title">
+              <span class="backup-folder-chevron">${isOpen ? "▼" : "▶"}</span>
+              <div>
+                <strong>${escapeHtml(g.model)} (${escapeHtml(g.serial)})</strong>
+                <div class="muted">${g.count} bản sao lưu • Mới nhất: ${escapeHtml(g.latest_at || "—")}</div>
+              </div>
+            </div>
+            <div class="backup-actions">
+              <button class="btn-danger-ghost btn-xs" data-action="delete-folder" data-key="${escapeHtml(g.device_key)}" data-label="${escapeHtml(g.model)} (${escapeHtml(g.serial)})">Xóa thư mục máy</button>
+            </div>
+          </div>
+          <div class="backup-folder-body">${rows}</div>
+        </div>`;
+    })
     .join("");
 }
 
 window.restoreBackupNow = async function (backupId) {
   const a = api();
-  if (!a || !state.serial) return;
+  if (!a || !state.serial) {
+    setBackupStatus("Hãy cắm thiết bị USB trước khi khôi phục.", "err");
+    return;
+  }
   setProgress(true, 40, "Đang khôi phục các gói đã sao lưu...");
+  setBackupStatus("Đang khôi phục các gói từ bản sao lưu...", "muted");
   const res = await a.restore_backup(state.serial, backupId);
-  setProgress(true, 100, `Đã khôi phục ${res.restored_count || 0} gói.`);
+  if (res && res.ok) {
+    setBackupStatus(`Đã khôi phục ${res.restored_count || 0} gói (lỗi ${res.failed_count || 0}).`, "ok");
+    setProgress(true, 100, `Đã khôi phục ${res.restored_count || 0} gói.`);
+  } else {
+    setBackupStatus(`Lỗi khôi phục: ${(res && res.error) || "không rõ"}.`, "err");
+    setProgress(true, 100, "Khôi phục thất bại.");
+  }
   setTimeout(() => setProgress(false), 2500);
 };
 
@@ -488,6 +541,64 @@ function bindEvents() {
   });
 
   $("btnReloadBackups").addEventListener("click", loadBackups);
+
+  $("btnClearAllBackups").addEventListener("click", async () => {
+    const a = api();
+    if (!a) return;
+    if (!confirm("Xóa toàn bộ thư mục và tất cả bản sao lưu của mọi thiết bị?")) return;
+    const res = await a.clear_all_backups();
+    if (res && res.ok) {
+      state.expandedBackupFolders = {};
+      await loadBackups();
+      setBackupStatus(`Đã xóa toàn bộ ${res.deleted_count || 0} bản sao lưu.`, "ok");
+    } else {
+      setBackupStatus("Không thể xóa toàn bộ bản sao lưu.", "err");
+    }
+  });
+
+  $("backupList").addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-action]");
+    if (!btn) return;
+    const action = btn.dataset.action;
+    const a = api();
+    if (action === "toggle-folder") {
+      const key = btn.dataset.key;
+      state.expandedBackupFolders[key] = !state.expandedBackupFolders[key];
+      const folderEl = btn.closest(".backup-folder");
+      if (folderEl) {
+        folderEl.classList.toggle("collapsed", !state.expandedBackupFolders[key]);
+        const chev = folderEl.querySelector(".backup-folder-chevron");
+        if (chev) chev.textContent = state.expandedBackupFolders[key] ? "▼" : "▶";
+      }
+      return;
+    }
+    e.stopPropagation();
+    if (action === "restore") {
+      await window.restoreBackupNow(btn.dataset.id);
+    } else if (action === "delete-backup") {
+      if (!a) return;
+      if (!confirm("Xóa bản sao lưu này?")) return;
+      const res = await a.delete_backup(btn.dataset.id);
+      if (res && res.ok) {
+        await loadBackups();
+        setBackupStatus("Đã xóa 1 bản sao lưu.", "ok");
+      } else {
+        setBackupStatus((res && res.error) || "Không thể xóa bản sao lưu.", "err");
+      }
+    } else if (action === "delete-folder") {
+      if (!a) return;
+      const label = btn.dataset.label || btn.dataset.key;
+      if (!confirm(`Xóa toàn bộ thư mục sao lưu của ${label}?`)) return;
+      const res = await a.delete_device_backups(btn.dataset.key);
+      if (res && res.ok) {
+        delete state.expandedBackupFolders[btn.dataset.key];
+        await loadBackups();
+        setBackupStatus(`Đã xóa thư mục ${label} (${res.deleted_count || 0} bản).`, "ok");
+      } else {
+        setBackupStatus((res && res.error) || "Không thể xóa thư mục thiết bị.", "err");
+      }
+    }
+  });
 
   $("chkAutoUpdate").addEventListener("change", async (e) => {
     const a = api();

@@ -21,7 +21,7 @@ from core.safety_guard import SafetyGuard
 from core.updater import AppUpdater, SettingsStore
 from core.vanced_manager import VancedManager
 
-APP_VERSION = "1.1.0.5"
+APP_VERSION = "1.1.0.6"
 
 
 def get_ui_index_path() -> Path:
@@ -221,7 +221,31 @@ class DesktopAPI:
             self._progress["busy"] = False
 
     def list_backups(self) -> Dict[str, Any]:
-        return {"backups": self.backup_manager.list_backups()}
+        return {
+            "backups": self.backup_manager.list_backups(),
+            "groups": self.backup_manager.list_grouped_backups(),
+        }
+
+    def delete_backup(self, backup_id: str) -> Dict[str, Any]:
+        res = self.backup_manager.delete_backup(backup_id)
+        if res.get("ok"):
+            self._append_log(f"Đã xóa bản sao lưu: {backup_id}", "info")
+        return res
+
+    def delete_device_backups(self, device_key: str) -> Dict[str, Any]:
+        res = self.backup_manager.delete_device_backups(device_key)
+        if res.get("ok"):
+            self._append_log(
+                f"Đã xóa thư mục sao lưu của thiết bị {device_key} ({res.get('deleted_count', 0)} bản).",
+                "info",
+            )
+        return res
+
+    def clear_all_backups(self) -> Dict[str, Any]:
+        res = self.backup_manager.clear_all_backups()
+        if res.get("ok"):
+            self._append_log(f"Đã xóa toàn bộ {res.get('deleted_count', 0)} bản sao lưu.", "info")
+        return res
 
     def restore_package(self, serial: str, package: str) -> Dict[str, Any]:
         return self.backup_manager.restore_package(serial, package)
