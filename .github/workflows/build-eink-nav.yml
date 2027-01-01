@@ -167,3 +167,48 @@ jobs:
               --repo "$GITHUB_REPOSITORY" || \
             gh release upload "eink-nav-latest" ios-latest.json eink-nav-ios-unsigned.ipa --clobber --repo "$GITHUB_REPOSITORY"
           fi
+
+      - name: Update LiveContainer Source JSON
+        if: github.ref == 'refs/heads/tools/eink-nav'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 - << 'PYEOF'
+          import datetime, json, pathlib, plistlib
+
+          plist_path = pathlib.Path("tools/eink-nav/ios/EinkNav/Info.plist")
+          with plist_path.open("rb") as f:
+              pl = plistlib.load(f)
+          ver = str(pl.get("CFBundleShortVersionString", "1.0.35"))
+          build = str(pl.get("CFBundleVersion", "36"))
+
+          ipa_candidates = list(pathlib.Path(".").rglob("eink-nav-ios-unsigned.ipa"))
+          ipa_size = ipa_candidates[0].stat().st_size if ipa_candidates else 350890
+          now_iso = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+          dl_url = f"https://github.com/trisanghy/trisanghy.github.io/releases/download/eink-nav-v{ver}/eink-nav-ios-unsigned.ipa"
+
+          src_path = pathlib.Path("tools/eink-nav/ios/livecontainer-source.json")
+          data = json.loads(src_path.read_text(encoding="utf-8"))
+          app = data["apps"][0]
+          app["version"] = ver
+          app["versionDate"] = now_iso
+          app["downloadURL"] = dl_url
+          app["size"] = ipa_size
+          versions = [v for v in app.get("versions", []) if v.get("version") != ver]
+          versions.insert(0, {
+              "version": ver,
+              "date": now_iso,
+              "downloadURL": dl_url,
+              "size": ipa_size,
+              "localizedDescription": f"Bản cập nhật tự động E-Ink Nav iOS v{ver} (build {build}).",
+          })
+          app["versions"] = versions[:10]
+          src_path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+          PYEOF
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add tools/eink-nav/ios/livecontainer-source.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(ios): update LiveContainer source JSON [skip ci]"
+            git push origin HEAD:tools/eink-nav
+          fi

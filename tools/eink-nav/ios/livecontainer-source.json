@@ -1,0 +1,38 @@
+{
+  "name": "E-Ink Nav iOS",
+  "identifier": "io.github.trisanghy.einknav.source",
+  "subtitle": "Dẫn đường Google Maps cho thẻ E-Ink BLE (LiveContainer)",
+  "iconURL": "",
+  "apps": [
+    {
+      "name": "E-Ink Nav",
+      "bundleIdentifier": "io.github.trisanghy.einknav",
+      "developerName": "trisanghy",
+      "subtitle": "Dẫn đường Google Maps ra thẻ E-Ink 2.13\" BLE",
+      "localizedDescription": "Dẫn đường Google Maps toàn màn hình, xem trước E-Ink 250x128 (chụm phóng 2 ngón 100m-5km), 6 mức làm mới nhanh, chế độ Sáng/Tối/Tự động và kết nối trực tiếp thẻ NRF_EPD.",
+      "iconURL": "",
+      "version": "1.0.35",
+      "versionDate": "2027-01-01T01:39:19Z",
+      "downloadURL": "https://github.com/trisanghy/trisanghy.github.io/releases/download/eink-nav-v1.0.35/eink-nav-ios-unsigned.ipa",
+      "size": 350890,
+      "versions": [
+        {
+          "version": "1.0.35",
+          "date": "2027-01-01T01:39:19Z",
+          "downloadURL": "https://github.com/trisanghy/trisanghy.github.io/releases/download/eink-nav-v1.0.35/eink-nav-ios-unsigned.ipa",
+          "size": 350890,
+          "localizedDescription": "Bổ sung 6 chế độ làm mới E-Ink, nút chuyển Sáng/Tối/Tự động, tự quét bản mới và đồng bộ giao diện ngang Android."
+        }
+      ],
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {
+          "NSLocationWhenInUseUsageDescription": "Dùng GPS để dẫn đường và hiển thị vị trí lên thẻ E-Ink.",
+          "NSLocationAlwaysAndWhenInUseUsageDescription": "Giữ dẫn đường nền khi tắt màn hình.",
+          "NSBluetoothAlwaysUsageDescription": "Kết nối Bluetooth BLE với thẻ E-Ink NRF_EPD."
+        }
+      }
+    }
+  ],
+  "news": []
+}
