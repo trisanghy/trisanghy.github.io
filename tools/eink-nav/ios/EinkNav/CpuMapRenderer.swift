@@ -229,20 +229,20 @@ enum CpuMapRenderer {
         let inRes = state.inResidentialZone
         if lim == nil && nextLim == nil && !inRes { return }
 
-        // Top-left column of right HUD panel: current speed limit, next speed limit below, distance below that
-        let cx = CGFloat(splitX) + 17.0 // 143.0
+        // Left column of right HUD: Current speed limit (top) + R.420 residential sign (below)
+        let leftCx = CGFloat(splitX) + 17.0 // 143.0
         if let lim = lim {
             let cy: CGFloat = 18.0
             let overspeed = state.speedKmh > lim
             ctx.setFillColor(UIColor.white.cgColor)
-            ctx.fillEllipse(in: CGRect(x: cx - 13.5, y: cy - 13.5, width: 27.0, height: 27.0))
+            ctx.fillEllipse(in: CGRect(x: leftCx - 13.5, y: cy - 13.5, width: 27.0, height: 27.0))
             if overspeed {
                 ctx.setFillColor(UIColor.black.cgColor)
-                ctx.fillEllipse(in: CGRect(x: cx - 12.5, y: cy - 12.5, width: 25.0, height: 25.0))
+                ctx.fillEllipse(in: CGRect(x: leftCx - 12.5, y: cy - 12.5, width: 25.0, height: 25.0))
             } else {
                 ctx.setStrokeColor(UIColor.black.cgColor)
                 ctx.setLineWidth(1.4)
-                ctx.strokeEllipse(in: CGRect(x: cx - 12.2, y: cy - 12.2, width: 24.4, height: 24.4))
+                ctx.strokeEllipse(in: CGRect(x: leftCx - 12.2, y: cy - 12.2, width: 24.4, height: 24.4))
             }
             let txt = "\(lim)"
             let fontSize: CGFloat = txt.count >= 3 ? 11.5 : 15.0
@@ -253,36 +253,15 @@ enum CpuMapRenderer {
             ]
             let sz = (txt as NSString).size(withAttributes: attrs)
             UIGraphicsPushContext(ctx)
-            (txt as NSString).draw(at: CGPoint(x: cx - sz.width / 2.0, y: cy - sz.height / 2.0), withAttributes: attrs)
+            (txt as NSString).draw(at: CGPoint(x: leftCx - sz.width / 2.0, y: cy - sz.height / 2.0), withAttributes: attrs)
             UIGraphicsPopContext()
         }
 
-        if let nextLim = nextLim, let nextDist = nextDist, nextDist > 0 {
-            let nCy: CGFloat = (lim != nil) ? 41.0 : 18.0
-            ctx.setFillColor(UIColor.white.cgColor)
-            ctx.fillEllipse(in: CGRect(x: cx - 9.5, y: nCy - 9.5, width: 19.0, height: 19.0))
-            ctx.setStrokeColor(UIColor.black.cgColor)
-            ctx.setLineWidth(1.2)
-            ctx.strokeEllipse(in: CGRect(x: cx - 8.5, y: nCy - 8.5, width: 17.0, height: 17.0))
-
-            let nTxt = "\(nextLim)"
-            let nFont = UIFont.systemFont(ofSize: nTxt.count >= 3 ? 8.0 : 10.0, weight: .bold)
-            let nAttrs: [NSAttributedString.Key: Any] = [.font: nFont, .foregroundColor: UIColor.black]
-            let nSz = (nTxt as NSString).size(withAttributes: nAttrs)
-            UIGraphicsPushContext(ctx)
-            (nTxt as NSString).draw(at: CGPoint(x: cx - nSz.width / 2.0, y: nCy - nSz.height / 2.0), withAttributes: nAttrs)
-            UIGraphicsPopContext()
-
-            let distStr = GeoMath.formatDistanceCompact(nextDist)
-            drawText(ctx: ctx, text: distStr, x: cx, y: nCy + 10.0, size: 8.5, weight: .bold, align: .center)
-        }
-
-        // Top-right of right HUD panel (right of turn arrow): R.420 residential zone sign
         if inRes {
-            let w: CGFloat = 23.0
-            let h: CGFloat = 20.0
-            let left = CGFloat(width) - w - 5.0 // 222.0
-            let top: CGFloat = 10.0
+            let w: CGFloat = 22.0
+            let h: CGFloat = 18.0
+            let left = leftCx - w / 2.0 // 132.0
+            let top: CGFloat = (lim != nil) ? 34.0 : 10.0
             ctx.setFillColor(UIColor.white.cgColor)
             ctx.fill(CGRect(x: left - 1.5, y: top - 1.5, width: w + 3.0, height: h + 3.0))
             ctx.setStrokeColor(UIColor.black.cgColor)
@@ -291,18 +270,40 @@ enum CpuMapRenderer {
 
             ctx.setFillColor(UIColor.black.cgColor)
             ctx.beginPath()
-            ctx.move(to: CGPoint(x: left + 2.5, y: top + 11.5))
-            ctx.addLine(to: CGPoint(x: left + 6.0, y: top + 7.5))
-            ctx.addLine(to: CGPoint(x: left + 9.5, y: top + 11.5))
+            ctx.move(to: CGPoint(x: left + 2.2, y: top + 10.5))
+            ctx.addLine(to: CGPoint(x: left + 5.6, y: top + 6.8))
+            ctx.addLine(to: CGPoint(x: left + 9.0, y: top + 10.5))
             ctx.closePath()
             ctx.fillPath()
-            ctx.fill(CGRect(x: left + 3.5, y: top + 11.5, width: 5.0, height: 6.0))
-            ctx.fill(CGRect(x: left + 9.5, y: top + 5.0, width: 5.5, height: 12.5))
-            ctx.fill(CGRect(x: left + 15.8, y: top + 9.0, width: 4.7, height: 8.5))
+            ctx.fill(CGRect(x: left + 3.2, y: top + 10.5, width: 4.8, height: 5.3))
+            ctx.fill(CGRect(x: left + 9.0, y: top + 4.5, width: 5.2, height: 11.3))
+            ctx.fill(CGRect(x: left + 15.0, y: top + 8.0, width: 4.4, height: 7.8))
             ctx.setFillColor(UIColor.white.cgColor)
-            ctx.fill(CGRect(x: left + 11.2, y: top + 7.2, width: 2.1, height: 2.0))
-            ctx.fill(CGRect(x: left + 11.2, y: top + 11.0, width: 2.1, height: 2.0))
-            ctx.fill(CGRect(x: left + 17.3, y: top + 11.2, width: 1.7, height: 1.8))
+            ctx.fill(CGRect(x: left + 10.6, y: top + 6.5, width: 2.0, height: 1.8))
+            ctx.fill(CGRect(x: left + 10.6, y: top + 10.0, width: 2.0, height: 1.8))
+            ctx.fill(CGRect(x: left + 16.4, y: top + 10.0, width: 1.6, height: 1.6))
+        }
+
+        // Right column of right HUD: Next speed limit (SAME size as left) + larger distance below
+        if let nextLim = nextLim, let nextDist = nextDist, nextDist > 0 {
+            let rightCx = CGFloat(width) - 17.0 // 233.0
+            let cy: CGFloat = 18.0
+            ctx.setFillColor(UIColor.white.cgColor)
+            ctx.fillEllipse(in: CGRect(x: rightCx - 13.5, y: cy - 13.5, width: 27.0, height: 27.0))
+            ctx.setStrokeColor(UIColor.black.cgColor)
+            ctx.setLineWidth(1.4)
+            ctx.strokeEllipse(in: CGRect(x: rightCx - 12.2, y: cy - 12.2, width: 24.4, height: 24.4))
+
+            let nTxt = "\(nextLim)"
+            let nFont = UIFont.systemFont(ofSize: nTxt.count >= 3 ? 11.5 : 15.0, weight: .bold)
+            let nAttrs: [NSAttributedString.Key: Any] = [.font: nFont, .foregroundColor: UIColor.black]
+            let nSz = (nTxt as NSString).size(withAttributes: nAttrs)
+            UIGraphicsPushContext(ctx)
+            (nTxt as NSString).draw(at: CGPoint(x: rightCx - nSz.width / 2.0, y: cy - nSz.height / 2.0), withAttributes: nAttrs)
+            UIGraphicsPopContext()
+
+            let distStr = GeoMath.formatDistanceCompact(nextDist)
+            drawText(ctx: ctx, text: distStr, x: rightCx, y: 33.0, size: 10.5, weight: .bold, align: .center)
         }
     }
 

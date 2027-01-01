@@ -453,19 +453,18 @@ object CpuMapRenderer {
         val whiteFill = Paint().apply { color = Color.WHITE; style = Paint.Style.FILL; isAntiAlias = false }
         val blackFill = Paint().apply { color = Color.BLACK; style = Paint.Style.FILL; isAntiAlias = false }
         val blackRing = Paint().apply { color = Color.BLACK; style = Paint.Style.STROKE; strokeWidth = 1.4f; isAntiAlias = false }
-        val nextRing = Paint().apply { color = Color.BLACK; style = Paint.Style.STROKE; strokeWidth = 1.2f; isAntiAlias = false }
         val blackBorder = Paint().apply { color = Color.BLACK; style = Paint.Style.STROKE; strokeWidth = 1.3f; isAntiAlias = false }
 
-        // Top-left column of right HUD panel: current speed limit, next speed limit below, distance below that
-        val cx = (SPLIT_X + 17).toFloat() // 143f
+        // Left column of right HUD: Current speed limit (top) + R.420 residential sign (below)
+        val leftCx = (SPLIT_X + 17).toFloat() // 143f
         if (lim != null) {
             val cy = 18f
             val overspeed = state.speedKmh > lim
-            canvas.drawCircle(cx, cy, 13.5f, whiteFill)
+            canvas.drawCircle(leftCx, cy, 13.5f, whiteFill)
             if (overspeed) {
-                canvas.drawCircle(cx, cy, 12.5f, blackFill)
+                canvas.drawCircle(leftCx, cy, 12.5f, blackFill)
             } else {
-                canvas.drawCircle(cx, cy, 12.2f, blackRing)
+                canvas.drawCircle(leftCx, cy, 12.2f, blackRing)
             }
             val txt = lim.toString()
             val tp = Paint().apply {
@@ -476,57 +475,57 @@ object CpuMapRenderer {
                 isAntiAlias = false
             }
             val fm = tp.fontMetrics
-            val baseline = cy - (fm.ascent + fm.descent) / 2f
-            canvas.drawText(txt, cx, baseline, tp)
+            canvas.drawText(txt, leftCx, cy - (fm.ascent + fm.descent) / 2f, tp)
         }
 
+        if (inRes) {
+            val w = 22f
+            val h = 18f
+            val left = leftCx - w / 2f // 132f
+            val top = if (lim != null) 34f else 10f
+            canvas.drawRoundRect(left - 1.5f, top - 1.5f, left + w + 1.5f, top + h + 1.5f, 3f, 3f, whiteFill)
+            canvas.drawRoundRect(left, top, left + w, top + h, 2.5f, 2.5f, blackBorder)
+            val roof = Path().apply {
+                moveTo(left + 2.2f, top + 10.5f)
+                lineTo(left + 5.6f, top + 6.8f)
+                lineTo(left + 9.0f, top + 10.5f)
+                close()
+            }
+            canvas.drawPath(roof, blackFill)
+            canvas.drawRect(left + 3.2f, top + 10.5f, left + 8.0f, top + 15.8f, blackFill)
+            canvas.drawRect(left + 9.0f, top + 4.5f, left + 14.2f, top + 15.8f, blackFill)
+            canvas.drawRect(left + 10.6f, top + 6.5f, left + 12.6f, top + 8.3f, whiteFill)
+            canvas.drawRect(left + 10.6f, top + 10.0f, left + 12.6f, top + 11.8f, whiteFill)
+            canvas.drawRect(left + 15.0f, top + 8.0f, left + 19.4f, top + 15.8f, blackFill)
+            canvas.drawRect(left + 16.4f, top + 10.0f, left + 18.0f, top + 11.6f, whiteFill)
+        }
+
+        // Right column of right HUD: Next speed limit (SAME size as left) + larger distance below
         if (nextLim != null && nextDist != null && nextDist > 0) {
-            val nCy = if (lim != null) 41f else 18f
-            canvas.drawCircle(cx, nCy, 9.5f, whiteFill)
-            canvas.drawCircle(cx, nCy, 8.5f, nextRing)
+            val rightCx = (WIDTH - 17).toFloat() // 233f
+            val cy = 18f
+            canvas.drawCircle(rightCx, cy, 13.5f, whiteFill)
+            canvas.drawCircle(rightCx, cy, 12.2f, blackRing)
             val nTxt = nextLim.toString()
             val nTp = Paint().apply {
                 color = Color.BLACK
-                textSize = if (nTxt.length >= 3) 8.0f else 10.0f
+                textSize = if (nTxt.length >= 3) 11.5f else 15.0f
                 typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
                 textAlign = Paint.Align.CENTER
                 isAntiAlias = false
             }
             val nFm = nTp.fontMetrics
-            canvas.drawText(nTxt, cx, nCy - (nFm.ascent + nFm.descent) / 2f, nTp)
+            canvas.drawText(nTxt, rightCx, cy - (nFm.ascent + nFm.descent) / 2f, nTp)
 
             val distStr = GeoMath.formatDistanceCompact(nextDist)
             val dTp = Paint().apply {
                 color = Color.BLACK
-                textSize = 8.5f
+                textSize = 10.5f
                 typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
                 textAlign = Paint.Align.CENTER
                 isAntiAlias = false
             }
-            canvas.drawText(distStr, cx, nCy + 17.5f, dTp)
-        }
-
-        // Top-right of right HUD panel (right of turn arrow): R.420 residential zone sign
-        if (inRes) {
-            val w = 23f
-            val h = 20f
-            val left = (WIDTH - w - 5f) // 222f
-            val top = 10f
-            canvas.drawRoundRect(left - 1.5f, top - 1.5f, left + w + 1.5f, top + h + 1.5f, 3f, 3f, whiteFill)
-            canvas.drawRoundRect(left, top, left + w, top + h, 2.5f, 2.5f, blackBorder)
-            val roof = Path().apply {
-                moveTo(left + 2.5f, top + 11.5f)
-                lineTo(left + 6.0f, top + 7.5f)
-                lineTo(left + 9.5f, top + 11.5f)
-                close()
-            }
-            canvas.drawPath(roof, blackFill)
-            canvas.drawRect(left + 3.5f, top + 11.5f, left + 8.5f, top + 17.5f, blackFill)
-            canvas.drawRect(left + 9.5f, top + 5.0f, left + 15.0f, top + 17.5f, blackFill)
-            canvas.drawRect(left + 11.2f, top + 7.2f, left + 13.3f, top + 9.2f, whiteFill)
-            canvas.drawRect(left + 11.2f, top + 11.0f, left + 13.3f, top + 13.0f, whiteFill)
-            canvas.drawRect(left + 15.8f, top + 9.0f, left + 20.5f, top + 17.5f, blackFill)
-            canvas.drawRect(left + 17.3f, top + 11.2f, left + 19.0f, top + 13.0f, whiteFill)
+            canvas.drawText(distStr, rightCx, 43f, dTp)
         }
     }
 

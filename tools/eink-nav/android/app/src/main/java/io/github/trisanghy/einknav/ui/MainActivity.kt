@@ -109,7 +109,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvSpeedVal: TextView
     private lateinit var ivSpeedLimitSign: ImageView
     private lateinit var ivResidentialSign: ImageView
+    private lateinit var nextSpeedBadge: LinearLayout
+    private lateinit var ivNextSpeedLimitSign: ImageView
+    private lateinit var tvNextSpeedDist: TextView
     private var lastShownSpeedLimit: Int? = null
+    private var lastShownNextSpeedLimit: Int? = null
 
     // Bottom sheets: Explore mode vs Google Maps Navigation mode
     private lateinit var bottomContainer: LinearLayout
@@ -947,9 +951,39 @@ class MainActivity : AppCompatActivity() {
             visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(dp(52), dp(38)).apply { marginStart = dp(6) }
         }
+        nextSpeedBadge = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = View.GONE
+            setPadding(dp(4), dp(4), dp(8), dp(4))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(20).toFloat()
+                setColor(Color.parseColor("#CC141A24"))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = dp(6) }
+        }
+        ivNextSpeedLimitSign = ImageView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(30), dp(30))
+        }
+        tvNextSpeedDist = TextView(this).apply {
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.DEFAULT_BOLD
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = dp(5) }
+        }
+        nextSpeedBadge.addView(ivNextSpeedLimitSign)
+        nextSpeedBadge.addView(tvNextSpeedDist)
         speedHudRow.addView(speedBadge)
         speedHudRow.addView(ivSpeedLimitSign)
         speedHudRow.addView(ivResidentialSign)
+        speedHudRow.addView(nextSpeedBadge)
         root.addView(speedHudRow)
 
         // LAYER 5: Bottom Sheet Container (Explore Sheet + Google Maps Navigation Bottom Bar)
@@ -1590,6 +1624,19 @@ class MainActivity : AppCompatActivity() {
             }
         }
         mapCard.addView(swFast)
+        val swAutoClock = Switch(this).apply {
+            text = "Đến nơi tự chuyển về đồng hồ (Tắt: 20s full refresh)"
+            textSize = 13.5f
+            setTextColor(cText)
+            isChecked = cfg.autoClockOnArrive
+            setPadding(0, dp(8), 0, dp(6))
+            setOnCheckedChangeListener { _, checked ->
+                NavigationForegroundService.instance?.let { s ->
+                    s.updateSettings(s.getSettings().copy(autoClockOnArrive = checked))
+                }
+            }
+        }
+        mapCard.addView(swAutoClock)
 
         mapCard.addView(makeLabel("Khử bóng mờ (Full Refresh) sau mỗi:"))
         val spFull = Spinner(this).apply {
@@ -1939,6 +1986,18 @@ class MainActivity : AppCompatActivity() {
                         ivSpeedLimitSign.visibility = View.GONE
                     }
                     ivResidentialSign.visibility = if (st.frameState.inResidentialZone) View.VISIBLE else View.GONE
+                    val nextLim = st.frameState.nextSpeedLimitKmh
+                    val nextDist = st.frameState.nextSpeedLimitDistanceMeters
+                    if (nextLim != null && nextDist != null && nextDist > 0) {
+                        if (lastShownNextSpeedLimit != nextLim) {
+                            lastShownNextSpeedLimit = nextLim
+                            ivNextSpeedLimitSign.setImageDrawable(UiIcons.speedLimitSign(this@MainActivity, nextLim, 30))
+                        }
+                        tvNextSpeedDist.text = GeoMath.formatDistanceCompact(nextDist)
+                        nextSpeedBadge.visibility = View.VISIBLE
+                    } else {
+                        nextSpeedBadge.visibility = View.GONE
+                    }
                     val isOverspeed = spdLim != null && spd > spdLim
                     speedBadge.background = GradientDrawable().apply {
                         shape = GradientDrawable.OVAL

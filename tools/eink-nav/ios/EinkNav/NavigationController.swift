@@ -50,6 +50,7 @@ final class NavigationController: NSObject, ObservableObject {
     private var roadsFetchTask: Task<Void, Never>?
     private var zoomRefetchTask: Task<Void, Never>?
     private var mockTask: Task<Void, Never>?
+    private var arrivedActionTask: Task<Void, Never>?
     private var frozenMapPos: LatLng?
     private var frozenMapBearing: Double?
     private var frozenMapDist: Int?
@@ -419,6 +420,8 @@ final class NavigationController: NSObject, ObservableObject {
     func stopNavigation(keepRoute: Bool = false) {
         mockTask?.cancel()
         mockTask = nil
+        arrivedActionTask?.cancel()
+        arrivedActionTask = nil
         if !keepRoute {
             activeRoute = nil
             frameState.routePolyline = []
@@ -556,7 +559,15 @@ final class NavigationController: NSObject, ObservableObject {
                 bestMeta = meta
             }
         }
-        return (bestMeta?.maxSpeedKmh, bestMeta?.inResidentialZone ?? false)
+        let adj = adjustSpeedLimitForVehicle(bestMeta?.maxSpeedKmh, travelMode: settings.travelMode)
+        return (adj, bestMeta?.inResidentialZone ?? false)
+    }
+
+    private func adjustSpeedLimitForVehicle(_ rawLimit: Int?, travelMode: String) -> Int? {
+        guard let raw = rawLimit, travelMode != "DRIVE" else { return rawLimit }
+        if raw >= 90 { return 70 }
+        if raw >= 70 { return 60 }
+        return raw
     }
 
     private func resolveNextSpeedLimit(at pos: LatLng, currentLimit: Int?, route: NavRoute?) -> (Int?, Int?) {
@@ -707,6 +718,31 @@ final class NavigationController: NSObject, ObservableObject {
         )
 
         renderAndOptionallySend(frame: frame, shouldSend: decision.shouldSend || stepChanged, fullRefresh: decision.fullRefresh, reason: stepChanged ? "Vừa qua lối rẽ" : decision.reason)
+
+        let stoppedAtDest = isArrived || (currentStepIdx >= route.steps.count - 1 && distToTurn <= 30 && speedKmh <= 3)
+        if stoppedAtDest {
+            if arrivedActionTask == nil {
+                arrivedActionTask = Task { @MainActor [weak self] in
+                    guard let self = self else { return }
+                    if self.settings.autoClockOnArrive {
+                        try? await Task.sleep(nanoseconds: 4_000_000_000)
+                        guard !Task.isCancelled, self.activeRoute != nil else { return }
+                        self.ble.returnToClockMode()
+                        self.lastRefreshReason = "Đã đến nơi → Tự chuyển về đồng hồ"
+                    } else {
+                        try? await Task.sleep(nanoseconds: 20_000_000_000)
+                        guard !Task.isCancelled, self.activeRoute != nil else { return }
+                        var cleanFrame = self.frameState
+                        cleanFrame.timeText = self.nowHHMM()
+                        cleanFrame.batteryPercent = self.readBatteryPercent()
+                        self.renderAndOptionallySend(frame: cleanFrame, shouldSend: true, fullRefresh: true, reason: "Đến nơi 20s → Full refresh 1 lần")
+                    }
+                }
+            }
+        } else if arrivedActionTask != nil {
+            arrivedActionTask?.cancel()
+            arrivedActionTask = nil
+        }
     }
 
     private func triggerReroute(from origin: LatLng, oldRoute: NavRoute) {

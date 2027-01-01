@@ -332,6 +332,7 @@ class NavigationForegroundService : Service() {
             .putBoolean("map_traffic", newSettings.showTraffic)
             .putBoolean("map_transit", newSettings.showTransit)
             .putBoolean("map_bike", newSettings.showBike)
+            .putBoolean("auto_clock_on_arrive", newSettings.autoClockOnArrive)
             .putInt("schema_ver", 3)
             .apply()
     }
@@ -371,7 +372,8 @@ class NavigationForegroundService : Service() {
             mapType = sp.getString("map_type", "m") ?: "m",
             showTraffic = sp.getBoolean("map_traffic", false),
             showTransit = sp.getBoolean("map_transit", false),
-            showBike = sp.getBoolean("map_bike", false)
+            showBike = sp.getBoolean("map_bike", false),
+            autoClockOnArrive = sp.getBoolean("auto_clock_on_arrive", true)
         )
         if (::bleManager.isInitialized) {
             bleManager.fastRefreshMode = currentSettings.fastRefreshMode
@@ -1185,18 +1187,27 @@ class NavigationForegroundService : Service() {
             reason = if (stepChanged) "Qua lối rẽ → Bản đồ mới" else decision.reason
         )
 
-        val stoppedAtDestination = (currentStepIdx >= steps.lastIndex && distToTurn <= 30 && speedKmh <= 3)
+        val stoppedAtDestination = isArrived || (currentStepIdx >= steps.lastIndex && distToTurn <= 30 && speedKmh <= 3)
         if (stoppedAtDestination) {
             if (arrivedCleanJob == null) {
                 arrivedCleanJob = scope.launch {
-                    delay(20_000L)
-                    if (!isActive || activeRoute == null) return@launch
-                    renderAndOptionallySend(
-                        frame = frame.copy(timeText = nowHHMM(), batteryPercent = readBatteryPercent()),
-                        forceSend = true,
-                        forceFull = true,
-                        reason = "Dừng ở đích >20s → Làm mới toàn màn nhanh"
-                    )
+                    if (currentSettings.autoClockOnArrive) {
+                        delay(4_000L)
+                        if (!isActive || activeRoute == null) return@launch
+                        bleManager.returnToClockMode()
+                        _state.value = _state.value.copy(
+                            lastRefreshReason = "Đã đến nơi → Tự chuyển về đồng hồ"
+                        )
+                    } else {
+                        delay(20_000L)
+                        if (!isActive || activeRoute == null) return@launch
+                        renderAndOptionallySend(
+                            frame = frame.copy(timeText = nowHHMM(), batteryPercent = readBatteryPercent()),
+                            forceSend = true,
+                            forceFull = true,
+                            reason = "Đến nơi 20s → Full refresh 1 lần"
+                        )
+                    }
                 }
             }
         } else if (arrivedCleanJob != null) {
@@ -1220,9 +1231,19 @@ class NavigationForegroundService : Service() {
                 bestMeta = m
             }
         }
-        val limit = bestMeta?.maxSpeedKmh ?: if (anyUrbanNear) 50 else null
+        val rawLimit = bestMeta?.maxSpeedKmh ?: if (anyUrbanNear) 50 else null
+        val limit = adjustSpeedLimitForVehicle(rawLimit, currentSettings.travelMode)
         val inRes = (bestMeta?.inResidentialZone == true) || anyUrbanNear
         return Pair(limit, inRes)
+    }
+
+    private fun adjustSpeedLimitForVehicle(rawLimit: Int?, travelMode: String): Int? {
+        if (rawLimit == null || travelMode == "DRIVE") return rawLimit
+        return when {
+            rawLimit >= 90 -> 70
+            rawLimit >= 70 -> 60
+            else -> rawLimit
+        }
     }
 
     private fun resolveNextSpeedLimit(pos: LatLng, currentLimit: Int?, route: NavRoute?): Pair<Int?, Int?> {

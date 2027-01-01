@@ -157,6 +157,8 @@ struct AppSettings: Codable {
     var showTraffic: Bool = false
     var showTransit: Bool = false
     var showBike: Bool = false
+    var autoClockOnArrive: Bool = true
+    var autoClockOnArrive: Bool = true
 
     var composedMapLyrs: String {
         let base = (mapType == "y" || mapType == "p") ? mapType : "m"
@@ -186,6 +188,7 @@ struct AppSettings: Codable {
         showTraffic = try c.decodeIfPresent(Bool.self, forKey: .showTraffic) ?? false
         showTransit = try c.decodeIfPresent(Bool.self, forKey: .showTransit) ?? false
         showBike = try c.decodeIfPresent(Bool.self, forKey: .showBike) ?? false
+        autoClockOnArrive = try c.decodeIfPresent(Bool.self, forKey: .autoClockOnArrive) ?? true
     }
 }
 

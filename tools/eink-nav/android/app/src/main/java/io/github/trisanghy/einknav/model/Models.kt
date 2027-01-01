@@ -91,7 +91,8 @@ data class AppSettings(
     val mapType: String = "m",
     val showTraffic: Boolean = false,
     val showTransit: Boolean = false,
-    val showBike: Boolean = false
+    val showBike: Boolean = false,
+    val autoClockOnArrive: Boolean = true
 ) {
     fun composeMapLyrs(): String {
         val base = when (mapType.lowercase()) {

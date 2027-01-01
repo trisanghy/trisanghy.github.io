@@ -144,6 +144,27 @@ struct ContentView: View {
                                     .frame(width: 44, height: 34)
                                     .shadow(color: .black.opacity(0.25), radius: 4, y: 2)
                                 }
+
+                                if let nextLim = nav.frameState.nextSpeedLimitKmh,
+                                   let nextDist = nav.frameState.nextSpeedLimitDistanceMeters,
+                                   nextDist > 0 {
+                                    HStack(spacing: 5) {
+                                        ZStack {
+                                            Circle().fill(Color.white)
+                                            Circle().stroke(Color(red: 0.85, green: 0.14, blue: 0.14), lineWidth: 3.0)
+                                            Text("\(nextLim)")
+                                                .font(.system(size: 12, weight: .heavy))
+                                                .foregroundStyle(.black)
+                                        }
+                                        .frame(width: 30, height: 30)
+                                        Text(GeoMath.formatDistanceCompact(nextDist))
+                                            .font(.system(size: 12, weight: .bold))
+                                            .foregroundStyle(.white)
+                                    }
+                                    .padding(.leading, 4).padding(.trailing, 8).padding(.vertical, 4)
+                                    .background(Color.black.opacity(0.78), in: Capsule())
+                                    .shadow(color: .black.opacity(0.25), radius: 4, y: 2)
+                                }
                             }
                         }
                         einkLivePipCard
@@ -791,6 +812,11 @@ struct ContentView: View {
                         Text("90°").tag(90)
                         Text("0°").tag(0)
                         Text("180°").tag(180)
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Toggle("Đến nơi tự chuyển về đồng hồ", isOn: $nav.settings.autoClockOnArrive)
+                        Text("Nếu tắt: đến nơi 20s sẽ full refresh 1 lần")
+                            .font(.caption2).foregroundStyle(.secondary)
                     }
                     Button("Quét thẻ BLE") { showSettings = false; nav.ble.startScan(); showBleSheet = true }
                     Button("Gửi test 1 chạm") { nav.sendTestFrameNow() }.disabled(!nav.ble.isConnected)
