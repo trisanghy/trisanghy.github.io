@@ -1648,15 +1648,15 @@ class NavigationForegroundService : Service() {
             recordTripHistoryIfNeeded(route, tripDistMeters, tripDurSec, tripAvgKmh, tripMaxSpeedKmh)
             if (arrivedCleanJob == null) {
                 arrivedCleanJob = scope.launch {
-                    // Always run a true hardware Full 0x05 refresh 5s after arrival to clear ghosting on Trip Summary
+                    // Run B&W anti-ghosting flash 5s after arrival (NO hardwareFull 0x05 to avoid red panel fill)
                     delay(5_000L)
                     if (!isActive || activeRoute == null) return@launch
                     renderAndOptionallySend(
                         frame = frame.copy(timeText = nowHHMM(), batteryPercent = readBatteryPercent()),
                         forceSend = true,
                         forceFull = true,
-                        reason = "Đến nơi 5s → Full 0x05 xóa sạch bóng",
-                        hardwareFull = true
+                        reason = "Đến nơi 5s → Nháy B&W xóa bóng mờ",
+                        hardwareFull = false
                     )
                     if (currentSettings.autoClockOnArrive) {
                         delay(15_000L)
