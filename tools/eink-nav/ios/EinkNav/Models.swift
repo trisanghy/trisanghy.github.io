@@ -158,7 +158,6 @@ struct AppSettings: Codable {
     var showTransit: Bool = false
     var showBike: Bool = false
     var autoClockOnArrive: Bool = true
-    var autoClockOnArrive: Bool = true
 
     var composedMapLyrs: String {
         let base = (mapType == "y" || mapType == "p") ? mapType : "m"
