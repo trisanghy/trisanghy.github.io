@@ -1650,13 +1650,13 @@ class MainActivity : AppCompatActivity() {
         })
 
         val modeLabels = listOf(
-            "Siêu tốc 0.25s",
-            "Cục bộ 0.35s",
-            "Rõ nét 0.55s",
-            "Đậm 0.9s",
-            "Khử mờ 3s",
-            "Khử mờ 5s",
-            "Full 0x05"
+            "Siêu tốc 0.2s",
+            "Cục bộ 0.3s",
+            "Rõ nét 0.5s",
+            "Đậm 0.85s",
+            "Sâu 1.0s (0 nháy)",
+            "Khử mờ 1.2s",
+            "Full 0x05 (~3.2s)"
         )
         val chips = mutableListOf<TextView>()
         val activeMode = svc?.getFastRefreshMode() ?: 1

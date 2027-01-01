@@ -212,13 +212,13 @@ final class EpdBleManager: NSObject, ObservableObject {
     ]
 
     private func lutForMode(_ mode: Int, forceGentleClean: Bool) -> ([UInt8], UInt64) {
-        if mode == 4 { return (hemaClean3s100, 850_000_000) }
         if forceGentleClean || mode == 5 { return (hemaCleanBw100, 1_200_000_000) }
         switch mode {
-        case 0: return (buildDirectNoFlashLut(frames: 0x06), 260_000_000)
-        case 1: return (buildDirectNoFlashLut(frames: 0x09), 360_000_000)
-        case 2: return (buildDirectNoFlashLut(frames: 0x0E), 560_000_000)
-        default: return (buildDirectNoFlashLut(frames: 0x16), 900_000_000)
+        case 0: return (buildDirectNoFlashLut(frames: 0x06), 200_000_000)
+        case 1: return (buildDirectNoFlashLut(frames: 0x09), 290_000_000)
+        case 2: return (buildDirectNoFlashLut(frames: 0x0E), 520_000_000)
+        case 3: return (buildDirectNoFlashLut(frames: 0x16), 860_000_000)
+        default: return (buildDirectNoFlashLut(frames: 0x1C), 1_050_000_000)
         }
     }
 
@@ -306,18 +306,18 @@ final class EpdBleManager: NSObject, ObservableObject {
                 waitNs = 3_200_000_000
                 tag = "Full 0x05"
             } else {
-                let useClean = fullRefresh || fastRefreshMode == 4 || fastRefreshMode == 5
+                let useClean = fullRefresh || fastRefreshMode == 5
                 let effMode = (recoveringFromFull && fastRefreshMode < 2) ? 2 : fastRefreshMode
                 let (lut, dNs) = lutForMode(effMode, forceGentleClean: useClean)
                 let vcom: UInt8 = useClean ? 0x36 : (recoveringFromFull ? 0x2E : 0x26)
-                let cacheKey = (useClean && effMode != 4) ? 5 : effMode
+                let cacheKey = useClean ? 5 : effMode
                 await triggerHemaLutRefresh(lut: lut, vcom: vcom, mtu: effectiveMtu, loadLut: true, to: p, char: ch)
                 lutLoadedMode = cacheKey
                 lutLoadedVcom = vcom
                 lastWasHardwareFull = false
                 waitNs = dNs
-                if fastRefreshMode == 4 { tag = "Khử mờ 3s" }
-                else if useClean { tag = "Khử mờ 5s" }
+                if fastRefreshMode == 4 { tag = "Sâu 1.0s" }
+                else if useClean { tag = "Khử mờ 1.2s" }
                 else if recoveringFromFull { tag = "Mở khóa sau Full" }
                 else { tag = "Khởi tạo nhanh" }
             }
@@ -356,12 +356,12 @@ final class EpdBleManager: NSObject, ObservableObject {
             let waitNs: UInt64
             let modeTag: String
             switch fastRefreshMode {
-            case 0: modeTag = "0.25s"
-            case 1: modeTag = "0.35s"
-            case 2: modeTag = "0.55s"
-            case 3: modeTag = "0.9s"
-            case 4: modeTag = "Khử mờ 3s"
-            case 5: modeTag = "Khử mờ 5s"
+            case 0: modeTag = "0.2s"
+            case 1: modeTag = "0.3s"
+            case 2: modeTag = "0.5s"
+            case 3: modeTag = "0.85s"
+            case 4: modeTag = "Sâu 1.0s"
+            case 5: modeTag = "Khử mờ 1.2s"
             default: modeTag = "Full 0x05"
             }
 
@@ -373,7 +373,7 @@ final class EpdBleManager: NSObject, ObservableObject {
                 redBypassConfigured = false
                 waitNs = 3_200_000_000
             } else {
-                let isCleanMode = (fastRefreshMode == 4 || fastRefreshMode == 5)
+                let isCleanMode = (fastRefreshMode == 5)
                 let vcom: UInt8 = isCleanMode ? 0x36 : 0x26
                 let (lut, dNs) = lutForMode(fastRefreshMode, forceGentleClean: isCleanMode)
                 let needLutUpload = (lutLoadedMode != fastRefreshMode || lutLoadedVcom != vcom)

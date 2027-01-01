@@ -754,12 +754,12 @@ class NavigationForegroundService : Service() {
     fun getFastRefreshMode(): Int = if (::bleManager.isInitialized) bleManager.fastRefreshMode else 1
 
     fun getFastRefreshModeShortLabel(): String = when (getFastRefreshMode()) {
-        0 -> "0.25s"
-        1 -> "0.35s"
-        2 -> "0.55s"
-        3 -> "0.9s"
-        4 -> "3s"
-        5 -> "5s"
+        0 -> "0.2s"
+        1 -> "0.3s"
+        2 -> "0.5s"
+        3 -> "0.85s"
+        4 -> "1.0s"
+        5 -> "1.2s"
         else -> "0x05"
     }
 
