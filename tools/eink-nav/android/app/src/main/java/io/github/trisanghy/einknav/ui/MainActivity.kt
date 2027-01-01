@@ -2328,8 +2328,8 @@ class MainActivity : AppCompatActivity() {
 
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(cBg)
-            setPadding(dp(16), dp(14), dp(16), dp(8))
+            background = roundedDialogBg(cBg, dark)
+            setPadding(dp(18), dp(16), dp(18), dp(12))
         }
         val tvTitle = TextView(this).apply {
             text = "Chọn thẻ E-Ink (NRF_EPD)"
@@ -2455,7 +2455,9 @@ class MainActivity : AppCompatActivity() {
             dialog.dismiss()
         }
         dialog.setOnDismissListener { job.cancel() }
+        dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
         dialog.show()
+        dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.90).toInt(), LinearLayout.LayoutParams.WRAP_CONTENT)
     }
 
     private fun performSearch(autoStartIfSingle: Boolean, silent: Boolean = false) {
@@ -2804,7 +2806,7 @@ class MainActivity : AppCompatActivity() {
             4. Dán URL Proxy và X-App-Token vào 2 ô ở mục Cài đặt nâng cao rồi bấm "Lưu Proxy".
         """.trimIndent()
 
-        AlertDialog.Builder(this)
+        val guideDialog = AlertDialog.Builder(this)
             .setTitle("Hướng dẫn tạo Proxy & App Token")
             .setMessage(guide)
             .setPositiveButton("Copy lệnh Terminal") { _, _ ->
@@ -2813,7 +2815,14 @@ class MainActivity : AppCompatActivity() {
                 showFloatingNotice("Đã copy lệnh cài Proxy vào clipboard!")
             }
             .setNegativeButton("Đóng", null)
-            .show()
+            .create()
+        guideDialog.window?.setBackgroundDrawable(
+            android.graphics.drawable.InsetDrawable(
+                roundedDialogBg(Color.parseColor(if (currentIsDark) "#1F2227" else "#FFFFFF"), currentIsDark),
+                dp(18), 0, dp(18), 0
+            )
+        )
+        guideDialog.show()
     }
 
 
@@ -3020,9 +3029,10 @@ class MainActivity : AppCompatActivity() {
         val selectedIds = LinkedHashSet<String>()
 
         val dialog = Dialog(this, if (dark) android.R.style.Theme_Material_Dialog_NoActionBar else android.R.style.Theme_Material_Light_Dialog_NoActionBar)
+        dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(cBg)
+            background = roundedDialogBg(cBg, dark)
             setPadding(dp(16), dp(14), dp(16), dp(14))
         }
 
@@ -3279,9 +3289,10 @@ class MainActivity : AppCompatActivity() {
         var selCat = existing?.category ?: defaultCategory
 
         val dialog = Dialog(this, if (dark) android.R.style.Theme_Material_Dialog_NoActionBar else android.R.style.Theme_Material_Light_Dialog_NoActionBar)
+        dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(cBg)
+            background = roundedDialogBg(cBg, dark)
             setPadding(dp(16), dp(14), dp(16), dp(14))
         }
 
@@ -3471,9 +3482,10 @@ class MainActivity : AppCompatActivity() {
         val cAccent = Color.parseColor(if (dark) "#8AB4F8" else "#1A73E8")
 
         val dialog = Dialog(this, if (dark) android.R.style.Theme_Material_Dialog_NoActionBar else android.R.style.Theme_Material_Light_Dialog_NoActionBar)
+        dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(cBg)
+            background = roundedDialogBg(cBg, dark)
             setPadding(dp(18), dp(16), dp(18), dp(18))
         }
 
@@ -3600,6 +3612,12 @@ class MainActivity : AppCompatActivity() {
         dialog.setContentView(root)
         dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.92).toInt(), LinearLayout.LayoutParams.WRAP_CONTENT)
         dialog.show()
+    }
+
+    private fun roundedDialogBg(fillColor: Int, dark: Boolean): GradientDrawable = GradientDrawable().apply {
+        setColor(fillColor)
+        cornerRadius = dp(24).toFloat()
+        setStroke(dp(1), Color.parseColor(if (dark) "#303640" else "#E0E3E7"))
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
