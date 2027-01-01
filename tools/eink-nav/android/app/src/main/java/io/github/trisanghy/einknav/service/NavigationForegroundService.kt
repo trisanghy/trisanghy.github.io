@@ -1405,7 +1405,8 @@ class NavigationForegroundService : Service() {
                             frame = frame.copy(timeText = nowHHMM(), batteryPercent = readBatteryPercent()),
                             forceSend = true,
                             forceFull = true,
-                            reason = "Đến nơi 20s → Full refresh 1 lần"
+                            reason = "Đến nơi 20s → Full 0x05 xóa sạch bóng",
+                            hardwareFull = true
                         )
                     }
                 }
@@ -1545,7 +1546,8 @@ class NavigationForegroundService : Service() {
         frame: NavFrameState,
         forceSend: Boolean,
         forceFull: Boolean,
-        reason: String
+        reason: String,
+        hardwareFull: Boolean = false
     ) {
         val tRender = System.currentTimeMillis()
         val bmp = CpuMapRenderer.render(frame)
@@ -1565,7 +1567,7 @@ class NavigationForegroundService : Service() {
                 rotationDeg = currentSettings.rotationDeg
             )
             val renderMs = System.currentTimeMillis() - tRender
-            bleManager.enqueueBwFrame(bwPlane, fullRefresh = forceFull, renderMs = renderMs)
+            bleManager.enqueueBwFrame(bwPlane, fullRefresh = forceFull, renderMs = renderMs, hardwareFull = hardwareFull)
         }
     }
 

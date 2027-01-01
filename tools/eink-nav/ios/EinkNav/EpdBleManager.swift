@@ -31,7 +31,7 @@ final class EpdBleManager: NSObject, ObservableObject {
     private var discoveredMap: [UUID: ScannedEpdDevice] = [:]
 
     // Busy guard & latest-frame coalescing queue
-    private var pendingFrame: (Data, Bool, Int)?
+    private var pendingFrame: (Data, Bool, Int, Bool)?
     private var isSendingLoopActive = false
     private var writeContinuation: CheckedContinuation<Bool, Never>?
 
@@ -100,10 +100,11 @@ final class EpdBleManager: NSObject, ObservableObject {
         redBypassConfigured = false
     }
 
-    func enqueueBwFrame(_ bwPlane: Data, fullRefresh: Bool, renderMs: Int = 0) {
+    func enqueueBwFrame(_ bwPlane: Data, fullRefresh: Bool, renderMs: Int = 0, hardwareFull: Bool = false) {
         guard isConnected, epdChar != nil else { return }
         let prevFull = pendingFrame?.1 ?? false
-        pendingFrame = (bwPlane, fullRefresh || prevFull, renderMs)
+        let prevHwFull = pendingFrame?.3 ?? false
+        pendingFrame = (bwPlane, fullRefresh || prevFull, renderMs, hardwareFull || prevHwFull)
         if !isSendingLoopActive {
             isSendingLoopActive = true
             Task { @MainActor in
@@ -143,7 +144,7 @@ final class EpdBleManager: NSObject, ObservableObject {
         }
         while let next = pendingFrame {
             pendingFrame = nil
-            await sendFrameNow(bwPlane: next.0, fullRefresh: next.1, renderMs: next.2)
+            await sendFrameNow(bwPlane: next.0, fullRefresh: next.1, renderMs: next.2, hardwareFull: next.3)
         }
     }
 
@@ -246,14 +247,14 @@ final class EpdBleManager: NSObject, ObservableObject {
     }
 
     @MainActor
-    private func sendFrameNow(bwPlane: Data, fullRefresh: Bool, renderMs: Int = 0) async {
+    private func sendFrameNow(bwPlane: Data, fullRefresh: Bool, renderMs: Int = 0, hardwareFull: Bool = false) async {
         guard isConnected, let p = activePeripheral, let ch = epdChar else { return }
         isBusySending = true
         let t0 = Date()
 
         let effectiveMtu = min(mtu, max(20, p.maximumWriteValueLength(for: .withoutResponse)))
         let recoveringFromFull = lastWasHardwareFull && fastRefreshMode != 6
-        let effectiveFull = fullRefresh || !hasInitializedEpdInSession || lastDisplayedBwPlane == nil || recoveringFromFull
+        let effectiveFull = hardwareFull || fullRefresh || !hasInitializedEpdInSession || lastDisplayedBwPlane == nil || recoveringFromFull
 
         if effectiveFull {
             if recoveringFromFull {
@@ -296,7 +297,7 @@ final class EpdBleManager: NSObject, ObservableObject {
 
             let waitNs: UInt64
             let tag: String
-            if fastRefreshMode == 6 {
+            if hardwareFull || fastRefreshMode == 6 {
                 _ = await writeAndWait(Data([EpdCodec.cmdRefresh]), to: p, char: ch, withResponse: true)
                 lastWasHardwareFull = true
                 lutLoadedMode = -1
@@ -330,7 +331,12 @@ final class EpdBleManager: NSObject, ObservableObject {
             try? await Task.sleep(nanoseconds: waitNs)
         } else {
             if lastDisplayedBwPlane == bwPlane { return }
-            // Panel stays awake: SKIP redundant CMD_INIT (0x01) + delay(35ms) and reuse loaded LUT!
+            // Panel stays awake: SKIP redundant CMD_INIT (0x01), but ALWAYS reset SSD1680 RAM X/Y pointer to (0,0)
+            // so a previously interrupted/dropped BLE frame can NEVER cause circular image wraparound!
+            _ = await writeAndWait(Data([EpdCodec.cmdSendCmd, 0x4E]), to: p, char: ch, withResponse: false)
+            _ = await writeAndWait(Data([EpdCodec.cmdSendData, 0x00]), to: p, char: ch, withResponse: false)
+            _ = await writeAndWait(Data([EpdCodec.cmdSendCmd, 0x4F]), to: p, char: ch, withResponse: false)
+            _ = await writeAndWait(Data([EpdCodec.cmdSendData, 0x00, 0x00]), to: p, char: ch, withResponse: true)
             let batch = EpdCodec.buildWriteImagePackets(
                 bwPlane: bwPlane,
                 mtu: effectiveMtu,
@@ -390,16 +396,18 @@ final class EpdBleManager: NSObject, ObservableObject {
 
     @MainActor
     private func sendPacketListReliably(_ packets: [Data], to p: CBPeripheral, char: CBCharacteristic) async {
-        var noReplyLeft = 10
+        // Always ACK packet 0 (BEGIN header) & last packet, and cap no-response burst at 5 (< nRF52 6-slot RX queue)
+        var noReplyLeft = 5
         for (idx, pkt) in packets.enumerated() {
+            let isFirst = (idx == 0)
             let isLast = (idx == packets.count - 1)
-            let withResp = isLast || noReplyLeft <= 0
+            let withResp = isFirst || isLast || noReplyLeft <= 0
             if !withResp && !p.canSendWriteWithoutResponse {
                 try? await Task.sleep(nanoseconds: 3_000_000)
             }
             _ = await writeAndWait(pkt, to: p, char: char, withResponse: withResp)
             if withResp {
-                noReplyLeft = 10
+                noReplyLeft = 5
             } else {
                 noReplyLeft -= 1
                 try? await Task.sleep(nanoseconds: 2_000_000)

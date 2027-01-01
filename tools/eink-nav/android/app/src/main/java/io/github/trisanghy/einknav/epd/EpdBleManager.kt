@@ -58,7 +58,7 @@ class EpdBleManager(private val context: Context) {
     private var writeAck: CompletableDeferred<Boolean>? = null
     private var mtuAck: CompletableDeferred<Int>? = null
 
-    private data class QueuedFrame(val bwPlane: ByteArray, val fullRefresh: Boolean, val renderMs: Long = 0L)
+    private data class QueuedFrame(val bwPlane: ByteArray, val fullRefresh: Boolean, val renderMs: Long = 0L, val hardwareFull: Boolean = false)
 
     @Volatile
     private var pendingFrame: QueuedFrame? = null
@@ -279,10 +279,11 @@ class EpdBleManager(private val context: Context) {
      * Enqueues a 1-bit B&W frame for BLE transfer. If BLE is currently busy,
      * coalesces into pendingFrame so only the freshest frame is sent next (zero packet pile-up).
      */
-    fun enqueueBwFrame(bwPlane: ByteArray, fullRefresh: Boolean, renderMs: Long = 0L) {
+    fun enqueueBwFrame(bwPlane: ByteArray, fullRefresh: Boolean, renderMs: Long = 0L, hardwareFull: Boolean = false) {
         if (!_state.value.isConnected) return
         val prevFull = pendingFrame?.fullRefresh == true
-        pendingFrame = QueuedFrame(bwPlane, fullRefresh || prevFull, renderMs)
+        val prevHwFull = pendingFrame?.hardwareFull == true
+        pendingFrame = QueuedFrame(bwPlane, fullRefresh || prevFull, renderMs, hardwareFull || prevHwFull)
         scope.launch { drainFrameQueue() }
     }
 
@@ -300,7 +301,7 @@ class EpdBleManager(private val context: Context) {
             while (true) {
                 val item = pendingFrame ?: break
                 pendingFrame = null
-                sendBwFrameInternal(item.bwPlane, item.fullRefresh, item.renderMs)
+                sendBwFrameInternal(item.bwPlane, item.fullRefresh, item.renderMs, item.hardwareFull)
             }
         } finally {
             isDrainingQueue = false
@@ -394,7 +395,7 @@ class EpdBleManager(private val context: Context) {
         }
     }
 
-    private suspend fun sendBwFrameInternal(bwPlane: ByteArray, fullRefresh: Boolean, renderMs: Long = 0L) {
+    private suspend fun sendBwFrameInternal(bwPlane: ByteArray, fullRefresh: Boolean, renderMs: Long = 0L, hardwareFull: Boolean = false) {
         if (!_state.value.isConnected || epdChar == null) return
         _state.value = _state.value.copy(isBusySending = true)
         val t0 = System.currentTimeMillis()
@@ -403,7 +404,7 @@ class EpdBleManager(private val context: Context) {
 
         // Keep panel awake on continuous power; only full-init on first frame, explicit fullRefresh, or recovery from Full 0x05
         val recoveringFromFull = lastWasHardwareFull && fastRefreshMode != 6
-        val effectiveFull = fullRefresh || !hasInitializedEpdInSession || lastDisplayedBwPlane == null || recoveringFromFull
+        val effectiveFull = hardwareFull || fullRefresh || !hasInitializedEpdInSession || lastDisplayedBwPlane == null || recoveringFromFull
 
         if (effectiveFull) {
             if (recoveringFromFull) {
@@ -448,7 +449,7 @@ class EpdBleManager(private val context: Context) {
 
             val waitMs: Long
             val tag: String
-            if (fastRefreshMode == 6) {
+            if (hardwareFull || fastRefreshMode == 6) {
                 writePacket(byteArrayOf(EpdCodec.CMD_REFRESH), withResponse = true)
                 lastWasHardwareFull = true
                 lutLoadedMode = -1
@@ -489,7 +490,12 @@ class EpdBleManager(private val context: Context) {
             delay(waitMs)
         } else {
             if (lastDisplayedBwPlane != null && bwPlane.contentEquals(lastDisplayedBwPlane!!)) return
-            // Panel stays awake: SKIP redundant CMD_INIT (0x01) + delay(35) and reuse loaded LUT!
+            // Panel stays awake: SKIP redundant CMD_INIT (0x01), but ALWAYS reset SSD1680 RAM X/Y pointer to (0,0)
+            // so a previously interrupted/dropped BLE frame can NEVER cause circular image wraparound!
+            writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x4E), false)
+            writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x00), false)
+            writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x4F), false)
+            writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x00, 0x00), true)
             val batch = EpdCodec.buildWriteImagePackets(bwPlane = bwPlane, mtu = mtu, rleSupport = rle, isBlack = true)
             sendPacketListReliably(batch.packets)
             val sentBytes = batch.wireBytes
@@ -567,12 +573,14 @@ class EpdBleManager(private val context: Context) {
     }
 
     private suspend fun sendPacketListReliably(packets: List<ByteArray>) {
-        var noReplyLeft = 10
+        // Always ACK packet 0 (BEGIN header) & last packet, and cap no-response burst at 5 (< nRF52 6-slot RX queue)
+        var noReplyLeft = 5
         for (i in packets.indices) {
+            val isFirst = i == 0
             val isLast = i == packets.lastIndex
-            val withResp = isLast || noReplyLeft <= 0
+            val withResp = isFirst || isLast || noReplyLeft <= 0
             writePacket(packets[i], withResponse = withResp)
-            noReplyLeft = if (withResp) 10 else noReplyLeft - 1
+            noReplyLeft = if (withResp) 5 else noReplyLeft - 1
         }
     }
 

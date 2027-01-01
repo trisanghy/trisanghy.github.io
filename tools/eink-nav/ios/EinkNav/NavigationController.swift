@@ -955,7 +955,7 @@ final class NavigationController: NSObject, ObservableObject {
                         var cleanFrame = self.frameState
                         cleanFrame.timeText = self.nowHHMM()
                         cleanFrame.batteryPercent = self.readBatteryPercent()
-                        self.renderAndOptionallySend(frame: cleanFrame, shouldSend: true, fullRefresh: true, reason: "Đến nơi 20s → Full refresh 1 lần")
+                        self.renderAndOptionallySend(frame: cleanFrame, shouldSend: true, fullRefresh: true, reason: "Đến nơi 20s → Full 0x05 xóa sạch bóng", hardwareFull: true)
                     }
                 }
             }
@@ -978,7 +978,7 @@ final class NavigationController: NSObject, ObservableObject {
         }
     }
 
-    private func renderAndOptionallySend(frame: NavFrameState, shouldSend: Bool, fullRefresh: Bool, reason: String) {
+    private func renderAndOptionallySend(frame: NavFrameState, shouldSend: Bool, fullRefresh: Bool, reason: String, hardwareFull: Bool = false) {
         let rendered = CpuMapRenderer.render(state: frame)
         self.frameState = frame
         self.previewImage = rendered.cgImage
@@ -988,7 +988,7 @@ final class NavigationController: NSObject, ObservableObject {
             let gray = stride(from: 0, to: rendered.rgbaBytes.count, by: 4).map { rendered.rgbaBytes[$0] }
             let bwPlane = EpdCodec.packGray8To1BitBw(gray: gray, width: CpuMapRenderer.width, height: CpuMapRenderer.height, rotationDeg: settings.rotationDeg)
             let packMs = Int(Date().timeIntervalSince(tPack) * 1000.0)
-            ble.enqueueBwFrame(bwPlane, fullRefresh: fullRefresh, renderMs: packMs)
+            ble.enqueueBwFrame(bwPlane, fullRefresh: fullRefresh, renderMs: packMs, hardwareFull: hardwareFull)
         }
     }
 
