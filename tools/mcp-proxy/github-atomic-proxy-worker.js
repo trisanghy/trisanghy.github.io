@@ -1,5 +1,5 @@
 /**
- * GitHub Atomic Proxy + Remote MCP Server v2.2.0 for trisanghy/*
+ * GitHub Atomic Proxy + Remote MCP Server v2.3.0 for trisanghy/*
  * ---------------------------------------------------------------------------
  * Deploy on Cloudflare Workers (Free Tier: 100,000 req/day).
  *
@@ -14,9 +14,9 @@
 
 const ALLOWED_OWNER = "trisanghy";
 const GH_API = "https://api.github.com";
-const USER_AGENT = "trisanghy-github-atomic-proxy/2.2.0";
-const MAX_READ_FILES = 50;
-const MAX_PUSH_FILES = 50;
+const USER_AGENT = "trisanghy-github-atomic-proxy/2.3.0";
+const MAX_READ_FILES = 40;
+const MAX_PUSH_FILES = 35;
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -160,7 +160,7 @@ async function fetchJobErrorSnippet(env, fullRepo, jobId) {
   }
   const lines = logText.split(/\r?\n/);
   const errorLines = lines.filter((l) =>
-    /(^|[\s:])(error:|e:|FAIL|FAILURE|Unresolved reference|ambiguous use|invalid redeclaration|Build failed)/i.test(l)
+    /(^|[\s:])(error:|e:|FAIL|FAILURE|BUILD FAILED|Unresolved reference|ambiguous use|invalid redeclaration|Build failed|Exception|Traceback|SyntaxError|TypeError|Process completed with exit code|fatal:)/i.test(l)
   );
   return (errorLines.length > 0 ? errorLines.slice(-40) : lines.slice(-50)).join("\n");
 }
@@ -171,7 +171,13 @@ async function fetchJobErrorSnippet(env, fullRepo, jobId) {
 
 async function coreListRepos(env, args = {}) {
   const perPage = Math.min(Math.max(Number(args.per_page) || 50, 1), 100);
-  const repos = await ghJson(env, `/users/${ALLOWED_OWNER}/repos?sort=updated&per_page=${perPage}`);
+  let repos = [];
+  try {
+    const raw = await ghJson(env, `/user/repos?affiliation=owner&sort=updated&per_page=${perPage}`);
+    repos = raw.filter((r) => r.owner?.login?.toLowerCase() === ALLOWED_OWNER.toLowerCase());
+  } catch {
+    repos = await ghJson(env, `/users/${ALLOWED_OWNER}/repos?sort=updated&per_page=${perPage}`);
+  }
   return {
     ok: true,
     owner: ALLOWED_OWNER,
@@ -241,6 +247,54 @@ async function coreListTree(env, args) {
   };
 }
 
+async function fetchFileBase64(env, fullRepo, cleanPath, ref) {
+  const encoded = cleanPath.split("/").map(encodeURIComponent).join("/");
+  const data = await ghJson(env, `/repos/${fullRepo}/contents/${encoded}?ref=${encodeURIComponent(ref)}`);
+  let rawB64 = data.encoding === "base64" && typeof data.content === "string" ? data.content : "";
+  if (!rawB64 && data.sha) {
+    const blobData = await ghJson(env, `/repos/${fullRepo}/git/blobs/${data.sha}`);
+    if (blobData.encoding === "base64" && typeof blobData.content === "string") rawB64 = blobData.content;
+  }
+  if (!rawB64) throw new Error(`Unable to load base64 content for ${cleanPath}`);
+  return { sha: data.sha, size: data.size, base64: rawB64 };
+}
+
+function sliceFileContent(text, args) {
+  const lines = text.split(/\r?\n/);
+  const totalLines = lines.length;
+  if (typeof args.search_text === "string" && args.search_text.length > 0) {
+    const needle = args.case_sensitive ? args.search_text : args.search_text.toLowerCase();
+    const ctx = Math.min(Math.max(Number(args.context_lines) || 12, 0), 80);
+    const hits = [];
+    for (let i = 0; i < lines.length; i++) {
+      const hay = args.case_sensitive ? lines[i] : lines[i].toLowerCase();
+      if (hay.includes(needle)) {
+        const s = Math.max(0, i - ctx);
+        const e = Math.min(lines.length, i + ctx + 1);
+        hits.push({
+          match_line: i + 1,
+          start_line: s + 1,
+          end_line: e,
+          snippet: lines.slice(s, e).map((l, idx) => `${s + idx + 1}: ${l}`).join("\n"),
+        });
+        if (hits.length >= 20) break;
+      }
+    }
+    return { total_lines: totalLines, matches_count: hits.length, matches: hits };
+  }
+  if (args.start_line || args.end_line) {
+    const start = Math.min(Math.max(Number(args.start_line) || 1, 1), totalLines);
+    const end = Math.min(Math.max(Number(args.end_line) || Math.min(start + 299, totalLines), start), totalLines);
+    return {
+      total_lines: totalLines,
+      start_line: start,
+      end_line: end,
+      content: lines.slice(start - 1, end).map((l, idx) => `${start + idx}: ${l}`).join("\n"),
+    };
+  }
+  return { total_lines: totalLines, content: text };
+}
+
 async function coreReadFiles(env, args) {
   const fullRepo = validateRepo(args.repo);
   const branch = validateBranch(args.branch);
@@ -262,16 +316,13 @@ async function coreReadFiles(env, args) {
   await Promise.all(
     paths.map(async (cleanPath) => {
       try {
-        const encoded = cleanPath.split("/").map(encodeURIComponent).join("/");
-        const data = await ghJson(
-          env,
-          `/repos/${fullRepo}/contents/${encoded}?ref=${encodeURIComponent(branch)}`
-        );
+        const fileData = await fetchFileBase64(env, fullRepo, cleanPath, branch);
+        const text = base64ToUtf8(fileData.base64);
         results[cleanPath] = {
           ok: true,
-          sha: data.sha,
-          size: data.size,
-          content: data.encoding === "base64" && data.content ? base64ToUtf8(data.content) : null,
+          sha: fileData.sha,
+          size: fileData.size,
+          ...sliceFileContent(text, args),
         };
       } catch (err) {
         results[cleanPath] = { ok: false, error: err.message };
@@ -285,10 +336,44 @@ async function coreSearchCode(env, args) {
   const fullRepo = validateRepo(args.repo);
   const query = typeof args.query === "string" ? args.query.trim() : "";
   if (!query) throw new Error("Missing search query");
+  if (args.branch) {
+    const branch = validateBranch(args.branch);
+    const listed = await coreListTree(env, { repo: args.repo, branch, prefix: args.prefix || "" });
+    const textExt = /\.(kt|kts|swift|py|js|ts|tsx|jsx|json|yml|yaml|md|txt|xml|gradle|plist|toml|cs|xaml|csproj|sh|html|css|svg)$/i;
+    const candidates = listed.files.filter((f) => f.size <= 500000 && textExt.test(f.path)).slice(0, 35);
+    const needle = args.case_sensitive ? query : query.toLowerCase();
+    const matches = [];
+    await Promise.all(
+      candidates.map(async (f) => {
+        try {
+          const fileData = await fetchFileBase64(env, fullRepo, f.path, branch);
+          const lines = base64ToUtf8(fileData.base64).split(/\r?\n/);
+          for (let i = 0; i < lines.length; i++) {
+            const hay = args.case_sensitive ? lines[i] : lines[i].toLowerCase();
+            if (hay.includes(needle)) {
+              matches.push({ path: f.path, line: i + 1, snippet: lines[i].trim().slice(0, 220) });
+              if (matches.length >= 60) break;
+            }
+          }
+        } catch {}
+      })
+    );
+    return {
+      ok: true,
+      mode: "branch_scan",
+      repo: fullRepo,
+      branch,
+      prefix: args.prefix || null,
+      files_scanned: candidates.length,
+      total_count: matches.length,
+      items: matches.slice(0, 60),
+    };
+  }
   const q = encodeURIComponent(`${query} repo:${fullRepo}`);
   const data = await ghJson(env, `/search/code?q=${q}&per_page=${Math.min(Number(args.per_page) || 20, 50)}`);
   return {
     ok: true,
+    mode: "default_branch_index",
     repo: fullRepo,
     total_count: data.total_count,
     items: (data.items || []).map((i) => ({ path: i.path, sha: i.sha, html_url: i.html_url })),
@@ -319,8 +404,8 @@ async function coreGetCommits(env, args) {
 
 async function coreCompareRefs(env, args) {
   const fullRepo = validateRepo(args.repo);
-  const base = encodeURIComponent(args.base);
-  const head = encodeURIComponent(args.head);
+  const base = encodeBranch(String(args.base));
+  const head = encodeBranch(String(args.head));
   const data = await ghJson(env, `/repos/${fullRepo}/compare/${base}...${head}`);
   return {
     ok: true,
@@ -350,7 +435,18 @@ function applyPatches(originalText, patches, filePath) {
     if (typeof patch.replace !== "string") {
       throw new Error(`Invalid patch #${i + 1} for ${filePath}: missing replace string`);
     }
-    const occurrences = text.split(patch.search).length - 1;
+    let searchStr = patch.search;
+    let replaceStr = patch.replace;
+    let occurrences = text.split(searchStr).length - 1;
+    if (occurrences === 0 && text.includes("\r\n") && !searchStr.includes("\r\n")) {
+      const crlfSearch = searchStr.replace(/\n/g, "\r\n");
+      const crlfCount = text.split(crlfSearch).length - 1;
+      if (crlfCount > 0) {
+        searchStr = crlfSearch;
+        replaceStr = replaceStr.replace(/\r?\n/g, "\r\n");
+        occurrences = crlfCount;
+      }
+    }
     if (occurrences === 0) {
       throw new Error(`Patch #${i + 1} search block not found in ${filePath}`);
     }
@@ -361,8 +457,8 @@ function applyPatches(originalText, patches, filePath) {
     }
     text =
       patch.replace_all === true
-        ? text.split(patch.search).join(patch.replace)
-        : text.replace(patch.search, () => patch.replace);
+        ? text.split(searchStr).join(replaceStr)
+        : text.replace(searchStr, () => replaceStr);
   }
   return text;
 }
@@ -376,6 +472,11 @@ async function corePushCommit(env, args) {
   if (files.length === 0 || files.length > MAX_PUSH_FILES) {
     return { ok: false, error: `files must contain 1..${MAX_PUSH_FILES} entries` };
   }
+  const patchCount = files.filter((f) => Array.isArray(f.patches) && f.patches.length > 0).length;
+  if (patchCount > 20) {
+    return { ok: false, error: "Too many patched files in one commit (max 20 to stay under Worker subrequest limit)" };
+  }
+
 
   const ref = await ghJson(env, `/repos/${fullRepo}/git/ref/heads/${encodeBranch(branch)}`);
   const parentSha = ref.object.sha;
@@ -388,22 +489,8 @@ async function corePushCommit(env, args) {
       if (f.delete === true) return { path: cleanPath, mode: "100644", type: "blob", sha: null };
       let b64 = null;
       if (Array.isArray(f.patches) && f.patches.length > 0) {
-        const encodedPath = cleanPath.split("/").map(encodeURIComponent).join("/");
-        const existing = await ghJson(
-          env,
-          `/repos/${fullRepo}/contents/${encodedPath}?ref=${encodeURIComponent(parentSha)}`
-        );
-        let rawB64 = existing.encoding === "base64" && typeof existing.content === "string" ? existing.content : "";
-        if (!rawB64 && existing.sha) {
-          const blobData = await ghJson(env, `/repos/${fullRepo}/git/blobs/${existing.sha}`);
-          if (blobData.encoding === "base64" && typeof blobData.content === "string") {
-            rawB64 = blobData.content;
-          }
-        }
-        if (!rawB64) {
-          throw new Error(`Cannot patch ${cleanPath}: unable to load existing file content from GitHub`);
-        }
-        const originalText = base64ToUtf8(rawB64);
+        const fileData = await fetchFileBase64(env, fullRepo, cleanPath, parentSha);
+        const originalText = base64ToUtf8(fileData.base64);
         const patchedText = applyPatches(originalText, f.patches, cleanPath);
         b64 = utf8ToBase64(patchedText);
       } else {
@@ -496,7 +583,7 @@ async function coreCheckCi(env, args) {
   const errorLogs = {};
   if (args.include_error_logs !== false) {
     for (const j of jobs) {
-      if (j.conclusion === "failure") {
+      if (j.conclusion === "failure" || j.conclusion === "timed_out") {
         errorLogs[j.name] = await fetchJobErrorSnippet(env, fullRepo, j.id);
       }
     }
@@ -721,7 +808,7 @@ const MCP_TOOLS = [
   {
     name: "github_read_files",
     annotations: READ_ONLY_ANNOTATIONS,
-    description: "Read up to 50 files in one call by explicit paths[] or automatically by folder prefix.",
+    description: "Read up to 40 files in one call by paths[] or prefix. Supports start_line/end_line or search_text+context_lines for huge files (120 KB+) and >1 MB blob fallback.",
     inputSchema: {
       type: "object",
       properties: {
@@ -729,6 +816,11 @@ const MCP_TOOLS = [
         branch: { type: "string" },
         paths: { type: "array", items: { type: "string" } },
         prefix: { type: "string" },
+        start_line: { type: "number", description: "Optional 1-based start line for reading a slice of a large file." },
+        end_line: { type: "number", description: "Optional 1-based end line (inclusive)." },
+        search_text: { type: "string", description: "Optional text to locate inside large files and return matching snippets with line numbers." },
+        context_lines: { type: "number", description: "Lines of context around each search_text match (default 12)." },
+        case_sensitive: { type: "boolean" },
       },
       required: ["repo", "branch"],
     },
@@ -736,12 +828,15 @@ const MCP_TOOLS = [
   {
     name: "github_search_code",
     annotations: READ_ONLY_ANNOTATIONS,
-    description: "Search for a symbol, function, or string across a trisanghy/* repository.",
+    description: "Search for a symbol or string across a trisanghy/* repo. Pass branch (and optional prefix) to scan feature branches directly instead of default branch only.",
     inputSchema: {
       type: "object",
       properties: {
         repo: { type: "string" },
         query: { type: "string" },
+        branch: { type: "string", description: "Optional branch name to scan directly (works on tools/* feature branches)." },
+        prefix: { type: "string", description: "Optional folder prefix when scanning a branch." },
+        case_sensitive: { type: "boolean" },
         per_page: { type: "number" },
       },
       required: ["repo", "query"],
@@ -807,6 +902,7 @@ const MCP_TOOLS = [
                   required: ["search", "replace"],
                 },
               },
+              mode: { type: "string", description: "Git file mode, e.g. 100644 (default) or 100755 for executable scripts." },
               delete: { type: "boolean" },
             },
             required: ["path"],
@@ -965,15 +1061,15 @@ async function handleMcpRpc(env, rpc) {
   try {
     if (method === "initialize") {
       const requested = params?.protocolVersion;
-      const protocolVersion =
-        requested === "2024-11-05" || requested === "2025-03-26" ? requested : "2025-03-26";
+      const SUPPORTED_MCP = ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"];
+      const protocolVersion = SUPPORTED_MCP.includes(requested) ? requested : "2025-03-26";
       return {
         jsonrpc: "2.0",
         id,
         result: {
           protocolVersion,
           capabilities: { tools: {} },
-          serverInfo: { name: "trisanghy-github-mcp", version: "2.2.0" },
+          serverInfo: { name: "trisanghy-github-mcp", version: "2.3.0" },
         },
       };
     }
@@ -1064,10 +1160,10 @@ export default {
       return jsonResp({
         ok: true,
         service: "github-atomic-proxy",
-        version: "2.2.0",
+        version: "2.3.0",
         mcp: true,
         mcp_tools_count: MCP_TOOLS.length,
-        features: ["server_side_patches", "mcp_annotations"],
+        features: ["server_side_patches", "crlf_safe_patches", "line_slice_read", "branch_code_search", "private_repos", "mcp_annotations"],
         mcp_tools: MCP_TOOLS.map((t) => t.name),
         allowed_owner: ALLOWED_OWNER,
         configured: { github_pat: Boolean(env.GITHUB_PAT), proxy_secret: Boolean(env.PROXY_SECRET) },
