@@ -237,6 +237,16 @@ object CpuMapRenderer {
         return Pair(trimToWidth(line1.toString(), paint, maxWidth), trimToWidth(line2.toString(), paint, maxWidth))
     }
 
+    private fun fitTextSize(text: String, paint: Paint, maxWidth: Float, maxSize: Float, minSize: Float): Float {
+        var sz = maxSize
+        paint.textSize = sz
+        while (sz > minSize && paint.measureText(text) > maxWidth) {
+            sz = (sz - 0.5f).coerceAtLeast(minSize)
+            paint.textSize = sz
+        }
+        return sz
+    }
+
     private fun trimToWidth(text: String, paint: Paint, maxWidth: Float): String {
         if (paint.measureText(text) <= maxWidth) return text
         var end = text.length
@@ -618,60 +628,66 @@ object CpuMapRenderer {
         }
         canvas.drawRect(fx + 2f, fy, fx + 14f, fy + 9f, strokePaint)
 
-        // Header title
+        // Header title (auto-fit large bold)
+        val titleText = "Bạn đã đến nơi"
         val titlePaint = Paint().apply {
             color = Color.BLACK
-            textSize = 11.5f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             textAlign = Paint.Align.LEFT
             isAntiAlias = false
         }
-        canvas.drawText("Bạn đã đến nơi", fx + 17f, 19f, titlePaint)
+        fitTextSize(titleText, titlePaint, (WIDTH - (fx + 18f) - 3f), 14.5f, 11.5f)
+        canvas.drawText(titleText, fx + 17f, 20f, titlePaint)
 
         // Top divider
         canvas.drawRect(SPLIT_X + 4f, 25f, WIDTH - 4f, 26.2f, fillPaint)
 
-        // Crisp 4-row key-value layout (large bold labels + right-aligned bold values for 1-bit E-Ink readability)
+        // Crisp 4-row key-value layout (auto-fit large bold labels & values filling wide 150px panel)
         val labelPaint = Paint().apply {
             color = Color.BLACK
-            textSize = 11f
+            textSize = 12.5f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             textAlign = Paint.Align.LEFT
             isAntiAlias = false
         }
         val valPaint = Paint().apply {
             color = Color.BLACK
-            textSize = 12.5f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             textAlign = Paint.Align.RIGHT
             isAntiAlias = false
         }
         val leftX = SPLIT_X + 5f
         val rightX = WIDTH - 4f
+        val fullRowW = rightX - leftX
 
         val rows = listOf(
-            Triple("Quãng đường", formatTripDistance(state.tripDistanceMeters), 41f),
-            Triple("Thời gian", formatTripDuration(state.tripDurationSeconds), 60f),
-            Triple("Tốc độ TB", "${state.tripAvgSpeedKmh.coerceAtLeast(0)} km/h", 79f),
-            Triple("Tối đa", "${state.tripMaxSpeedKmh.coerceAtLeast(0)} km/h", 98f)
+            Triple("Quãng đường", formatTripDistance(state.tripDistanceMeters), 42f),
+            Triple("Thời gian", formatTripDuration(state.tripDurationSeconds), 61f),
+            Triple("Tốc độ TB", "${state.tripAvgSpeedKmh.coerceAtLeast(0)} km/h", 80f),
+            Triple("Tối đa", "${state.tripMaxSpeedKmh.coerceAtLeast(0)} km/h", 99f)
         )
         for ((lbl, v, baseY) in rows) {
+            labelPaint.textSize = 12.5f
+            val lblW = labelPaint.measureText(lbl)
+            val availValW = (fullRowW - lblW - 5f).coerceAtLeast(48f)
+            fitTextSize(v, valPaint, availValW, 15.0f, 11.5f)
             canvas.drawText(lbl, leftX, baseY, labelPaint)
-            canvas.drawText(v, rightX, baseY, valPaint)
+            canvas.drawText(trimToWidth(v, valPaint, availValW), rightX, baseY, valPaint)
         }
 
-        // Bottom divider + start -> end time
+        // Bottom divider + start -> end time (auto-fit large bold)
         canvas.drawRect(SPLIT_X + 4f, 105f, WIDTH - 4f, 106.2f, fillPaint)
         val footPaint = Paint().apply {
             color = Color.BLACK
-            textSize = 12.5f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
             isAntiAlias = false
         }
         val startT = state.tripStartTimeText.ifBlank { state.timeText }
         val endT = state.tripEndTimeText.ifBlank { state.timeText }
-        canvas.drawText("$startT → $endT", rightCenterX, 121f, footPaint)
+        val footText = "$startT → $endT"
+        fitTextSize(footText, footPaint, (WIDTH - SPLIT_X - 10).toFloat(), 15.5f, 11.5f)
+        canvas.drawText(footText, rightCenterX, 122f, footPaint)
     }
 
     private fun drawRightTurnHud(canvas: Canvas, state: NavFrameState) {
@@ -695,57 +711,58 @@ object CpuMapRenderer {
         val hasFooter = !state.offRoute && (state.remainingTotalMeters > 0 || state.etaText.isNotBlank()) && state.shortLabel != "Test 00-100m"
 
         // 1. Large crisp turn arrow at top (clock & battery moved to minimap) + top-corner road signs
-        drawManeuverIcon(canvas, rightCenterX, if (hasStreet && hasFooter) 24f else 29f, state.maneuver, state.shortLabel)
+        drawManeuverIcon(canvas, rightCenterX, if (hasStreet && hasFooter) 21f else 26f, state.maneuver, state.shortLabel)
         drawRoadSignBadgesBw(canvas, state)
 
-        // 2. Giant bold distance
+        // 2. Giant bold distance (auto-fit up to 33pt, shrinks only when long)
         val distText = if (state.offRoute) "LỆCH"
         else if (state.shortLabel == "Test 00-100m") String.format("%02dm", state.distanceToTurnMeters)
         else GeoMath.formatDistanceCompact(state.distanceToTurnMeters)
         val distPaint = Paint().apply {
             color = Color.BLACK
-            textSize = if (distText.length >= 6) 23f else 26.5f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
             isAntiAlias = false
         }
+        fitTextSize(distText, distPaint, maxW, 33f, 21f)
         val distY = when {
-            hasStreet && hasFooter -> 66f
+            hasStreet && hasFooter -> 65f
             hasStreet || hasFooter -> 73f
-            else -> 82f
+            else -> 84f
         }
         canvas.drawText(distText, rightCenterX, distY, distPaint)
 
-        // 3. Action label ("Rẽ phải", "Đi thẳng", ...)
+        // 3. Action label kept compact since arrow already shows turn direction (auto-shrinks if long)
         val rawLabel = if (state.offRoute) "Tìm lại đường" else state.shortLabel
         val labelPaint = Paint().apply {
             color = Color.BLACK
-            textSize = 13.5f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
             isAntiAlias = false
         }
+        fitTextSize(rawLabel, labelPaint, maxW, 13.5f, 10.5f)
         val labelY = when {
-            hasStreet && hasFooter -> 82f
-            hasStreet || hasFooter -> 91f
+            hasStreet && hasFooter -> 80f
+            hasStreet || hasFooter -> 90f
             else -> 104f
         }
         canvas.drawText(trimToWidth(rawLabel, labelPaint, maxW), rightCenterX, labelY, labelPaint)
 
-        // 4. Real street name
+        // 4. Real street name — large & easy to read, auto-shrinks only when long
         if (hasStreet) {
+            val streetText = state.streetName.trim()
             val streetPaint = Paint().apply {
                 color = Color.BLACK
-                textSize = 12f
                 typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
                 textAlign = Paint.Align.CENTER
                 isAntiAlias = false
             }
-            val streetY = if (hasFooter) 98f else 112f
-            canvas.drawText(trimToWidth(state.streetName.trim(), streetPaint, maxW), rightCenterX, streetY, streetPaint)
+            fitTextSize(streetText, streetPaint, maxW, 18.5f, 11.5f)
+            val streetY = if (hasFooter) 99f else 113f
+            canvas.drawText(trimToWidth(streetText, streetPaint, maxW), rightCenterX, streetY, streetPaint)
         }
 
-        // 5. Bottom footer: remaining km · ETA (e.g. "4,4km · 03:10")
+        // 5. Bottom footer: remaining km · ETA (auto-fit large bold)
         if (hasFooter) {
             canvas.drawLine(
                 (SPLIT_X + 6).toFloat(),
@@ -762,12 +779,12 @@ object CpuMapRenderer {
             }
             val footerPaint = Paint().apply {
                 color = Color.BLACK
-                textSize = 11.5f
                 typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
                 textAlign = Paint.Align.CENTER
                 isAntiAlias = false
             }
-            canvas.drawText(trimToWidth(footerRaw, footerPaint, maxW), rightCenterX, 118f, footerPaint)
+            fitTextSize(footerRaw, footerPaint, maxW, 14.5f, 10.5f)
+            canvas.drawText(trimToWidth(footerRaw, footerPaint, maxW), rightCenterX, 120f, footerPaint)
         }
         canvas.restore()
     }

@@ -71,7 +71,11 @@ class ProxyApiClient(
                     .getOrNull()
                     ?.let { return@runCatching it }
             }
-            // Built-in ZERO-CONFIG OSRM turn-by-turn routing (free, no key needed)
+            // Built-in ZERO-CONFIG Valhalla routing (free, separates motorcycle vs auto cleanly)
+            runCatching { routeViaValhalla(origin, destination, destinationName, travelMode) }
+                .getOrNull()
+                ?.let { return@runCatching it }
+            // Fallback: OSRM turn-by-turn routing
             routeViaOsrm(origin, destination, destinationName, travelMode)
         }
     }
@@ -196,6 +200,161 @@ class ProxyApiClient(
                 )
             }
         }
+    }
+
+    private fun decodePolyline6(encoded: String): List<LatLng> {
+        val poly = ArrayList<LatLng>()
+        var index = 0
+        val len = encoded.length
+        var lat = 0
+        var lng = 0
+        while (index < len) {
+            var b: Int
+            var shift = 0
+            var result = 0
+            do {
+                b = encoded[index++].code - 63
+                result = result or ((b and 0x1f) shl shift)
+                shift += 5
+            } while (b >= 0x20 && index < len)
+            lat += if ((result and 1) != 0) (result shr 1).inv() else (result shr 1)
+
+            shift = 0
+            result = 0
+            do {
+                b = encoded[index++].code - 63
+                result = result or ((b and 0x1f) shl shift)
+                shift += 5
+            } while (b >= 0x20 && index < len)
+            lng += if ((result and 1) != 0) (result shr 1).inv() else (result shr 1)
+
+            poly.add(LatLng(lat / 1e6, lng / 1e6))
+        }
+        return poly
+    }
+
+    private fun mapValhallaManeuver(type: Int, roundaboutExit: Int): Pair<String, String> = when (type) {
+        4, 5, 6 -> "ARRIVE" to "Đến đích"
+        9 -> "TURN_SLIGHT_RIGHT" to "Chếch phải"
+        10 -> "TURN_RIGHT" to "Rẽ phải"
+        11 -> "TURN_SHARP_RIGHT" to "Rẽ gắt phải"
+        12 -> "UTURN_RIGHT" to "Quay đầu"
+        13 -> "UTURN_LEFT" to "Quay đầu"
+        14 -> "TURN_SHARP_LEFT" to "Rẽ gắt trái"
+        15 -> "TURN_LEFT" to "Rẽ trái"
+        16 -> "TURN_SLIGHT_LEFT" to "Chếch trái"
+        18, 20, 23 -> "RAMP_RIGHT" to "Đi nhánh phải"
+        19, 21, 24 -> "RAMP_LEFT" to "Đi nhánh trái"
+        25 -> "MERGE" to "Nhập làn"
+        26, 27 -> "ROUNDABOUT_RIGHT" to (if (roundaboutExit > 0) "Vòng xuyến $roundaboutExit" else "Vòng xuyến")
+        else -> "STRAIGHT" to "Đi thẳng"
+    }
+
+    private fun routeViaValhalla(
+        origin: LatLng,
+        destination: LatLng,
+        destinationName: String,
+        travelMode: String
+    ): NavRoute {
+        val isDrive = travelMode.equals("DRIVE", ignoreCase = true)
+        val costing = if (isDrive) "auto" else "motorcycle"
+        val reqJson = JSONObject().apply {
+            put(
+                "locations",
+                JSONArray().apply {
+                    put(JSONObject().put("lat", origin.lat).put("lon", origin.lng))
+                    put(JSONObject().put("lat", destination.lat).put("lon", destination.lng))
+                }
+            )
+            put("costing", costing)
+            if (!isDrive) {
+                put(
+                    "costing_options",
+                    JSONObject().put(
+                        "motorcycle",
+                        JSONObject().put("use_highways", 0.0).put("use_tolls", 0.0)
+                    )
+                )
+            }
+            put(
+                "directions_options",
+                JSONObject().put("units", "kilometers").put("language", "vi-VN")
+            )
+        }
+        val url = URL("https://valhalla1.openstreetmap.de/route")
+        val conn = (url.openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            doOutput = true
+            connectTimeout = 9000
+            readTimeout = 12000
+            setRequestProperty("Content-Type", "application/json")
+            setRequestProperty("User-Agent", "EinkNavApp/1.0")
+        }
+        conn.outputStream.use { it.write(reqJson.toString().toByteArray(Charsets.UTF_8)) }
+        val code = conn.responseCode
+        val body = readBody(conn, code in 200..299)
+        conn.disconnect()
+        if (code !in 200..299) throw IllegalStateException("Valhalla HTTP $code")
+
+        val root = JSONObject(body)
+        val trip = root.optJSONObject("trip") ?: throw IllegalStateException("Valhalla missing trip")
+        val leg = trip.optJSONArray("legs")?.optJSONObject(0) ?: throw IllegalStateException("Valhalla missing leg")
+        val shape = leg.optString("shape", "")
+        val fullPoly = if (shape.isNotBlank()) decodePolyline6(shape) else listOf(origin, destination)
+        val rawManeuvers = leg.optJSONArray("maneuvers") ?: JSONArray()
+
+        fun extractStreet(obj: JSONObject?): String {
+            val arr = obj?.optJSONArray("street_names") ?: return ""
+            val parts = mutableListOf<String>()
+            for (k in 0 until arr.length()) {
+                val s = arr.optString(k, "").trim()
+                if (s.isNotBlank() && !parts.contains(s)) parts.add(s)
+            }
+            return parts.take(2).joinToString(" · ")
+        }
+
+        val steps = mutableListOf<RouteStep>()
+        for (i in 0 until rawManeuvers.length()) {
+            val m = rawManeuvers.getJSONObject(i)
+            val bIdx = m.optInt("begin_shape_index", 0).coerceIn(0, (fullPoly.size - 1).coerceAtLeast(0))
+            val eIdx = m.optInt("end_shape_index", bIdx).coerceIn(bIdx, (fullPoly.size - 1).coerceAtLeast(0))
+            val startPt = fullPoly.getOrElse(bIdx) { origin }
+            val endPt = fullPoly.getOrElse(eIdx) { destination }
+            val curStreet = extractStreet(m)
+            val distMeters = (m.optDouble("length", 0.0) * 1000.0).toInt().coerceAtLeast(0)
+
+            val nextM = if (i + 1 < rawManeuvers.length()) rawManeuvers.getJSONObject(i + 1) else null
+            val (maneuverCode, labelVi) = if (nextM != null) {
+                mapValhallaManeuver(nextM.optInt("type", 8), nextM.optInt("roundabout_exit_count", 0))
+            } else {
+                "ARRIVE" to "Đến đích"
+            }
+            val nextStreet = extractStreet(nextM)
+            val displayStreet = nextStreet.ifBlank { curStreet }
+
+            steps.add(
+                RouteStep(
+                    index = i,
+                    maneuver = maneuverCode,
+                    instruction = if (displayStreet.isNotBlank()) "$labelVi · $displayStreet" else labelVi,
+                    shortLabel = labelVi,
+                    streetName = displayStreet,
+                    distanceMeters = distMeters,
+                    currentRoadName = curStreet,
+                    start = startPt,
+                    end = endPt
+                )
+            )
+        }
+        val summary = trip.optJSONObject("summary")
+        return NavRoute(
+            destinationName = destinationName,
+            distanceMeters = ((summary?.optDouble("length", 0.0) ?: 0.0) * 1000.0).toInt(),
+            durationSeconds = (summary?.optDouble("time", 0.0) ?: 0.0).toInt(),
+            travelMode = if (isDrive) "DRIVE" else "TWO_WHEELER",
+            polyline = fullPoly,
+            steps = steps
+        )
     }
 
     private fun routeViaOsrm(

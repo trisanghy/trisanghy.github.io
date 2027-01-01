@@ -271,6 +271,7 @@ async function computeGoogleRoute(origin, destination, travelMode) {
     origin: { location: { latLng: { latitude: origin.lat, longitude: origin.lng } } },
     destination: { location: { latLng: { latitude: destination.lat, longitude: destination.lng } } },
     travelMode: mode,
+    ...(mode === 'TWO_WHEELER' ? { routeModifiers: { avoidHighways: true } } : {}),
     routingPreference: 'TRAFFIC_UNAWARE',
     languageCode: 'vi',
     units: 'METRIC',
@@ -331,6 +332,111 @@ async function computeGoogleRoute(origin, destination, travelMode) {
     distanceMeters: route.distanceMeters || 0,
     durationSeconds: parseInt(String(route.duration || '0').replace('s', ''), 10) || 0,
     encodedPolyline: route.polyline?.encodedPolyline || '',
+    steps,
+  };
+}
+
+function decodePolyline6(encoded) {
+  const pts = [];
+  let idx = 0, lat = 0, lng = 0;
+  while (idx < encoded.length) {
+    let b, shift = 0, result = 0;
+    do { b = encoded.charCodeAt(idx++) - 63; result |= (b & 0x1f) << shift; shift += 5; } while (b >= 0x20);
+    lat += (result & 1) ? ~(result >> 1) : (result >> 1);
+    shift = 0; result = 0;
+    do { b = encoded.charCodeAt(idx++) - 63; result |= (b & 0x1f) << shift; shift += 5; } while (b >= 0x20);
+    lng += (result & 1) ? ~(result >> 1) : (result >> 1);
+    pts.push({ lat: lat / 1e6, lng: lng / 1e6 });
+  }
+  return pts;
+}
+
+function encodePolyline5(pts) {
+  let out = '', prevLat = 0, prevLng = 0;
+  const encVal = (v) => {
+    let n = v < 0 ? ~(v << 1) : (v << 1);
+    let s = '';
+    while (n >= 0x20) { s += String.fromCharCode((0x20 | (n & 0x1f)) + 63); n >>= 5; }
+    s += String.fromCharCode(n + 63);
+    return s;
+  };
+  for (const p of pts) {
+    const la = Math.round(p.lat * 1e5), ln = Math.round(p.lng * 1e5);
+    out += encVal(la - prevLat) + encVal(ln - prevLng);
+    prevLat = la; prevLng = ln;
+  }
+  return out;
+}
+
+function valhallaToManeuver(type) {
+  switch (type) {
+    case 4: case 5: case 6: return 'ARRIVE';
+    case 9: return 'TURN_SLIGHT_RIGHT';
+    case 10: return 'TURN_RIGHT';
+    case 11: return 'TURN_SHARP_RIGHT';
+    case 12: return 'UTURN_RIGHT';
+    case 13: return 'UTURN_LEFT';
+    case 14: return 'TURN_SHARP_LEFT';
+    case 15: return 'TURN_LEFT';
+    case 16: return 'TURN_SLIGHT_LEFT';
+    case 18: case 20: case 23: return 'RAMP_RIGHT';
+    case 19: case 21: case 24: return 'RAMP_LEFT';
+    case 25: return 'MERGE';
+    case 26: case 27: return 'ROUNDABOUT_RIGHT';
+    default: return 'STRAIGHT';
+  }
+}
+
+async function computeValhallaRoute(origin, destination, travelMode) {
+  const mode = travelMode === 'DRIVE' ? 'DRIVE' : 'TWO_WHEELER';
+  const costing = mode === 'DRIVE' ? 'auto' : 'motorcycle';
+  const reqBody = {
+    locations: [
+      { lat: origin.lat, lon: origin.lng },
+      { lat: destination.lat, lon: destination.lng },
+    ],
+    costing,
+    ...(costing === 'motorcycle' ? { costing_options: { motorcycle: { use_highways: 0.0, use_tolls: 0.0 } } } : {}),
+    directions_options: { units: 'kilometers', language: 'vi-VN' },
+  };
+  const resp = await fetch('https://valhalla1.openstreetmap.de/route', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'User-Agent': 'EinkNavCloudProxy/1.0' },
+    body: JSON.stringify(reqBody),
+    signal: AbortSignal.timeout(9000),
+  });
+  if (!resp.ok) throw new Error(`Valhalla HTTP ${resp.status}`);
+  const data = await resp.json();
+  const leg = data?.trip?.legs?.[0];
+  if (!leg || !leg.shape) throw new Error('Valhalla không trả về tuyến đường');
+  const fullPts = decodePolyline6(leg.shape);
+  const maneuvers = leg.maneuvers || [];
+  const steps = maneuvers.map((m, idx) => {
+    const maneuver = valhallaToManeuver(m.type);
+    const road = Array.isArray(m.street_names) ? m.street_names.join(' / ').trim() : '';
+    const shortLabel = normalizeVietnameseManeuver(maneuver, '');
+    const bIdx = Math.max(0, Math.min(fullPts.length - 1, m.begin_shape_index || 0));
+    const eIdx = Math.max(bIdx, Math.min(fullPts.length - 1, m.end_shape_index || bIdx));
+    const startPt = fullPts[bIdx] || origin;
+    const endPt = fullPts[eIdx] || destination;
+    return {
+      index: idx,
+      maneuver,
+      shortLabel,
+      instruction: m.instruction || (road ? `${shortLabel} vào ${road}` : shortLabel),
+      distanceMeters: Math.round((m.length || 0) * 1000),
+      durationSeconds: Math.round(m.time || 0),
+      startLocation: startPt,
+      endLocation: endPt,
+      encodedPolyline: encodePolyline5(fullPts.slice(bIdx, eIdx + 1)),
+    };
+  });
+  return {
+    provider: 'valhalla-cloud-proxy',
+    travelMode: mode,
+    distanceMeters: Math.round((data.trip.summary?.length || 0) * 1000),
+    durationSeconds: Math.round(data.trip.summary?.time || 0),
+    encodedPolyline: encodePolyline5(fullPts),
     steps,
   };
 }
@@ -471,10 +577,18 @@ const server = http.createServer(async (req, res) => {
         try {
           routeData = await computeGoogleRoute(origin, destination, body.travelMode);
         } catch {
-          routeData = await computeOsrmRoute(origin, destination, body.travelMode);
+          try {
+            routeData = await computeValhallaRoute(origin, destination, body.travelMode);
+          } catch {
+            routeData = await computeOsrmRoute(origin, destination, body.travelMode);
+          }
         }
       } else {
-        routeData = await computeOsrmRoute(origin, destination, body.travelMode);
+        try {
+          routeData = await computeValhallaRoute(origin, destination, body.travelMode);
+        } catch {
+          routeData = await computeOsrmRoute(origin, destination, body.travelMode);
+        }
       }
 
       sendJson(res, 200, routeData);

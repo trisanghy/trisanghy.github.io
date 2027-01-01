@@ -278,6 +278,7 @@ async function handleRoute(request, env, fetchImpl) {
       origin: { location: { latLng: { latitude: o.lat, longitude: o.lng } } },
       destination: { location: { latLng: { latitude: d.lat, longitude: d.lng } } },
       travelMode,
+      ...(travelMode === 'TWO_WHEELER' ? { routeModifiers: { avoidHighways: true } } : {}),
       routingPreference: 'TRAFFIC_UNAWARE', // Keeps usage inside Essentials 10,000 free calls/month
       computeAlternativeRoutes: false,
       languageCode: 'vi',

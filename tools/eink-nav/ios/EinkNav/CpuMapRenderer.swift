@@ -368,32 +368,40 @@ enum CpuMapRenderer {
         let hasStreet = !state.offRoute && !state.streetName.trimmingCharacters(in: .whitespaces).isEmpty
         let hasFooter = !state.offRoute && (state.remainingTotalMeters > 0 || !state.etaText.isEmpty)
 
-        drawManeuverIcon(ctx: ctx, cx: rightCenterX, cy: (hasStreet && hasFooter) ? 24 : 29, maneuver: state.maneuver, shortLabel: state.shortLabel)
+        drawManeuverIcon(ctx: ctx, cx: rightCenterX, cy: (hasStreet && hasFooter) ? 21 : 26, maneuver: state.maneuver, shortLabel: state.shortLabel)
         drawRoadSignBadgesBw(ctx: ctx, state: state)
 
         let distText = state.offRoute ? "LỆCH" : GeoMath.formatDistanceCompact(state.distanceToTurnMeters)
-        let distSize: CGFloat = distText.count >= 6 ? 23 : 26
-        let distY: CGFloat = (hasStreet && hasFooter) ? 43 : ((hasStreet || hasFooter) ? 50 : 58)
+        let distSize = fitFontSize(distText, maxW: maxW, maxSize: 33.0, minSize: 21.0)
+        let baseDistY: CGFloat = (hasStreet && hasFooter) ? 35 : ((hasStreet || hasFooter) ? 44 : 54)
+        let distY = baseDistY + (33.0 - distSize) * 0.45
         drawText(ctx: ctx, text: distText, x: rightCenterX, y: distY, size: distSize, weight: .bold, align: .center)
 
+        // Direction label kept compact since arrow already shows turn direction
         let label = state.offRoute ? "Tìm lại đường" : state.shortLabel
-        let labelY: CGFloat = (hasStreet && hasFooter) ? 72 : ((hasStreet || hasFooter) ? 80 : 92)
-        drawText(ctx: ctx, text: trimToWidth(label, size: 13.5, maxW: maxW), x: rightCenterX, y: labelY, size: 13.5, weight: .bold, align: .center)
+        let labelSize = fitFontSize(label, maxW: maxW, maxSize: 13.5, minSize: 10.5)
+        let labelY: CGFloat = (hasStreet && hasFooter) ? 68 : ((hasStreet || hasFooter) ? 79 : 92)
+        drawText(ctx: ctx, text: trimToWidth(label, size: labelSize, maxW: maxW), x: rightCenterX, y: labelY, size: labelSize, weight: .bold, align: .center)
 
         if hasStreet {
-            let streetY: CGFloat = hasFooter ? 88 : 100
-            drawText(ctx: ctx, text: trimToWidth(state.streetName, size: 12.0, maxW: maxW), x: rightCenterX, y: streetY, size: 12.0, weight: .bold, align: .center)
+            let streetText = state.streetName.trimmingCharacters(in: .whitespacesAndNewlines)
+            let streetSize = fitFontSize(streetText, maxW: maxW, maxSize: 18.5, minSize: 11.5)
+            let baseStreetY: CGFloat = hasFooter ? 83 : 98
+            let streetY = baseStreetY + (18.5 - streetSize) * 0.4
+            drawText(ctx: ctx, text: trimToWidth(streetText, size: streetSize, maxW: maxW), x: rightCenterX, y: streetY, size: streetSize, weight: .bold, align: .center)
         }
 
         if hasFooter {
             ctx.setStrokeColor(UIColor.black.cgColor)
             ctx.setLineWidth(1)
-            ctx.move(to: CGPoint(x: splitX + 6, y: 105))
-            ctx.addLine(to: CGPoint(x: width - 6, y: 105))
+            ctx.move(to: CGPoint(x: splitX + 6, y: 104))
+            ctx.addLine(to: CGPoint(x: width - 6, y: 104))
             ctx.strokePath()
             let remStr = state.remainingTotalMeters > 0 ? GeoMath.formatDistanceCompact(state.remainingTotalMeters) : ""
             let footer = (!remStr.isEmpty && !state.etaText.isEmpty) ? "\(remStr) · \(state.etaText)" : (remStr.isEmpty ? state.etaText : remStr)
-            drawText(ctx: ctx, text: trimToWidth(footer, size: 11.5, maxW: maxW), x: rightCenterX, y: 108, size: 11.5, weight: .bold, align: .center, mono: true)
+            let footSize = fitFontSize(footer, maxW: maxW, maxSize: 14.5, minSize: 10.5, mono: true)
+            let footY: CGFloat = 107.0 + (14.5 - footSize) * 0.4
+            drawText(ctx: ctx, text: trimToWidth(footer, size: footSize, maxW: maxW, mono: true), x: rightCenterX, y: footY, size: footSize, weight: .bold, align: .center, mono: true)
         }
 
         ctx.restoreGState()
@@ -480,8 +488,18 @@ enum CpuMapRenderer {
         ctx.fillPath()
     }
 
-    private static func trimToWidth(_ text: String, size: CGFloat, maxW: CGFloat) -> String {
-        let font = UIFont.systemFont(ofSize: size, weight: .bold)
+    private static func fitFontSize(_ text: String, maxW: CGFloat, maxSize: CGFloat, minSize: CGFloat, mono: Bool = false) -> CGFloat {
+        var sz = maxSize
+        while sz > minSize {
+            let font = mono ? UIFont.monospacedSystemFont(ofSize: sz, weight: .bold) : UIFont.systemFont(ofSize: sz, weight: .bold)
+            if (text as NSString).size(withAttributes: [.font: font]).width <= maxW { return sz }
+            sz = max(minSize, sz - 0.5)
+        }
+        return minSize
+    }
+
+    private static func trimToWidth(_ text: String, size: CGFloat, maxW: CGFloat, mono: Bool = false) -> String {
+        let font = mono ? UIFont.monospacedSystemFont(ofSize: size, weight: .bold) : UIFont.systemFont(ofSize: size, weight: .bold)
         if (text as NSString).size(withAttributes: [.font: font]).width <= maxW { return text }
         var cur = text
         while cur.count > 2 {
@@ -531,36 +549,46 @@ enum CpuMapRenderer {
         ctx.setLineWidth(1.0)
         ctx.stroke(CGRect(x: fx + 2.0, y: fy, width: 12.0, height: 9.0))
 
-        // Header title
-        drawText(ctx: ctx, text: "Bạn đã đến nơi", x: fx + 18.0, y: 7.0, size: 13.0, weight: .bold, align: .left)
+        // Header title (auto-fit large bold)
+        let titleText = "Bạn đã đến nơi"
+        let titleMaxW = CGFloat(width) - (fx + 18.0) - 3.0
+        let titleSize = fitFontSize(titleText, maxW: titleMaxW, maxSize: 15.0, minSize: 12.0)
+        drawText(ctx: ctx, text: titleText, x: fx + 17.0, y: 5.5 + (15.0 - titleSize) * 0.4, size: titleSize, weight: .bold, align: .left)
 
         // Top divider
         ctx.fill(CGRect(x: CGFloat(splitX) + 4.0, y: 25.0, width: CGFloat(width - splitX) - 8.0, height: 1.2))
 
-        // Crisp 4-row key-value layout (large semibold labels + bold right-aligned values for 1-bit E-Ink readability)
+        // Crisp 4-row key-value layout (auto-fit large bold labels & values filling wide 150px panel)
         let leftX: CGFloat = CGFloat(splitX) + 5.0
         let rightX: CGFloat = CGFloat(width) - 4.0
+        let fullRowW = rightX - leftX
         let distText = formatTripDistance(state.tripDistanceMeters)
         let durText = formatTripDuration(state.tripDurationSeconds)
         let avgText = "\(max(0, state.tripAvgSpeedKmh)) km/h"
         let maxText = "\(max(0, state.tripMaxSpeedKmh)) km/h"
+        let lblFont = UIFont.systemFont(ofSize: 12.5, weight: .bold)
 
         let rows: [(String, String, CGFloat)] = [
-            ("Quãng đường", distText, 30.0),
-            ("Thời gian", durText, 49.0),
-            ("Tốc độ TB", avgText, 68.0),
-            ("Tối đa", maxText, 87.0)
+            ("Quãng đường", distText, 29.0),
+            ("Thời gian", durText, 48.0),
+            ("Tốc độ TB", avgText, 67.0),
+            ("Tối đa", maxText, 86.0)
         ]
         for (lbl, val, ry) in rows {
-            drawText(ctx: ctx, text: lbl, x: leftX, y: ry + 1.0, size: 11.0, weight: .semibold, align: .left)
-            drawText(ctx: ctx, text: val, x: rightX, y: ry, size: 12.5, weight: .bold, align: .right)
+            let lblW = (lbl as NSString).size(withAttributes: [.font: lblFont]).width
+            let availValW = max(48.0, fullRowW - lblW - 5.0)
+            let valSize = fitFontSize(val, maxW: availValW, maxSize: 15.0, minSize: 11.5)
+            drawText(ctx: ctx, text: lbl, x: leftX, y: ry + 2.0, size: 12.5, weight: .bold, align: .left)
+            drawText(ctx: ctx, text: trimToWidth(val, size: valSize, maxW: availValW), x: rightX, y: ry + (15.0 - valSize) * 0.4, size: valSize, weight: .bold, align: .right)
         }
 
-        // Bottom divider + start -> end time
+        // Bottom divider + start -> end time (auto-fit large bold)
         ctx.fill(CGRect(x: CGFloat(splitX) + 4.0, y: 105.0, width: CGFloat(width - splitX) - 8.0, height: 1.2))
         let startT = state.tripStartTimeText.isEmpty ? state.timeText : state.tripStartTimeText
         let endT = state.tripEndTimeText.isEmpty ? state.timeText : state.tripEndTimeText
-        drawText(ctx: ctx, text: "\(startT) → \(endT)", x: rightCenterX, y: 108.0, size: 12.5, weight: .bold, align: .center)
+        let footText = "\(startT) → \(endT)"
+        let footSize = fitFontSize(footText, maxW: CGFloat(width - splitX - 10), maxSize: 15.5, minSize: 11.5)
+        drawText(ctx: ctx, text: footText, x: rightCenterX, y: 107.0 + (15.5 - footSize) * 0.4, size: footSize, weight: .bold, align: .center)
     }
 
     private static func drawText(ctx: CGContext, text: String, x: CGFloat, y: CGFloat, size: CGFloat, weight: UIFont.Weight, align: NSTextAlignment, mono: Bool = false) {
