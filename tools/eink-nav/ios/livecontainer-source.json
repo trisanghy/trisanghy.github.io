@@ -11,11 +11,18 @@
       "subtitle": "Dẫn đường Google Maps ra thẻ E-Ink 2.13\" BLE",
       "localizedDescription": "Dẫn đường Google Maps toàn màn hình, xem trước E-Ink 250x128 (chụm phóng 2 ngón 100m-5km), 6 mức làm mới nhanh, chế độ Sáng/Tối/Tự động và kết nối trực tiếp thẻ NRF_EPD.",
       "iconURL": "",
-      "version": "1.0.55",
-      "versionDate": "2027-01-01T10:42:31Z",
-      "downloadURL": "https://github.com/trisanghy/trisanghy.github.io/releases/download/eink-nav-v1.0.55/eink-nav-ios-unsigned.ipa",
-      "size": 671908,
+      "version": "1.0.56",
+      "versionDate": "2027-01-01T11:01:55Z",
+      "downloadURL": "https://github.com/trisanghy/trisanghy.github.io/releases/download/eink-nav-v1.0.56/eink-nav-ios-unsigned.ipa",
+      "size": 673339,
       "versions": [
+        {
+          "version": "1.0.56",
+          "date": "2027-01-01T11:01:55Z",
+          "downloadURL": "https://github.com/trisanghy/trisanghy.github.io/releases/download/eink-nav-v1.0.56/eink-nav-ios-unsigned.ipa",
+          "size": 673339,
+          "localizedDescription": "Bản cập nhật tự động E-Ink Nav iOS v1.0.56 (build 57)."
+        },
         {
           "version": "1.0.55",
           "date": "2027-01-01T10:42:31Z",
@@ -78,13 +85,6 @@
           "downloadURL": "https://github.com/trisanghy/trisanghy.github.io/releases/download/eink-nav-v1.0.47/eink-nav-ios-unsigned.ipa",
           "size": 593072,
           "localizedDescription": "Bản cập nhật tự động E-Ink Nav iOS v1.0.47 (build 48)."
-        },
-        {
-          "version": "1.0.46",
-          "date": "2027-01-01T06:56:56Z",
-          "downloadURL": "https://github.com/trisanghy/trisanghy.github.io/releases/download/eink-nav-v1.0.46/eink-nav-ios-unsigned.ipa",
-          "size": 588976,
-          "localizedDescription": "Bản cập nhật tự động E-Ink Nav iOS v1.0.46 (build 47)."
         }
       ],
       "appPermissions": {
