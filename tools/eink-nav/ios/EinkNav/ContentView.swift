@@ -122,6 +122,14 @@ struct ContentView: View {
                     nearbyChipsBar
                 }
 
+                HStack {
+                    Spacer()
+                    if !pipExpanded {
+                        mapFab(icon: "square.3.layers.3d") { showMapLayers = true }
+                    }
+                }
+                .padding(.horizontal, 12)
+
                 Spacer()
 
                 HStack(alignment: .bottom) {
@@ -191,10 +199,22 @@ struct ContentView: View {
                     }
                     Spacer()
                     if !pipExpanded {
-                        VStack(spacing: 8) {
-                            mapFab(icon: "square.3.layers.3d") { showMapLayers = true }
-                            mapFab(icon: "plus") { zoomDelta = 1; zoomTrigger += 1 }
-                            mapFab(icon: "minus") { zoomDelta = -1; zoomTrigger += 1 }
+                        VStack(spacing: 10) {
+                            // Unified vertical zoom pill (+ / -)
+                            VStack(spacing: 0) {
+                                Button { zoomDelta = 1; zoomTrigger += 1 } label: {
+                                    Image(systemName: "plus").font(.system(size: 16, weight: .semibold))
+                                        .frame(width: 42, height: 40)
+                                }
+                                Divider().frame(width: 24)
+                                Button { zoomDelta = -1; zoomTrigger += 1 } label: {
+                                    Image(systemName: "minus").font(.system(size: 16, weight: .semibold))
+                                        .frame(width: 42, height: 40)
+                                }
+                            }
+                            .background(.regularMaterial, in: Capsule())
+                            .shadow(color: .black.opacity(0.15), radius: 5, y: 2)
+
                             if nav.activeRoute != nil {
                                 mapFab(icon: "arrow.up.left.and.arrow.down.right") { fitTrigger += 1 }
                             }
@@ -310,9 +330,9 @@ struct ContentView: View {
                     }
                 } label: {
                     Image(systemName: voice.isListening ? "stop.circle.fill" : "mic.fill")
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(voice.isListening ? Color.red : Color.primary)
-                        .padding(6)
+                        .frame(width: 32, height: 32)
                         .background((voice.isListening ? Color.red.opacity(0.16) : Color.gray.opacity(0.14)), in: Circle())
                 }
                 Button { nav.ble.startScan(); showBleSheet = true } label: {
@@ -320,13 +340,14 @@ struct ContentView: View {
                         Circle().fill(nav.ble.isConnected ? Color.green : Color.gray).frame(width: 7, height: 7)
                         Text("E-Ink").font(.caption.bold())
                     }
-                    .padding(.horizontal, 9).padding(.vertical, 5)
+                    .frame(height: 32)
+                    .padding(.horizontal, 10)
                     .background((nav.ble.isConnected ? Color.green.opacity(0.16) : Color.gray.opacity(0.16)), in: Capsule())
                 }
                 Button { showSettings = true } label: {
                     Image(systemName: "gearshape.fill")
-                        .font(.system(size: 16))
-                        .padding(7)
+                        .font(.system(size: 15, weight: .semibold))
+                        .frame(width: 32, height: 32)
                         .background(Color.gray.opacity(0.16), in: Circle())
                 }
             }
@@ -514,18 +535,22 @@ struct ContentView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 6))
                     .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.black, lineWidth: 1.5))
             }
-            HStack {
+            HStack(spacing: 6) {
                 Text(formatRadius(nav.frameState.minimapRadiusMeters))
-                    .font(.caption2.bold()).padding(.horizontal, 6).padding(.vertical, 2)
+                    .font(.caption2.bold())
+                    .frame(height: 22).padding(.horizontal, 8)
                     .background(Color.blue.opacity(0.15), in: Capsule())
-                Text(pipExpanded ? "Thu gọn" : "Mở rộng").font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-                Spacer()
+                Spacer(minLength: 2)
+                Image(systemName: pipExpanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 2)
                 Button(nav.fastRefreshModeShortLabel) {
                     nav.cycleFastRefreshMode()
                 }
                 .font(.caption2.bold())
-                .padding(.horizontal, 6).padding(.vertical, 2)
-                .background(Color.gray.opacity(0.18), in: Capsule())
+                .frame(height: 22).padding(.horizontal, 8)
+                .background(Color.blue.opacity(0.15), in: Capsule())
             }
         }
         .padding(7)
@@ -584,31 +609,52 @@ struct ContentView: View {
                     }
                 }
             } else {
-                Text(nav.statusMessage).font(.headline).lineLimit(1)
-                Text("\(nav.ble.lastTransferInfo) · \(nav.lastRefreshReason)")
-                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                HStack(spacing: 8) {
-                    let isMoto = nav.settings.travelMode != "DRIVE"
+                // Header row: status on left, Clock & Cancel neatly aligned on top-right
+                HStack(alignment: .center, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(nav.statusMessage).font(.headline).lineLimit(1)
+                        Text("\(nav.ble.lastTransferInfo) · \(nav.lastRefreshReason)")
+                            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    Spacer(minLength: 4)
+                    Button { nav.ble.returnToClockMode() } label: {
+                        Image(systemName: "clock").font(.system(size: 15, weight: .semibold))
+                            .frame(width: 36, height: 36).background(Color.gray.opacity(0.16), in: Circle())
+                    }
+                    if nav.activeRoute != nil {
+                        Button { nav.stopNavigation(keepRoute: false) } label: {
+                            Image(systemName: "xmark").font(.system(size: 14, weight: .bold)).foregroundStyle(.red)
+                                .frame(width: 36, height: 36).background(Color.red.opacity(0.15), in: Circle())
+                        }
+                    }
+                }
+
+                // Unified Segmented Control: Xe máy | Ô tô
+                let isMoto = nav.settings.travelMode != "DRIVE"
+                HStack(spacing: 4) {
                     Button { nav.setTravelMode("TWO_WHEELER") } label: {
-                        HStack(spacing: 5) {
-                            MotorcycleIcon()
-                                .frame(width: 19, height: 13)
+                        HStack(spacing: 6) {
+                            MotorcycleIcon().frame(width: 19, height: 13)
                             Text("Xe máy")
                         }
-                            .font(.caption.bold())
-                            .frame(maxWidth: .infinity).padding(.vertical, 7)
-                            .background(isMoto ? Color.blue : Color.gray.opacity(0.16), in: Capsule())
-                            .foregroundStyle(isMoto ? .white : .primary)
+                        .font(.subheadline.bold())
+                        .frame(maxWidth: .infinity, height: 34)
+                        .background(isMoto ? Color.blue : Color.clear, in: Capsule())
+                        .foregroundStyle(isMoto ? .white : .secondary)
                     }
                     Button { nav.setTravelMode("DRIVE") } label: {
                         Label("Ô tô", systemImage: "car.fill")
-                            .font(.caption.bold())
-                            .frame(maxWidth: .infinity).padding(.vertical, 7)
-                            .background(!isMoto ? Color.blue : Color.gray.opacity(0.16), in: Capsule())
-                            .foregroundStyle(!isMoto ? .white : .primary)
+                            .font(.subheadline.bold())
+                            .frame(maxWidth: .infinity, height: 34)
+                            .background(!isMoto ? Color.blue : Color.clear, in: Capsule())
+                            .foregroundStyle(!isMoto ? .white : .secondary)
                     }
                 }
-                HStack(spacing: 8) {
+                .padding(3)
+                .background(Color.gray.opacity(0.15), in: Capsule())
+
+                // Symmetrical 50/50 Primary Action Row
+                HStack(spacing: 10) {
                     Button {
                         if nav.activeRoute != nil {
                             withAnimation(.spring(response: 0.28)) { pipExpanded = false }
@@ -619,7 +665,8 @@ struct ContentView: View {
                         }
                     } label: {
                         Label("Bắt đầu", systemImage: "play.fill")
-                            .font(.subheadline.bold()).frame(maxWidth: .infinity).padding(.vertical, 11)
+                            .font(.subheadline.bold())
+                            .frame(maxWidth: .infinity, height: 46)
                             .background(Color.blue, in: Capsule()).foregroundStyle(.white)
                     }
                     Button {
@@ -629,18 +676,10 @@ struct ContentView: View {
                         recenterTrigger += 1
                         nav.startMockNavigation()
                     } label: {
-                        Text("Chạy thử").font(.subheadline.bold()).frame(maxWidth: .infinity).padding(.vertical, 11)
+                        Text("Chạy thử")
+                            .font(.subheadline.bold())
+                            .frame(maxWidth: .infinity, height: 46)
                             .background(Color.blue.opacity(0.16), in: Capsule())
-                    }
-                    Button { nav.ble.returnToClockMode() } label: {
-                        Image(systemName: "clock").font(.system(size: 17, weight: .semibold))
-                            .frame(width: 42, height: 42).background(Color.gray.opacity(0.16), in: Circle())
-                    }
-                    if nav.activeRoute != nil {
-                        Button { nav.stopNavigation(keepRoute: false) } label: {
-                            Image(systemName: "xmark").font(.system(size: 15, weight: .bold)).foregroundStyle(.red)
-                                .frame(width: 42, height: 42).background(Color.red.opacity(0.15), in: Circle())
-                        }
                     }
                 }
             }
@@ -654,7 +693,7 @@ struct ContentView: View {
     private func mapFab(icon: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: icon).font(.system(size: 16, weight: .semibold))
-                .frame(width: 40, height: 40).background(.regularMaterial, in: Circle())
+                .frame(width: 42, height: 42).background(.regularMaterial, in: Circle())
                 .shadow(color: .black.opacity(0.15), radius: 5, y: 2)
         }
     }

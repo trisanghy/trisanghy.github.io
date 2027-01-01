@@ -1054,6 +1054,19 @@ class MainActivity : AppCompatActivity() {
         exploreSheet = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
         }
+        // Header row: status on left, Clock & Cancel neatly aligned on top-right
+        val sheetHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(10) }
+        }
+        val titleCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
         tvNavStatus = TextView(this).apply {
             text = "Sẵn sàng dẫn đường"
             textSize = 16f
@@ -1061,32 +1074,62 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.parseColor("#1F1F1F"))
             maxLines = 1
         }
-        exploreSheet.addView(tvNavStatus)
-
         tvTransferInfo = TextView(this).apply {
             text = "Chạm bản đồ hoặc tìm địa điểm để bắt đầu"
             textSize = 12f
             setTextColor(Color.parseColor("#5F6368"))
-            maxLines = 2
-            setPadding(0, dp(2), 0, dp(10))
+            maxLines = 1
+            setPadding(0, dp(2), 0, 0)
         }
-        exploreSheet.addView(tvTransferInfo)
+        titleCol.addView(tvNavStatus)
+        titleCol.addView(tvTransferInfo)
 
+        btnSendTag = ImageView(this).apply {
+            setImageDrawable(UiIcons.icon(this@MainActivity, "clock", 18, Color.parseColor("#1F1F1F")))
+            scaleType = ImageView.ScaleType.CENTER
+            contentDescription = "Về đồng hồ"
+            background = pillDrawable("#F1F3F4", "#DADCE0", 19)
+            layoutParams = LinearLayout.LayoutParams(dp(38), dp(38)).apply { marginStart = dp(8) }
+            setOnClickListener {
+                NavigationForegroundService.instance?.returnTagToClock()
+                showFloatingNotice("Đã chuyển thẻ E-Ink về Đồng hồ")
+            }
+        }
+        btnCancelNav = ImageView(this).apply {
+            setImageDrawable(UiIcons.icon(this@MainActivity, "close", 18, Color.parseColor("#C5221F")))
+            scaleType = ImageView.ScaleType.CENTER
+            contentDescription = "Hủy tuyến"
+            background = pillDrawable("#FCE8E6", "#F6AEA9", 19)
+            layoutParams = LinearLayout.LayoutParams(dp(38), dp(38)).apply { marginStart = dp(6) }
+            visibility = View.GONE
+            setOnClickListener {
+                etSearch.setText("")
+                hideSearchResults()
+                NavigationForegroundService.instance?.stopNavigation(keepRoute = false)
+            }
+        }
+        sheetHeader.addView(titleCol)
+        sheetHeader.addView(btnSendTag)
+        sheetHeader.addView(btnCancelNav)
+        exploreSheet.addView(sheetHeader)
+
+        // Unified Segmented Control: Xe máy | Ô tô
         val modeRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            background = pillDrawable("#EBEFF4", "#DADCE0", 20)
+            setPadding(dp(3), dp(3), dp(3), dp(3))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(8) }
+                dp(40)
+            ).apply { bottomMargin = dp(10) }
         }
         btnModeMoto = TextView(this).apply {
             text = "Xe máy"
-            textSize = 12.5f
+            textSize = 13f
             setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER
-            setPadding(dp(10), dp(7), dp(10), dp(7))
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) }
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply { marginEnd = dp(3) }
             setOnClickListener {
                 NavigationForegroundService.instance?.setTravelMode("TWO_WHEELER")
                 refreshTravelModePills("TWO_WHEELER")
@@ -1094,11 +1137,10 @@ class MainActivity : AppCompatActivity() {
         }
         btnModeCar = TextView(this).apply {
             text = "Ô tô"
-            textSize = 12.5f
+            textSize = 13f
             setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER
-            setPadding(dp(10), dp(7), dp(10), dp(7))
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
             setOnClickListener {
                 NavigationForegroundService.instance?.setTravelMode("DRIVE")
                 refreshTravelModePills("DRIVE")
@@ -1109,6 +1151,7 @@ class MainActivity : AppCompatActivity() {
         exploreSheet.addView(modeRow)
         refreshTravelModePills(NavigationForegroundService.instance?.getSettings()?.travelMode ?: "TWO_WHEELER")
 
+        // Symmetrical 50/50 Primary Action Row
         val actionRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -1117,7 +1160,7 @@ class MainActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.WRAP_CONTENT
             )
         }
-        btnPrimaryStart = makeActionPill("Bắt đầu", "#1A73E8", "#FFFFFF", weight = 1.2f, iconName = "play") {
+        btnPrimaryStart = makeActionPill("Bắt đầu", "#1A73E8", "#FFFFFF", weight = 1f, iconName = "play") {
             val q = etSearch.text.toString().trim()
             val st = NavigationForegroundService.state.value
             when {
@@ -1145,35 +1188,8 @@ class MainActivity : AppCompatActivity() {
             phoneMapView.recenterOnVehicle()
             NavigationForegroundService.instance?.startMockNavigation()
         }
-        btnSendTag = ImageView(this).apply {
-            setImageDrawable(UiIcons.icon(this@MainActivity, "clock", 20, Color.parseColor("#1F1F1F")))
-            scaleType = ImageView.ScaleType.CENTER
-            contentDescription = "Về đồng hồ"
-            background = pillDrawable("#F1F3F4", "#DADCE0", 22)
-            layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginStart = dp(6) }
-            setOnClickListener {
-                NavigationForegroundService.instance?.returnTagToClock()
-                showFloatingNotice("Đã chuyển thẻ E-Ink về Đồng hồ")
-            }
-        }
-        btnCancelNav = ImageView(this).apply {
-            setImageDrawable(UiIcons.icon(this@MainActivity, "close", 19, Color.parseColor("#C5221F")))
-            scaleType = ImageView.ScaleType.CENTER
-            contentDescription = "Hủy tuyến"
-            background = pillDrawable("#FCE8E6", "#F6AEA9", 22)
-            layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginStart = dp(6) }
-            visibility = View.GONE
-            setOnClickListener {
-                etSearch.setText("")
-                hideSearchResults()
-                NavigationForegroundService.instance?.stopNavigation(keepRoute = false)
-            }
-        }
-
         actionRow.addView(btnPrimaryStart)
         actionRow.addView(btnMockNav)
-        actionRow.addView(btnSendTag)
-        actionRow.addView(btnCancelNav)
         exploreSheet.addView(actionRow)
         bottomContainer.addView(exploreSheet)
 
@@ -1363,10 +1379,10 @@ class MainActivity : AppCompatActivity() {
     private fun refreshTravelModePills(travelMode: String) {
         if (!::btnModeMoto.isInitialized || !::btnModeCar.isInitialized) return
         val isMoto = travelMode != "DRIVE"
-        btnModeMoto.background = pillDrawable(if (isMoto) "#1A73E8" else "#F1F3F4", if (isMoto) "#1A73E8" else "#DADCE0", 18)
-        btnModeMoto.setTextColor(Color.parseColor(if (isMoto) "#FFFFFF" else "#1F1F1F"))
-        btnModeCar.background = pillDrawable(if (!isMoto) "#1A73E8" else "#F1F3F4", if (!isMoto) "#1A73E8" else "#DADCE0", 18)
-        btnModeCar.setTextColor(Color.parseColor(if (!isMoto) "#FFFFFF" else "#1F1F1F"))
+        btnModeMoto.background = if (isMoto) pillDrawable("#1A73E8", "#1A73E8", 17) else null
+        btnModeMoto.setTextColor(Color.parseColor(if (isMoto) "#FFFFFF" else "#5F6368"))
+        btnModeCar.background = if (!isMoto) pillDrawable("#1A73E8", "#1A73E8", 17) else null
+        btnModeCar.setTextColor(Color.parseColor(if (!isMoto) "#FFFFFF" else "#5F6368"))
     }
 
     private fun toggleEinkPipSize() {
