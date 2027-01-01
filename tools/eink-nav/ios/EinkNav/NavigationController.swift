@@ -295,11 +295,6 @@ final class NavigationController: NSObject, ObservableObject {
         persistAddressBook()
     }
 
-    func clearRecentPlaces() {
-        recentPlaces = []
-        persistAddressBook()
-    }
-
     private func persistAddressBook() {
         if let sData = try? JSONEncoder().encode(savedPlaces) {
             UserDefaults.standard.set(sData, forKey: Self.savedPlacesKey)
