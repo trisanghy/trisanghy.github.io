@@ -69,8 +69,31 @@ final class NavigationController: NSObject, ObservableObject {
     }
 
     func applySchedulerSettings() {
-        scheduler.preferPartial = settings.fastPartialRefresh
+        scheduler.preferPartial = settings.fastPartialRefresh && settings.fastRefreshMode != 5
         scheduler.fullRefreshEveryN = settings.fullRefreshEveryN
+        ble.fastRefreshMode = settings.fastRefreshMode
+    }
+
+    var fastRefreshModeShortLabel: String {
+        switch settings.fastRefreshMode {
+        case 0: return "0.25s"
+        case 1: return "0.35s"
+        case 2: return "0.55s"
+        case 3: return "0.9s"
+        case 4: return "5s"
+        default: return "Full"
+        }
+    }
+
+    func setFastRefreshMode(_ mode: Int) {
+        let clamped = min(max(mode, 0), 5)
+        settings.fastRefreshMode = clamped
+        settings.fastPartialRefresh = (clamped != 5)
+        applySchedulerSettings()
+    }
+
+    func cycleFastRefreshMode() {
+        setFastRefreshMode((settings.fastRefreshMode + 1) % 6)
     }
 
     func setMinimapRadius(_ meters: Int) {

@@ -16,6 +16,7 @@ final class EpdBleManager: NSObject, ObservableObject {
     @Published var connectedName: String?
     @Published var mtu: Int = 185
     @Published var rleSupport = false
+    @Published var fastRefreshMode: Int = 1
     @Published var lastTransferInfo = "Chưa gửi khung hình"
     @Published var devices: [ScannedEpdDevice] = []
     @Published var bluetoothStateText = "Đang khởi tạo Bluetooth..."
@@ -142,7 +143,7 @@ final class EpdBleManager: NSObject, ObservableObject {
         let t0 = Date()
 
         let effectiveMtu = min(mtu, max(20, p.maximumWriteValueLength(for: .withoutResponse)))
-        let effectiveFull = fullRefresh || !hasInitializedEpdInSession || lastDisplayedBwPlane == nil
+        let effectiveFull = fullRefresh || fastRefreshMode == 5 || !hasInitializedEpdInSession || lastDisplayedBwPlane == nil
 
         if effectiveFull {
             _ = await writeAndWait(Data([EpdCodec.cmdInit]), to: p, char: ch, withResponse: true)
@@ -213,8 +214,18 @@ final class EpdBleManager: NSObject, ObservableObject {
             lastDisplayedBwPlane = bwPlane
             let elapsedMs = Int(Date().timeIntervalSince(t0) * 1000.0)
             let proto = rleSupport ? "RLE" : "Legacy"
-            lastTransferInfo = "Partial B&W (\(proto)) · \(batch.wireBytes)B (\(elapsedMs)ms)"
-            try? await Task.sleep(nanoseconds: 1_100_000_000)
+            let modeTag: String
+            let settleNs: UInt64
+            switch fastRefreshMode {
+            case 0: modeTag = "0.25s"; settleNs = 250_000_000
+            case 1: modeTag = "0.35s"; settleNs = 350_000_000
+            case 2: modeTag = "0.55s"; settleNs = 550_000_000
+            case 3: modeTag = "0.9s";  settleNs = 900_000_000
+            case 4: modeTag = "5s";    settleNs = 1_400_000_000
+            default: modeTag = "0.35s"; settleNs = 350_000_000
+            }
+            lastTransferInfo = "Fast[\(modeTag)] (\(proto)) · \(batch.wireBytes)B (\(elapsedMs)ms)"
+            try? await Task.sleep(nanoseconds: settleNs)
         }
     }
 

@@ -136,7 +136,7 @@ struct ContentView: View {
         .preferredColorScheme(preferredScheme)
         .onAppear {
             nav.requestLocationPermission()
-            
+            updater.syncAutoListener()
         }
         .sheet(isPresented: $showSettings) { settingsSheet }
         .sheet(isPresented: $showBleSheet) { bleScannerSheet }
@@ -181,6 +181,20 @@ struct ContentView: View {
             .padding(.horizontal, 14).padding(.vertical, 10)
             .background(.regularMaterial, in: Capsule())
             .shadow(color: .black.opacity(0.15), radius: 8, y: 3)
+
+            if updater.downloadedIpaURL != nil, let ver = updater.availableVersion {
+                HStack(spacing: 8) {
+                    Text("✓ Đã tải bản v\(ver)").font(.caption.bold()).foregroundStyle(.green)
+                    Spacer()
+                    Button("Cập nhật LiveContainer") { updater.triggerLiveContainerInstall() }
+                        .font(.caption.bold())
+                        .padding(.horizontal, 10).padding(.vertical, 6)
+                        .background(Color.green, in: Capsule()).foregroundStyle(.white)
+                }
+                .padding(.horizontal, 12).padding(.vertical, 8)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+                .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
+            }
 
             if !nav.searchResults.isEmpty {
                 ScrollView {
@@ -260,7 +274,12 @@ struct ContentView: View {
                     .background(Color.blue.opacity(0.15), in: Capsule())
                 Text("2 ngón · chạm mở rộng").font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                 Spacer()
-                Text(nav.settings.fastPartialRefresh ? "Fast" : "Full").font(.caption2.bold()).foregroundStyle(.secondary)
+                Button(nav.fastRefreshModeShortLabel) {
+                    nav.cycleFastRefreshMode()
+                }
+                .font(.caption2.bold())
+                .padding(.horizontal, 6).padding(.vertical, 2)
+                .background(Color.gray.opacity(0.18), in: Capsule())
             }
         }
         .padding(7)
@@ -363,12 +382,46 @@ struct ContentView: View {
     private var settingsSheet: some View {
         NavigationStack {
             Form {
-                Section("Giao diện & Bản đồ") {
-                    Picker("Chế độ sáng / tối", selection: $nav.settings.themeMode) {
-                        Text("Tự động (Hệ thống & ban đêm)").tag("AUTO")
-                        Text("Luôn tối (Dark Mode)").tag("DARK")
-                        Text("Luôn sáng (Light Mode)").tag("LIGHT")
+                Section("Giao diện (Sáng / Tối / Tự động)") {
+                    Picker("Giao diện", selection: $nav.settings.themeMode) {
+                        Text("☀ Sáng").tag("LIGHT")
+                        Text("🌙 Tối").tag("DARK")
+                        Text("⚡ Tự động").tag("AUTO")
                     }
+                    .pickerStyle(.segmented)
+                    Text("Tự động theo chế độ tối của máy hoặc ban đêm (18:00 – 06:00).")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+
+                Section("Chế độ làm mới E-Ink (6 mức)") {
+                    let modes = [
+                        (0, "Siêu tốc 0.25s"), (1, "Cục bộ 0.35s"), (2, "Rõ nét 0.55s"),
+                        (3, "Đậm 0.9s"), (4, "Khử mờ 5s"), (5, "Full 0x05")
+                    ]
+                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+                        ForEach(modes, id: \.0) { idx, label in
+                            let active = nav.settings.fastRefreshMode == idx
+                            Button(label) { nav.setFastRefreshMode(idx) }
+                                .font(.caption2.bold())
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 8)
+                                .background(active ? Color.blue : Color.gray.opacity(0.18), in: RoundedRectangle(cornerRadius: 10))
+                                .foregroundStyle(active ? Color.white : Color.primary)
+                                .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.vertical, 4)
+
+                    Picker("Khử bóng mờ (Full) sau mỗi", selection: $nav.settings.fullRefreshEveryN) {
+                        Text("Tắt").tag(0)
+                        Text("6 lần (khuyên dùng)").tag(6)
+                        Text("10 lần").tag(10)
+                        Text("15 lần").tag(15)
+                        Text("30 lần").tag(30)
+                    }
+                }
+
+                Section("Bản đồ & Thẻ E-Ink BLE") {
                     VStack(alignment: .leading) {
                         Text("Bán kính minimap E-Ink: \(formatRadius(nav.settings.minimapRadiusMeters))")
                         Slider(value: Binding(get: { Double(nav.settings.minimapRadiusMeters) }, set: { nav.setMinimapRadius(Int($0)) }), in: 100...5000, step: 50)
@@ -377,10 +430,6 @@ struct ContentView: View {
                         Text("Xe máy").tag("TWO_WHEELER")
                         Text("Ô tô").tag("DRIVE")
                     }
-                }
-
-                Section("Thẻ E-Ink BLE") {
-                    Toggle("Làm mới nhanh (Fast Partial)", isOn: $nav.settings.fastPartialRefresh)
                     Picker("Hướng xoay thẻ", selection: $nav.settings.rotationDeg) {
                         Text("270° (Chuẩn)").tag(270)
                         Text("90°").tag(90)
@@ -391,7 +440,16 @@ struct ContentView: View {
                     Button("Gửi test 1 chạm") { nav.sendTestFrameNow() }.disabled(!nav.ble.isConnected)
                 }
 
-                Section("Proxy & Cập nhật") {
+                Section("Cập nhật & Proxy (v\(updater.currentVersion))") {
+                    Toggle("Cập nhật tự động (nghe mỗi 8s)", isOn: $updater.autoUpdateEnabled)
+                    Button(updater.isChecking ? "Đang kiểm tra..." : "Quét bản mới") {
+                        Task { await updater.checkAndAutoDownload(silentIfUpToDate: false, forceFresh: true) }
+                    }
+                    .disabled(updater.isChecking)
+                    Text(updater.hintText).font(.caption).foregroundStyle(.secondary)
+                    if updater.downloadedIpaURL != nil {
+                        Button("Cập nhật LiveContainer") { updater.triggerLiveContainerInstall() }
+                    }
                     TextField("URL Proxy (để trống = 100% Free)", text: $nav.settings.proxyBaseUrl)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                     TextField("X-App-Token", text: $nav.settings.appToken)
@@ -399,12 +457,6 @@ struct ContentView: View {
                     Button("Dùng 100% Free (Không cần Proxy)") {
                         nav.settings.proxyBaseUrl = ""
                         nav.settings.appToken = ""
-                    }
-                    if let msg = updater.statusText {
-                        Text(msg).font(.caption).foregroundStyle(.green)
-                    }
-                    if updater.downloadedIpaURL != nil {
-                        Button("Cập nhật LiveContainer") { updater.triggerLiveContainerInstall() }
                     }
                 }
             }

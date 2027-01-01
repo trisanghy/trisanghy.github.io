@@ -75,6 +75,7 @@ struct AppSettings: Codable {
     var partialIntervalMs: Int = 2000
     var minimapRadiusMeters: Int = 260
     var themeMode: String = "AUTO"
+    var fastRefreshMode: Int = 1
 
     init() {}
 
@@ -89,6 +90,7 @@ struct AppSettings: Codable {
         partialIntervalMs = try c.decodeIfPresent(Int.self, forKey: .partialIntervalMs) ?? 2000
         minimapRadiusMeters = try c.decodeIfPresent(Int.self, forKey: .minimapRadiusMeters) ?? 260
         themeMode = try c.decodeIfPresent(String.self, forKey: .themeMode) ?? "AUTO"
+        fastRefreshMode = try c.decodeIfPresent(Int.self, forKey: .fastRefreshMode) ?? 1
     }
 }
 

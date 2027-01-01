@@ -1154,18 +1154,38 @@ class MainActivity : AppCompatActivity() {
         val svc = NavigationForegroundService.instance
         val cfg = svc?.getSettings() ?: io.github.trisanghy.einknav.model.AppSettings()
 
-        val dialog = Dialog(this, android.R.style.Theme_Material_Light_NoActionBar)
+        val dark = currentIsDark
+        val cBg = Color.parseColor(if (dark) "#121417" else "#F1F3F4")
+        val cBar = Color.parseColor(if (dark) "#1F2227" else "#FFFFFF")
+        val cText = Color.parseColor(if (dark) "#E8EAED" else "#1F1F1F")
+        val cSub = Color.parseColor(if (dark) "#9AA0A6" else "#5F6368")
+        val cAccent = Color.parseColor(if (dark) "#8AB4F8" else "#1A73E8")
+        val cGreen = Color.parseColor(if (dark) "#81C995" else "#137333")
+
+        val dialog = Dialog(
+            this,
+            if (dark) android.R.style.Theme_Material_NoActionBar else android.R.style.Theme_Material_Light_NoActionBar
+        )
+        dialog.window?.let { w ->
+            WindowCompat.setDecorFitsSystemWindows(w, false)
+            w.statusBarColor = Color.TRANSPARENT
+            w.navigationBarColor = Color.TRANSPARENT
+            WindowInsetsControllerCompat(w, w.decorView).apply {
+                isAppearanceLightStatusBars = !dark
+                isAppearanceLightNavigationBars = !dark
+            }
+        }
         settingsDialog = dialog
 
         val outer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#F1F3F4"))
+            setBackgroundColor(cBg)
         }
 
         val appBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(Color.WHITE)
+            setBackgroundColor(cBar)
             elevation = dp(3).toFloat()
             setPadding(dp(12), topBarInsetPx + dp(12), dp(16), dp(12))
         }
@@ -1173,7 +1193,7 @@ class MainActivity : AppCompatActivity() {
             text = "←"
             textSize = 22f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#1F1F1F"))
+            setTextColor(cText)
             setPadding(dp(6), dp(4), dp(14), dp(4))
             setOnClickListener { dialog.dismiss() }
         }
@@ -1181,15 +1201,15 @@ class MainActivity : AppCompatActivity() {
             text = "Cài đặt"
             textSize = 19f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#1F1F1F"))
+            setTextColor(cText)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         val tvVer = TextView(this).apply {
             text = "v${BuildConfig.VERSION_NAME}"
             textSize = 12f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#1A73E8"))
-            background = pillDrawable("#E8F0FE", "#D2E3FC", 12)
+            setTextColor(cAccent)
+            background = pillDrawable(if (dark) "#1B3252" else "#E8F0FE", if (dark) "#2B4C7E" else "#D2E3FC", 12)
             setPadding(dp(8), dp(3), dp(8), dp(3))
         }
         appBar.addView(btnBack)
@@ -1208,6 +1228,56 @@ class MainActivity : AppCompatActivity() {
         scroll.addView(col)
         outer.addView(scroll)
 
+        // CARD 0: Theme Switcher (Sáng / Tối / Tự động) right at top of Settings
+        val themeCard = makeSettingsCard("Giao diện (Sáng / Tối / Tự động)")
+        themeCard.addView(TextView(this).apply {
+            text = "Chế độ Tự động theo giao diện tối của máy hoặc ban đêm (18:00 – 06:00)."
+            textSize = 12f
+            setTextColor(cSub)
+            setPadding(0, 0, 0, dp(8))
+        })
+        val themeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        }
+        val themeOptions = listOf(
+            "LIGHT" to "☀ Sáng",
+            "DARK" to "🌙 Tối",
+            "AUTO" to "⚡ Tự động"
+        )
+        val curThemeMode = cfg.themeMode.uppercase()
+        themeOptions.forEachIndexed { idx, (key, label) ->
+            val active = (key == curThemeMode) || (key == "AUTO" && curThemeMode !in listOf("LIGHT", "DARK"))
+            val chip = TextView(this).apply {
+                text = label
+                textSize = 13f
+                setTypeface(null, Typeface.BOLD)
+                gravity = Gravity.CENTER
+                setPadding(dp(8), dp(10), dp(8), dp(10))
+                setTextColor(if (active) Color.WHITE else cText)
+                background = pillDrawable(
+                    if (active) "#1A73E8" else if (dark) "#2F343D" else "#F1F3F4",
+                    if (active) "#1A73E8" else if (dark) "#444A56" else "#DADCE0",
+                    18
+                )
+                val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                if (idx < themeOptions.lastIndex) lp.marginEnd = dp(8)
+                layoutParams = lp
+                setOnClickListener {
+                    getSharedPreferences("eink_nav_prefs", MODE_PRIVATE).edit().putString("theme_mode", key).apply()
+                    NavigationForegroundService.instance?.let { s ->
+                        s.updateSettings(s.getSettings().copy(themeMode = key))
+                    }
+                    refreshTheme()
+                    dialog.dismiss()
+                    openSettingsDialog()
+                }
+            }
+            themeRow.addView(chip)
+        }
+        themeCard.addView(themeRow)
+        col.addView(themeCard)
+
         // CARD 1: BLE Tag
         val bleCard = makeSettingsCard("Thẻ E-Ink (NRF_EPD)")
         val bleState = NavigationForegroundService.state.value.ble
@@ -1215,7 +1285,7 @@ class MainActivity : AppCompatActivity() {
             text = if (bleState.isConnected) "✓ Đã nối: ${bleState.connectedName} (MTU ${bleState.mtu})" else "Chưa kết nối thẻ BLE"
             textSize = 13.5f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(if (bleState.isConnected) Color.parseColor("#137333") else Color.parseColor("#5F6368"))
+            setTextColor(if (bleState.isConnected) cGreen else cSub)
         }
         bleCard.addView(tvSettingsBleStatus)
 
@@ -1248,7 +1318,7 @@ class MainActivity : AppCompatActivity() {
         modeCard.addView(TextView(this).apply {
             text = "Các mức dưới 5s không chớp đảo màu; từ 5s trở lên tự khử bóng mờ nhẹ."
             textSize = 12f
-            setTextColor(Color.parseColor("#5F6368"))
+            setTextColor(cSub)
             setPadding(0, 0, 0, dp(8))
         })
 
@@ -1266,10 +1336,10 @@ class MainActivity : AppCompatActivity() {
         fun styleModeChips(selectedIdx: Int) {
             chips.forEachIndexed { idx, tv ->
                 val active = idx == selectedIdx
-                tv.setTextColor(if (active) Color.WHITE else Color.parseColor("#3C4043"))
+                tv.setTextColor(if (active) Color.WHITE else cText)
                 tv.background = pillDrawable(
-                    if (active) "#1A73E8" else "#F1F3F4",
-                    if (active) "#1A73E8" else "#DADCE0",
+                    if (active) "#1A73E8" else if (dark) "#2F343D" else "#F1F3F4",
+                    if (active) "#1A73E8" else if (dark) "#444A56" else "#DADCE0",
                     18
                 )
             }
@@ -1321,14 +1391,14 @@ class MainActivity : AppCompatActivity() {
             text = "Bán kính bản đồ mini"
             textSize = 13.5f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#1F1F1F"))
+            setTextColor(cText)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
         val tvRadVal = TextView(this).apply {
             text = formatRadius(cfg.minimapRadiusMeters)
             textSize = 13.5f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#1A73E8"))
+            setTextColor(cAccent)
         }
         tvSettingsRadiusVal = tvRadVal
         radiusHeader.addView(tvRadVal)
@@ -1337,7 +1407,7 @@ class MainActivity : AppCompatActivity() {
         mapCard.addView(TextView(this).apply {
             text = "100m (gần, rõ hẻm) — 5km (toàn vùng). Có thể chụm/phóng 2 ngón trực tiếp trên toàn khung E-Ink."
             textSize = 11.5f
-            setTextColor(Color.parseColor("#5F6368"))
+            setTextColor(cSub)
             setPadding(0, dp(2), 0, dp(4))
         })
 
@@ -1385,7 +1455,7 @@ class MainActivity : AppCompatActivity() {
         val swFast = Switch(this).apply {
             text = "Làm mới nhanh không chớp (Fast Partial)"
             textSize = 13.5f
-            setTextColor(Color.parseColor("#1F1F1F"))
+            setTextColor(cText)
             isChecked = cfg.fastPartialRefresh
             setPadding(0, dp(8), 0, dp(6))
             setOnCheckedChangeListener { _, checked ->
@@ -1446,29 +1516,6 @@ class MainActivity : AppCompatActivity() {
         }
         mapCard.addView(spRot)
 
-        mapCard.addView(makeLabel("Giao diện (Sáng / Tối):"))
-        val spTheme = Spinner(this).apply {
-            adapter = ArrayAdapter(
-                this@MainActivity,
-                android.R.layout.simple_spinner_dropdown_item,
-                listOf("Tự động (Hệ thống & ban đêm)", "Luôn tối (Dark Mode)", "Luôn sáng (Light Mode)")
-            )
-            setSelection(when (cfg.themeMode) { "DARK" -> 1; "LIGHT" -> 2; else -> 0 })
-            onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-                override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
-                    val tm = when (pos) { 1 -> "DARK"; 2 -> "LIGHT"; else -> "AUTO" }
-                    NavigationForegroundService.instance?.let { svc ->
-                        if (svc.getSettings().themeMode != tm) {
-                            svc.updateSettings(svc.getSettings().copy(themeMode = tm))
-                            refreshTheme()
-                        }
-                    }
-                }
-                override fun onNothingSelected(parent: AdapterView<*>?) {}
-            }
-        }
-        mapCard.addView(spTheme)
-
         mapCard.addView(makeLabel("Phương tiện:"))
         val spMode = Spinner(this).apply {
             adapter = ArrayAdapter(
@@ -1497,7 +1544,7 @@ class MainActivity : AppCompatActivity() {
         gmapsCard.addView(TextView(this).apply {
             text = "Mở app Google Maps bình thường và bấm Bắt đầu — thẻ E-Ink tự hiện mũi tên rẽ, số mét, tên đường và giờ đến."
             textSize = 12f
-            setTextColor(Color.parseColor("#5F6368"))
+            setTextColor(cSub)
         })
         tvSettingsGmapsStatus = TextView(this).apply {
             textSize = 12.5f
@@ -1510,7 +1557,7 @@ class MainActivity : AppCompatActivity() {
         val swGmaps = Switch(this).apply {
             text = "Tự động đẩy chỉ dẫn từ Google Maps"
             textSize = 13.5f
-            setTextColor(Color.parseColor("#1F1F1F"))
+            setTextColor(cText)
             isChecked = NavigationForegroundService.state.value.gmapsBridgeEnabled
             setOnCheckedChangeListener { _, checked ->
                 NavigationForegroundService.instance?.setGmapsBridgeEnabled(checked)
@@ -1543,7 +1590,7 @@ class MainActivity : AppCompatActivity() {
         val swAutoUpd = Switch(this).apply {
             text = "Cập nhật tự động (tự nghe bản mới & tải ngay)"
             textSize = 13.5f
-            setTextColor(Color.parseColor("#1F1F1F"))
+            setTextColor(cText)
             isChecked = SelfUpdater.isAutoUpdateEnabled(this@MainActivity)
             setOnCheckedChangeListener { _, checked ->
                 SelfUpdater.setAutoUpdateEnabled(this@MainActivity, checked)
@@ -1555,7 +1602,7 @@ class MainActivity : AppCompatActivity() {
 
         tvSettingsAutoUpdateHint = TextView(this).apply {
             textSize = 12f
-            setTextColor(Color.parseColor("#5F6368"))
+            setTextColor(cSub)
             setPadding(0, dp(2), 0, dp(8))
         }
         updateAutoUpdateHintText(SelfUpdater.isAutoUpdateEnabled(this))
@@ -1575,14 +1622,16 @@ class MainActivity : AppCompatActivity() {
         }
         val etProxy = EditText(this).apply {
             hint = "https://eink-nav-proxy.xxx.workers.dev"
+            setHintTextColor(cSub)
             setText(cfg.proxyBaseUrl)
-            setTextColor(Color.parseColor("#1F1F1F"))
+            setTextColor(cText)
             isSingleLine = true
             textSize = 13f
         }
         val etToken = EditText(this).apply {
+            setHintTextColor(cSub)
             setText(cfg.appToken)
-            setTextColor(Color.parseColor("#1F1F1F"))
+            setTextColor(cText)
             isSingleLine = true
             textSize = 13f
         }
@@ -1593,7 +1642,7 @@ class MainActivity : AppCompatActivity() {
         advBox.addView(TextView(this).apply {
             text = "Để trống URL Proxy = dùng Photon + OSRM 100% miễn phí (không giới hạn số người dùng). Dùng Proxy riêng = Google Places/Routes API (10.000 lượt/tháng miễn phí)."
             textSize = 11.5f
-            setTextColor(Color.parseColor("#5F6368"))
+            setTextColor(cSub)
             setPadding(0, dp(4), 0, dp(4))
         })
         val advBtnRow = makeButtonRow()
@@ -1628,7 +1677,7 @@ class MainActivity : AppCompatActivity() {
         val btnToggleAdv = TextView(this).apply {
             text = "▸ Cài đặt nâng cao (Proxy & GPS nền)"
             textSize = 12.5f
-            setTextColor(Color.parseColor("#5F6368"))
+            setTextColor(cSub)
             setPadding(0, dp(10), 0, dp(4))
             setOnClickListener {
                 val open = advBox.visibility == View.GONE
@@ -1662,7 +1711,10 @@ class MainActivity : AppCompatActivity() {
         } else {
             "⚠ Chưa bật quyền đọc thông báo"
         }
-        tv.setTextColor(if (granted) Color.parseColor("#137333") else Color.parseColor("#B06000"))
+        tv.setTextColor(
+            if (granted) Color.parseColor(if (currentIsDark) "#81C995" else "#137333")
+            else Color.parseColor(if (currentIsDark) "#FDD663" else "#B06000")
+        )
     }
 
     private fun observeServiceState() {
@@ -1681,16 +1733,16 @@ class MainActivity : AppCompatActivity() {
                 val ble = st.ble
                 if (ble.isConnected) {
                     tvBlePill.text = "● E-Ink"
-                    tvBlePill.setTextColor(Color.parseColor("#137333"))
-                    tvBlePill.background = pillDrawable("#E6F4EA", "#CEEAD6", 16)
+                    tvBlePill.setTextColor(Color.parseColor(if (currentIsDark) "#81C995" else "#137333"))
+                    tvBlePill.background = pillDrawable(if (currentIsDark) "#173322" else "#E6F4EA", if (currentIsDark) "#275A3A" else "#CEEAD6", 16)
                     tvSettingsBleStatus?.text = "✓ Đã nối: ${ble.connectedName} (MTU ${ble.mtu})"
-                    tvSettingsBleStatus?.setTextColor(Color.parseColor("#137333"))
+                    tvSettingsBleStatus?.setTextColor(Color.parseColor(if (currentIsDark) "#81C995" else "#137333"))
                 } else {
                     tvBlePill.text = "E-Ink"
-                    tvBlePill.setTextColor(Color.parseColor("#5F6368"))
-                    tvBlePill.background = pillDrawable("#F1F3F4", "#DADCE0", 16)
+                    tvBlePill.setTextColor(Color.parseColor(if (currentIsDark) "#BDC1C6" else "#5F6368"))
+                    tvBlePill.background = pillDrawable(if (currentIsDark) "#2B2F36" else "#F1F3F4", if (currentIsDark) "#3C414B" else "#DADCE0", 16)
                     tvSettingsBleStatus?.text = "Chưa kết nối thẻ BLE — bấm Quét thẻ"
-                    tvSettingsBleStatus?.setTextColor(Color.parseColor("#5F6368"))
+                    tvSettingsBleStatus?.setTextColor(Color.parseColor(if (currentIsDark) "#9AA0A6" else "#5F6368"))
                 }
 
                 // Switch seamlessly between Explore Mode & Google Maps Navigation Mode
@@ -1872,7 +1924,7 @@ class MainActivity : AppCompatActivity() {
     private fun addPlaceRow(place: PlaceResult) {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = pillDrawable("#F8F9FA", "#E8EAED", 12)
+            background = pillDrawable(if (currentIsDark) "#2B2F36" else "#F8F9FA", if (currentIsDark) "#3C414B" else "#E8EAED", 12)
             setPadding(dp(12), dp(10), dp(12), dp(10))
             isClickable = true
             isFocusable = true
@@ -1888,13 +1940,13 @@ class MainActivity : AppCompatActivity() {
             text = "📍 ${place.name}"
             textSize = 14f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#1F1F1F"))
+            setTextColor(Color.parseColor(if (currentIsDark) "#E8EAED" else "#1F1F1F"))
         })
         if (place.address.isNotBlank()) {
             row.addView(TextView(this).apply {
                 text = place.address
                 textSize = 12f
-                setTextColor(Color.parseColor("#5F6368"))
+                setTextColor(Color.parseColor(if (currentIsDark) "#9AA0A6" else "#5F6368"))
                 setPadding(0, dp(2), 0, 0)
             })
         }
@@ -2029,11 +2081,19 @@ class MainActivity : AppCompatActivity() {
         btnNavSend.background = pillDrawable(surfaceAlt, border, 22)
         btnNavSend.setTextColor(textPrimary)
         tvMockSpeed.setTextColor(textSecondary)
+        einkPipCard.background = pillDrawable(if (isDark) "#EE1F2227" else "#FAFFFFFF", border, 14)
+        resultsCard.background = pillDrawable(if (isDark) "#FA1F2227" else "#FAFFFFFF", border, 18)
+        tvFloatingNotice.setTextColor(Color.parseColor(if (isDark) "#E8EAED" else "#111827"))
+        tvFloatingNotice.background = GradientDrawable().apply {
+            setColor(Color.parseColor(if (isDark) "#E6242830" else "#CCFFFFFF"))
+            setStroke(dp(1), Color.parseColor(if (isDark) "#55E8EAED" else "#44111827"))
+            cornerRadius = dp(20).toFloat()
+        }
     }
 
     private fun makeSettingsCard(title: String): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        background = pillDrawable(if (currentIsDark) "#242830" else "#FFFFFF", if (currentIsDark) "#353942" else "#E0E3E7", 18)
+        background = pillDrawable(if (currentIsDark) "#1E222A" else "#FFFFFF", if (currentIsDark) "#303640" else "#E0E3E7", 18)
         setPadding(dp(14), dp(14), dp(14), dp(14))
         val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         lp.topMargin = dp(12)
@@ -2042,7 +2102,7 @@ class MainActivity : AppCompatActivity() {
             text = title
             textSize = 15f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#1F1F1F"))
+            setTextColor(Color.parseColor(if (currentIsDark) "#E8EAED" else "#1F1F1F"))
             setPadding(0, 0, 0, dp(8))
         })
     }
@@ -2059,8 +2119,12 @@ class MainActivity : AppCompatActivity() {
         this.text = text
         isAllCaps = false
         textSize = 12.5f
-        setTextColor(if (primary) Color.WHITE else Color.parseColor("#1F1F1F"))
-        background = pillDrawable(if (primary) "#1A73E8" else "#F1F3F4", if (primary) "#1A73E8" else "#DADCE0", 12)
+        setTextColor(if (primary) Color.WHITE else Color.parseColor(if (currentIsDark) "#E8EAED" else "#1F1F1F"))
+        background = pillDrawable(
+            if (primary) "#1A73E8" else if (currentIsDark) "#2F343D" else "#F1F3F4",
+            if (primary) "#1A73E8" else if (currentIsDark) "#444A56" else "#DADCE0",
+            12
+        )
         setPadding(dp(8), dp(6), dp(8), dp(6))
         val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         lp.marginEnd = dp(6)
@@ -2071,7 +2135,7 @@ class MainActivity : AppCompatActivity() {
     private fun makeLabel(text: String): TextView = TextView(this).apply {
         this.text = text
         textSize = 12.5f
-        setTextColor(Color.parseColor("#3C4043"))
+        setTextColor(Color.parseColor(if (currentIsDark) "#BDC1C6" else "#3C4043"))
         setPadding(0, dp(8), 0, dp(2))
     }
 
