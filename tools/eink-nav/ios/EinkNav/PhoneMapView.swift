@@ -187,6 +187,7 @@ struct PhoneNavMapView: UIViewRepresentable {
         html, body, #map { margin:0; padding:0; width:100%; height:100%; background:#f1f3f4; }
         body.dark, body.dark #map { background:#181a1f; }
         body.dark.road-layer .leaflet-tile-pane { filter: invert(0.92) hue-rotate(180deg) saturate(0.28) brightness(0.86) contrast(1.06); }
+        body.dark.road-layer.traffic-on .leaflet-tile-pane { filter: invert(0.92) hue-rotate(180deg) saturate(0.72) brightness(0.90) contrast(1.08); }
         body.dark.terrain-layer .leaflet-tile-pane { filter: brightness(0.72) contrast(1.08) saturate(0.75); }
         .leaflet-control-attribution { display:none !important; }
         .veh-wrap { width:34px; height:34px; display:flex; align-items:center; justify-content:center; }
@@ -198,14 +199,38 @@ struct PhoneNavMapView: UIViewRepresentable {
     <body><div id="map"></div>
     <script>
       const map = L.map('map', { zoomControl:false, attributionControl:false }).setView([21.0285, 105.8542], 15);
-      let tileLayer = null, currentLyrs = 'm', currentDark = false;
+      let tileLayer = null, currentLyrs = 'm', currentDark = false, altPolylines = [];
+      function isTrafficOn() {
+        return (currentLyrs || '').split(',').indexOf('traffic') >= 0;
+      }
+      function applyRouteTrafficStyle() {
+        const t = isTrafficOn();
+        if (routeOut && routeLine) {
+          routeOut.setStyle(t
+            ? { color:'#1A73E8', weight:10, opacity:0.90 }
+            : { color:'#174EA6', weight:9, opacity:0.85 });
+          routeLine.setStyle(t
+            ? { color:'#4285F4', weight:5, opacity:0.22 }
+            : { color:'#4285F4', weight:5.5, opacity:1 });
+        }
+        altPolylines.forEach(pair => {
+          pair.out.setStyle(t
+            ? { color:'#5F6368', weight:8, opacity:0.60 }
+            : { color:'#5F6368', weight:7, opacity:0.45 });
+          pair.inn.setStyle(t
+            ? { color:'#9AA0A6', weight:4, opacity:0.16 }
+            : { color:'#9AA0A6', weight:4.5, opacity:0.80 });
+        });
+      }
       function applyTiles() {
         if (tileLayer) map.removeLayer(tileLayer);
         const isRoad = currentLyrs.startsWith('m');
         const isTerrain = currentLyrs.startsWith('p');
         document.body.classList.toggle('road-layer', isRoad && currentDark);
         document.body.classList.toggle('terrain-layer', isTerrain && currentDark);
+        document.body.classList.toggle('traffic-on', isTrafficOn());
         tileLayer = L.tileLayer('https://' + 'mt{s}.google.com/vt?lyrs=' + currentLyrs + '&hl=vi&x={x}&y={y}&z={z}', { maxZoom:20, subdomains:['0','1','2','3'] }).addTo(map);
+        applyRouteTrafficStyle();
       }
       window.setMapLayer = function(lyrs) {
         currentLyrs = lyrs || 'm';
@@ -248,6 +273,7 @@ struct PhoneNavMapView: UIViewRepresentable {
         if (destPin) { map.removeLayer(destPin); destPin = null; }
         altLayers.forEach(l => map.removeLayer(l));
         altLayers = [];
+        altPolylines = [];
         if (!coords || coords.length < 2) return;
         const groups = [];
         if (Array.isArray(alts)) {
@@ -255,6 +281,7 @@ struct PhoneNavMapView: UIViewRepresentable {
             if (!alt || !alt.pts || alt.pts.length < 2) return;
             const altOut = L.polyline(alt.pts, { color:'#5F6368', weight:7, opacity:0.45 }).addTo(map);
             const altIn = L.polyline(alt.pts, { color:'#9AA0A6', weight:4.5, opacity:0.8 }).addTo(map);
+            altPolylines.push({ out: altOut, inn: altIn });
             const pick = () => window.webkit?.messageHandlers?.iosMap?.postMessage({ type:'selectAlt', index:alt.index });
             altOut.on('click', pick);
             altIn.on('click', pick);
@@ -269,6 +296,7 @@ struct PhoneNavMapView: UIViewRepresentable {
         }
         routeOut = L.polyline(coords, { color:'#174EA6', weight:9, opacity:0.85 }).addTo(map);
         routeLine = L.polyline(coords, { color:'#4285F4', weight:5.5, opacity:1 }).addTo(map);
+        applyRouteTrafficStyle();
         groups.push(routeLine);
         destPin = L.circleMarker(coords[coords.length - 1], { radius:7, color:'#fff', weight:2.5, fillColor:'#EA4335', fillOpacity:1 }).addTo(map);
         follow = false;

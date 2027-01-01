@@ -573,6 +573,7 @@ class PhoneMapView(
                 html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; background: #f1f3f4; font-family: -apple-system, Roboto, sans-serif; }
                 body.dark, body.dark #map { background: #181a1f; }
                 body.dark.road-layer .leaflet-tile-pane { filter: invert(0.92) hue-rotate(180deg) saturate(0.28) brightness(0.86) contrast(1.06); }
+                body.dark.road-layer.traffic-on .leaflet-tile-pane { filter: invert(0.92) hue-rotate(180deg) saturate(0.72) brightness(0.90) contrast(1.08); }
                 body.dark.terrain-layer .leaflet-tile-pane { filter: brightness(0.72) contrast(1.08) saturate(0.75); }
                 .leaflet-control-attribution { display: none !important; }
                 .veh-wrap { width: 34px; height: 34px; display:flex; align-items:center; justify-content:center; }
@@ -590,16 +591,41 @@ class PhoneMapView(
                 let tileLayer = null;
                 let currentLyrs = 'm';
                 let currentDark = false;
+                let altPolylines = [];
+                function isTrafficOn() {
+                  return (currentLyrs || '').split(',').indexOf('traffic') >= 0;
+                }
+                function applyRouteTrafficStyle() {
+                  const t = isTrafficOn();
+                  if (routeOutline && routeLine) {
+                    routeOutline.setStyle(t
+                      ? { color: '#1A73E8', weight: 10, opacity: 0.90 }
+                      : { color: '#0B57D0', weight: 8, opacity: 0.90 });
+                    routeLine.setStyle(t
+                      ? { color: '#4285F4', weight: 5, opacity: 0.22 }
+                      : { color: '#4285F4', weight: 5, opacity: 1.0 });
+                  }
+                  altPolylines.forEach(pair => {
+                    pair.out.setStyle(t
+                      ? { color: '#5F6368', weight: 8, opacity: 0.60 }
+                      : { color: '#5F6368', weight: 7, opacity: 0.45 });
+                    pair.inn.setStyle(t
+                      ? { color: '#9AA0A6', weight: 4, opacity: 0.16 }
+                      : { color: '#9AA0A6', weight: 4.5, opacity: 0.80 });
+                  });
+                }
                 function applyTiles() {
                   if (tileLayer) map.removeLayer(tileLayer);
                   const isRoad = currentLyrs.startsWith('m');
                   const isTerrain = currentLyrs.startsWith('p');
                   document.body.classList.toggle('road-layer', isRoad && currentDark);
                   document.body.classList.toggle('terrain-layer', isTerrain && currentDark);
+                  document.body.classList.toggle('traffic-on', isTrafficOn());
                   tileLayer = L.tileLayer('https://' + 'mt{s}' + '.google.com/' + 'vt?lyrs=' + currentLyrs + '&hl=vi&x={x}&y={y}&z={z}', {
                     maxZoom: 20,
                     subdomains: ['0','1','2','3']
                   }).addTo(map);
+                  applyRouteTrafficStyle();
                 }
                 window.setMapLayer = function(lyrs) {
                   currentLyrs = lyrs || 'm';
@@ -709,6 +735,7 @@ class PhoneMapView(
                   if (droppedPin) { map.removeLayer(droppedPin); droppedPin = null; }
                   altLayers.forEach(l => map.removeLayer(l));
                   altLayers = [];
+                  altPolylines = [];
                   if (!pts || pts.length < 2) return;
                   const allGroups = [];
                   if (Array.isArray(alts)) {
@@ -716,6 +743,7 @@ class PhoneMapView(
                       if (!alt || !alt.pts || alt.pts.length < 2) return;
                       const altOut = L.polyline(alt.pts, { color: '#5F6368', weight: 7, opacity: 0.45, lineCap: 'round', lineJoin: 'round' }).addTo(map);
                       const altIn = L.polyline(alt.pts, { color: '#9AA0A6', weight: 4.5, opacity: 0.8, lineCap: 'round', lineJoin: 'round' }).addTo(map);
+                      altPolylines.push({ out: altOut, inn: altIn });
                       const onPickAlt = () => {
                         if (window.AndroidMap && window.AndroidMap.onSelectAltRoute) {
                           window.AndroidMap.onSelectAltRoute(alt.index);
@@ -738,6 +766,7 @@ class PhoneMapView(
                   }
                   routeOutline = L.polyline(pts, { color: '#0B57D0', weight: 8, opacity: 0.9, lineCap: 'round', lineJoin: 'round' }).addTo(map);
                   routeLine = L.polyline(pts, { color: '#4285F4', weight: 5, opacity: 1.0, lineCap: 'round', lineJoin: 'round' }).addTo(map);
+                  applyRouteTrafficStyle();
                   allGroups.push(routeLine);
                   const endPt = pts[pts.length - 1];
                   destMarker = L.circleMarker(endPt, { radius: 8, color: '#ffffff', weight: 2.5, fillColor: '#EA4335', fillOpacity: 1 }).addTo(map);
