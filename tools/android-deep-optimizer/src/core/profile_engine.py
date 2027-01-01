@@ -271,6 +271,12 @@ class ProfileEngine:
             return "games"
         return "other"
 
+    GAME_SUBSTRINGS = (".game.", "gameloft", "candycrush", "solitaire", "blockblast", "sudoku")
+
+    def _is_game_package(self, pkg: str) -> bool:
+        low = pkg.lower()
+        return any(k in low for k in self.GAME_SUBSTRINGS)
+
     def get_exempt_user_packages(
         self,
         installed_packages: Iterable[str],
@@ -282,6 +288,7 @@ class ProfileEngine:
             exempt.update(CATEGORY_PACKAGES["google_bloat"])
         if options.get("remove_games", True):
             exempt.update(CATEGORY_PACKAGES["games"])
+            exempt.update(p for p in installed if self._is_game_package(p))
         if options.get("remove_browsers", True):
             exempt.update(CATEGORY_PACKAGES["browsers"])
         return exempt.intersection(installed)
@@ -302,12 +309,19 @@ class ProfileEngine:
             targets.update(CATEGORY_PACKAGES["google_bloat"])
         if options.get("remove_games", True):
             targets.update(CATEGORY_PACKAGES["games"])
+            targets.update(p for p in installed if self._is_game_package(p))
         if options.get("remove_browsers", True):
             targets.update(CATEGORY_PACKAGES["browsers"])
         if options.get("remove_sim_apps", True):
             targets.update(CATEGORY_PACKAGES["sim_apps"])
         if options.get("senior_mode", False):
             targets.update(CATEGORY_PACKAGES["senior_hazards"])
+        # Universal coverage for BOTH old & new OEM devices via UAD-NG "Recommended" list
+        if options.get("use_uad_recommended", True) and self.uad_data:
+            for pkg in installed:
+                entry = self.uad_data.get(pkg)
+                if isinstance(entry, dict) and str(entry.get("removal", "")).lower() == "recommended":
+                    targets.add(pkg)
 
         # Never touch protected packages, except explicitly flagged high-severity adware if opted in
         final = [

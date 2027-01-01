@@ -280,5 +280,47 @@ class TestUpdaterAndSettings(unittest.TestCase):
             self.assertIn(rem, targets)
 
 
+    def test_v1104_uad_recommended_all_oems_old_and_new(self):
+        sg = SafetyGuard()
+        pe = ProfileEngine(sg)
+        pe.uad_data = {
+            "com.samsung.android.oldbloat": {"removal": "Recommended"},
+            "com.xiaomi.new.hyperos.ad": {"removal": "Recommended"},
+            "com.lge.legacy.telemetry": {"removal": "Recommended"},
+            "com.vivo.originos.bloat": {"removal": "Recommended"},
+            "com.android.vending": {"removal": "Recommended"},  # Safety must block!
+            "com.google.android.gms": {"removal": "Recommended"},  # Safety must block!
+            "com.zing.zalo": {"removal": "Recommended"},  # User app must stay protected!
+            "com.some.advanced.pkg": {"removal": "Advanced"},  # Not auto-removed!
+        }
+        installed = list(pe.uad_data.keys()) + ["com.random.sudoku.free", "com.android.settings"]
+        user_pkgs = {"com.zing.zalo", "com.random.sudoku.free"}
+        opts = {
+            "remove_oem_bloat": True,
+            "remove_google_bloat": True,
+            "remove_games": True,
+            "use_uad_recommended": True,
+        }
+        exempt = pe.get_exempt_user_packages(installed, opts)
+        protected = sg.compute_protected_set(installed, user_pkgs, {}, manufacturer="Samsung", exempt_user_packages=exempt)
+        targets = set(pe.select_targets(installed, protected, opts, manufacturer="Samsung"))
+        for expected_rm in (
+            "com.samsung.android.oldbloat",
+            "com.xiaomi.new.hyperos.ad",
+            "com.lge.legacy.telemetry",
+            "com.vivo.originos.bloat",
+            "com.random.sudoku.free",
+        ):
+            self.assertIn(expected_rm, targets)
+        for expected_keep in (
+            "com.android.vending",
+            "com.google.android.gms",
+            "com.zing.zalo",
+            "com.android.settings",
+            "com.some.advanced.pkg",
+        ):
+            self.assertNotIn(expected_keep, targets)
+
+
 if __name__ == "__main__":
     unittest.main()

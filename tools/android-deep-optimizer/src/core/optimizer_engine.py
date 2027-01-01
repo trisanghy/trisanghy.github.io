@@ -87,6 +87,7 @@ class OptimizerEngine:
                 continue
             cmds = [
                 f"pm disable-user --user 0 {pkg}",
+                f"pm disable {pkg}",
                 f"cmd appops set {pkg} RUN_IN_BACKGROUND ignore",
             ]
             if sdk_int == 0 or sdk_int >= 28:
@@ -214,6 +215,10 @@ class OptimizerEngine:
         before = self.inspector.inspect(serial)
         sdk_int = int(before.get("sdk_int", 0))
 
+        step(12, "Đang kiểm tra dữ liệu gói rác UAD-NG (đa hãng đời cũ & đời mới)...")
+        uad_res = self.profile_engine.sync_uad_online(force=False)
+        if uad_res.get("ok"):
+            self.adb.log(f"Đang áp dụng {uad_res.get('count', 0)} hồ sơ UAD-NG ({uad_res.get('source')}).", "info")
         step(15, "Đang đọc danh sách gói & quyền Role mặc định (chống brick)...")
         all_pkgs, usr_pkgs = self.list_packages(serial)
         roles = self.safety_guard.read_default_roles(serial)
