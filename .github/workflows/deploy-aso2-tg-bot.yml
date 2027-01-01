@@ -1,0 +1,37 @@
+name: Deploy ASO2 Telegram Bot (Cloudflare Worker)
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "tools/aso2-tg-bot/**"
+      - ".github/workflows/deploy-aso2-tg-bot.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy aso2-tg-bot
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Syntax check worker.js
+        run: node --input-type=module --check < tools/aso2-tg-bot/worker.js
+
+      - name: Deploy to Cloudflare Workers
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: tools/aso2-tg-bot
+          command: deploy
