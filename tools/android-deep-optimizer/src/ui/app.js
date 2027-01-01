@@ -108,9 +108,26 @@ async function loadDeviceInfo(serial) {
   }
 }
 
-function renderBeforeAfter(diff) {
-  $("beforeAfterCard").classList.remove("hidden");
-  $("diffSummaryBadge").textContent = `Đã gỡ ${diff.removed_count} • Khóa ${diff.restricted_count}`;
+function renderBeforeAfter(result) {
+  const card = $("beforeAfterCard");
+  const diff = (result && result.diff) || result || {};
+  const debloat = (result && result.debloat) || {};
+  const isDry = !!(result && result.dry_run);
+  const removed = debloat.removed || [];
+  const restricted = debloat.restricted || [];
+  const skipped = debloat.skipped_protected || [];
+  const failed = debloat.failed || [];
+
+  card.classList.remove("hidden");
+  const badge = $("diffSummaryBadge");
+  if (isDry) {
+    badge.className = "badge badge-warn";
+    badge.textContent = `DRY-RUN • Sẽ gỡ ${diff.removed_count || 0} • Khóa ${diff.restricted_count || 0}`;
+  } else {
+    badge.className = "badge badge-ok";
+    badge.textContent = `Đã gỡ ${diff.removed_count || 0} • Khóa ${diff.restricted_count || 0}${failed.length ? ` • Lỗi ${failed.length}` : ""}`;
+  }
+
   const cards = [
     { label: "RAM trống", val: `${diff.ram_avail_before_gb} → ${diff.ram_avail_after_gb} GB` },
     { label: "Swap / RAM Plus", val: `${diff.swap_before_gb} → ${diff.swap_after_gb} GB` },
@@ -121,6 +138,58 @@ function renderBeforeAfter(diff) {
   $("diffKpiGrid").innerHTML = cards
     .map((c) => `<div class="kpi-card"><span>${c.label}</span><strong>${escapeHtml(c.val)}</strong></div>`)
     .join("");
+
+  const metaEl = $("diffMetaLine");
+  if (metaEl) {
+    if (isDry) {
+      metaEl.classList.remove("hidden");
+      metaEl.textContent = "Đang ở chế độ Mô phỏng Dry-Run: chưa có gói nào bị gỡ thật khỏi điện thoại. Bỏ tích ô \"Mô phỏng Dry-Run\" ở góc trên phải để chạy thật.";
+    } else if (result && result.backup_id) {
+      metaEl.classList.remove("hidden");
+      metaEl.textContent = `Đã lưu bản sao lưu khôi phục: ${result.backup_id}`;
+    } else {
+      metaEl.classList.add("hidden");
+      metaEl.textContent = "";
+    }
+  }
+
+  const wrap = $("diffDetailsWrap");
+  if (wrap) {
+    const sections = [];
+    if (removed.length) {
+      sections.push(`
+        <div class="diff-section ok">
+          <div class="diff-section-title">${isDry ? "Sẽ gỡ" : "Đã gỡ"} (${removed.length} gói)</div>
+          <div class="diff-pkg-list">${removed.map((p) => `<span class="diff-pkg-chip">${escapeHtml(p)}</span>`).join("")}</div>
+        </div>`);
+    }
+    if (restricted.length) {
+      sections.push(`
+        <div class="diff-section warn">
+          <div class="diff-section-title">${isDry ? "Sẽ khóa nền" : "Đã khóa nền (ROM khóa chữ ký)"} (${restricted.length} gói)</div>
+          <div class="diff-pkg-list">${restricted.map((p) => `<span class="diff-pkg-chip">${escapeHtml(p)}</span>`).join("")}</div>
+        </div>`);
+    }
+    if (skipped.length) {
+      sections.push(`
+        <div class="diff-section">
+          <div class="diff-section-title">Bỏ qua an toàn — lõi hệ thống / app người dùng (${skipped.length} gói)</div>
+          <div class="diff-pkg-list">${skipped.map((p) => `<span class="diff-pkg-chip">${escapeHtml(p)}</span>`).join("")}</div>
+        </div>`);
+    }
+    if (failed.length) {
+      sections.push(`
+        <div class="diff-section err">
+          <div class="diff-section-title">Không gỡ/khóa được (${failed.length} gói)</div>
+          <ul class="diff-fail-list">${failed.map((f) => `<li><code>${escapeHtml(f.package || f)}</code><span class="muted">${escapeHtml(f.error || "")}</span></li>`).join("")}</ul>
+        </div>`);
+    }
+    if (!sections.length) {
+      sections.push(`<div class="diff-section"><div class="muted">Không có gói mục tiêu nào cần gỡ hoặc khóa thêm — máy đang rất sạch.</div></div>`);
+    }
+    wrap.innerHTML = sections.join("");
+  }
+  card.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 
 function renderPackagesTable() {
@@ -346,7 +415,7 @@ function bindEvents() {
     setProgress(true, 5, "Đang khởi chạy Tối ưu sâu...");
     try {
       const res = await a.run_deep_optimize(state.serial, opts);
-      if (res && res.diff) renderBeforeAfter(res.diff);
+      if (res && res.diff) renderBeforeAfter(res);
       await loadDeviceInfo(state.serial);
     } finally {
       $("btnDeepOptimize").disabled = false;
