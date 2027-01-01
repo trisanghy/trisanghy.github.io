@@ -312,9 +312,17 @@ class OptimizerEngine:
             "diff": diff,
         }
 
-    def scan_processes_and_services(self, serial: str) -> Dict[str, Any]:
+    def scan_processes_and_services(
+        self, serial: str, progress_cb: ProgressCb = None
+    ) -> Dict[str, Any]:
+        def step(pct: int, msg: str) -> None:
+            self.adb.log(msg, "info")
+            if progress_cb:
+                progress_cb(pct, msg)
+
+        step(20, "Đang đo Top tiến trình ngốn RAM...")
         _, mem_raw, _ = self.adb.shell(
-            "dumpsys meminfo --short | head -n 45", serial, timeout=15
+            "dumpsys meminfo --short | head -n 45", serial, timeout=10
         )
         top_ram: List[Dict[str, Any]] = []
         for line in mem_raw.splitlines():
@@ -327,10 +335,25 @@ class OptimizerEngine:
                     "ram_mb": round(kb / 1024.0, 1),
                 })
 
+        # Fallback to fast `ps` if dumpsys meminfo timed out or returned empty on older Android
+        if not top_ram:
+            _, ps_raw, _ = self.adb.shell(
+                "ps -A -o RSS,PID,NAME --sort=-rss 2>/dev/null | head -n 16", serial, timeout=8
+            )
+            for line in ps_raw.splitlines()[1:]:
+                parts = line.split()
+                if len(parts) >= 3 and parts[0].isdigit() and parts[1].isdigit():
+                    top_ram.append({
+                        "process": parts[2],
+                        "pid": int(parts[1]),
+                        "ram_mb": round(int(parts[0]) / 1024.0, 1),
+                    })
+
+        step(55, f"Tìm thấy {len(top_ram)} tiến trình RAM. Đang quét dịch vụ chạy nền...")
         _, svc_raw, _ = self.adb.shell(
-            "dumpsys activity services | grep 'ServiceRecord{' | head -n 40",
+            "dumpsys activity services | grep 'ServiceRecord{' | head -n 35",
             serial,
-            timeout=15,
+            timeout=10,
         )
         services: List[str] = []
         for line in svc_raw.splitlines():
@@ -338,6 +361,7 @@ class OptimizerEngine:
             if m and m.group(1) not in services:
                 services.append(m.group(1))
 
+        step(80, "Đang kiểm tra danh sách gói dư thừa lượt 2...")
         all_pkgs, usr_pkgs = self.list_packages(serial)
         roles = self.safety_guard.read_default_roles(serial)
         protected = self.safety_guard.compute_protected_set(all_pkgs, usr_pkgs, roles)
@@ -346,6 +370,10 @@ class OptimizerEngine:
             if not self.safety_guard.is_protected(p, protected)
         ]
 
+        step(
+            100,
+            f"Hoàn tất quét lượt 2: {len(top_ram[:15])} tiến trình RAM, {len(services[:25])} dịch vụ, {len(round2_candidates)} gói dư thừa.",
+        )
         return {
             "top_ram": top_ram[:15],
             "services": services[:25],

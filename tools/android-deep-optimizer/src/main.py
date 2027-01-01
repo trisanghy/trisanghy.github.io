@@ -21,7 +21,7 @@ from core.safety_guard import SafetyGuard
 from core.updater import AppUpdater, SettingsStore
 from core.vanced_manager import VancedManager
 
-APP_VERSION = "1.1.0.4"
+APP_VERSION = "1.1.0.5"
 
 
 def get_ui_index_path() -> Path:
@@ -145,20 +145,25 @@ class DesktopAPI:
         return res
 
     def scan_packages(self, serial: str) -> Dict[str, Any]:
-        info = self.inspector.inspect(serial)
-        all_pkgs, usr_pkgs = self.optimizer.list_packages(serial)
-        roles = self.safety_guard.read_default_roles(serial)
-        protected = self.safety_guard.compute_protected_set(
-            all_pkgs, usr_pkgs, roles, manufacturer=info.get("manufacturer", "")
-        )
-        classified = self.profile_engine.classify_packages(
-            all_pkgs, usr_pkgs, protected, ram_total_gb=info.get("ram_total_gb", 0.0)
-        )
-        return {
-            "total": len(classified),
-            "user_count": len(usr_pkgs),
-            "packages": classified,
-        }
+        self._set_progress(15, "Đang quét thông số & danh sách gói trên máy...", busy=True)
+        try:
+            info = self.inspector.inspect(serial)
+            all_pkgs, usr_pkgs = self.optimizer.list_packages(serial)
+            roles = self.safety_guard.read_default_roles(serial)
+            protected = self.safety_guard.compute_protected_set(
+                all_pkgs, usr_pkgs, roles, manufacturer=info.get("manufacturer", "")
+            )
+            classified = self.profile_engine.classify_packages(
+                all_pkgs, usr_pkgs, protected, ram_total_gb=info.get("ram_total_gb", 0.0)
+            )
+            self._set_progress(100, f"Đã quét {len(classified)} gói.", busy=False)
+            return {
+                "total": len(classified),
+                "user_count": len(usr_pkgs),
+                "packages": classified,
+            }
+        finally:
+            self._progress["busy"] = False
 
     def run_deep_optimize(self, serial: str, options: Dict[str, Any]) -> Dict[str, Any]:
         self._set_progress(1, "Bắt đầu tối ưu sâu...", busy=True)
@@ -187,13 +192,30 @@ class DesktopAPI:
             self._progress["busy"] = False
 
     def scan_processes(self, serial: str) -> Dict[str, Any]:
-        return self.optimizer.scan_processes_and_services(serial)
+        self._set_progress(10, "Đang quét tiến trình RAM & dịch vụ nền...", busy=True)
+        try:
+            res = self.optimizer.scan_processes_and_services(
+                serial,
+                progress_cb=lambda p, m: self._set_progress(p, m, busy=p < 100),
+            )
+            self._set_progress(
+                100,
+                f"Đã quét: {len(res.get('top_ram', []))} tiến trình RAM, {len(res.get('services', []))} dịch vụ, {len(res.get('round2_candidates', []))} gói lượt 2.",
+                busy=False,
+            )
+            return res
+        finally:
+            self._progress["busy"] = False
 
     def clean_round2(self, serial: str, packages: List[str]) -> Dict[str, Any]:
-        self._set_progress(30, "Đang dọn lượt 2...", busy=True)
+        self._set_progress(30, "Đang sao lưu & dọn gói dư thừa lượt 2...", busy=True)
         try:
             res = self.optimizer.clean_round2(serial, packages)
-            self._set_progress(100, "Hoàn tất quét & dọn lượt 2.", busy=False)
+            self._set_progress(
+                100,
+                f"Đã dọn lượt 2: gỡ {len(res.get('removed', []))} • khóa {len(res.get('restricted', []))}.",
+                busy=False,
+            )
             return res
         finally:
             self._progress["busy"] = False
