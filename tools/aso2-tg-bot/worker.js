@@ -84,7 +84,7 @@ async function tgSend(env, chatId, text) {
 
 async function callGemini(env, history, systemPrompt) {
   if (!env.GEMINI_API_KEY) throw new Error("Chưa cấu hình secret GEMINI_API_KEY.");
-  const model = env.GEMINI_MODEL || "gemini-2.5-flash";
+  const model = env.GEMINI_MODEL || "gemini-3.5-flash-lite";
   const contents = history.map((m) => ({
     role: m.role === "assistant" ? "model" : "user",
     parts: [{ text: m.content }],
@@ -158,7 +158,7 @@ async function handleTelegramUpdate(env, update) {
     await tgSend(
       env,
       chatId,
-      `ASO2 Bot sẵn sàng.\nProvider hiện tại: ${state.provider}\n\nLệnh nhanh:\n/gemini — chuyển sang Gemini (${env.GEMINI_MODEL || "gemini-2.5-flash"})\n/gpt — chuyển sang OpenAI (${env.OPENAI_MODEL || "gpt-4o-mini"})\n/new — xoá ngữ cảnh, bắt đầu hội thoại mới\n/status — xem cấu hình hiện tại`
+      `ASO2 Bot sẵn sàng.\nProvider hiện tại: ${state.provider}\n\nLệnh nhanh:\n/gemini — chuyển sang Gemini (${env.GEMINI_MODEL || "gemini-3.5-flash-lite"})\n/gpt — chuyển sang OpenAI (${env.OPENAI_MODEL || "gpt-4o-mini"})\n/new — xoá ngữ cảnh, bắt đầu hội thoại mới\n/status — xem cấu hình hiện tại`
     );
     return;
   }
@@ -166,7 +166,7 @@ async function handleTelegramUpdate(env, update) {
   if (cmd === "/gemini") {
     state.provider = "gemini";
     await kvPutJson(env, stateKey, state);
-    await tgSend(env, chatId, `Đã chuyển sang Gemini (${env.GEMINI_MODEL || "gemini-2.5-flash"}).`);
+    await tgSend(env, chatId, `Đã chuyển sang Gemini (${env.GEMINI_MODEL || "gemini-3.5-flash-lite"}).`);
     return;
   }
 
@@ -234,7 +234,7 @@ export default {
           kv_bound: Boolean(env.BOT_KV),
         },
         models: {
-          gemini: env.GEMINI_MODEL || "gemini-2.5-flash",
+          gemini: env.GEMINI_MODEL || "gemini-3.5-flash-lite",
           openai: env.OPENAI_MODEL || "gpt-4o-mini",
         },
       });
