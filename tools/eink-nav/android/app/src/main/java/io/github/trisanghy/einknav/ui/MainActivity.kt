@@ -953,6 +953,12 @@ class MainActivity : AppCompatActivity() {
                         }
                         return@OnTouchListener true
                     }
+                    if (action == MotionEvent.ACTION_UP && pipMovedWhileDrag && !pipExpanded) {
+                        getSharedPreferences("eink_nav_prefs", MODE_PRIVATE).edit()
+                            .putFloat("pip_trans_x", einkPipCard.translationX)
+                            .putFloat("pip_trans_y", einkPipCard.translationY)
+                            .apply()
+                    }
                     if (action == MotionEvent.ACTION_UP && !touchMovedFar && !pipMovedWhileDrag && (System.currentTimeMillis() - touchDownTime) < 350L) {
                         toggleEinkPipSize()
                     }
@@ -1382,8 +1388,20 @@ class MainActivity : AppCompatActivity() {
             updateOverlayPositions()
         }
 
-        showMiniPip = getSharedPreferences("eink_nav_prefs", MODE_PRIVATE).getBoolean("show_mini_pip", true)
+        val spInit = getSharedPreferences("eink_nav_prefs", MODE_PRIVATE)
+        showMiniPip = spInit.getBoolean("show_mini_pip", true)
         einkPipCard.visibility = if (showMiniPip) View.VISIBLE else View.GONE
+        val savedPipX = spInit.getFloat("pip_trans_x", 0f)
+        val savedPipY = spInit.getFloat("pip_trans_y", 0f)
+        einkPipCard.post {
+            val p = einkPipCard.parent as? View ?: return@post
+            val minTx = -einkPipCard.left.toFloat()
+            val maxTx = (p.width - einkPipCard.right).toFloat().coerceAtLeast(minTx)
+            val minTy = (topBarInsetPx - einkPipCard.top).toFloat()
+            val maxTy = ((p.height - navBarInsetPx) - einkPipCard.bottom).toFloat().coerceAtLeast(minTy)
+            einkPipCard.translationX = savedPipX.coerceIn(minTx, maxTx)
+            einkPipCard.translationY = savedPipY.coerceIn(minTy, maxTy)
+        }
         setContentView(root)
         onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -1430,12 +1448,16 @@ class MainActivity : AppCompatActivity() {
         }
 
         val sheetH = if (bottomContainer.height > 0) bottomContainer.height else (navBarInsetPx + dp(170))
-        (einkPipCard.layoutParams as FrameLayout.LayoutParams).bottomMargin = sheetH + dp(16)
-        einkPipCard.requestLayout()
-
-        val pipH = if (einkPipCard.height > 0) einkPipCard.height else dp(126)
-        (speedHudRow.layoutParams as FrameLayout.LayoutParams).bottomMargin = sheetH + pipH + dp(24)
+        (speedHudRow.layoutParams as FrameLayout.LayoutParams).bottomMargin = sheetH + dp(14)
         speedHudRow.requestLayout()
+
+        val speedRowH = if (lastIsNavigating) {
+            (if (speedHudRow.height > 0) speedHudRow.height else dp(52)) + dp(10)
+        } else {
+            0
+        }
+        (einkPipCard.layoutParams as FrameLayout.LayoutParams).bottomMargin = sheetH + speedRowH + dp(14)
+        einkPipCard.requestLayout()
 
         phoneMapView.setSafeInsets(topBarH, sheetH + dp(16))
     }
@@ -1470,6 +1492,7 @@ class MainActivity : AppCompatActivity() {
             lp.width = dp(186)
             lp.marginStart = dp(12)
             lp.marginEnd = dp(12)
+            einkPipCard.translationX = getSharedPreferences("eink_nav_prefs", MODE_PRIVATE).getFloat("pip_trans_x", 0f)
         }
         einkPipCard.layoutParams = lp
         val imgLp = previewImage.layoutParams as FrameLayout.LayoutParams

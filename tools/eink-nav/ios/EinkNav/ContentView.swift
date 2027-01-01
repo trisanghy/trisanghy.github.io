@@ -33,6 +33,8 @@ struct ContentView: View {
     @State private var editorSearching = false
     @State private var pipExpanded = false
     @AppStorage("showMiniPip") private var showMiniPip = true
+    @AppStorage("pipOffsetX") private var pipOffsetX: Double = 0
+    @AppStorage("pipOffsetY") private var pipOffsetY: Double = 0
     @State private var pipDragOffset: CGSize = .zero
     @State private var pipDragAccum: CGSize = .zero
     @State private var pinMode = false
@@ -203,6 +205,9 @@ struct ContentView: View {
 
                 HStack(alignment: .bottom) {
                     VStack(alignment: .leading, spacing: 8) {
+                        if showMiniPip {
+                            einkLivePipCard
+                        }
                         if nav.isNavigating {
                             HStack(spacing: 8) {
                                 VStack(spacing: 0) {
@@ -263,9 +268,6 @@ struct ContentView: View {
                                     .shadow(color: .black.opacity(0.25), radius: 4, y: 2)
                                 }
                             }
-                        }
-                        if showMiniPip {
-                            einkLivePipCard
                         }
                     }
                     Spacer()
@@ -665,10 +667,12 @@ struct ContentView: View {
                 }
                 .onEnded { value in
                     pipDragAccum = CGSize(
-                        width: pipExpanded ? 0 : (pipDragAccum.width + value.translation.width),
+                        width: pipExpanded ? pipDragAccum.width : (pipDragAccum.width + value.translation.width),
                         height: pipDragAccum.height + value.translation.height
                     )
                     pipDragOffset = pipDragAccum
+                    pipOffsetX = Double(pipDragAccum.width)
+                    pipOffsetY = Double(pipDragAccum.height)
                 }
         )
         .gesture(
@@ -679,7 +683,12 @@ struct ContentView: View {
                 }
                 .onEnded { _ in pinchBaseRadius = nav.frameState.minimapRadiusMeters }
         )
-        .onAppear { pinchBaseRadius = nav.frameState.minimapRadiusMeters }
+        .onAppear {
+            pinchBaseRadius = nav.frameState.minimapRadiusMeters
+            let saved = CGSize(width: pipOffsetX, height: pipOffsetY)
+            pipDragAccum = saved
+            pipDragOffset = saved
+        }
     }
 
     private var bottomSheetView: some View {
