@@ -645,7 +645,7 @@ enum CpuMapRenderer {
             drawText(ctx: ctx, text: timeText, x: CGFloat(width) / 2.0, y: 34, size: 46.0, weight: .heavy, align: .center)
 
             ctx.setFillColor(UIColor.black.cgColor)
-            ctx.fill(CGRect(x: 10, y: 90, width: width - 20, height: 1.5))
+            ctx.fill(CGRect(x: 10.0, y: 90.0, width: CGFloat(width - 20), height: 1.5))
 
             let leftInfo = weatherTempText.isEmpty ? "Chế độ chờ" : weatherTempText
             let rightInfo = weatherLabel.isEmpty ? "E-Ink Nav" : weatherLabel
