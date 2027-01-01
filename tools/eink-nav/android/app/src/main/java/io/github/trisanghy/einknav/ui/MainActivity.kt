@@ -1630,7 +1630,7 @@ class MainActivity : AppCompatActivity() {
         }
         mapCard.addView(swFast)
         val swAutoClock = Switch(this).apply {
-            text = "Đến nơi tự chuyển về đồng hồ (Tắt: 20s full refresh)"
+            text = "Đến nơi tự chuyển về đồng hồ"
             textSize = 13.5f
             setTextColor(cText)
             isChecked = cfg.autoClockOnArrive

@@ -895,13 +895,13 @@ final class NavigationController: NSObject, ObservableObject {
 
         renderAndOptionallySend(frame: frame, shouldSend: decision.shouldSend || stepChanged, fullRefresh: decision.fullRefresh, reason: stepChanged ? "Vừa qua lối rẽ" : decision.reason)
 
-        let stoppedAtDest = isArrived || (currentStepIdx >= route.steps.count - 1 && distToTurn <= 30 && speedKmh <= 3)
+        let stoppedAtDest = isArrived || (currentStepIdx >= activeSteps.count - 1 && distToTurn <= 30 && speedKmh <= 3)
         if stoppedAtDest {
             if arrivedActionTask == nil {
                 arrivedActionTask = Task { @MainActor [weak self] in
                     guard let self = self else { return }
                     if self.settings.autoClockOnArrive {
-                        try? await Task.sleep(nanoseconds: 4_000_000_000)
+                        try? await Task.sleep(nanoseconds: 20_000_000_000)
                         guard !Task.isCancelled, self.activeRoute != nil else { return }
                         self.ble.returnToClockMode()
                         self.lastRefreshReason = "Đã đến nơi → Tự chuyển về đồng hồ"

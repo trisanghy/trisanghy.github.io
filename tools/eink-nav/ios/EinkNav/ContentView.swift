@@ -509,7 +509,11 @@ struct ContentView: View {
                 HStack(spacing: 8) {
                     let isMoto = nav.settings.travelMode != "DRIVE"
                     Button { nav.setTravelMode("TWO_WHEELER") } label: {
-                        Label("Xe máy", systemImage: "scooter")
+                        HStack(spacing: 5) {
+                            MotorcycleIcon()
+                                .frame(width: 19, height: 13)
+                            Text("Xe máy")
+                        }
                             .font(.caption.bold())
                             .frame(maxWidth: .infinity).padding(.vertical, 7)
                             .background(isMoto ? Color.blue : Color.gray.opacity(0.16), in: Capsule())
@@ -816,11 +820,7 @@ struct ContentView: View {
                         Text("0°").tag(0)
                         Text("180°").tag(180)
                     }
-                    VStack(alignment: .leading, spacing: 2) {
-                        Toggle("Đến nơi tự chuyển về đồng hồ", isOn: $nav.settings.autoClockOnArrive)
-                        Text("Nếu tắt: đến nơi 20s sẽ full refresh 1 lần")
-                            .font(.caption2).foregroundStyle(.secondary)
-                    }
+                    Toggle("Đến nơi tự chuyển về đồng hồ", isOn: $nav.settings.autoClockOnArrive)
                     Button("Quét thẻ BLE") { showSettings = false; nav.ble.startScan(); showBleSheet = true }
                     Button("Gửi test 1 chạm") { nav.sendTestFrameNow() }.disabled(!nav.ble.isConnected)
                 }
@@ -919,6 +919,52 @@ struct ContentView: View {
         case "ROUNDABOUT_LEFT", "ROUNDABOUT_RIGHT": return "⟳"
         case "ARRIVE": return "⚑"
         default: return "↑"
+        }
+    }
+}
+
+private struct MotorcycleIcon: View {
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            let h = geo.size.height
+            let sx = w / 24.0
+            let sy = h / 16.0
+            ZStack {
+                // Rear & front wheels
+                Circle()
+                    .stroke(lineWidth: max(1.5, 1.8 * sx))
+                    .frame(width: 6.2 * sx, height: 6.2 * sy)
+                    .position(x: 5.0 * sx, y: 12.2 * sy)
+                Circle()
+                    .stroke(lineWidth: max(1.5, 1.8 * sx))
+                    .frame(width: 6.2 * sx, height: 6.2 * sy)
+                    .position(x: 19.0 * sx, y: 12.2 * sy)
+                // Motorcycle body: rear fender, seat, fuel tank, handlebar, front fork
+                Path { path in
+                    path.move(to: CGPoint(x: 3.5 * sx, y: 7.2 * sy))
+                    path.addLine(to: CGPoint(x: 9.8 * sx, y: 7.2 * sy))
+                    path.addLine(to: CGPoint(x: 12.4 * sx, y: 4.5 * sy))
+                    path.addLine(to: CGPoint(x: 16.6 * sx, y: 4.5 * sy))
+                    path.addLine(to: CGPoint(x: 15.2 * sx, y: 2.2 * sy))
+                    path.addLine(to: CGPoint(x: 13.4 * sx, y: 2.2 * sy))
+                }
+                .stroke(style: StrokeStyle(lineWidth: max(1.5, 1.8 * sx), lineCap: .round, lineJoin: .round))
+                Path { path in
+                    // Engine/chassis triangle + front fork to front wheel
+                    path.move(to: CGPoint(x: 5.0 * sx, y: 12.2 * sy))
+                    path.addLine(to: CGPoint(x: 11.5 * sx, y: 11.6 * sy))
+                    path.addLine(to: CGPoint(x: 15.8 * sx, y: 6.4 * sy))
+                    path.addLine(to: CGPoint(x: 19.0 * sx, y: 12.2 * sy))
+                }
+                .stroke(style: StrokeStyle(lineWidth: max(1.4, 1.6 * sx), lineCap: .round, lineJoin: .round))
+                Path { path in
+                    // Headlight + front shield
+                    path.move(to: CGPoint(x: 16.2 * sx, y: 4.5 * sy))
+                    path.addLine(to: CGPoint(x: 18.8 * sx, y: 5.4 * sy))
+                }
+                .stroke(style: StrokeStyle(lineWidth: max(1.6, 2.0 * sx), lineCap: .round))
+            }
         }
     }
 }

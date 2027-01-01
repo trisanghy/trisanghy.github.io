@@ -1321,12 +1321,12 @@ class NavigationForegroundService : Service() {
             reason = if (stepChanged) "Qua lối rẽ → Bản đồ mới" else decision.reason
         )
 
-        val stoppedAtDestination = isArrived || (currentStepIdx >= steps.lastIndex && distToTurn <= 30 && speedKmh <= 3)
+        val stoppedAtDestination = isArrived || (currentStepIdx >= activeSteps.lastIndex && distToTurn <= 30 && speedKmh <= 3)
         if (stoppedAtDestination) {
             if (arrivedCleanJob == null) {
                 arrivedCleanJob = scope.launch {
                     if (currentSettings.autoClockOnArrive) {
-                        delay(4_000L)
+                        delay(20_000L)
                         if (!isActive || activeRoute == null) return@launch
                         bleManager.returnToClockMode()
                         _state.value = _state.value.copy(
