@@ -1,5 +1,5 @@
 /**
- * GitHub Atomic Proxy + Remote MCP Server v2.1 for trisanghy/*
+ * GitHub Atomic Proxy + Remote MCP Server v2.2.0 for trisanghy/*
  * ---------------------------------------------------------------------------
  * Deploy on Cloudflare Workers (Free Tier: 100,000 req/day).
  *
@@ -14,7 +14,7 @@
 
 const ALLOWED_OWNER = "trisanghy";
 const GH_API = "https://api.github.com";
-const USER_AGENT = "trisanghy-github-atomic-proxy/2.1";
+const USER_AGENT = "trisanghy-github-atomic-proxy/2.2.0";
 const MAX_READ_FILES = 50;
 const MAX_PUSH_FILES = 50;
 
@@ -340,6 +340,33 @@ async function coreCompareRefs(env, args) {
   };
 }
 
+function applyPatches(originalText, patches, filePath) {
+  let text = originalText;
+  for (let i = 0; i < patches.length; i++) {
+    const patch = patches[i] || {};
+    if (typeof patch.search !== "string" || patch.search.length === 0) {
+      throw new Error(`Invalid patch #${i + 1} for ${filePath}: missing non-empty search string`);
+    }
+    if (typeof patch.replace !== "string") {
+      throw new Error(`Invalid patch #${i + 1} for ${filePath}: missing replace string`);
+    }
+    const occurrences = text.split(patch.search).length - 1;
+    if (occurrences === 0) {
+      throw new Error(`Patch #${i + 1} search block not found in ${filePath}`);
+    }
+    if (occurrences > 1 && patch.replace_all !== true) {
+      throw new Error(
+        `Patch #${i + 1} search block matched ${occurrences} times in ${filePath}; pass replace_all: true or add more context`
+      );
+    }
+    text =
+      patch.replace_all === true
+        ? text.split(patch.search).join(patch.replace)
+        : text.replace(patch.search, () => patch.replace);
+  }
+  return text;
+}
+
 async function corePushCommit(env, args) {
   const fullRepo = validateRepo(args.repo);
   const branch = validateBranch(args.branch);
@@ -359,13 +386,35 @@ async function corePushCommit(env, args) {
       const cleanPath = String(f.path || "").replace(/^\/+/, "");
       if (!cleanPath || cleanPath.includes("..")) throw new Error(`Invalid file path: ${f.path}`);
       if (f.delete === true) return { path: cleanPath, mode: "100644", type: "blob", sha: null };
-      const b64 =
-        typeof f.content_base64 === "string"
-          ? f.content_base64
-          : typeof f.content === "string"
-          ? utf8ToBase64(f.content)
-          : null;
-      if (b64 === null) throw new Error(`Missing content or content_base64 for ${cleanPath}`);
+      let b64 = null;
+      if (Array.isArray(f.patches) && f.patches.length > 0) {
+        const encodedPath = cleanPath.split("/").map(encodeURIComponent).join("/");
+        const existing = await ghJson(
+          env,
+          `/repos/${fullRepo}/contents/${encodedPath}?ref=${encodeURIComponent(parentSha)}`
+        );
+        let rawB64 = existing.encoding === "base64" && typeof existing.content === "string" ? existing.content : "";
+        if (!rawB64 && existing.sha) {
+          const blobData = await ghJson(env, `/repos/${fullRepo}/git/blobs/${existing.sha}`);
+          if (blobData.encoding === "base64" && typeof blobData.content === "string") {
+            rawB64 = blobData.content;
+          }
+        }
+        if (!rawB64) {
+          throw new Error(`Cannot patch ${cleanPath}: unable to load existing file content from GitHub`);
+        }
+        const originalText = base64ToUtf8(rawB64);
+        const patchedText = applyPatches(originalText, f.patches, cleanPath);
+        b64 = utf8ToBase64(patchedText);
+      } else {
+        b64 =
+          typeof f.content_base64 === "string"
+            ? f.content_base64
+            : typeof f.content === "string"
+            ? utf8ToBase64(f.content)
+            : null;
+      }
+      if (b64 === null) throw new Error(`Missing content, content_base64, or patches[] for ${cleanPath}`);
       const blob = await ghJson(env, `/repos/${fullRepo}/git/blobs`, {
         method: "POST",
         body: { content: b64, encoding: "base64" },
@@ -606,9 +655,24 @@ async function coreCreatePr(env, args) {
 // MCP Tool Definitions (17 tools)
 // ---------------------------------------------------------------------------
 
+const READ_ONLY_ANNOTATIONS = {
+  readOnlyHint: true,
+  destructiveHint: false,
+  idempotentHint: true,
+  openWorldHint: false,
+};
+
+const WRITE_NON_DESTRUCTIVE_ANNOTATIONS = {
+  readOnlyHint: false,
+  destructiveHint: false,
+  idempotentHint: false,
+  openWorldHint: false,
+};
+
 const MCP_TOOLS = [
   {
     name: "github_list_repos",
+    annotations: READ_ONLY_ANNOTATIONS,
     description: "List all repositories under trisanghy (current and future).",
     inputSchema: {
       type: "object",
@@ -617,6 +681,7 @@ const MCP_TOOLS = [
   },
   {
     name: "github_list_branches",
+    annotations: READ_ONLY_ANNOTATIONS,
     description: "List all branches in a trisanghy/* repository.",
     inputSchema: {
       type: "object",
@@ -626,6 +691,7 @@ const MCP_TOOLS = [
   },
   {
     name: "github_create_branch",
+    annotations: WRITE_NON_DESTRUCTIVE_ANNOTATIONS,
     description: "Create a new branch or checkpoint/* branch from an existing branch or commit SHA.",
     inputSchema: {
       type: "object",
@@ -640,6 +706,7 @@ const MCP_TOOLS = [
   },
   {
     name: "github_list_tree",
+    annotations: READ_ONLY_ANNOTATIONS,
     description: "List all files recursively in any trisanghy/* repo and branch (optional folder prefix). Call first instead of guessing paths.",
     inputSchema: {
       type: "object",
@@ -653,6 +720,7 @@ const MCP_TOOLS = [
   },
   {
     name: "github_read_files",
+    annotations: READ_ONLY_ANNOTATIONS,
     description: "Read up to 50 files in one call by explicit paths[] or automatically by folder prefix.",
     inputSchema: {
       type: "object",
@@ -667,6 +735,7 @@ const MCP_TOOLS = [
   },
   {
     name: "github_search_code",
+    annotations: READ_ONLY_ANNOTATIONS,
     description: "Search for a symbol, function, or string across a trisanghy/* repository.",
     inputSchema: {
       type: "object",
@@ -680,6 +749,7 @@ const MCP_TOOLS = [
   },
   {
     name: "github_get_commits",
+    annotations: READ_ONLY_ANNOTATIONS,
     description: "List recent commits for a repo, branch, or file path.",
     inputSchema: {
       type: "object",
@@ -694,6 +764,7 @@ const MCP_TOOLS = [
   },
   {
     name: "github_compare_refs",
+    annotations: READ_ONLY_ANNOTATIONS,
     description: "Compare two branches, tags, or commit SHAs and return changed files and patches.",
     inputSchema: {
       type: "object",
@@ -707,7 +778,8 @@ const MCP_TOOLS = [
   },
   {
     name: "github_push_commit",
-    description: "Create one atomic multi-file commit on any trisanghy/* repo and branch (force: false). Never deletes repos or branches.",
+    annotations: WRITE_NON_DESTRUCTIVE_ANNOTATIONS,
+    description: "Create one atomic multi-file commit on any trisanghy/* repo and branch (force: false). Supports full content, content_base64, delete, or server-side patches[] for large files. Never deletes repos or branches.",
     inputSchema: {
       type: "object",
       properties: {
@@ -720,8 +792,21 @@ const MCP_TOOLS = [
             type: "object",
             properties: {
               path: { type: "string" },
-              content: { type: "string" },
-              content_base64: { type: "string" },
+              content: { type: "string", description: "Full UTF-8 file content (for new or small files)." },
+              content_base64: { type: "string", description: "Full base64 file content (optional)." },
+              patches: {
+                type: "array",
+                description: "Server-side search/replace patches applied directly on GitHub file (use for large files).",
+                items: {
+                  type: "object",
+                  properties: {
+                    search: { type: "string", description: "Exact existing snippet to match." },
+                    replace: { type: "string", description: "Replacement snippet." },
+                    replace_all: { type: "boolean", description: "Replace all occurrences (default false; errors if ambiguous)." },
+                  },
+                  required: ["search", "replace"],
+                },
+              },
               delete: { type: "boolean" },
             },
             required: ["path"],
@@ -734,6 +819,7 @@ const MCP_TOOLS = [
   },
   {
     name: "github_check_ci",
+    annotations: READ_ONLY_ANNOTATIONS,
     description: "Check GitHub Actions workflow run status, per-job conclusions, automatic failure log snippets, and optional Release asset URLs.",
     inputSchema: {
       type: "object",
@@ -750,6 +836,7 @@ const MCP_TOOLS = [
   },
   {
     name: "github_list_workflow_runs",
+    annotations: READ_ONLY_ANNOTATIONS,
     description: "List recent GitHub Actions workflow runs for a repo or branch.",
     inputSchema: {
       type: "object",
@@ -763,6 +850,7 @@ const MCP_TOOLS = [
   },
   {
     name: "github_dispatch_workflow",
+    annotations: WRITE_NON_DESTRUCTIVE_ANNOTATIONS,
     description: "Trigger a workflow_dispatch GitHub Actions workflow on a given branch.",
     inputSchema: {
       type: "object",
@@ -777,6 +865,7 @@ const MCP_TOOLS = [
   },
   {
     name: "github_rerun_failed_jobs",
+    annotations: WRITE_NON_DESTRUCTIVE_ANNOTATIONS,
     description: "Re-run only failed jobs on a specific GitHub Actions workflow run.",
     inputSchema: {
       type: "object",
@@ -789,6 +878,7 @@ const MCP_TOOLS = [
   },
   {
     name: "github_list_releases",
+    annotations: READ_ONLY_ANNOTATIONS,
     description: "List recent releases and direct asset download URLs (APK, IPA, DMG, EXE, etc.).",
     inputSchema: {
       type: "object",
@@ -801,6 +891,7 @@ const MCP_TOOLS = [
   },
   {
     name: "github_list_issues",
+    annotations: READ_ONLY_ANNOTATIONS,
     description: "List open, closed, or all issues and pull requests in a repo.",
     inputSchema: {
       type: "object",
@@ -813,6 +904,7 @@ const MCP_TOOLS = [
   },
   {
     name: "github_create_issue",
+    annotations: WRITE_NON_DESTRUCTIVE_ANNOTATIONS,
     description: "Create a new issue in a trisanghy/* repository.",
     inputSchema: {
       type: "object",
@@ -827,6 +919,7 @@ const MCP_TOOLS = [
   },
   {
     name: "github_create_pr",
+    annotations: WRITE_NON_DESTRUCTIVE_ANNOTATIONS,
     description: "Create a pull request from head branch to base branch in a trisanghy/* repository.",
     inputSchema: {
       type: "object",
@@ -880,7 +973,7 @@ async function handleMcpRpc(env, rpc) {
         result: {
           protocolVersion,
           capabilities: { tools: {} },
-          serverInfo: { name: "trisanghy-github-mcp", version: "2.1.0" },
+          serverInfo: { name: "trisanghy-github-mcp", version: "2.2.0" },
         },
       };
     }
@@ -971,9 +1064,10 @@ export default {
       return jsonResp({
         ok: true,
         service: "github-atomic-proxy",
-        version: "2.1.0",
+        version: "2.2.0",
         mcp: true,
         mcp_tools_count: MCP_TOOLS.length,
+        features: ["server_side_patches", "mcp_annotations"],
         mcp_tools: MCP_TOOLS.map((t) => t.name),
         allowed_owner: ALLOWED_OWNER,
         configured: { github_pat: Boolean(env.GITHUB_PAT), proxy_secret: Boolean(env.PROXY_SECRET) },
