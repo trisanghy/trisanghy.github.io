@@ -638,14 +638,14 @@ struct ContentView: View {
                             Text("Xe máy")
                         }
                         .font(.subheadline.bold())
-                        .frame(maxWidth: .infinity, height: 34)
+                        .frame(maxWidth: .infinity).frame(height: 34)
                         .background(isMoto ? Color.blue : Color.clear, in: Capsule())
                         .foregroundStyle(isMoto ? .white : .secondary)
                     }
                     Button { nav.setTravelMode("DRIVE") } label: {
                         Label("Ô tô", systemImage: "car.fill")
                             .font(.subheadline.bold())
-                            .frame(maxWidth: .infinity, height: 34)
+                            .frame(maxWidth: .infinity).frame(height: 34)
                             .background(!isMoto ? Color.blue : Color.clear, in: Capsule())
                             .foregroundStyle(!isMoto ? .white : .secondary)
                     }
@@ -666,7 +666,7 @@ struct ContentView: View {
                     } label: {
                         Label("Bắt đầu", systemImage: "play.fill")
                             .font(.subheadline.bold())
-                            .frame(maxWidth: .infinity, height: 46)
+                            .frame(maxWidth: .infinity).frame(height: 46)
                             .background(Color.blue, in: Capsule()).foregroundStyle(.white)
                     }
                     Button {
@@ -678,7 +678,7 @@ struct ContentView: View {
                     } label: {
                         Text("Chạy thử")
                             .font(.subheadline.bold())
-                            .frame(maxWidth: .infinity, height: 46)
+                            .frame(maxWidth: .infinity).frame(height: 46)
                             .background(Color.blue.opacity(0.16), in: Capsule())
                     }
                 }
