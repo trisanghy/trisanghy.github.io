@@ -111,6 +111,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvPipRadius: TextView
     private lateinit var tvPipMode: TextView
     private var pipExpanded = false
+    private var showMiniPip = true
     private var isPinching = false
     private var pinchStartSpan = 1f
     private var pinchStartRadius = 260f
@@ -119,6 +120,11 @@ class MainActivity : AppCompatActivity() {
     private var touchDownY = 0f
     private var touchDownTime = 0L
     private var touchMovedFar = false
+    private var pipDragStartRawX = 0f
+    private var pipDragStartRawY = 0f
+    private var pipStartTransX = 0f
+    private var pipStartTransY = 0f
+    private var pipMovedWhileDrag = false
 
     // Speedometer + Traffic Signs row (Navigation Mode bottom-left)
     private lateinit var speedHudRow: LinearLayout
@@ -517,8 +523,12 @@ class MainActivity : AppCompatActivity() {
             imeOptions = EditorInfo.IME_ACTION_SEARCH
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
             setOnFocusChangeListener { _, hasFocus ->
-                if (hasFocus && text.toString().trim().isEmpty()) {
-                    showAddressBookDropdown()
+                if (hasFocus) {
+                    if (text.toString().trim().isEmpty()) {
+                        showAddressBookDropdown()
+                    }
+                } else {
+                    hideSearchResults()
                 }
             }
             setOnClickListener {
@@ -906,10 +916,27 @@ class MainActivity : AppCompatActivity() {
                     touchDownY = event.y
                     touchDownTime = System.currentTimeMillis()
                     touchMovedFar = false
+                    pipDragStartRawX = event.rawX
+                    pipDragStartRawY = event.rawY
+                    pipStartTransX = einkPipCard.translationX
+                    pipStartTransY = einkPipCard.translationY
+                    pipMovedWhileDrag = false
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    if (hypot((event.x - touchDownX).toDouble(), (event.y - touchDownY).toDouble()) > dp(12)) {
+                    val dxRaw = event.rawX - pipDragStartRawX
+                    val dyRaw = event.rawY - pipDragStartRawY
+                    if (hypot(dxRaw.toDouble(), dyRaw.toDouble()) > dp(10)) {
                         touchMovedFar = true
+                        pipMovedWhileDrag = true
+                        val p = einkPipCard.parent as? View
+                        if (p != null) {
+                            val minTx = -einkPipCard.left.toFloat()
+                            val maxTx = (p.width - einkPipCard.right).toFloat().coerceAtLeast(minTx)
+                            val minTy = (topBarInsetPx - einkPipCard.top).toFloat()
+                            val maxTy = ((p.height - navBarInsetPx) - einkPipCard.bottom).toFloat().coerceAtLeast(minTy)
+                            einkPipCard.translationX = if (pipExpanded) 0f else (pipStartTransX + dxRaw).coerceIn(minTx, maxTx)
+                            einkPipCard.translationY = (pipStartTransY + dyRaw).coerceIn(minTy, maxTy)
+                        }
                     }
                 }
                 MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
@@ -922,7 +949,7 @@ class MainActivity : AppCompatActivity() {
                         }
                         return@OnTouchListener true
                     }
-                    if (action == MotionEvent.ACTION_UP && !touchMovedFar && (System.currentTimeMillis() - touchDownTime) < 350L) {
+                    if (action == MotionEvent.ACTION_UP && !touchMovedFar && !pipMovedWhileDrag && (System.currentTimeMillis() - touchDownTime) < 350L) {
                         toggleEinkPipSize()
                     }
                 }
@@ -1354,7 +1381,30 @@ class MainActivity : AppCompatActivity() {
             updateOverlayPositions()
         }
 
+        showMiniPip = getSharedPreferences("eink_nav_prefs", MODE_PRIVATE).getBoolean("show_mini_pip", true)
+        einkPipCard.visibility = if (showMiniPip) View.VISIBLE else View.GONE
         setContentView(root)
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN && ::resultsCard.isInitialized && resultsCard.visibility == View.VISIBLE) {
+            val x = ev.rawX.toInt()
+            val y = ev.rawY.toInt()
+            val searchLoc = IntArray(2)
+            val cardLoc = IntArray(2)
+            searchPill.getLocationOnScreen(searchLoc)
+            resultsCard.getLocationOnScreen(cardLoc)
+            val inSearch = x >= searchLoc[0] && x <= searchLoc[0] + searchPill.width &&
+                y >= searchLoc[1] && y <= searchLoc[1] + searchPill.height
+            val inCard = x >= cardLoc[0] && x <= cardLoc[0] + resultsCard.width &&
+                y >= cardLoc[1] && y <= cardLoc[1] + resultsCard.height
+            if (!inSearch && !inCard) {
+                etSearch.clearFocus()
+                hideKeyboard()
+                hideSearchResults()
+            }
+        }
+        return super.dispatchTouchEvent(ev)
     }
 
     private fun updateOverlayPositions() {
@@ -1401,6 +1451,7 @@ class MainActivity : AppCompatActivity() {
             lp.width = FrameLayout.LayoutParams.MATCH_PARENT
             lp.marginStart = dp(10)
             lp.marginEnd = dp(10)
+            einkPipCard.translationX = 0f
         } else {
             lp.width = dp(186)
             lp.marginStart = dp(12)
@@ -1780,6 +1831,21 @@ class MainActivity : AppCompatActivity() {
             }
         }
         mapCard.addView(swWeatherClock)
+        val swShowMiniPip = Switch(this).apply {
+            text = "Hiện màn hình mini E-Ink (nổi)"
+            textSize = 13.5f
+            setTextColor(cText)
+            isChecked = showMiniPip
+            setPadding(0, dp(6), 0, dp(6))
+            setOnCheckedChangeListener { _, checked ->
+                showMiniPip = checked
+                getSharedPreferences("eink_nav_prefs", MODE_PRIVATE)
+                    .edit().putBoolean("show_mini_pip", checked).apply()
+                einkPipCard.visibility = if (checked) View.VISIBLE else View.GONE
+                if (!checked) showFloatingNotice("Đã ẩn màn hình mini E-Ink")
+            }
+        }
+        mapCard.addView(swShowMiniPip)
         NavigationForegroundService.instance?.let { s ->
             mapCard.addView(makeLabel(s.getBatteryStatsSummary()))
         }
@@ -2853,6 +2919,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showAddressBookDropdown() {
+        if (!etSearch.hasFocus()) {
+            resultsCard.visibility = View.GONE
+            return
+        }
         val home = addressBook.getSpecial("home")
         val work = addressBook.getSpecial("work")
         val saved = listOf("saved", "food", "family", "shopping", "health", "travel", "parking").flatMap { addressBook.getByCategory(it) }

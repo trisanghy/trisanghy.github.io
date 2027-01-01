@@ -32,6 +32,9 @@ struct ContentView: View {
     @State private var editorSearchResults: [PlaceResult] = []
     @State private var editorSearching = false
     @State private var pipExpanded = false
+    @AppStorage("showMiniPip") private var showMiniPip = true
+    @State private var pipDragOffset: CGSize = .zero
+    @State private var pipDragAccum: CGSize = .zero
     @State private var pinMode = false
     @State private var pinCoords = LatLng(lat: 21.0285, lng: 105.8542)
     @State private var zoomTrigger = 0
@@ -258,7 +261,9 @@ struct ContentView: View {
                                 }
                             }
                         }
-                        einkLivePipCard
+                        if showMiniPip {
+                            einkLivePipCard
+                        }
                     }
                     Spacer()
                     if !pipExpanded {
@@ -645,7 +650,24 @@ struct ContentView: View {
         .background(surfaceBg, in: RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(surfaceBorder, lineWidth: 0.7))
         .shadow(color: .black.opacity(effectiveDark ? 0.35 : 0.14), radius: 8, y: 2)
+        .offset(x: pipExpanded ? 0 : pipDragOffset.width, y: pipDragOffset.height)
         .onTapGesture { withAnimation(.spring(response: 0.28)) { pipExpanded.toggle() } }
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 8)
+                .onChanged { value in
+                    pipDragOffset = CGSize(
+                        width: pipExpanded ? 0 : (pipDragAccum.width + value.translation.width),
+                        height: pipDragAccum.height + value.translation.height
+                    )
+                }
+                .onEnded { value in
+                    pipDragAccum = CGSize(
+                        width: pipExpanded ? 0 : (pipDragAccum.width + value.translation.width),
+                        height: pipDragAccum.height + value.translation.height
+                    )
+                    pipDragOffset = pipDragAccum
+                }
+        )
         .gesture(
             MagnificationGesture()
                 .onChanged { scale in
@@ -1377,6 +1399,7 @@ struct ContentView: View {
                     Toggle("Smart Zoom minimap", isOn: $nav.settings.smartZoomEnabled)
                     Toggle("Cảnh báo giọng nói & rung", isOn: $nav.settings.voiceAlertsEnabled)
                     Toggle("Thời tiết trên mặt đồng hồ chờ", isOn: $nav.settings.smartClockWeatherEnabled)
+                    Toggle("Hiện màn hình mini E-Ink (nổi)", isOn: $showMiniPip)
                     Toggle("Đến nơi tự chuyển về đồng hồ", isOn: $nav.settings.autoClockOnArrive)
                     Text(nav.batteryStatsSummary()).font(.caption).foregroundStyle(.secondary)
                     Button("Gửi mặt đồng hồ thông minh") { nav.sendSmartStandbyClock() }.disabled(!nav.ble.isConnected)
