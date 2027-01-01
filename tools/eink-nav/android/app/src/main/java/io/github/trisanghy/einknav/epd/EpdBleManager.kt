@@ -101,6 +101,13 @@ class EpdBleManager(private val context: Context) {
                     connectedAddress = g.device.address
                 )
                 try { g.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH) } catch (_: Exception) {}
+                try {
+                    g.setPreferredPhy(
+                        BluetoothDevice.PHY_LE_2M_MASK,
+                        BluetoothDevice.PHY_LE_2M_MASK,
+                        BluetoothDevice.PHY_OPTION_NO_PREFERRED
+                    )
+                } catch (_: Exception) {}
                 g.requestMtu(247)
                 g.discoverServices()
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
@@ -133,6 +140,13 @@ class EpdBleManager(private val context: Context) {
         override fun onMtuChanged(g: BluetoothGatt, mtu: Int, status: Int) {
             val usable = (mtu - 3).coerceAtLeast(20)
             try { g.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH) } catch (_: Exception) {}
+            try {
+                g.setPreferredPhy(
+                    BluetoothDevice.PHY_LE_2M_MASK,
+                    BluetoothDevice.PHY_LE_2M_MASK,
+                    BluetoothDevice.PHY_OPTION_NO_PREFERRED
+                )
+            } catch (_: Exception) {}
             _state.value = _state.value.copy(mtu = usable)
             mtuAck?.complete(usable)
         }
@@ -389,10 +403,10 @@ class EpdBleManager(private val context: Context) {
         if (mode == 4) return HEMA_CLEAN_3S_100 to 850L
         if (forceGentleClean || mode == 5) return HEMA_CLEAN_BW_100 to 1200L
         return when (mode) {
-            0 -> buildDirectNoFlashLut(0x06) to 260L  // Siêu tốc ~0.25s (0 nháy)
-            1 -> buildDirectNoFlashLut(0x09) to 360L  // Cục bộ ~0.35s (0 nháy, mặc định)
-            2 -> buildDirectNoFlashLut(0x0E) to 560L  // Rõ nét ~0.55s (0 nháy)
-            else -> buildDirectNoFlashLut(0x16) to 900L // Đậm ~0.9s (0 nháy)
+            0 -> buildDirectNoFlashLut(0x06) to 200L  // Siêu tốc ~0.20s (0 nháy)
+            1 -> buildDirectNoFlashLut(0x09) to 290L  // Cục bộ ~0.29s (0 nháy, mặc định)
+            2 -> buildDirectNoFlashLut(0x0E) to 520L  // Rõ nét ~0.52s (0 nháy)
+            else -> buildDirectNoFlashLut(0x16) to 860L // Đậm ~0.86s (0 nháy)
         }
     }
 
@@ -494,17 +508,90 @@ class EpdBleManager(private val context: Context) {
             )
             delay(waitMs)
         } else {
-            if (lastDisplayedBwPlane != null && bwPlane.contentEquals(lastDisplayedBwPlane!!)) return
-            // Panel stays awake: SKIP redundant CMD_INIT (0x01), but ALWAYS reset SSD1680 RAM X/Y pointer to (0,0)
-            // so a previously interrupted/dropped BLE frame can NEVER cause circular image wraparound!
-            writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x4E), false)
-            writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x00), false)
-            writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x4F), false)
-            writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x00, 0x00), false)
-            val batch = EpdCodec.buildWriteImagePackets(bwPlane = bwPlane, mtu = mtu, rleSupport = rle, isBlack = true)
-            sendPacketListReliably(batch.packets)
-            val sentBytes = batch.wireBytes
-            val proto = if (rle) "RLE" else "Legacy"
+            val prev = lastDisplayedBwPlane
+            if (prev != null && bwPlane.contentEquals(prev)) return
+
+            // Try SSD1680 delta window write (0x44/0x45/0x4E/0x4F + 0x24 + 0x04) when only a sub-rectangle changed
+            var usedWindow = false
+            var sentBytes = 0
+            var proto = if (rle) "RLE" else "Legacy"
+            val byteW = 16
+            val totalH = 250
+            if (prev != null && prev.size == 4000 && bwPlane.size == 4000) {
+                var minX = byteW
+                var maxX = -1
+                var minY = totalH
+                var maxY = -1
+                for (y in 0 until totalH) {
+                    val rowOff = y * byteW
+                    for (x in 0 until byteW) {
+                        if (bwPlane[rowOff + x] != prev[rowOff + x]) {
+                            if (x < minX) minX = x
+                            if (x > maxX) maxX = x
+                            if (y < minY) minY = y
+                            if (y > maxY) maxY = y
+                        }
+                    }
+                }
+                if (maxX < minX || maxY < minY) return
+                val winW = maxX - minX + 1
+                val winH = maxY - minY + 1
+                val winBytes = winW * winH
+                if (winBytes <= 2400) {
+                    val sub = ByteArray(winBytes)
+                    var dst = 0
+                    for (y in minY..maxY) {
+                        System.arraycopy(bwPlane, y * byteW + minX, sub, dst, winW)
+                        dst += winW
+                    }
+                    // Set SSD1680 RAM X/Y window & cursor
+                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x44), false)
+                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, minX.toByte(), maxX.toByte()), false)
+                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x45), false)
+                    writePacket(
+                        byteArrayOf(
+                            EpdCodec.CMD_SEND_DATA,
+                            (minY and 0xFF).toByte(),
+                            ((minY ushr 8) and 0xFF).toByte(),
+                            (maxY and 0xFF).toByte(),
+                            ((maxY ushr 8) and 0xFF).toByte()
+                        ),
+                        false
+                    )
+                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x4E), false)
+                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, minX.toByte()), false)
+                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x4F), false)
+                    writePacket(
+                        byteArrayOf(
+                            EpdCodec.CMD_SEND_DATA,
+                            (minY and 0xFF).toByte(),
+                            ((minY ushr 8) and 0xFF).toByte()
+                        ),
+                        false
+                    )
+                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x24), false)
+                    val winPackets = EpdCodec.buildRawSendDataPackets(sub, mtu)
+                    sendPacketListReliably(winPackets, ackFirst = false)
+                    usedWindow = true
+                    sentBytes = winBytes
+                    proto = "Win"
+                }
+            }
+
+            if (!usedWindow) {
+                // Restore full SSD1680 RAM window & reset cursor (0,0) before full-plane write
+                writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x44), false)
+                writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x00, 0x0F), false)
+                writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x45), false)
+                writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x00, 0x00, 0xF9.toByte(), 0x00), false)
+                writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x4E), false)
+                writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x00), false)
+                writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x4F), false)
+                writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x00, 0x00), false)
+                val batch = EpdCodec.buildWriteImagePackets(bwPlane = bwPlane, mtu = mtu, rleSupport = rle, isBlack = true)
+                sendPacketListReliably(batch.packets)
+                sentBytes = batch.wireBytes
+            }
             val modeTag = when (fastRefreshMode) {
                 0 -> "0.25s"
                 1 -> "0.35s"
@@ -577,11 +664,11 @@ class EpdBleManager(private val context: Context) {
         writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x20), true)
     }
 
-    private suspend fun sendPacketListReliably(packets: List<ByteArray>) {
-        // Always ACK packet 0 (BEGIN header) & last packet, cap no-response burst at 6 to avoid stalls
+    private suspend fun sendPacketListReliably(packets: List<ByteArray>, ackFirst: Boolean = true) {
+        // Always ACK last packet (and packet 0 for CMD_WRITE_IMG); cap no-response burst at 6
         var noReplyLeft = 6
         for (i in packets.indices) {
-            val isFirst = i == 0
+            val isFirst = ackFirst && i == 0
             val isLast = i == packets.lastIndex
             val withResp = isFirst || isLast || noReplyLeft <= 0
             writePacket(packets[i], withResponse = withResp)
