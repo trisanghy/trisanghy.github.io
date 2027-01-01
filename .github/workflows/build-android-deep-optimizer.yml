@@ -1,4 +1,4 @@
-name: Build Android Deep Optimizer (macOS & Windows)
+name: Build Android Deep Optimizer (macOS DMG/APP & Windows EXE)
 
 on:
   push:
@@ -32,8 +32,8 @@ jobs:
       - name: Verify macOS installer syntax
         run: bash -n tools/android-deep-optimizer/install/install-macos.sh
 
-  ui-e2e-screenshots:
-    name: macOS UI Functional E2E & Screenshots
+  build-macos:
+    name: Build macOS (.app + .dmg) & UI E2E Screenshots
     needs: test
     runs-on: macos-15
     steps:
@@ -41,36 +41,16 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - name: Install Playwright WebKit (macOS native engine)
+      - name: Install build & Playwright WebKit dependencies
         run: |
           python3 -m pip install --upgrade pip
-          python3 -m pip install playwright
+          python3 -m pip install -r tools/android-deep-optimizer/requirements.txt pyinstaller playwright
           python3 -m playwright install webkit
       - name: Run functional E2E tests & capture 5 Retina screenshots
         run: |
           python3 tools/android-deep-optimizer/tests/e2e_ui_capture.py --out "${{ github.workspace }}/screenshots"
           ls -lh "${{ github.workspace }}/screenshots"
-      - name: Upload UI screenshots artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: android-deep-optimizer-screenshots
-          path: screenshots/*.png
-          if-no-files-found: error
-
-  build-macos:
-    name: Build macOS (.app)
-    needs: test
-    runs-on: macos-15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-      - name: Install build dependencies
-        run: |
-          python3 -m pip install --upgrade pip
-          python3 -m pip install -r tools/android-deep-optimizer/requirements.txt pyinstaller
-      - name: Build macOS .app (zero Terminal window)
+      - name: Build macOS .app & .dmg (zero Terminal window)
         working-directory: tools/android-deep-optimizer
         run: |
           pyinstaller --noconfirm --clean --windowed \
@@ -83,12 +63,19 @@ jobs:
           codesign --deep --force -s - "dist/Android Deep Optimizer.app"
           "dist/Android Deep Optimizer.app/Contents/MacOS/Android Deep Optimizer" --self-test
           ditto -c -k --sequesterRsrc --keepParent "dist/Android Deep Optimizer.app" "${{ github.workspace }}/AndroidDeepOptimizer-macOS-arm64.zip"
-          ls -lh "${{ github.workspace }}/AndroidDeepOptimizer-macOS-arm64.zip"
-      - name: Upload macOS artifact
+          mkdir -p dmg_stage
+          cp -R "dist/Android Deep Optimizer.app" dmg_stage/
+          ln -s /Applications dmg_stage/Applications
+          hdiutil create -volname "Android Deep Optimizer" -srcfolder dmg_stage -ov -format UDZO "${{ github.workspace }}/AndroidDeepOptimizer-macOS-arm64.dmg"
+          ls -lh "${{ github.workspace }}/AndroidDeepOptimizer-macOS-arm64.dmg" "${{ github.workspace }}/AndroidDeepOptimizer-macOS-arm64.zip"
+      - name: Upload macOS artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: AndroidDeepOptimizer-macOS-arm64.zip
-          path: AndroidDeepOptimizer-macOS-arm64.zip
+          name: macos-release-assets
+          path: |
+            AndroidDeepOptimizer-macOS-arm64.dmg
+            AndroidDeepOptimizer-macOS-arm64.zip
+            screenshots/*.png
           if-no-files-found: error
 
   build-windows:
@@ -121,49 +108,43 @@ jobs:
       - name: Upload Windows artifact
         uses: actions/upload-artifact@v4
         with:
-          name: AndroidDeepOptimizer-Windows-x64.exe
+          name: windows-release-assets
           path: AndroidDeepOptimizer-Windows-x64.exe
           if-no-files-found: error
 
   publish:
-    name: Publish GitHub Release (macOS + Windows + Screenshots)
-    needs: [ui-e2e-screenshots, build-macos, build-windows]
+    name: Publish GitHub Release (macOS DMG/ZIP + Windows EXE + Screenshots)
+    needs: [build-macos, build-windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
-      - name: Download macOS artifact
+      - name: Download macOS artifacts
         uses: actions/download-artifact@v4
         with:
-          name: AndroidDeepOptimizer-macOS-arm64.zip
+          name: macos-release-assets
           path: dist-release
-      - name: Download Windows artifact
+      - name: Download Windows artifacts
         uses: actions/download-artifact@v4
         with:
-          name: AndroidDeepOptimizer-Windows-x64.exe
+          name: windows-release-assets
           path: dist-release
-      - name: Download UI screenshots
-        uses: actions/download-artifact@v4
-        with:
-          name: android-deep-optimizer-screenshots
-          path: dist-release
-      - name: Create or update GitHub Release with binaries & screenshots
+      - name: Flatten release assets & publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          find dist-release -type f -exec mv -t dist-release {} + 2>/dev/null || true
+          find dist-release -mindepth 1 -type d -empty -delete
           VER=$(tr -d '[:space:]' < tools/android-deep-optimizer/VERSION)
           TAG="android-deep-optimizer-v${VER}"
           ls -lh dist-release/
           NOTES=$(cat <<EOF
-          Bản phát hành đa nền tảng cho **macOS (.app)** & **Windows (.exe)** — chạy ẩn hoàn toàn không bật cửa sổ Terminal/CMD.
+          Bản phát hành đa nền tảng **v${VER}** cho **macOS (.dmg / .zip)** & **Windows (.exe)** — chạy ẩn hoàn toàn không bật cửa sổ Terminal/CMD.
 
-          ### Ảnh chụp giao diện & kiểm thử chức năng (macOS WebKit Retina)
-          - **Tổng quan, Tối ưu 1 chạm & Trước/Sau**: \`01-overview-optimize.png\`
-          - **Quản lý Gói & Hồ sơ UAD-NG**: \`02-packages-uad.png\`
-          - **YouTube Không Quảng Cáo (vanced.to)**: \`03-vanced-youtube.png\`
-          - **Tiến trình & Dọn lượt 2**: \`04-processes-round2.png\`
-          - **Sao lưu & Khôi phục 1 chạm**: \`05-backup-restore.png\`
+          ### Điểm mới v${VER}
+          - Nút **Kiểm tra & Tự cập nhật** ngay trong ứng dụng kèm **công tắc bật/tắt tự kiểm tra bản mới** (tự quét bản DMG/EXE mới nhất ngay khi CI xuất bản).
+          - Đóng gói chuẩn **macOS DMG** (`AndroidDeepOptimizer-macOS-arm64.dmg`) kèm bộ hồ sơ 12 hãng máy, tương thích Android 8–15 và bộ lọc cảnh báo adware.
           EOF
           )
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then

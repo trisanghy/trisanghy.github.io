@@ -6,6 +6,7 @@ const state = {
   packages: [],
   vancedApps: [],
   round2Candidates: [],
+  pendingUpdate: null,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -199,6 +200,27 @@ window.restoreBackupNow = async function (backupId) {
   setTimeout(() => setProgress(false), 2500);
 };
 
+
+async function checkForAppUpdate(silent = false) {
+  const a = api();
+  if (!a || !a.check_update) return;
+  if (!silent) $("updateStatus").textContent = "Đang quét GitHub Releases...";
+  const res = await a.check_update();
+  if (res && res.has_update) {
+    state.pendingUpdate = res;
+    $("updateStatus").textContent = `Có bản mới v${res.latest_version}!`;
+    $("updateBannerTitle").textContent = `Có bản mới v${res.latest_version} (${res.asset_name})`;
+    $("updateBannerMeta").textContent = `Dung lượng ${res.size_mb} MB — Bấm để tự tải, cài đè và khởi động lại.`;
+    $("updateBanner").classList.remove("hidden");
+  } else if (res && res.ok) {
+    state.pendingUpdate = null;
+    $("updateBanner").classList.add("hidden");
+    $("updateStatus").textContent = `Đã mới nhất (v${res.current_version})`;
+  } else if (!silent) {
+    $("updateStatus").textContent = "Không kết nối được máy chủ cập nhật.";
+  }
+}
+
 function bindEvents() {
   document.querySelectorAll(".nav-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -351,11 +373,37 @@ function bindEvents() {
   });
 
   $("btnReloadBackups").addEventListener("click", loadBackups);
+
+  $("chkAutoUpdate").addEventListener("change", async (e) => {
+    const a = api();
+    if (a && a.set_auto_update) await a.set_auto_update(e.target.checked);
+  });
+
+  $("btnCheckUpdate").addEventListener("click", () => checkForAppUpdate(false));
+
+  $("btnInstallUpdate").addEventListener("click", async () => {
+    const a = api();
+    if (!a || !state.pendingUpdate) return;
+    $("btnInstallUpdate").disabled = true;
+    setProgress(true, 35, `Đang tải & cài đặt v${state.pendingUpdate.latest_version}...`);
+    try {
+      await a.install_update(state.pendingUpdate.download_url, state.pendingUpdate.asset_name);
+    } finally {
+      $("btnInstallUpdate").disabled = false;
+    }
+  });
 }
 
 window.addEventListener("pywebviewready", async () => {
   bindEvents();
   await pollStatus();
+  const a = api();
+  if (a && a.get_settings) {
+    const cfg = await a.get_settings();
+    const autoOn = cfg.auto_check_updates !== false;
+    $("chkAutoUpdate").checked = autoOn;
+    if (autoOn) checkForAppUpdate(true);
+  }
   await refreshDevices();
   setInterval(pollStatus, 1800);
   setInterval(refreshDevices, 5000);

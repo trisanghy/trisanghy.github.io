@@ -19,7 +19,7 @@
         </div>
         <div>
           <div class="brand-title">Deep Optimizer</div>
-          <div class="brand-sub" id="appVersion">v1.0.0</div>
+          <div class="brand-sub" id="appVersion">v1.1.0.1</div>
         </div>
       </div>
 
@@ -34,6 +34,14 @@
       <div class="sidebar-footer">
         <div class="adb-pill" id="adbStatus">ADB: Đang kiểm tra...</div>
         <button class="btn-ghost btn-sm" id="btnEnsureAdb">Tải / Kiểm tra ADB</button>
+        <div class="update-box">
+          <label class="switch-row">
+            <input type="checkbox" id="chkAutoUpdate" checked />
+            <span>Tự kiểm tra bản mới</span>
+          </label>
+          <button class="btn-accent btn-sm" id="btnCheckUpdate">Kiểm tra bản mới</button>
+          <div class="update-status" id="updateStatus">Sẵn sàng quét bản mới</div>
+        </div>
       </div>
     </aside>
 
@@ -56,6 +64,15 @@
           <button class="btn-ghost btn-sm" id="btnTestAlarm">Thử chuông</button>
         </div>
       </header>
+
+      <!-- Update Available Banner -->
+      <div class="update-banner hidden" id="updateBanner">
+        <div>
+          <strong id="updateBannerTitle">Có bản cập nhật mới!</strong>
+          <span id="updateBannerMeta">Bấm để tự tải và cài đặt bản mới nhất.</span>
+        </div>
+        <button class="btn-primary btn-sm" id="btnInstallUpdate">Cập nhật ngay</button>
+      </div>
 
       <!-- Progress bar -->
       <div class="progress-wrap glass hidden" id="progressWrap">

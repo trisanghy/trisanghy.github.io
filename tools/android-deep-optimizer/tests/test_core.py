@@ -23,6 +23,7 @@ from core.oem_profiles_db import (
 from core.profile_engine import ProfileEngine
 from core.safety_guard import SafetyGuard
 from core.vanced_manager import parse_vanced_html, select_best_abi_url
+from core.updater import SettingsStore, parse_semver, select_platform_asset
 from main import run_self_test
 
 
@@ -176,6 +177,32 @@ class TestVancedParser(unittest.TestCase):
 
     def test_main_self_test(self) -> None:
         self.assertEqual(run_self_test(), 0)
+
+
+class TestUpdaterAndSettings(unittest.TestCase):
+    def test_semver_and_dmg_exe_selection(self) -> None:
+        self.assertGreater(parse_semver("android-deep-optimizer-v1.1.0.1"), parse_semver("1.1.0"))
+        assets = [
+            {"name": "AndroidDeepOptimizer-macOS-arm64.zip", "browser_download_url": "https://x/app.zip", "size": 100},
+            {"name": "AndroidDeepOptimizer-macOS-arm64.dmg", "browser_download_url": "https://x/app.dmg", "size": 120},
+            {"name": "AndroidDeepOptimizer-Windows-x64.exe", "browser_download_url": "https://x/app.exe", "size": 130},
+        ]
+        mac = select_platform_asset(assets, platform_name="Darwin")
+        win = select_platform_asset(assets, platform_name="Windows")
+        self.assertIsNotNone(mac)
+        self.assertTrue(mac["name"].endswith(".dmg"))
+        self.assertIsNotNone(win)
+        self.assertTrue(win["name"].endswith(".exe"))
+
+    def test_auto_update_toggle_persistence(self) -> None:
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            store = SettingsStore(Path(tmp) / "settings.json")
+            self.assertTrue(store.load()["auto_check_updates"])
+            store.save({"auto_check_updates": False})
+            self.assertFalse(store.load()["auto_check_updates"])
+            store.save({"auto_check_updates": True})
+            self.assertTrue(store.load()["auto_check_updates"])
 
 
 if __name__ == "__main__":

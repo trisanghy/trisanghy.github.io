@@ -180,7 +180,7 @@ class SimulatedDesktopAPI:
     def dispatch(self, method: str, args: List[Any]) -> Any:
         if method == "get_status":
             return {
-                "version": "1.0.0",
+                "version": "1.1.0.1",
                 "adb_path": self.adb.adb_path,
                 "progress": {"percent": 100, "message": "Sẵn sàng", "busy": False},
                 "logs": self.logs,
@@ -231,6 +231,12 @@ class SimulatedDesktopAPI:
             return {"backups": self.backup_manager.list_backups()}
         if method == "sync_uad":
             return {"ok": True, "source": "cache", "count": 1248}
+        if method == "get_settings":
+            return {"auto_check_updates": True}
+        if method == "set_auto_update":
+            return {"auto_check_updates": bool(args[0])}
+        if method == "check_update":
+            return {"ok": True, "has_update": False, "current_version": "1.1.0.1", "latest_version": "1.1.0.1"}
         if method == "test_alarm":
             return {"ok": True}
         return {"ok": True}

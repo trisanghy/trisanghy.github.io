@@ -1,4 +1,4 @@
-"""Android Deep Optimizer — Cross-platform Desktop App (macOS .app & Windows .exe)."""
+"""Android Deep Optimizer — Cross-platform Desktop App (macOS .app/.dmg & Windows .exe)."""
 from __future__ import annotations
 
 import json
@@ -7,7 +7,6 @@ import threading
 from pathlib import Path
 from typing import Any, Dict, List
 
-# Ensure bundled & source imports work cleanly under PyInstaller and direct Python
 SRC_DIR = Path(__file__).resolve().parent
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
@@ -19,9 +18,10 @@ from core.notifier import play_completion_alarm
 from core.optimizer_engine import OptimizerEngine
 from core.profile_engine import ProfileEngine
 from core.safety_guard import SafetyGuard
+from core.updater import AppUpdater, SettingsStore
 from core.vanced_manager import VancedManager
 
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.1.0.1"
 
 
 def get_ui_index_path() -> Path:
@@ -50,6 +50,8 @@ class DesktopAPI:
             self.backup_manager,
         )
         self.vanced = VancedManager(self.adb)
+        self.settings = SettingsStore()
+        self.updater = AppUpdater(APP_VERSION, self.settings)
 
     def _append_log(self, message: str, level: str = "info") -> None:
         with self._log_lock:
@@ -66,9 +68,50 @@ class DesktopAPI:
         return {
             "version": APP_VERSION,
             "adb_path": self.adb.adb_path or "",
+            "settings": self.settings.load(),
             "progress": self._progress,
             "logs": logs_copy,
         }
+
+    def get_settings(self) -> Dict[str, Any]:
+        return self.settings.load()
+
+    def set_auto_update(self, enabled: bool) -> Dict[str, Any]:
+        saved = self.settings.save({"auto_check_updates": bool(enabled)})
+        self._append_log(
+            f"Đã {'bật' if saved['auto_check_updates'] else 'tắt'} tự động kiểm tra bản cập nhật mới.",
+            "info",
+        )
+        return saved
+
+    def check_update(self) -> Dict[str, Any]:
+        self._append_log("Đang quét bản phát hành mới nhất từ GitHub Releases...", "info")
+        res = self.updater.check_for_update()
+        if res.get("has_update"):
+            self._append_log(
+                f"Phát hiện bản mới v{res['latest_version']} ({res['asset_name']} — {res['size_mb']} MB).",
+                "success",
+            )
+        elif res.get("ok"):
+            self._append_log(f"Đang dùng bản mới nhất (v{APP_VERSION}).", "info")
+        else:
+            self._append_log(f"Không kiểm tra được cập nhật: {res.get('error', '')}", "warn")
+        return res
+
+    def install_update(self, download_url: str, asset_name: str) -> Dict[str, Any]:
+        self._set_progress(35, f"Đang tải & cài đặt bản mới ({asset_name})...", busy=True)
+        try:
+            res = self.updater.install_update(download_url, asset_name)
+            if res.get("ok"):
+                self._set_progress(100, "Đã cài xong bản mới! Đang khởi động lại ứng dụng...", busy=False)
+                self._append_log("Cập nhật hoàn tất — đang khởi động lại ứng dụng.", "success")
+                threading.Timer(1.2, lambda: sys.exit(0)).start()
+            else:
+                self._set_progress(0, "Cập nhật thất bại.", busy=False)
+                self._append_log(f"Lỗi cập nhật: {res.get('error', '')}", "warn")
+            return res
+        finally:
+            self._progress["busy"] = False
 
     def clear_logs(self) -> Dict[str, Any]:
         with self._log_lock:
@@ -94,7 +137,7 @@ class DesktopAPI:
         if res.get("ok"):
             self._append_log(f"Đã tải {res.get('count', 0)} gói từ UAD-NG ({res.get('source')}).", "success")
         else:
-            self._append_log("Không tải được UAD-NG online, dùng hồ sơ hãng tích hợp sẵn.", "warn")
+            self._append_log("Không tải được UAD-NG online, dùng hồ sơ 12 hãng tích hợp sẵn.", "warn")
         return res
 
     def scan_packages(self, serial: str) -> Dict[str, Any]:
@@ -104,7 +147,9 @@ class DesktopAPI:
         protected = self.safety_guard.compute_protected_set(
             all_pkgs, usr_pkgs, roles, manufacturer=info.get("manufacturer", "")
         )
-        classified = self.profile_engine.classify_packages(all_pkgs, usr_pkgs, protected, ram_total_gb=info.get('ram_total_gb', 0.0))
+        classified = self.profile_engine.classify_packages(
+            all_pkgs, usr_pkgs, protected, ram_total_gb=info.get("ram_total_gb", 0.0)
+        )
         return {
             "total": len(classified),
             "user_count": len(usr_pkgs),
