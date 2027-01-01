@@ -480,7 +480,7 @@ class NavigationForegroundService : Service() {
         scheduler.fullRefreshEveryN = newSettings.fullRefreshEveryN
         scheduler.minPartialIntervalMs = newSettings.partialIntervalMs
         if (::bleManager.isInitialized) {
-            bleManager.fastRefreshMode = newSettings.fastRefreshMode.coerceIn(0, 6)
+            bleManager.fastRefreshMode = newSettings.fastRefreshMode.coerceIn(0, 4)
         }
         mockSpeedKmh = newSettings.mockSpeedKmh.coerceIn(10, 250)
         getSharedPreferences(PREFS, MODE_PRIVATE).edit()
@@ -493,7 +493,7 @@ class NavigationForegroundService : Service() {
             .putLong("partial_interval_ms", newSettings.partialIntervalMs)
             .putInt("minimap_radius_m", newSettings.minimapRadiusMeters.coerceIn(100, 5000))
             .putString("theme_mode", newSettings.themeMode)
-            .putInt("fast_refresh_mode", newSettings.fastRefreshMode.coerceIn(0, 6))
+            .putInt("fast_refresh_mode", newSettings.fastRefreshMode.coerceIn(0, 4))
             .putInt("mock_speed_kmh", newSettings.mockSpeedKmh.coerceIn(10, 250))
             .putString("map_type", newSettings.mapType)
             .putBoolean("map_traffic", newSettings.showTraffic)
@@ -537,7 +537,7 @@ class NavigationForegroundService : Service() {
             partialIntervalMs = sp.getLong("partial_interval_ms", 600L).coerceIn(300L, 10000L),
             minimapRadiusMeters = sp.getInt("minimap_radius_m", 260).coerceIn(100, 5000),
             themeMode = sp.getString("theme_mode", "AUTO") ?: "AUTO",
-            fastRefreshMode = sp.getInt("fast_refresh_mode", 1).coerceIn(0, 6),
+            fastRefreshMode = sp.getInt("fast_refresh_mode", 1).coerceIn(0, 4),
             mockSpeedKmh = sp.getInt("mock_speed_kmh", 40).coerceIn(10, 250),
             mapType = sp.getString("map_type", "m") ?: "m",
             showTraffic = sp.getBoolean("map_traffic", false),
@@ -692,15 +692,13 @@ class NavigationForegroundService : Service() {
     }
 
     fun getFastRefreshModeLabel(): String {
-        if (!::bleManager.isInitialized) return "Chế độ: Cục bộ 0.35s"
+        if (!::bleManager.isInitialized) return "Chế độ: 0.5s"
         return when (bleManager.fastRefreshMode) {
-            0 -> "Chế độ: Siêu tốc 0.25s"
-            1 -> "Chế độ: Cục bộ 0.35s"
-            2 -> "Chế độ: Rõ nét 0.55s"
-            3 -> "Chế độ: Đậm 0.9s"
-            4 -> "Chế độ: Khử mờ 3s"
-            5 -> "Chế độ: Khử mờ 5s"
-            else -> "Chế độ: Full 0x05"
+            0 -> "Chế độ: 0.2s"
+            1 -> "Chế độ: 0.5s"
+            2 -> "Chế độ: 1.0s"
+            3 -> "Chế độ: 3.0s"
+            else -> "Chế độ: 5.0s Refresh màn"
         }
     }
 
@@ -755,21 +753,19 @@ class NavigationForegroundService : Service() {
 
     fun getFastRefreshModeShortLabel(): String = when (getFastRefreshMode()) {
         0 -> "0.2s"
-        1 -> "0.3s"
-        2 -> "0.5s"
-        3 -> "0.85s"
-        4 -> "1.0s"
-        5 -> "1.2s"
-        else -> "0x05"
+        1 -> "0.5s"
+        2 -> "1.0s"
+        3 -> "3.0s"
+        else -> "5.0s"
     }
 
     fun setFastRefreshMode(mode: Int): String {
-        val clamped = mode.coerceIn(0, 6)
+        val clamped = mode.coerceIn(0, 4)
         if (::bleManager.isInitialized) {
             bleManager.fastRefreshMode = clamped
             bleManager.onRefreshModeChanged()
         }
-        val fastPartial = clamped != 5
+        val fastPartial = clamped != 4
         currentSettings = currentSettings.copy(fastRefreshMode = clamped, fastPartialRefresh = fastPartial)
         scheduler.preferPartial = fastPartial
         getSharedPreferences(PREFS, MODE_PRIVATE).edit()
@@ -782,8 +778,8 @@ class NavigationForegroundService : Service() {
     }
 
     fun cycleFastRefreshMode(): String {
-        if (!::bleManager.isInitialized) return "Chế độ: Cục bộ 0.35s"
-        return setFastRefreshMode((bleManager.fastRefreshMode + 1) % 6)
+        if (!::bleManager.isInitialized) return "Chế độ: 0.5s"
+        return setFastRefreshMode((bleManager.fastRefreshMode + 1) % 5)
     }
 
   fun isSpeedTestRunning(): Boolean = speedTestJob?.isActive == true

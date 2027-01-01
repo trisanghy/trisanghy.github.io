@@ -149,7 +149,7 @@ final class NavigationController: NSObject, ObservableObject {
     }
 
     func applySchedulerSettings() {
-        scheduler.preferPartial = settings.fastPartialRefresh && settings.fastRefreshMode != 6
+        scheduler.preferPartial = settings.fastPartialRefresh && settings.fastRefreshMode != 4
         scheduler.fullRefreshEveryN = settings.fullRefreshEveryN
         scheduler.minPartialIntervalSec = max(0.3, Double(settings.partialIntervalMs) / 1000.0)
         ble.fastRefreshMode = settings.fastRefreshMode
@@ -157,26 +157,24 @@ final class NavigationController: NSObject, ObservableObject {
 
     var fastRefreshModeShortLabel: String {
         switch settings.fastRefreshMode {
-        case 0: return "0.25s"
-        case 1: return "0.35s"
-        case 2: return "0.55s"
-        case 3: return "0.9s"
-        case 4: return "3s"
-        case 5: return "5s"
-        default: return "Full"
+        case 0: return "0.2s"
+        case 1: return "0.5s"
+        case 2: return "1.0s"
+        case 3: return "3.0s"
+        default: return "5.0s"
         }
     }
 
     func setFastRefreshMode(_ mode: Int) {
-        let clamped = min(max(mode, 0), 6)
+        let clamped = min(max(mode, 0), 4)
         settings.fastRefreshMode = clamped
-        settings.fastPartialRefresh = (clamped != 6)
+        settings.fastPartialRefresh = (clamped != 4)
         ble.onRefreshModeChanged()
         applySchedulerSettings()
     }
 
     func cycleFastRefreshMode() {
-        setFastRefreshMode((settings.fastRefreshMode + 1) % 7)
+        setFastRefreshMode((settings.fastRefreshMode + 1) % 5)
     }
 
     private func roadsZoomTier(_ rad: Int) -> Int {

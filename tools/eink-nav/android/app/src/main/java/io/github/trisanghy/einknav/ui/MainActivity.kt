@@ -1640,23 +1640,21 @@ class MainActivity : AppCompatActivity() {
         bleCard.addView(bleRow2)
         col.addView(bleCard)
 
-        // CARD 2: 6 E-Ink Refresh Modes
+        // CARD 2: 5 E-Ink Refresh Modes
         val modeCard = makeSettingsCard("Chế độ làm mới E-Ink")
         modeCard.addView(TextView(this).apply {
-            text = "Các mức dưới 3s không chớp đảo màu; từ 3s trở lên tự khử bóng mờ nhẹ."
+            text = "0.2s–3.0s không chớp đảo màu; 5.0s Refresh màn khử sạch bóng mờ."
             textSize = 12f
             setTextColor(cSub)
             setPadding(0, 0, 0, dp(8))
         })
 
         val modeLabels = listOf(
-            "Siêu tốc 0.2s",
-            "Cục bộ 0.3s",
-            "Rõ nét 0.5s",
-            "Đậm 0.85s",
-            "Sâu 1.0s (0 nháy)",
-            "Khử mờ 1.2s",
-            "Full 0x05 (~3.2s)"
+            "0.2s",
+            "0.5s",
+            "1.0s",
+            "3.0s",
+            "5.0s Refresh màn"
         )
         val chips = mutableListOf<TextView>()
         val activeMode = svc?.getFastRefreshMode() ?: 1
@@ -1673,23 +1671,24 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        for (rowIdx in 0..1) {
+        val modeRows = listOf(listOf(0, 1, 2), listOf(3, 4))
+        modeRows.forEachIndexed { rowIdx, rowModes ->
             val chipRow = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
                 if (rowIdx > 0) lp.topMargin = dp(8)
                 layoutParams = lp
             }
-            for (c in 0..2) {
-                val modeIdx = rowIdx * 3 + c
+            rowModes.forEachIndexed { c, modeIdx ->
                 val chip = TextView(this).apply {
                     text = modeLabels[modeIdx]
-                    textSize = 12f
+                    textSize = 12.5f
                     setTypeface(null, Typeface.BOLD)
                     gravity = Gravity.CENTER
-                    setPadding(dp(6), dp(9), dp(6), dp(9))
-                    val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                    if (c < 2) lp.marginEnd = dp(6)
+                    setPadding(dp(8), dp(10), dp(8), dp(10))
+                    val weight = if (modeIdx == 4) 1.6f else 1f
+                    val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, weight)
+                    if (c < rowModes.lastIndex) lp.marginEnd = dp(6)
                     layoutParams = lp
                     setOnClickListener {
                         NavigationForegroundService.instance?.let { s ->
