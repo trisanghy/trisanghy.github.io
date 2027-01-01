@@ -222,7 +222,6 @@ final class NavigationController: NSObject, ObservableObject {
                 origin: origin,
                 destination: dest,
                 destinationName: "Phố cổ Hà Nội (~3km)",
-                travelMode: settings.travelMode,
                 settings: settings
             )
             let route: NavRoute

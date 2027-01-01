@@ -637,11 +637,11 @@ class NavigationForegroundService : Service() {
             return
         }
         // Fetch a real ~3km turn-by-turn route across Hanoi Old Quarter (Nhà Hát Lớn -> Cửa Bắc / Phố cổ)
-        serviceScope.launch {
+        scope.launch {
             _state.value = _state.value.copy(statusMessage = "Đang tải tuyến mẫu ~3km Phố cổ Hà Nội...")
             val origin = LatLng(21.0243, 105.8576) // Nhà Hát Lớn
             val dest = LatLng(21.0402, 105.8442)   // Phố cổ - Cửa Bắc / Phan Đình Phùng (~3km)
-            val fetched = api.computeRoute(
+            val fetched = apiClient.computeRoute(
                 origin = origin,
                 destination = dest,
                 destinationName = "Phố cổ Hà Nội (~3km)",
