@@ -765,7 +765,7 @@ class NavigationForegroundService : Service() {
             bleManager.fastRefreshMode = clamped
             bleManager.onRefreshModeChanged()
         }
-        val fastPartial = clamped != 4
+        val fastPartial = true
         currentSettings = currentSettings.copy(fastRefreshMode = clamped, fastPartialRefresh = fastPartial)
         scheduler.preferPartial = fastPartial
         getSharedPreferences(PREFS, MODE_PRIVATE).edit()

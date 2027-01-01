@@ -149,7 +149,7 @@ final class NavigationController: NSObject, ObservableObject {
     }
 
     func applySchedulerSettings() {
-        scheduler.preferPartial = settings.fastPartialRefresh && settings.fastRefreshMode != 4
+        scheduler.preferPartial = settings.fastPartialRefresh
         scheduler.fullRefreshEveryN = settings.fullRefreshEveryN
         scheduler.minPartialIntervalSec = max(0.3, Double(settings.partialIntervalMs) / 1000.0)
         ble.fastRefreshMode = settings.fastRefreshMode
@@ -168,7 +168,7 @@ final class NavigationController: NSObject, ObservableObject {
     func setFastRefreshMode(_ mode: Int) {
         let clamped = min(max(mode, 0), 4)
         settings.fastRefreshMode = clamped
-        settings.fastPartialRefresh = (clamped != 4)
+        settings.fastPartialRefresh = true
         ble.onRefreshModeChanged()
         applySchedulerSettings()
     }

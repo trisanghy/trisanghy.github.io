@@ -1643,7 +1643,7 @@ class MainActivity : AppCompatActivity() {
         // CARD 2: 5 E-Ink Refresh Modes
         val modeCard = makeSettingsCard("Chế độ làm mới E-Ink")
         modeCard.addView(TextView(this).apply {
-            text = "0.2s–3.0s không chớp đảo màu; 5.0s Refresh màn khử sạch bóng mờ."
+            text = "0.2s–3.0s không chớp đảo màu; 5.0s nháy đen–trắng khử bóng mờ (không full 3 màu)."
             textSize = 12f
             setTextColor(cSub)
             setPadding(0, 0, 0, dp(8))

@@ -212,6 +212,7 @@ final class EpdBleManager: NSObject, ObservableObject {
     ]
 
     private func lutForMode(_ mode: Int, forceGentleClean: Bool) -> ([UInt8], UInt64) {
+        if mode == 4 { return (hemaCleanBw100, 5_000_000_000) }
         if forceGentleClean { return (hemaCleanBw100, 1_200_000_000) }
         switch mode {
         case 0: return (buildDirectNoFlashLut(frames: 0x06), 200_000_000)
@@ -252,7 +253,7 @@ final class EpdBleManager: NSObject, ObservableObject {
         let t0 = Date()
 
         let effectiveMtu = min(mtu, max(20, p.maximumWriteValueLength(for: .withoutResponse)))
-        let recoveringFromFull = lastWasHardwareFull && fastRefreshMode != 4
+        let recoveringFromFull = lastWasHardwareFull
         let effectiveFull = hardwareFull || fullRefresh || !hasInitializedEpdInSession || lastDisplayedBwPlane == nil || recoveringFromFull
 
         if effectiveFull {
@@ -296,27 +297,28 @@ final class EpdBleManager: NSObject, ObservableObject {
 
             let waitNs: UInt64
             let tag: String
-            if hardwareFull || fastRefreshMode == 4 {
+            if hardwareFull {
                 _ = await writeAndWait(Data([EpdCodec.cmdRefresh]), to: p, char: ch, withResponse: true)
                 lastWasHardwareFull = true
                 lutLoadedMode = -1
                 lutLoadedVcom = 0
                 redBypassConfigured = false
                 waitNs = 5_000_000_000
-                tag = "5.0s Refresh màn"
+                tag = "Full 0x05"
             } else {
-                let useClean = fullRefresh
+                let useClean = fullRefresh || fastRefreshMode == 4
                 let effMode = (recoveringFromFull && fastRefreshMode < 1) ? 1 : fastRefreshMode
                 let (lut, dNs) = lutForMode(effMode, forceGentleClean: useClean)
                 let vcom: UInt8 = useClean ? 0x36 : (recoveringFromFull ? 0x2E : 0x26)
-                let cacheKey = useClean ? 99 : effMode
+                let cacheKey = (fastRefreshMode == 4) ? 4 : (useClean ? 99 : effMode)
                 await triggerHemaLutRefresh(lut: lut, vcom: vcom, mtu: effectiveMtu, loadLut: true, to: p, char: ch)
                 lutLoadedMode = cacheKey
                 lutLoadedVcom = vcom
                 lastWasHardwareFull = false
                 waitNs = dNs
-                if useClean { tag = "Khử mờ nhẹ" }
-                else if recoveringFromFull { tag = "Mở khóa sau Refresh" }
+                if fastRefreshMode == 4 { tag = "5.0s Refresh màn" }
+                else if useClean { tag = "Khử mờ nhẹ" }
+                else if recoveringFromFull { tag = "Mở khóa sau Full" }
                 else { tag = "Khởi tạo nhanh" }
             }
 
@@ -361,23 +363,15 @@ final class EpdBleManager: NSObject, ObservableObject {
             default: modeTag = "5.0s Refresh màn"
             }
 
-            if fastRefreshMode == 4 {
-                _ = await writeAndWait(Data([EpdCodec.cmdRefresh]), to: p, char: ch, withResponse: true)
-                lastWasHardwareFull = true
-                lutLoadedMode = -1
-                lutLoadedVcom = 0
-                redBypassConfigured = false
-                waitNs = 5_000_000_000
-            } else {
-                let vcom: UInt8 = 0x26
-                let (lut, dNs) = lutForMode(fastRefreshMode, forceGentleClean: false)
-                let needLutUpload = (lutLoadedMode != fastRefreshMode || lutLoadedVcom != vcom)
-                await triggerHemaLutRefresh(lut: lut, vcom: vcom, mtu: effectiveMtu, loadLut: needLutUpload, to: p, char: ch)
-                lutLoadedMode = fastRefreshMode
-                lutLoadedVcom = vcom
-                lastWasHardwareFull = false
-                waitNs = dNs
-            }
+            let isCleanMode = (fastRefreshMode == 4)
+            let vcom: UInt8 = isCleanMode ? 0x36 : 0x26
+            let (lut, dNs) = lutForMode(fastRefreshMode, forceGentleClean: isCleanMode)
+            let needLutUpload = (lutLoadedMode != fastRefreshMode || lutLoadedVcom != vcom)
+            await triggerHemaLutRefresh(lut: lut, vcom: vcom, mtu: effectiveMtu, loadLut: needLutUpload, to: p, char: ch)
+            lutLoadedMode = fastRefreshMode
+            lutLoadedVcom = vcom
+            lastWasHardwareFull = false
+            waitNs = dNs
 
             lastDisplayedBwPlane = bwPlane
             let bleWriteMs = Int(Date().timeIntervalSince(t0) * 1000.0)

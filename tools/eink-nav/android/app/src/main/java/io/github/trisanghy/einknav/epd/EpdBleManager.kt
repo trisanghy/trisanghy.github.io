@@ -400,6 +400,7 @@ class EpdBleManager(private val context: Context) {
     )
 
     private fun lutForMode(mode: Int, forceGentleClean: Boolean): Pair<ByteArray, Long> {
+        if (mode == 4) return HEMA_CLEAN_BW_100 to 5000L // Mode 4: 5.0s nháy B&W khử bóng mờ (không full 0x05)
         if (forceGentleClean) return HEMA_CLEAN_BW_100 to 1200L
         return when (mode) {
             0 -> buildDirectNoFlashLut(0x06) to 200L   // 0.2s (0 nháy)
@@ -420,8 +421,8 @@ class EpdBleManager(private val context: Context) {
         val mtu = _state.value.mtu
         val rle = _state.value.rleSupport
 
-        // Keep panel awake on continuous power; only full-init on first frame, explicit fullRefresh, or recovery from 5.0s Refresh màn
-        val recoveringFromFull = lastWasHardwareFull && fastRefreshMode != 4
+        // Keep panel awake on continuous power; only full-init on first frame, explicit fullRefresh, or recovery from hardwareFull
+        val recoveringFromFull = lastWasHardwareFull
         val effectiveFull = hardwareFull || fullRefresh || !hasInitializedEpdInSession || lastDisplayedBwPlane == null || recoveringFromFull
 
         if (effectiveFull) {
@@ -467,16 +468,16 @@ class EpdBleManager(private val context: Context) {
 
             val waitMs: Long
             val tag: String
-            if (hardwareFull || fastRefreshMode == 4) {
+            if (hardwareFull) {
                 writePacket(byteArrayOf(EpdCodec.CMD_REFRESH), withResponse = true)
                 lastWasHardwareFull = true
                 lutLoadedMode = -1
                 lutLoadedVcom = -1
                 redBypassConfigured = false
                 waitMs = 5000L
-                tag = "5.0s Refresh màn"
+                tag = "Full 0x05"
             } else {
-                val useClean = fullRefresh
+                val useClean = fullRefresh || fastRefreshMode == 4
                 val effMode = if (recoveringFromFull && fastRefreshMode < 1) 1 else fastRefreshMode
                 val (lut, dMs) = lutForMode(effMode, forceGentleClean = useClean)
                 val vcom: Int = when {
@@ -484,15 +485,16 @@ class EpdBleManager(private val context: Context) {
                     recoveringFromFull -> 0x2E
                     else -> 0x26
                 }
-                val cacheKey = if (useClean) 99 else effMode
+                val cacheKey = if (fastRefreshMode == 4) 4 else if (useClean) 99 else effMode
                 triggerHemaLutRefresh(lut, vcom = vcom, loadLut = true)
                 lutLoadedMode = cacheKey
                 lutLoadedVcom = vcom
                 lastWasHardwareFull = false
                 waitMs = dMs
                 tag = when {
+                    fastRefreshMode == 4 -> "5.0s Refresh màn"
                     useClean -> "Khử mờ nhẹ"
-                    recoveringFromFull -> "Mở khóa sau Refresh"
+                    recoveringFromFull -> "Mở khóa sau Full"
                     else -> "Khởi tạo nhanh"
                 }
             }
@@ -608,23 +610,15 @@ class EpdBleManager(private val context: Context) {
             }
 
             val waitMs: Long
-            if (fastRefreshMode == 4) {
-                writePacket(byteArrayOf(EpdCodec.CMD_REFRESH), withResponse = true)
-                lastWasHardwareFull = true
-                lutLoadedMode = -1
-                lutLoadedVcom = -1
-                redBypassConfigured = false
-                waitMs = 5000L
-            } else {
-                val vcom = 0x26
-                val (lut, dMs) = lutForMode(fastRefreshMode, forceGentleClean = false)
-                val needLutUpload = (lutLoadedMode != fastRefreshMode || lutLoadedVcom != vcom)
-                triggerHemaLutRefresh(lut, vcom = vcom, loadLut = needLutUpload)
-                lutLoadedMode = fastRefreshMode
-                lutLoadedVcom = vcom
-                lastWasHardwareFull = false
-                waitMs = dMs
-            }
+            val isCleanMode = (fastRefreshMode == 4)
+            val vcom = if (isCleanMode) 0x36 else 0x26
+            val (lut, dMs) = lutForMode(fastRefreshMode, forceGentleClean = isCleanMode)
+            val needLutUpload = (lutLoadedMode != fastRefreshMode || lutLoadedVcom != vcom)
+            triggerHemaLutRefresh(lut, vcom = vcom, loadLut = needLutUpload)
+            lutLoadedMode = fastRefreshMode
+            lutLoadedVcom = vcom
+            lastWasHardwareFull = false
+            waitMs = dMs
 
             lastDisplayedBwPlane = bwPlane.copyOf()
             val bleWriteMs = System.currentTimeMillis() - t0
