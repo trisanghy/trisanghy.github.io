@@ -105,9 +105,9 @@ final class NavigationController: NSObject, ObservableObject {
     }
 
     private func roadsZoomTier(_ rad: Int) -> Int {
-        if rad <= 450 { return 0 }
-        if rad <= 1200 { return 1 }
-        if rad <= 2800 { return 2 }
+        if rad <= 650 { return 0 }
+        if rad <= 1500 { return 1 }
+        if rad <= 2600 { return 2 }
         return 3
     }
 
@@ -387,7 +387,7 @@ final class NavigationController: NSObject, ObservableObject {
     }
 
     private func fetchBranchRoadsIfNeeded(around pos: LatLng, force: Bool) {
-        let rad = min(max(settings.minimapRadiusMeters, 150), 5000)
+        let rad = min(max(settings.minimapRadiusMeters, 150), 5500)
         let moveThreshold = min(max(Double(lastRoadsFetchRadius) * 0.45, 220.0), 900.0)
         let movedFar = lastRoadsFetchPos.map { GeoMath.distanceMeters($0, pos) >= moveThreshold } ?? true
         let radiusChanged = lastRoadsFetchRadius == 0 ||

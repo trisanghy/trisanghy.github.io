@@ -485,9 +485,9 @@ class NavigationForegroundService : Service() {
     }
 
     private fun roadsZoomTier(rad: Int): Int = when {
-        rad <= 450 -> 0
-        rad <= 1200 -> 1
-        rad <= 2800 -> 2
+        rad <= 650 -> 0
+        rad <= 1500 -> 1
+        rad <= 2600 -> 2
         else -> 3
     }
 
@@ -1133,14 +1133,14 @@ class NavigationForegroundService : Service() {
 
     private fun ensureNearbyRoadsAround(pos: LatLng, route: NavRoute, force: Boolean) {
         val nowMs = System.currentTimeMillis()
-        val rad = currentSettings.minimapRadiusMeters.coerceIn(150, 5000)
+        val rad = currentSettings.minimapRadiusMeters.coerceIn(150, 5500)
         val prevPos = lastRoadsFetchPos
         val moveThreshold = (lastRoadsFetchRadius * 0.45).coerceIn(220.0, 900.0)
         val movedFar = prevPos == null || GeoMath.distanceMeters(prevPos, pos) >= moveThreshold
         val radiusChanged = lastRoadsFetchRadius == 0 ||
             rad > (lastRoadsFetchRadius * 1.15).toInt() ||
             roadsZoomTier(rad) != roadsZoomTier(lastRoadsFetchRadius)
-        val retryEmpty = cachedNearbyRoads.isEmpty() && (nowMs - lastRoadsFetchMs) >= 12_000L
+        val retryEmpty = (cachedNearbyRoads.isEmpty() || lastRoadsFetchRadius == 0) && (nowMs - lastRoadsFetchMs) >= 4_000L
         if (!force && !movedFar && !radiusChanged && !retryEmpty) return
         if (nearbyRoadsJob?.isActive == true) {
             if (!force && !radiusChanged) return

@@ -325,7 +325,7 @@ final class ProxyApiClient {
 
     private func routeViaWorker(origin: LatLng, destination: LatLng, destinationName: String, settings: AppSettings) async throws -> NavRoute {
         let base = settings.proxyBaseUrl.trimmingCharacters(in: CharacterSet(charactersIn: "/ "))
-        var req = URLRequest(url: URL(string: "\(base)/route")!, timeoutInterval: 12)
+        var req = URLRequest(url: URL(string: "\(base)/route")!, timeoutInterval: 18)
         req.httpMethod = "POST"
         req.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
         req.setValue(settings.appToken, forHTTPHeaderField: "X-App-Token")
@@ -433,8 +433,8 @@ final class ProxyApiClient {
     }
 
     func fetchNearbyBranchRoads(around center: LatLng, radiusMeters: Int) async -> [[LatLng]] {
-        let clampedRad = min(max(radiusMeters, 150), 5000)
-        let coverMeters = min(max(Double(clampedRad) * 1.55, 450.0), 7500.0)
+        let clampedRad = min(max(radiusMeters, 180), 5500)
+        let coverMeters = min(max(Double(clampedRad) * 1.65, 450.0), 7500.0)
         let degHalfLat = coverMeters / 111132.0
         let cosLat = max(cos(center.lat * .pi / 180.0), 0.25)
         let degHalfLng = degHalfLat / cosLat
@@ -448,13 +448,13 @@ final class ProxyApiClient {
             highwayFilter = "^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|pedestrian|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"
         } else if clampedRad <= 1500 {
             highwayFilter = "^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|pedestrian|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"
-        } else if clampedRad <= 3000 {
-            highwayFilter = "^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"
-        } else {
+        } else if clampedRad <= 2600 {
             highwayFilter = "^(motorway|trunk|primary|secondary|tertiary|unclassified|motorway_link|trunk_link|primary_link|secondary_link)$"
+        } else {
+            highwayFilter = "^(motorway|trunk|primary|secondary|tertiary)$"
         }
 
-        let query = "[out:json][timeout:12];way[\"highway\"~\"\(highwayFilter)\"](\(s),\(w),\(n),\(e));out geom qt;"
+        let query = "[out:json][timeout:18];way[\"highway\"~\"\(highwayFilter)\"](\(s),\(w),\(n),\(e));out geom qt;"
         let endpoints = [
             "https://overpass-api.de/api/interpreter",
             "https://overpass.kumi.systems/api/interpreter",
@@ -462,7 +462,7 @@ final class ProxyApiClient {
         ]
         for ep in endpoints {
             guard let url = URL(string: ep) else { continue }
-            var req = URLRequest(url: url, timeoutInterval: 12)
+            var req = URLRequest(url: url, timeoutInterval: 18)
             req.httpMethod = "POST"
             req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
             req.httpBody = "data=\(query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")".data(using: .utf8)

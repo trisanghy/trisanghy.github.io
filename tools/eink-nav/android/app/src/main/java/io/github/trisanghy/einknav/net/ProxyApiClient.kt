@@ -483,7 +483,7 @@ class ProxyApiClient(
         val conn = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 10000
-            readTimeout = 12000
+            readTimeout = 18000
             headers.forEach { (k, v) -> setRequestProperty(k, v) }
         }
         val code = conn.responseCode
@@ -509,9 +509,9 @@ class ProxyApiClient(
     ): List<List<LatLng>> =
         withContext(Dispatchers.IO) {
             val center = centerHint ?: polyline.firstOrNull() ?: return@withContext emptyList()
-            val clampedRad = radiusMeters.coerceIn(150, 5000)
+            val clampedRad = radiusMeters.coerceIn(180, 5500)
             // Cover full minimap diagonals + forward lookahead (originY=98/128 -> ~1.55x radius)
-            val coverMeters = (clampedRad * 1.55).coerceIn(450.0, 7500.0)
+            val coverMeters = (clampedRad * 1.65).coerceIn(450.0, 7500.0)
             val degHalfLat = coverMeters / 111132.0
             val cosLat = kotlin.math.cos(Math.toRadians(center.lat)).coerceAtLeast(0.25)
             val degHalfLng = degHalfLat / cosLat
@@ -524,10 +524,10 @@ class ProxyApiClient(
             val highwayFilter = when {
                 clampedRad <= 650 -> "^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|pedestrian|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"
                 clampedRad <= 1500 -> "^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|pedestrian|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"
-                clampedRad <= 3000 -> "^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"
-                else -> "^(motorway|trunk|primary|secondary|tertiary|unclassified|motorway_link|trunk_link|primary_link|secondary_link)$"
+                clampedRad <= 2600 -> "^(motorway|trunk|primary|secondary|tertiary|unclassified|motorway_link|trunk_link|primary_link|secondary_link)$"
+                else -> "^(motorway|trunk|primary|secondary|tertiary)$"
             }
-            val query = "[out:json][timeout:12];way[\"highway\"~\"$highwayFilter\"]($s,$w,$n,$e);out geom qt;"
+            val query = "[out:json][timeout:18];way[\"highway\"~\"$highwayFilter\"]($s,$w,$n,$e);out geom qt;"
             val endpoints = listOf(
                 "https://overpass-api.de/api/interpreter",
                 "https://overpass.kumi.systems/api/interpreter",
@@ -538,7 +538,7 @@ class ProxyApiClient(
                     val conn = (URL(ep).openConnection() as HttpURLConnection).apply {
                         requestMethod = "POST"
                         connectTimeout = 5000
-                        readTimeout = 12000
+                        readTimeout = 18000
                         doOutput = true
                         setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
                         setRequestProperty("User-Agent", "EinkNav/1.0 (Android)")
