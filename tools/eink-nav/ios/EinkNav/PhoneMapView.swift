@@ -167,9 +167,9 @@ struct PhoneNavMapView: UIViewRepresentable {
       <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
       <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
       <style>
-        html, body, #map { margin:0; padding:0; width:100%; height:100%; background:#eef2f6; }
-        body.dark, body.dark #map { background:#141E2B; }
-        body.dark.road-layer .leaflet-tile-pane { filter: invert(92%) hue-rotate(180deg) brightness(86%) contrast(94%) saturate(80%); }
+        html, body, #map { margin:0; padding:0; width:100%; height:100%; background:#f1f3f4; }
+        body.dark, body.dark #map { background:#181a1f; }
+        body.dark.terrain-layer .leaflet-tile-pane { filter: brightness(0.72) contrast(1.08) saturate(0.75); }
         .leaflet-control-attribution { display:none !important; }
         .veh-wrap { width:34px; height:34px; display:flex; align-items:center; justify-content:center; }
         .veh-arrow { width:28px; height:28px; transition:transform 0.25s linear; filter:drop-shadow(0 2px 4px rgba(0,0,0,0.35)); }
@@ -178,14 +178,28 @@ struct PhoneNavMapView: UIViewRepresentable {
     <body><div id="map"></div>
     <script>
       const map = L.map('map', { zoomControl:false, attributionControl:false }).setView([21.0285, 105.8542], 15);
-      let tileLayer = null;
-      window.setMapLayer = function(lyrs) {
+      let tileLayer = null, currentLyrs = 'm', currentDark = false;
+      function applyTiles() {
         if (tileLayer) map.removeLayer(tileLayer);
-        document.body.classList.toggle('road-layer', lyrs.startsWith('m') || lyrs.startsWith('p'));
-        tileLayer = L.tileLayer('https://' + 'mt{s}.google.com/vt?lyrs=' + lyrs + '&hl=vi&x={x}&y={y}&z={z}', { maxZoom:20, subdomains:['0','1','2','3'] }).addTo(map);
+        const isRoad = currentLyrs.startsWith('m');
+        const isTerrain = currentLyrs.startsWith('p');
+        document.body.classList.toggle('terrain-layer', isTerrain && currentDark);
+        if (currentDark && isRoad) {
+          tileLayer = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { maxZoom:20, subdomains:'abcd' }).addTo(map);
+        } else {
+          tileLayer = L.tileLayer('https://' + 'mt{s}.google.com/vt?lyrs=' + currentLyrs + '&hl=vi&x={x}&y={y}&z={z}', { maxZoom:20, subdomains:['0','1','2','3'] }).addTo(map);
+        }
+      }
+      window.setMapLayer = function(lyrs) {
+        currentLyrs = lyrs || 'm';
+        applyTiles();
       };
-      window.setDarkMode = function(d) { document.body.classList.toggle('dark', !!d); };
-      window.setMapLayer('m');
+      window.setDarkMode = function(d) {
+        currentDark = !!d;
+        document.body.classList.toggle('dark', currentDark);
+        applyTiles();
+      };
+      applyTiles();
 
       let follow = true, pinMode = false, lastPos = [21.0285, 105.8542], routeOut = null, routeLine = null, destPin = null;
       const vehIcon = L.divIcon({ className:'veh-wrap', html:'<svg class="veh-arrow" viewBox="0 0 36 36"><circle cx="18" cy="18" r="14" fill="#fff" stroke="#1A73E8" stroke-width="2.5"/><path d="M18 6 L25 25 L18 20.5 L11 25 Z" fill="#1A73E8"/></svg>', iconSize:[34,34], iconAnchor:[17,17] });

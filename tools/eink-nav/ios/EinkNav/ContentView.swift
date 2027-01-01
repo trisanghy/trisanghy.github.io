@@ -60,6 +60,22 @@ struct ContentView: View {
         }
     }
 
+    private var surfaceBg: Color {
+        effectiveDark ? Color(red: 0.118, green: 0.125, blue: 0.141).opacity(0.97) : Color.white.opacity(0.97)
+    }
+
+    private var surfaceBorder: Color {
+        effectiveDark ? Color.white.opacity(0.10) : Color.black.opacity(0.08)
+    }
+
+    private var accentColor: Color {
+        effectiveDark ? Color(red: 0.10, green: 0.58, blue: 0.51) : Color(red: 0.06, green: 0.48, blue: 0.42)
+    }
+
+    private var secondaryPillBg: Color {
+        effectiveDark ? Color(red: 0.18, green: 0.19, blue: 0.22) : Color(red: 0.945, green: 0.953, blue: 0.96)
+    }
+
     private var isArrived: Bool {
         nav.isNavigating &&
         nav.frameState.maneuver.uppercased() == "ARRIVE" &&
@@ -247,21 +263,6 @@ struct ContentView: View {
                     Spacer()
                     if !pipExpanded {
                         VStack(spacing: 10) {
-                            // Unified vertical zoom pill (+ / -)
-                            VStack(spacing: 0) {
-                                Button { zoomDelta = 1; zoomTrigger += 1 } label: {
-                                    Image(systemName: "plus").font(.system(size: 16, weight: .semibold))
-                                        .frame(width: 42, height: 40)
-                                }
-                                Divider().frame(width: 24)
-                                Button { zoomDelta = -1; zoomTrigger += 1 } label: {
-                                    Image(systemName: "minus").font(.system(size: 16, weight: .semibold))
-                                        .frame(width: 42, height: 40)
-                                }
-                            }
-                            .background(.regularMaterial, in: Capsule())
-                            .shadow(color: .black.opacity(0.15), radius: 5, y: 2)
-
                             if nav.activeRoute != nil {
                                 mapFab(icon: "arrow.up.left.and.arrow.down.right") { fitTrigger += 1 }
                             }
@@ -366,15 +367,15 @@ struct ContentView: View {
     private func chipButton(label: String, icon: String, active: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 5) {
-                Image(systemName: icon).font(.system(size: 12, weight: .semibold))
-                Text(label).font(.caption.bold())
+                Image(systemName: icon).font(.system(size: 11, weight: .semibold))
+                Text(label).font(.system(size: 12, weight: .semibold))
             }
-            .padding(.horizontal, 11).padding(.vertical, 7)
-            .background(active ? Color.blue.opacity(0.22) : Color.clear)
-            .background(.ultraThinMaterial, in: Capsule())
-            .overlay(Capsule().stroke(active ? Color.blue : Color.clear, lineWidth: 1.2))
+            .padding(.horizontal, 11).frame(height: 30)
+            .background(surfaceBg, in: Capsule())
+            .overlay(Capsule().stroke(active ? accentColor : surfaceBorder, lineWidth: active ? 1.4 : 0.7))
+            .shadow(color: .black.opacity(effectiveDark ? 0.25 : 0.08), radius: 4, y: 1.5)
         }
-        .foregroundStyle(active ? Color.blue : Color.primary)
+        .foregroundStyle(active ? accentColor : Color.primary)
     }
 
     private var exploreTopBar: some View {
@@ -417,24 +418,29 @@ struct ContentView: View {
                         .background((voice.isListening ? Color.red.opacity(0.16) : Color.gray.opacity(0.14)), in: Circle())
                 }
                 Button { nav.ble.startScan(); showBleSheet = true } label: {
-                    HStack(spacing: 4) {
-                        Circle().fill(nav.ble.isConnected ? Color.green : Color.gray).frame(width: 7, height: 7)
-                        Text("E-Ink").font(.caption.bold())
+                    HStack(spacing: 5) {
+                        Circle().fill(nav.ble.isConnected ? Color(red: 0.20, green: 0.78, blue: 0.45) : Color.secondary).frame(width: 6.5, height: 6.5)
+                        Text("E-Ink").font(.system(size: 11.5, weight: .semibold))
                     }
-                    .frame(height: 32)
-                    .padding(.horizontal, 10)
-                    .background((nav.ble.isConnected ? Color.green.opacity(0.16) : Color.gray.opacity(0.16)), in: Capsule())
+                    .frame(height: 30)
+                    .padding(.horizontal, 9)
+                    .background(secondaryPillBg, in: Capsule())
+                    .overlay(Capsule().stroke(surfaceBorder, lineWidth: 0.6))
+                    .foregroundStyle(Color.primary)
                 }
                 Button { showSettings = true } label: {
-                    Image(systemName: "gearshape.fill")
-                        .font(.system(size: 15, weight: .semibold))
-                        .frame(width: 32, height: 32)
-                        .background(Color.gray.opacity(0.16), in: Circle())
+                    Image(systemName: "gearshape")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(Color.primary)
+                        .frame(width: 30, height: 30)
+                        .background(secondaryPillBg, in: Circle())
+                        .overlay(Circle().stroke(surfaceBorder, lineWidth: 0.6))
                 }
             }
-            .padding(.horizontal, 14).padding(.vertical, 10)
-            .background(.regularMaterial, in: Capsule())
-            .shadow(color: .black.opacity(0.15), radius: 8, y: 3)
+            .padding(.horizontal, 12).padding(.vertical, 8)
+            .background(surfaceBg, in: Capsule())
+            .overlay(Capsule().stroke(surfaceBorder, lineWidth: 0.7))
+            .shadow(color: .black.opacity(effectiveDark ? 0.35 : 0.12), radius: 8, y: 2)
 
             if updater.downloadedIpaURL != nil, let ver = updater.availableVersion {
                 HStack(spacing: 8) {
@@ -634,10 +640,11 @@ struct ContentView: View {
                 .background(Color.blue.opacity(0.15), in: Capsule())
             }
         }
-        .padding(7)
-        .frame(maxWidth: pipExpanded ? .infinity : 206)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
-        .shadow(color: .black.opacity(0.18), radius: 8, y: 3)
+        .padding(6)
+        .frame(maxWidth: pipExpanded ? .infinity : 186)
+        .background(surfaceBg, in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(surfaceBorder, lineWidth: 0.7))
+        .shadow(color: .black.opacity(effectiveDark ? 0.35 : 0.14), radius: 8, y: 2)
         .onTapGesture { withAnimation(.spring(response: 0.28)) { pipExpanded.toggle() } }
         .gesture(
             MagnificationGesture()
@@ -652,6 +659,14 @@ struct ContentView: View {
 
     private var bottomSheetView: some View {
         VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Spacer()
+                Capsule()
+                    .fill(effectiveDark ? Color.white.opacity(0.22) : Color.black.opacity(0.16))
+                    .frame(width: 36, height: 4)
+                Spacer()
+            }
+            .padding(.top, -4)
             if nav.isNavigating {
                 HStack(spacing: 10) {
                     Button { nav.stopNavigation(keepRoute: false) } label: {
@@ -710,31 +725,33 @@ struct ContentView: View {
                     }
                 }
 
-                // Unified Segmented Control: Xe máy | Ô tô
+                // Unified Segmented Control: Xe máy | Ô tô (clean Google Maps neutral thumb)
                 let isMoto = nav.settings.travelMode != "DRIVE"
-                HStack(spacing: 4) {
+                HStack(spacing: 3) {
                     Button { nav.setTravelMode("TWO_WHEELER") } label: {
                         HStack(spacing: 6) {
-                            MotorcycleIcon().frame(width: 19, height: 13)
+                            MotorcycleIcon().frame(width: 18, height: 12)
                             Text("Xe máy")
                         }
-                        .font(.subheadline.bold())
-                        .frame(maxWidth: .infinity).frame(height: 34)
-                        .background(isMoto ? Color.blue : Color.clear, in: Capsule())
-                        .foregroundStyle(isMoto ? .white : .secondary)
+                        .font(.system(size: 13, weight: .semibold))
+                        .frame(maxWidth: .infinity).frame(height: 32)
+                        .background(isMoto ? (effectiveDark ? Color(red: 0.24, green: 0.26, blue: 0.30) : Color.white) : Color.clear, in: Capsule())
+                        .foregroundStyle(isMoto ? Color.primary : Color.secondary)
+                        .shadow(color: isMoto ? .black.opacity(0.12) : .clear, radius: 2, y: 1)
                     }
                     Button { nav.setTravelMode("DRIVE") } label: {
                         Label("Ô tô", systemImage: "car.fill")
-                            .font(.subheadline.bold())
-                            .frame(maxWidth: .infinity).frame(height: 34)
-                            .background(!isMoto ? Color.blue : Color.clear, in: Capsule())
-                            .foregroundStyle(!isMoto ? .white : .secondary)
+                            .font(.system(size: 13, weight: .semibold))
+                            .frame(maxWidth: .infinity).frame(height: 32)
+                            .background(!isMoto ? (effectiveDark ? Color(red: 0.24, green: 0.26, blue: 0.30) : Color.white) : Color.clear, in: Capsule())
+                            .foregroundStyle(!isMoto ? Color.primary : Color.secondary)
+                            .shadow(color: !isMoto ? .black.opacity(0.12) : .clear, radius: 2, y: 1)
                     }
                 }
                 .padding(3)
-                .background(Color.gray.opacity(0.15), in: Capsule())
+                .background(secondaryPillBg, in: Capsule())
 
-                // Symmetrical 50/50 Primary Action Row
+                // Single accent primary CTA + quiet secondary pill
                 HStack(spacing: 10) {
                     Button {
                         if nav.activeRoute != nil {
@@ -746,9 +763,9 @@ struct ContentView: View {
                         }
                     } label: {
                         Label("Bắt đầu", systemImage: "play.fill")
-                            .font(.subheadline.bold())
-                            .frame(maxWidth: .infinity).frame(height: 46)
-                            .background(Color.blue, in: Capsule()).foregroundStyle(.white)
+                            .font(.system(size: 14, weight: .semibold))
+                            .frame(maxWidth: .infinity).frame(height: 44)
+                            .background(accentColor, in: Capsule()).foregroundStyle(.white)
                     }
                     Button {
                         searchTask?.cancel()
@@ -758,24 +775,30 @@ struct ContentView: View {
                         nav.startMockNavigation()
                     } label: {
                         Text("Chạy thử")
-                            .font(.subheadline.bold())
-                            .frame(maxWidth: .infinity).frame(height: 46)
-                            .background(Color.blue.opacity(0.16), in: Capsule())
+                            .font(.system(size: 14, weight: .semibold))
+                            .frame(maxWidth: .infinity).frame(height: 44)
+                            .background(secondaryPillBg, in: Capsule())
+                            .overlay(Capsule().stroke(surfaceBorder, lineWidth: 0.8))
+                            .foregroundStyle(Color.primary)
                     }
                 }
             }
         }
-        .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 22)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 26))
-        .shadow(color: .black.opacity(0.18), radius: 12, y: -2)
-        .padding(.horizontal, 8).padding(.bottom, 10)
+        .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 20)
+        .background(surfaceBg, in: RoundedRectangle(cornerRadius: 26))
+        .overlay(RoundedRectangle(cornerRadius: 26).stroke(surfaceBorder, lineWidth: 0.7))
+        .shadow(color: .black.opacity(effectiveDark ? 0.40 : 0.16), radius: 14, y: -3)
+        .padding(.horizontal, 8).padding(.bottom, 8)
     }
 
     private func mapFab(icon: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: icon).font(.system(size: 16, weight: .semibold))
-                .frame(width: 42, height: 42).background(.regularMaterial, in: Circle())
-                .shadow(color: .black.opacity(0.15), radius: 5, y: 2)
+            Image(systemName: icon).font(.system(size: 15, weight: .medium))
+                .foregroundStyle(Color.primary)
+                .frame(width: 40, height: 40)
+                .background(surfaceBg, in: Circle())
+                .overlay(Circle().stroke(surfaceBorder, lineWidth: 0.7))
+                .shadow(color: .black.opacity(effectiveDark ? 0.35 : 0.12), radius: 6, y: 2)
         }
     }
 

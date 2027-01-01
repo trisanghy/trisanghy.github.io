@@ -1160,7 +1160,7 @@ class MainActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.WRAP_CONTENT
             )
         }
-        btnPrimaryStart = makeActionPill("Bắt đầu", "#1A73E8", "#FFFFFF", weight = 1f, iconName = "play") {
+        btnPrimaryStart = makeActionPill("Bắt đầu", "#0F7B6C", "#FFFFFF", weight = 1f, iconName = "play") {
             val q = etSearch.text.toString().trim()
             val st = NavigationForegroundService.state.value
             when {
@@ -1176,7 +1176,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
-        btnMockNav = makeActionPill("Chạy thử", "#E8F0FE", "#1967D2", weight = 1f) {
+        btnMockNav = makeActionPill("Chạy thử", if (currentIsDark) "#2A2D32" else "#F1F3F4", if (currentIsDark) "#E8EAED" else "#1F1F1F", weight = 1f) {
             liveSearchJob?.cancel()
             hideSearchResults()
             hideKeyboard()
@@ -1379,10 +1379,14 @@ class MainActivity : AppCompatActivity() {
     private fun refreshTravelModePills(travelMode: String) {
         if (!::btnModeMoto.isInitialized || !::btnModeCar.isInitialized) return
         val isMoto = travelMode != "DRIVE"
-        btnModeMoto.background = if (isMoto) pillDrawable("#1A73E8", "#1A73E8", 17) else null
-        btnModeMoto.setTextColor(Color.parseColor(if (isMoto) "#FFFFFF" else "#5F6368"))
-        btnModeCar.background = if (!isMoto) pillDrawable("#1A73E8", "#1A73E8", 17) else null
-        btnModeCar.setTextColor(Color.parseColor(if (!isMoto) "#FFFFFF" else "#5F6368"))
+        val activeBg = if (currentIsDark) "#30343B" else "#FFFFFF"
+        val activeStroke = if (currentIsDark) "#454B54" else "#DADCE0"
+        val activeFg = if (currentIsDark) "#FFFFFF" else "#1F1F1F"
+        val inactiveFg = if (currentIsDark) "#9AA0A6" else "#5F6368"
+        btnModeMoto.background = if (isMoto) pillDrawable(activeBg, activeStroke, 17) else null
+        btnModeMoto.setTextColor(Color.parseColor(if (isMoto) activeFg else inactiveFg))
+        btnModeCar.background = if (!isMoto) pillDrawable(activeBg, activeStroke, 17) else null
+        btnModeCar.setTextColor(Color.parseColor(if (!isMoto) activeFg else inactiveFg))
     }
 
     private fun toggleEinkPipSize() {
