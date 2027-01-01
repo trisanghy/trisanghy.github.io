@@ -664,7 +664,8 @@ class PhoneMapView(
 
                 window.setRoute = function(pts, destName) {
                   if (routeOutline) { map.removeLayer(routeOutline); routeOutline = null; }
-                  if (routeLine) { map.removeLayer(routeLine); routeLine = null; }\n                  if (destMarker) { map.removeLayer(destMarker); destMarker = null; }
+                  if (routeLine) { map.removeLayer(routeLine); routeLine = null; }
+                  if (destMarker) { map.removeLayer(destMarker); destMarker = null; }
                   if (droppedPin) { map.removeLayer(droppedPin); droppedPin = null; }
                   if (!pts || pts.length < 2) return;
                   routeOutline = L.polyline(pts, { color: '#0B57D0', weight: 8, opacity: 0.9, lineCap: 'round', lineJoin: 'round' }).addTo(map);

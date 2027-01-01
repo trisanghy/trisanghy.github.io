@@ -97,18 +97,10 @@ struct ContentView: View {
             .ignoresSafeArea()
 
             if pinMode {
-                VStack(spacing: 4) {
-                    Image(systemName: "mappin.circle.fill")
-                        .font(.system(size: 38))
-                        .foregroundStyle(.red)
-                        .shadow(radius: 3)
-                    Button("Chọn điểm này") {
-                        pinMode = false
-                        nav.previewRoute(to: PlaceResult(name: "Điểm ghim trên bản đồ", address: "", lat: pinCoords.lat, lng: pinCoords.lng, placeId: ""))
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .font(.caption.bold())
-                }
+                MapCrosshairPin()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
             }
 
             VStack(spacing: 8) {
@@ -277,7 +269,41 @@ struct ContentView: View {
                         }
                     }
                 }
-                .padding(.horizontal, 12).padding(.bottom, 12)
+                .padding(.horizontal, 12).padding(.bottom, pinMode ? 4 : 12)
+
+                if pinMode {
+                    HStack(spacing: 8) {
+                        Image(systemName: "scope")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(Color(red: 0.918, green: 0.263, blue: 0.208))
+                        Text(String(format: "%.5f, %.5f", pinCoords.lat, pinCoords.lng))
+                            .font(.caption.monospacedDigit().bold())
+                            .lineLimit(1)
+                        Spacer(minLength: 4)
+                        Button("Chọn điểm này") {
+                            pinMode = false
+                            nav.previewRoute(to: PlaceResult(name: "Điểm ghim trên bản đồ", address: "", lat: pinCoords.lat, lng: pinCoords.lng, placeId: ""))
+                        }
+                        .font(.caption.bold())
+                        .padding(.horizontal, 12).padding(.vertical, 7)
+                        .background(Color.blue, in: Capsule())
+                        .foregroundStyle(.white)
+                        .buttonStyle(.plain)
+                        Button {
+                            pinMode = false
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.caption.bold())
+                                .frame(width: 28, height: 28)
+                                .background(Color.gray.opacity(0.18), in: Circle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(.horizontal, 12).padding(.vertical, 8)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+                    .shadow(color: .black.opacity(0.15), radius: 6, y: 2)
+                    .padding(.horizontal, 12)
+                }
 
                 bottomSheetView
             }
@@ -1171,11 +1197,8 @@ struct ContentView: View {
                     ZStack {
                         Map(coordinateRegion: $editorPickerRegion)
                             .ignoresSafeArea(edges: .bottom)
-                        Image(systemName: "mappin.circle.fill")
-                            .font(.system(size: 38))
-                            .foregroundStyle(.red, .white)
-                            .shadow(radius: 4)
-                            .offset(y: -16)
+                        MapCrosshairPin()
+                            .allowsHitTesting(false)
                         VStack {
                             Spacer()
                             VStack(spacing: 8) {
@@ -1460,6 +1483,72 @@ struct ContentView: View {
         case "ROUNDABOUT_LEFT", "ROUNDABOUT_RIGHT": return "⟳"
         case "ARRIVE": return "⚑"
         default: return "↑"
+        }
+    }
+}
+
+private struct TeardropPinShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let w = rect.width
+        let h = rect.height
+        let cx = rect.midX
+        let r = w * 0.48
+        let cy = rect.minY + r
+        var p = Path()
+        p.move(to: CGPoint(x: cx, y: rect.maxY))
+        p.addCurve(
+            to: CGPoint(x: cx - r, y: cy),
+            control1: CGPoint(x: cx - w * 0.14, y: rect.maxY - h * 0.28),
+            control2: CGPoint(x: cx - r, y: cy + r * 0.72)
+        )
+        p.addArc(
+            center: CGPoint(x: cx, y: cy),
+            radius: r,
+            startAngle: .degrees(180),
+            endAngle: .degrees(0),
+            clockwise: false
+        )
+        p.addCurve(
+            to: CGPoint(x: cx, y: rect.maxY),
+            control1: CGPoint(x: cx + r, y: cy + r * 0.72),
+            control2: CGPoint(x: cx + w * 0.14, y: rect.maxY - h * 0.28)
+        )
+        p.closeSubpath()
+        return p
+    }
+}
+
+private struct MapCrosshairPin: View {
+    var body: some View {
+        ZStack {
+            Rectangle()
+                .fill(Color.black.opacity(0.42))
+                .frame(width: 24, height: 1)
+            Rectangle()
+                .fill(Color.black.opacity(0.42))
+                .frame(width: 1, height: 24)
+            Ellipse()
+                .fill(Color.black.opacity(0.28))
+                .frame(width: 14, height: 5)
+            Circle()
+                .fill(Color.white)
+                .frame(width: 10, height: 10)
+                .shadow(color: .black.opacity(0.35), radius: 1.5)
+            Circle()
+                .fill(Color(red: 0.918, green: 0.263, blue: 0.208))
+                .frame(width: 5.5, height: 5.5)
+            ZStack {
+                TeardropPinShape()
+                    .fill(Color(red: 0.918, green: 0.263, blue: 0.208))
+                    .overlay(TeardropPinShape().stroke(Color.white, lineWidth: 2))
+                Circle()
+                    .fill(Color.white)
+                    .frame(width: 11, height: 11)
+                    .offset(y: -8)
+            }
+            .frame(width: 30, height: 42)
+            .shadow(color: .black.opacity(0.32), radius: 4, y: 2)
+            .offset(y: -21)
         }
     }
 }
