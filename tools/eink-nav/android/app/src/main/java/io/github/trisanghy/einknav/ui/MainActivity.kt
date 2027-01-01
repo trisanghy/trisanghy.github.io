@@ -1701,7 +1701,6 @@ class MainActivity : AppCompatActivity() {
                 fullRefreshOptions.map { n ->
                     when (n) {
                         0 -> "Không khử bóng mờ (Tắt)"
-                        6 -> "6 lần (khuyên dùng)"
                         else -> "$n lần"
                     }
                 }
@@ -1743,27 +1742,6 @@ class MainActivity : AppCompatActivity() {
         }
         mapCard.addView(spRot)
 
-        mapCard.addView(makeLabel("Phương tiện:"))
-        val spMode = Spinner(this).apply {
-            adapter = ArrayAdapter(
-                this@MainActivity,
-                android.R.layout.simple_spinner_dropdown_item,
-                listOf("Xe máy", "Ô tô")
-            )
-            setSelection(if (cfg.travelMode == "DRIVE") 1 else 0)
-            onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-                override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
-                    val tm = if (pos == 1) "DRIVE" else "TWO_WHEELER"
-                    NavigationForegroundService.instance?.let { s ->
-                        if (s.getSettings().travelMode != tm) {
-                            s.updateSettings(s.getSettings().copy(travelMode = tm))
-                        }
-                    }
-                }
-                override fun onNothingSelected(parent: AdapterView<*>?) {}
-            }
-        }
-        mapCard.addView(spMode)
         col.addView(mapCard)
 
         // CARD 4: Official Google Maps Notification Bridge

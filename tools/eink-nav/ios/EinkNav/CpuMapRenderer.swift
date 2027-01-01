@@ -5,7 +5,7 @@ import UIKit
 enum CpuMapRenderer {
     static let width = 250
     static let height = 128
-    private static let splitX = 128
+    private static let splitX = 100
 
     static func render(state: NavFrameState) -> (cgImage: CGImage, rgbaBytes: [UInt8]) {
         let colorSpace = CGColorSpaceCreateDeviceRGB()
@@ -282,7 +282,7 @@ enum CpuMapRenderer {
         if lim == nil && nextLim == nil && !inRes { return }
 
         // Left column of right HUD: Current speed limit (thin 1px ring + crisp open-aperture pixel digits) + R.420 (below)
-        let leftCx = CGFloat(splitX) + 16.5 // 142.5
+        let leftCx = CGFloat(splitX) + 18.0 // 118.0
         if let lim = lim {
             let cy: CGFloat = 18.0
             let overspeed = state.speedKmh > lim
@@ -331,7 +331,7 @@ enum CpuMapRenderer {
 
         // Right column of right HUD: Next speed limit (thin 1px ring + crisp pixel digits) + distance below
         if let nextLim = nextLim, let nextDist = nextDist, nextDist > 0 {
-            let rightCx = CGFloat(width) - 16.5 // 233.5
+            let rightCx = CGFloat(width) - 18.0 // 232.0
             let cy: CGFloat = 18.0
             ctx.saveGState()
             ctx.setShouldAntialias(false)
@@ -344,7 +344,7 @@ enum CpuMapRenderer {
             ctx.restoreGState()
 
             let distStr = GeoMath.formatDistanceCompact(nextDist)
-            drawText(ctx: ctx, text: distStr, x: rightCx, y: 34.0, size: 10.5, weight: .bold, align: .center)
+            drawText(ctx: ctx, text: distStr, x: rightCx, y: 34.0, size: 11.0, weight: .bold, align: .center)
         }
     }
 
@@ -372,28 +372,28 @@ enum CpuMapRenderer {
         drawRoadSignBadgesBw(ctx: ctx, state: state)
 
         let distText = state.offRoute ? "LỆCH" : GeoMath.formatDistanceCompact(state.distanceToTurnMeters)
-        let distSize: CGFloat = distText.count >= 6 ? 21 : 24
-        let distY: CGFloat = (hasStreet && hasFooter) ? 45 : ((hasStreet || hasFooter) ? 52 : 60)
+        let distSize: CGFloat = distText.count >= 6 ? 23 : 26
+        let distY: CGFloat = (hasStreet && hasFooter) ? 43 : ((hasStreet || hasFooter) ? 50 : 58)
         drawText(ctx: ctx, text: distText, x: rightCenterX, y: distY, size: distSize, weight: .bold, align: .center)
 
         let label = state.offRoute ? "Tìm lại đường" : state.shortLabel
         let labelY: CGFloat = (hasStreet && hasFooter) ? 72 : ((hasStreet || hasFooter) ? 80 : 92)
-        drawText(ctx: ctx, text: trimToWidth(label, size: 12, maxW: maxW), x: rightCenterX, y: labelY, size: 12, weight: .bold, align: .center)
+        drawText(ctx: ctx, text: trimToWidth(label, size: 13.5, maxW: maxW), x: rightCenterX, y: labelY, size: 13.5, weight: .bold, align: .center)
 
         if hasStreet {
             let streetY: CGFloat = hasFooter ? 88 : 100
-            drawText(ctx: ctx, text: trimToWidth(state.streetName, size: 10.5, maxW: maxW), x: rightCenterX, y: streetY, size: 10.5, weight: .bold, align: .center)
+            drawText(ctx: ctx, text: trimToWidth(state.streetName, size: 12.0, maxW: maxW), x: rightCenterX, y: streetY, size: 12.0, weight: .bold, align: .center)
         }
 
         if hasFooter {
             ctx.setStrokeColor(UIColor.black.cgColor)
             ctx.setLineWidth(1)
-            ctx.move(to: CGPoint(x: splitX + 6, y: 104))
-            ctx.addLine(to: CGPoint(x: width - 6, y: 104))
+            ctx.move(to: CGPoint(x: splitX + 6, y: 105))
+            ctx.addLine(to: CGPoint(x: width - 6, y: 105))
             ctx.strokePath()
             let remStr = state.remainingTotalMeters > 0 ? GeoMath.formatDistanceCompact(state.remainingTotalMeters) : ""
             let footer = (!remStr.isEmpty && !state.etaText.isEmpty) ? "\(remStr) · \(state.etaText)" : (remStr.isEmpty ? state.etaText : remStr)
-            drawText(ctx: ctx, text: trimToWidth(footer, size: 10, maxW: maxW), x: rightCenterX, y: 107, size: 10, weight: .bold, align: .center, mono: true)
+            drawText(ctx: ctx, text: trimToWidth(footer, size: 11.5, maxW: maxW), x: rightCenterX, y: 108, size: 11.5, weight: .bold, align: .center, mono: true)
         }
 
         ctx.restoreGState()
@@ -532,7 +532,7 @@ enum CpuMapRenderer {
         ctx.stroke(CGRect(x: fx + 2.0, y: fy, width: 12.0, height: 9.0))
 
         // Header title
-        drawText(ctx: ctx, text: "Bạn đã đến nơi", x: fx + 17.0, y: 8.0, size: 12.0, weight: .bold, align: .left)
+        drawText(ctx: ctx, text: "Bạn đã đến nơi", x: fx + 18.0, y: 7.0, size: 13.0, weight: .bold, align: .left)
 
         // Top divider
         ctx.fill(CGRect(x: CGFloat(splitX) + 4.0, y: 25.0, width: CGFloat(width - splitX) - 8.0, height: 1.2))
@@ -552,15 +552,15 @@ enum CpuMapRenderer {
             ("Tối đa", maxText, 87.0)
         ]
         for (lbl, val, ry) in rows {
-            drawText(ctx: ctx, text: lbl, x: leftX, y: ry + 1.0, size: 10.0, weight: .semibold, align: .left)
-            drawText(ctx: ctx, text: val, x: rightX, y: ry, size: 11.5, weight: .bold, align: .right)
+            drawText(ctx: ctx, text: lbl, x: leftX, y: ry + 1.0, size: 11.0, weight: .semibold, align: .left)
+            drawText(ctx: ctx, text: val, x: rightX, y: ry, size: 12.5, weight: .bold, align: .right)
         }
 
         // Bottom divider + start -> end time
         ctx.fill(CGRect(x: CGFloat(splitX) + 4.0, y: 105.0, width: CGFloat(width - splitX) - 8.0, height: 1.2))
         let startT = state.tripStartTimeText.isEmpty ? state.timeText : state.tripStartTimeText
         let endT = state.tripEndTimeText.isEmpty ? state.timeText : state.tripEndTimeText
-        drawText(ctx: ctx, text: "\(startT) → \(endT)", x: rightCenterX, y: 109.0, size: 11.5, weight: .bold, align: .center)
+        drawText(ctx: ctx, text: "\(startT) → \(endT)", x: rightCenterX, y: 108.0, size: 12.5, weight: .bold, align: .center)
     }
 
     private static func drawText(ctx: CGContext, text: String, x: CGFloat, y: CGFloat, size: CGFloat, weight: UIFont.Weight, align: NSTextAlignment, mono: Bool = false) {

@@ -1172,9 +1172,9 @@ final class NavigationController: NSObject, ObservableObject {
             let rx = eastM * cos(ancB) - northM * sin(ancB)
             let ry = eastM * sin(ancB) + northM * cos(ancB)
             let scale = 88.0 / Double(min(max(settings.minimapRadiusMeters, 100), 5000))
-            let carX = 64.0 + rx * scale
+            let carX = 50.0 + rx * scale
             let carY = 98.0 - ry * scale
-            arrowLeftFrame = (carX < 18.0 || carX > 110.0 || carY < 22.0 || carY > 112.0)
+            arrowLeftFrame = (carX < 14.0 || carX > 86.0 || carY < 22.0 || carY > 112.0)
         }
         if frozenMapPos == nil || decision.updateMap || stepChanged || arrowLeftFrame {
             frozenMapPos = pos

@@ -1457,9 +1457,9 @@ class NavigationForegroundService : Service() {
             val rx = eastM * kotlin.math.cos(bRad) - northM * kotlin.math.sin(bRad)
             val ry = eastM * kotlin.math.sin(bRad) + northM * kotlin.math.cos(bRad)
             val scale = 88.0 / currentSettings.minimapRadiusMeters.coerceIn(100, 5000).toDouble()
-            val carX = 64.0 + rx * scale
+            val carX = 50.0 + rx * scale
             val carY = 98.0 - ry * scale
-            arrowLeftFrame = (carX < 20.0 || carX > 108.0 || carY < 22.0 || carY > 114.0)
+            arrowLeftFrame = (carX < 14.0 || carX > 86.0 || carY < 22.0 || carY > 114.0)
         }
 
         // Wrong-way detection: if heading opposes route tangent by >=125 deg -> prompt U-turn ("Quay đầu")

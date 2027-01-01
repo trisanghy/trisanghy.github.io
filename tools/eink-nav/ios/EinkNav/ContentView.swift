@@ -1029,10 +1029,14 @@ struct ContentView: View {
 
                     Picker("Khử bóng mờ (Full) sau mỗi", selection: $nav.settings.fullRefreshEveryN) {
                         Text("Tắt").tag(0)
-                        Text("6 lần (khuyên dùng)").tag(6)
+                        Text("6 lần").tag(6)
                         Text("10 lần").tag(10)
                         Text("15 lần").tag(15)
+                        Text("20 lần").tag(20)
                         Text("30 lần").tag(30)
+                        Text("50 lần").tag(50)
+                        Text("75 lần").tag(75)
+                        Text("100 lần").tag(100)
                     }
                 }
 
@@ -1040,10 +1044,6 @@ struct ContentView: View {
                     VStack(alignment: .leading) {
                         Text("Bán kính minimap E-Ink: \(formatRadius(nav.settings.minimapRadiusMeters))")
                         Slider(value: Binding(get: { Double(nav.settings.minimapRadiusMeters) }, set: { nav.setMinimapRadius(Int($0)) }), in: 100...5000, step: 50)
-                    }
-                    Picker("Phương tiện", selection: $nav.settings.travelMode) {
-                        Text("Xe máy").tag("TWO_WHEELER")
-                        Text("Ô tô").tag("DRIVE")
                     }
                     Picker("Hướng xoay thẻ", selection: $nav.settings.rotationDeg) {
                         Text("270° (Chuẩn)").tag(270)

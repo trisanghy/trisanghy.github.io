@@ -22,7 +22,7 @@ import kotlin.math.abs
 object CpuMapRenderer {
     const val WIDTH = 250
     const val HEIGHT = 128
-    private const val SPLIT_X = 128
+    private const val SPLIT_X = 100
 
     fun render(state: NavFrameState): Bitmap {
         val bmp = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
@@ -512,7 +512,7 @@ object CpuMapRenderer {
         val blackBorder = Paint().apply { color = Color.BLACK; style = Paint.Style.STROKE; strokeWidth = 1.3f; isAntiAlias = false }
 
         // Left column of right HUD: Current speed limit (thin 1px ring + crisp open-aperture pixel digits) + R.420 (below)
-        val leftCx = SPLIT_X + 16.5f // 142.5f
+        val leftCx = SPLIT_X + 18.0f // 118.0f
         if (lim != null) {
             val cy = 18f
             val overspeed = state.speedKmh > lim
@@ -549,7 +549,7 @@ object CpuMapRenderer {
 
         // Right column of right HUD: Next speed limit (thin 1px ring + crisp pixel digits) + distance below
         if (nextLim != null && nextDist != null && nextDist > 0) {
-            val rightCx = WIDTH - 16.5f // 233.5f
+            val rightCx = WIDTH - 18.0f // 232.0f
             val cy = 18f
             canvas.drawCircle(rightCx, cy, 14.5f, whiteFill)
             canvas.drawCircle(rightCx, cy, 13.5f, blackRing)
@@ -558,7 +558,7 @@ object CpuMapRenderer {
             val distStr = GeoMath.formatDistanceCompact(nextDist)
             val dTp = Paint().apply {
                 color = Color.BLACK
-                textSize = 10.5f
+                textSize = 11.0f
                 typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
                 textAlign = Paint.Align.CENTER
                 isAntiAlias = false
@@ -634,14 +634,14 @@ object CpuMapRenderer {
         // Crisp 4-row key-value layout (large bold labels + right-aligned bold values for 1-bit E-Ink readability)
         val labelPaint = Paint().apply {
             color = Color.BLACK
-            textSize = 10f
+            textSize = 11f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             textAlign = Paint.Align.LEFT
             isAntiAlias = false
         }
         val valPaint = Paint().apply {
             color = Color.BLACK
-            textSize = 11.5f
+            textSize = 12.5f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             textAlign = Paint.Align.RIGHT
             isAntiAlias = false
@@ -664,7 +664,7 @@ object CpuMapRenderer {
         canvas.drawRect(SPLIT_X + 4f, 105f, WIDTH - 4f, 106.2f, fillPaint)
         val footPaint = Paint().apply {
             color = Color.BLACK
-            textSize = 11.5f
+            textSize = 12.5f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
             isAntiAlias = false
@@ -704,7 +704,7 @@ object CpuMapRenderer {
         else GeoMath.formatDistanceCompact(state.distanceToTurnMeters)
         val distPaint = Paint().apply {
             color = Color.BLACK
-            textSize = if (distText.length >= 6) 22f else 25f
+            textSize = if (distText.length >= 6) 23f else 26.5f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
             isAntiAlias = false
@@ -720,7 +720,7 @@ object CpuMapRenderer {
         val rawLabel = if (state.offRoute) "Tìm lại đường" else state.shortLabel
         val labelPaint = Paint().apply {
             color = Color.BLACK
-            textSize = 12.5f
+            textSize = 13.5f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
             isAntiAlias = false
@@ -736,7 +736,7 @@ object CpuMapRenderer {
         if (hasStreet) {
             val streetPaint = Paint().apply {
                 color = Color.BLACK
-                textSize = 11f
+                textSize = 12f
                 typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
                 textAlign = Paint.Align.CENTER
                 isAntiAlias = false
@@ -762,7 +762,7 @@ object CpuMapRenderer {
             }
             val footerPaint = Paint().apply {
                 color = Color.BLACK
-                textSize = 10.5f
+                textSize = 11.5f
                 typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
                 textAlign = Paint.Align.CENTER
                 isAntiAlias = false
