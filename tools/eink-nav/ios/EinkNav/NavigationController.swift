@@ -279,9 +279,19 @@ final class NavigationController: NSObject, ObservableObject {
             category: "recent"
         )
         recentPlaces.insert(item, at: 0)
-        if recentPlaces.count > 10 {
-            recentPlaces = Array(recentPlaces.prefix(10))
+        if recentPlaces.count > 15 {
+            recentPlaces = Array(recentPlaces.prefix(15))
         }
+        persistAddressBook()
+    }
+
+    func removeRecentPlace(id: String) {
+        recentPlaces.removeAll { $0.id == id }
+        persistAddressBook()
+    }
+
+    func clearRecentPlaces() {
+        recentPlaces.removeAll()
         persistAddressBook()
     }
 

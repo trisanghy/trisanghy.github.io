@@ -70,6 +70,21 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnGearIv: ImageView
     private lateinit var nearbyChipsScroll: HorizontalScrollView
     private lateinit var nearbyChipsRow: LinearLayout
+    private data class PendingAddressPick(val existing: SavedPlace?, val name: String, val category: String)
+    private var pendingAddressPick: PendingAddressPick? = null
+    private var selectedSavedCategoryFilter: String = "all"
+    private val placeCategories = listOf(
+        "saved" to "Đã lưu",
+        "home" to "Nhà riêng",
+        "work" to "Nơi làm việc",
+        "food" to "Quán ăn / Cafe",
+        "family" to "Gia đình / Bạn bè",
+        "shopping" to "Mua sắm",
+        "health" to "Y tế",
+        "travel" to "Du lịch",
+        "parking" to "Gửi xe / Sạc"
+    )
+    private fun categoryLabel(cat: String): String = placeCategories.firstOrNull { it.first == cat }?.second ?: "Đã lưu"
     private lateinit var addressBook: AddressBookStore
     private lateinit var updateCard: LinearLayout
     private lateinit var tvUpdateBanner: TextView
@@ -421,13 +436,26 @@ class MainActivity : AppCompatActivity() {
         phoneMapView = PhoneMapView(
             context = this,
             onMapLongPressOrTapRoute = { lat, lng ->
-                val picked = PlaceResult(
-                    name = "Điểm ghim trên bản đồ",
-                    address = "%.5f, %.5f".format(lat, lng),
-                    lat = lat,
-                    lng = lng
-                )
-                startNavToPlace(picked)
+                val pending = pendingAddressPick
+                if (pending != null) {
+                    pendingAddressPick = null
+                    phoneMapView.setPinMode(false)
+                    openAddressEditorDialog(
+                        existing = pending.existing,
+                        defaultCategory = pending.category,
+                        overrideName = pending.name,
+                        overrideLat = lat,
+                        overrideLng = lng
+                    )
+                } else {
+                    val picked = PlaceResult(
+                        name = "Điểm ghim trên bản đồ",
+                        address = "%.5f, %.5f".format(lat, lng),
+                        lat = lat,
+                        lng = lng
+                    )
+                    startNavToPlace(picked)
+                }
             },
             onRequestMyLocation = {
                 NavigationForegroundService.instance?.refreshInitialLocation()
@@ -2703,7 +2731,7 @@ class MainActivity : AppCompatActivity() {
     private fun showAddressBookDropdown() {
         val home = addressBook.getSpecial("home")
         val work = addressBook.getSpecial("work")
-        val saved = addressBook.getByCategory("saved")
+        val saved = addressBook.getAll().filter { it.category != "home" && it.category != "work" && it.category != "recent" }
         val recents = addressBook.getByCategory("recent")
         if (home == null && work == null && saved.isEmpty() && recents.isEmpty()) {
             resultsCard.visibility = View.GONE
@@ -2936,7 +2964,8 @@ class MainActivity : AppCompatActivity() {
 
         val home = addressBook.getSpecial("home")
         val work = addressBook.getSpecial("work")
-        val saved = addressBook.getByCategory("saved")
+        val allSaved = addressBook.getAll().filter { it.category != "home" && it.category != "work" && it.category != "recent" }
+        val saved = if (selectedSavedCategoryFilter == "all") allSaved else allSaved.filter { it.category == selectedSavedCategoryFilter }
         val recents = addressBook.getByCategory("recent")
 
         listCol.addView(makeLabel("Địa chỉ cố định"))
@@ -2965,17 +2994,44 @@ class MainActivity : AppCompatActivity() {
             listCol.addView(row)
         }
 
-        listCol.addView(makeLabel("Địa điểm đã lưu (${saved.size})"))
+        listCol.addView(makeLabel("Địa điểm đã lưu (${saved.size}/${allSaved.size})"))
+        val filterScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            setPadding(0, dp(2), 0, dp(6))
+        }
+        val filterRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val filterOpts = listOf("all" to "Tất cả (${allSaved.size})") + placeCategories.filter { it.first != "home" && it.first != "work" }
+        filterOpts.forEach { (catId, catTitle) ->
+            val active = selectedSavedCategoryFilter == catId
+            filterRow.addView(Button(this).apply {
+                text = catTitle
+                isAllCaps = false
+                textSize = 11.5f
+                setPadding(dp(10), 0, dp(10), 0)
+                background = pillDrawable(if (active) "#1A73E8" else (if (dark) "#2B2F36" else "#F1F3F4"), if (active) "#1A73E8" else (if (dark) "#3C414B" else "#DADCE0"), 16)
+                setTextColor(if (active) Color.WHITE else cText)
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(32)).apply { marginEnd = dp(6) }
+                setOnClickListener {
+                    selectedSavedCategoryFilter = catId
+                    dialog.dismiss()
+                    openAddressBookDialog(multiSelectInitial = multiSelect)
+                }
+            })
+        }
+        filterScroll.addView(filterRow)
+        listCol.addView(filterScroll)
+
         if (saved.isEmpty()) {
             listCol.addView(TextView(this).apply {
-                text = "Chưa có địa điểm nào — bấm '+ Thêm địa chỉ' để lưu nhiều địa điểm."
+                text = if (allSaved.isEmpty()) "Chưa có địa điểm nào — bấm '+ Thêm địa chỉ' để lưu nhiều địa điểm." else "Chưa có địa điểm nào trong phân loại này."
                 textSize = 12.5f
                 setTextColor(cSub)
                 setPadding(dp(4), dp(6), dp(4), dp(6))
             })
         } else {
             saved.forEach { sp ->
-                addSavedEntry("bookmark_filled", sp.name, sp.address, PlaceResult(sp.name, sp.address, sp.lat, sp.lng), sp, allowMulti = true)
+                val catTag = if (sp.category != "saved") " · ${categoryLabel(sp.category)}" else ""
+                addSavedEntry("bookmark_filled", "${sp.name}$catTag", sp.address, PlaceResult(sp.name, sp.address, sp.lat, sp.lng), sp, allowMulti = true)
             }
         }
 
@@ -2994,7 +3050,13 @@ class MainActivity : AppCompatActivity() {
         dialog.show()
     }
 
-    private fun openAddressEditorDialog(existing: SavedPlace?, defaultCategory: String = "saved") {
+    private fun openAddressEditorDialog(
+        existing: SavedPlace?,
+        defaultCategory: String = "saved",
+        overrideName: String? = null,
+        overrideLat: Double? = null,
+        overrideLng: Double? = null
+    ) {
         val dark = currentIsDark
         val cBg = Color.parseColor(if (dark) "#1F2227" else "#FFFFFF")
         val cText = Color.parseColor(if (dark) "#E8EAED" else "#1F1F1F")
@@ -3003,9 +3065,9 @@ class MainActivity : AppCompatActivity() {
 
         val curGps = NavigationForegroundService.instance?.getLastKnownLocation()
             ?: io.github.trisanghy.einknav.model.LatLng(21.0285, 105.8542)
-        var selLat = existing?.lat ?: curGps.lat
-        var selLng = existing?.lng ?: curGps.lng
-        var selAddr = existing?.address ?: "%.5f, %.5f".format(selLat, selLng)
+        var selLat = overrideLat ?: existing?.lat ?: curGps.lat
+        var selLng = overrideLng ?: existing?.lng ?: curGps.lng
+        var selAddr = if (overrideLat != null && overrideLng != null) "%.5f, %.5f".format(overrideLat, overrideLng) else (existing?.address ?: "%.5f, %.5f".format(selLat, selLng))
         var selCat = existing?.category ?: defaultCategory
 
         val dialog = Dialog(this, if (dark) android.R.style.Theme_Material_Dialog_NoActionBar else android.R.style.Theme_Material_Light_Dialog_NoActionBar)
@@ -3025,14 +3087,18 @@ class MainActivity : AppCompatActivity() {
 
         val etName = EditText(this).apply {
             hint = "Tên địa điểm (VD: Nhà ngoại, Quán ăn...)"
-            setText(existing?.name ?: when (selCat) { "home" -> "Nhà riêng"; "work" -> "Nơi làm việc"; else -> "" })
+            setText(overrideName ?: existing?.name ?: when (selCat) { "home" -> "Nhà riêng"; "work" -> "Nơi làm việc"; else -> "" })
             setTextColor(cText)
             setHintTextColor(cSub)
         }
         root.addView(etName)
 
-        // Category pills
-        val catRow = makeButtonRow().apply { (layoutParams as? LinearLayout.LayoutParams)?.topMargin = dp(6) }
+        // Category pills (horizontal scrollable — 9 categories)
+        val catScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            setPadding(0, dp(6), 0, dp(2))
+        }
+        val catRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val catBtns = mutableMapOf<String, Button>()
         fun refreshCatStyles() {
             catBtns.forEach { (cat, b) ->
@@ -3041,19 +3107,21 @@ class MainActivity : AppCompatActivity() {
                 b.setTextColor(if (active) Color.WHITE else cText)
             }
         }
-        listOf("saved" to "Đã lưu", "home" to "Nhà riêng", "work" to "Nơi làm việc").forEach { (cat, label) ->
+        placeCategories.forEach { (cat, label) ->
             val b = Button(this).apply {
                 text = label
                 isAllCaps = false
                 textSize = 12f
-                layoutParams = LinearLayout.LayoutParams(0, dp(36), 1f).apply { marginEnd = dp(4) }
+                setPadding(dp(12), 0, dp(12), 0)
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(34)).apply { marginEnd = dp(6) }
                 setOnClickListener { selCat = cat; refreshCatStyles() }
             }
             catBtns[cat] = b
             catRow.addView(b)
         }
         refreshCatStyles()
-        root.addView(catRow)
+        catScroll.addView(catRow)
+        root.addView(catScroll)
 
         val tvCoord = TextView(this).apply {
             text = "Tọa độ: %.5f, %.5f\n%s".format(selLat, selLng, selAddr)
@@ -3063,8 +3131,14 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(tvCoord)
 
-        // Quick fill GPS or Active Route destination
+        // Quick fill Map Pick, GPS or Active Route destination
         val quickRow = makeButtonRow()
+        quickRow.addView(makeSettingsButton("Chọn trên bản đồ", primary = true) {
+            pendingAddressPick = PendingAddressPick(existing, etName.text.toString().trim(), selCat)
+            dialog.dismiss()
+            phoneMapView.setPinMode(true)
+            showFloatingNotice("Chạm bản đồ để chọn vị trí cần lưu")
+        })
         quickRow.addView(makeSettingsButton("Lấy GPS hiện tại") {
             val pos = NavigationForegroundService.instance?.getLastKnownLocation() ?: curGps
             selLat = pos.lat

@@ -1,4 +1,5 @@
 import SwiftUI
+import MapKit
 
 struct ContentView: View {
     @StateObject private var nav = NavigationController()
@@ -7,13 +8,20 @@ struct ContentView: View {
     @Environment(\.colorScheme) private var systemScheme
 
     @State private var searchQuery = ""
+    @FocusState private var isSearchFocused: Bool
     @State private var showSettings = false
     @State private var showBleSheet = false
     @State private var showMapLayers = false
     @State private var showAddressBook = false
     @State private var abMultiSelect = false
     @State private var abSelectedIds: Set<String> = []
+    @State private var abCategoryFilter = "all"
     @State private var showAddressEditor = false
+    @State private var showEditorMapPicker = false
+    @State private var editorPickerRegion = MKCoordinateRegion(
+        center: CLLocationCoordinate2D(latitude: 21.0285, longitude: 105.8542),
+        span: MKCoordinateSpan(latitudeDelta: 0.01, longitudeDelta: 0.01)
+    )
     @State private var editingPlace: SavedPlace?
     @State private var editorName = ""
     @State private var editorAddress = ""
@@ -273,8 +281,12 @@ struct ContentView: View {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                 TextField("Tìm kiếm trên bản đồ...", text: $searchQuery)
+                    .focused($isSearchFocused)
                     .submitLabel(.search)
-                    .onSubmit { nav.search(query: searchQuery) }
+                    .onSubmit {
+                        isSearchFocused = false
+                        nav.search(query: searchQuery)
+                    }
                     .onChange(of: searchQuery) { newVal in
                         searchTask?.cancel()
                         if suppressNextSearch { suppressNextSearch = false; return }
@@ -337,6 +349,62 @@ struct ContentView: View {
                 .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
             }
 
+            if isSearchFocused && searchQuery.trimmingCharacters(in: .whitespaces).isEmpty && nav.searchResults.isEmpty && !nav.isNavigating && !nav.recentPlaces.isEmpty {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        HStack {
+                            Label("Tìm kiếm gần đây", systemImage: "clock.arrow.circlepath")
+                                .font(.caption.bold()).foregroundStyle(.secondary)
+                            Spacer()
+                            Button("Xóa tất cả") {
+                                nav.clearRecentPlaces()
+                            }
+                            .font(.caption.bold()).foregroundStyle(.red)
+                        }
+                        .padding(.horizontal, 12).padding(.vertical, 8)
+                        Divider()
+                        ForEach(nav.recentPlaces.prefix(8)) { recent in
+                            HStack(spacing: 8) {
+                                Button {
+                                    searchTask?.cancel()
+                                    suppressNextSearch = true
+                                    isSearchFocused = false
+                                    searchQuery = recent.name
+                                    nav.searchResults = []
+                                    let p = PlaceResult(name: recent.name, address: recent.address, lat: recent.lat, lng: recent.lng, placeId: recent.id)
+                                    nav.addRecentPlace(p)
+                                    nav.previewRoute(to: p)
+                                } label: {
+                                    HStack(spacing: 8) {
+                                        Image(systemName: "clock")
+                                            .font(.subheadline).foregroundStyle(.secondary)
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(recent.name).font(.subheadline.bold()).foregroundStyle(.primary).lineLimit(1)
+                                            if !recent.address.isEmpty {
+                                                Text(recent.address).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                            }
+                                        }
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                    }
+                                }
+                                Button {
+                                    nav.removeRecentPlace(id: recent.id)
+                                } label: {
+                                    Image(systemName: "xmark")
+                                        .font(.caption.bold()).foregroundStyle(.secondary)
+                                        .padding(6)
+                                }
+                            }
+                            .padding(.horizontal, 12).padding(.vertical, 9)
+                            Divider()
+                        }
+                    }
+                }
+                .frame(maxHeight: 260)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+                .shadow(color: .black.opacity(0.15), radius: 8, y: 3)
+            }
+
             if !nav.searchResults.isEmpty {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
@@ -345,6 +413,7 @@ struct ContentView: View {
                                 Button {
                                     searchTask?.cancel()
                                     suppressNextSearch = true
+                                    isSearchFocused = false
                                     searchQuery = place.name
                                     nav.searchResults = []
                                     nav.addRecentPlace(place)
@@ -671,6 +740,25 @@ struct ContentView: View {
         .buttonStyle(.plain)
     }
 
+    private static let placeCategories: [(id: String, title: String, icon: String)] = [
+        ("saved", "Địa điểm đã lưu", "bookmark.fill"),
+        ("home", "Nhà riêng", "house.fill"),
+        ("work", "Nơi làm việc", "briefcase.fill"),
+        ("food", "Quán ăn / Cafe", "fork.knife"),
+        ("family", "Gia đình / Bạn bè", "person.2.fill"),
+        ("shopping", "Mua sắm", "bag.fill"),
+        ("health", "Y tế / Bệnh viện", "cross.case.fill"),
+        ("travel", "Du lịch / Vui chơi", "airplane"),
+        ("parking", "Gửi xe / Trạm sạc", "car.fill")
+    ]
+
+    private func categoryMeta(_ id: String) -> (title: String, icon: String) {
+        if let found = Self.placeCategories.first(where: { $0.id == id }) {
+            return (found.title, found.icon)
+        }
+        return ("Địa điểm đã lưu", "bookmark.fill")
+    }
+
     private func openAddressEditor(existing: SavedPlace?, defaultCategory: String = "saved") {
         editingPlace = existing
         if let ex = existing {
@@ -693,7 +781,9 @@ struct ContentView: View {
     }
 
     private var addressBookSheet: some View {
-        let saved = nav.savedPlaces.filter { $0.category == "saved" }
+        let allSaved = nav.savedPlaces.filter { $0.category != "home" && $0.category != "work" && $0.category != "recent" }
+        let saved = abCategoryFilter == "all" ? allSaved : allSaved.filter { $0.category == abCategoryFilter }
+        let filterCats = Self.placeCategories.filter { $0.id != "home" && $0.id != "work" }
         return NavigationStack {
             List {
                 Section("Địa chỉ cố định") {
@@ -702,16 +792,48 @@ struct ContentView: View {
                 }
 
                 Section {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            Button { abCategoryFilter = "all" } label: {
+                                Text("Tất cả (\(allSaved.count))")
+                                    .font(.caption.bold())
+                                    .padding(.horizontal, 10).padding(.vertical, 6)
+                                    .background(abCategoryFilter == "all" ? Color.blue : Color.gray.opacity(0.18), in: Capsule())
+                                    .foregroundStyle(abCategoryFilter == "all" ? .white : .primary)
+                            }
+                            .buttonStyle(.plain)
+                            ForEach(filterCats, id: \.id) { cat in
+                                let cnt = allSaved.filter { $0.category == cat.id }.count
+                                Button { abCategoryFilter = cat.id } label: {
+                                    Label(cnt > 0 ? "\(cat.title) (\(cnt))" : cat.title, systemImage: cat.icon)
+                                        .font(.caption.bold())
+                                        .padding(.horizontal, 10).padding(.vertical, 6)
+                                        .background(abCategoryFilter == cat.id ? Color.blue : Color.gray.opacity(0.18), in: Capsule())
+                                        .foregroundStyle(abCategoryFilter == cat.id ? .white : .primary)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.vertical, 2)
+                    }
+                    .listRowInsets(EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12))
+
                     if saved.isEmpty {
-                        Text("Chưa có địa điểm đã lưu — bấm + Thêm ở góc trên để lưu nhiều địa chỉ.")
+                        Text(allSaved.isEmpty ? "Chưa có địa điểm đã lưu — bấm + Thêm ở góc trên để lưu nhiều địa chỉ." : "Chưa có địa điểm nào trong phân loại này.")
                             .font(.caption).foregroundStyle(.secondary)
                     } else {
                         ForEach(saved) { item in
+                            let meta = categoryMeta(item.category)
                             HStack(spacing: 10) {
                                 if abMultiSelect {
                                     Image(systemName: abSelectedIds.contains(item.id) ? "checkmark.circle.fill" : "circle")
                                         .foregroundStyle(abSelectedIds.contains(item.id) ? .red : .secondary)
                                         .font(.title3)
+                                } else {
+                                    Image(systemName: meta.icon)
+                                        .font(.subheadline)
+                                        .foregroundStyle(.blue)
+                                        .frame(width: 22)
                                 }
                                 Button {
                                     if abMultiSelect {
@@ -722,7 +844,16 @@ struct ContentView: View {
                                     }
                                 } label: {
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text(item.name).font(.subheadline.bold()).foregroundStyle(.primary)
+                                        HStack(spacing: 6) {
+                                            Text(item.name).font(.subheadline.bold()).foregroundStyle(.primary).lineLimit(1)
+                                            if item.category != "saved" {
+                                                Text(meta.title)
+                                                    .font(.system(size: 10, weight: .semibold))
+                                                    .padding(.horizontal, 6).padding(.vertical, 2)
+                                                    .background(Color.blue.opacity(0.14), in: Capsule())
+                                                    .foregroundStyle(.blue)
+                                            }
+                                        }
                                         if !item.address.isEmpty {
                                             Text(item.address).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                                         }
@@ -847,14 +978,23 @@ struct ContentView: View {
             Form {
                 Section("Thông tin địa điểm") {
                     TextField("Tên địa điểm (VD: Quán ăn, Bố mẹ...)", text: $editorName)
-                    Picker("Loại", selection: $editorCategory) {
-                        Text("Địa điểm đã lưu").tag("saved")
-                        Text("Nhà riêng").tag("home")
-                        Text("Nơi làm việc").tag("work")
+                    Picker("Phân loại", selection: $editorCategory) {
+                        ForEach(Self.placeCategories, id: \.id) { cat in
+                            Label(cat.title, systemImage: cat.icon).tag(cat.id)
+                        }
                     }
                 }
 
                 Section("Chọn nhanh tọa độ") {
+                    Button {
+                        editorPickerRegion = MKCoordinateRegion(
+                            center: CLLocationCoordinate2D(latitude: editorLat, longitude: editorLng),
+                            span: MKCoordinateSpan(latitudeDelta: 0.01, longitudeDelta: 0.01)
+                        )
+                        showEditorMapPicker = true
+                    } label: {
+                        Label("Chọn trên bản đồ", systemImage: "mappin.and.ellipse")
+                    }
                     Button {
                         let pos = nav.frameState.currentPos
                         editorLat = pos.lat
@@ -930,6 +1070,49 @@ struct ContentView: View {
                         showAddressEditor = false
                     }
                     .bold()
+                }
+            }
+            .sheet(isPresented: $showEditorMapPicker) {
+                NavigationStack {
+                    ZStack {
+                        Map(coordinateRegion: $editorPickerRegion)
+                            .ignoresSafeArea(edges: .bottom)
+                        Image(systemName: "mappin.circle.fill")
+                            .font(.system(size: 38))
+                            .foregroundStyle(.red, .white)
+                            .shadow(radius: 4)
+                            .offset(y: -16)
+                        VStack {
+                            Spacer()
+                            VStack(spacing: 8) {
+                                Text(String(format: "Tọa độ: %.5f, %.5f", editorPickerRegion.center.latitude, editorPickerRegion.center.longitude))
+                                    .font(.caption.monospacedDigit().bold())
+                                    .padding(.horizontal, 12).padding(.vertical, 6)
+                                    .background(.regularMaterial, in: Capsule())
+                                Button {
+                                    editorLat = editorPickerRegion.center.latitude
+                                    editorLng = editorPickerRegion.center.longitude
+                                    editorAddress = String(format: "%.5f, %.5f", editorLat, editorLng)
+                                    showEditorMapPicker = false
+                                } label: {
+                                    Label("Xác nhận vị trí này", systemImage: "checkmark.circle.fill")
+                                        .font(.subheadline.bold())
+                                        .frame(maxWidth: .infinity)
+                                        .padding(.vertical, 12)
+                                        .background(Color.blue, in: RoundedRectangle(cornerRadius: 12))
+                                        .foregroundStyle(.white)
+                                }
+                            }
+                            .padding(16)
+                        }
+                    }
+                    .navigationTitle("Chọn vị trí trên bản đồ")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Hủy") { showEditorMapPicker = false }
+                        }
+                    }
                 }
             }
         }
