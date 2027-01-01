@@ -213,3 +213,22 @@ th { background: rgba(255,255,255,0.04); position: sticky; top: 0; }
   background: rgba(56, 189, 248, 0.16); border: 1px solid rgba(56, 189, 248, 0.45);
 }
 .update-banner span { display: block; font-size: 12px; color: #bae6fd; margin-top: 2px; }
+
+.uad-status-bar {
+  font-size: 12.5px;
+  padding: 8px 12px;
+  margin-bottom: 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.uad-status-bar.ok {
+  color: #6ee7b7;
+  background: rgba(16, 185, 129, 0.12);
+  border-color: rgba(16, 185, 129, 0.32);
+}
+.uad-status-bar.err {
+  color: #fca5a5;
+  background: rgba(239, 68, 68, 0.12);
+  border-color: rgba(239, 68, 68, 0.32);
+}

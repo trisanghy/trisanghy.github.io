@@ -8,6 +8,7 @@ import subprocess
 import threading
 import time
 import urllib.request
+from .net_utils import urlopen_safe
 import zipfile
 from pathlib import Path
 from typing import Callable, List, Optional, Tuple
@@ -111,7 +112,7 @@ class ADBRunner:
             url,
             headers={"User-Agent": "AndroidDeepOptimizer/1.0"},
         )
-        with urllib.request.urlopen(req, timeout=120) as resp, open(zip_path, "wb") as out:
+        with urlopen_safe(req, timeout=120) as resp, open(zip_path, "wb") as out:
             shutil.copyfileobj(resp, out)
         with zipfile.ZipFile(zip_path, "r") as zf:
             zf.extractall(dest_root)

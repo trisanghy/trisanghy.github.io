@@ -8,6 +8,7 @@ import urllib.request
 from typing import Any, Dict, Iterable, List, Set
 
 from .adb_runner import get_app_data_dir
+from .net_utils import urlopen_safe
 from .oem_profiles_db import (
     detect_suspicious_user_apps,
     get_all_oem_bloat,
@@ -154,6 +155,15 @@ class ProfileEngine:
             except Exception:
                 self.uad_data = {}
 
+    def get_uad_status(self) -> Dict[str, Any]:
+        cached = self.cache_file.is_file() and bool(self.uad_data)
+        updated_at = int(self.cache_file.stat().st_mtime) if self.cache_file.is_file() else 0
+        return {
+            "synced": cached,
+            "count": len(self.uad_data),
+            "updated_at": updated_at,
+        }
+
     def sync_uad_online(self, force: bool = False) -> Dict[str, Any]:
         if not force and self.uad_data and self.cache_file.is_file():
             age_hours = (time.time() - self.cache_file.stat().st_mtime) / 3600.0
@@ -167,7 +177,7 @@ class ProfileEngine:
                     "Accept-Encoding": "gzip",
                 },
             )
-            with urllib.request.urlopen(req, timeout=30) as resp:
+            with urlopen_safe(req, timeout=30) as resp:
                 raw = resp.read()
                 if resp.headers.get("Content-Encoding", "").lower() == "gzip":
                     raw = gzip.decompress(raw)

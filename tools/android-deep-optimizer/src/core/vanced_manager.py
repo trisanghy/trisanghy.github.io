@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from .adb_runner import ADBRunner, get_app_data_dir, hidden_subprocess_kwargs
+from .net_utils import urlopen_safe
 
 VANCED_URL = "https://vanced.to/"
 LOCAL_SKILL_SCRIPT = Path(
@@ -155,7 +156,7 @@ class VancedManager:
                     VANCED_URL,
                     headers={"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)"},
                 )
-                with urllib.request.urlopen(req, timeout=20) as resp:
+                with urlopen_safe(req, timeout=20) as resp:
                     html = resp.read().decode("utf-8", errors="ignore")
                 items = parse_vanced_html(html, cpu_abi=cpu_abi)
             except Exception as exc:
@@ -205,7 +206,7 @@ class VancedManager:
             url,
             headers={"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)"},
         )
-        with urllib.request.urlopen(req, timeout=120) as resp, open(dest_file, "wb") as out:
+        with urlopen_safe(req, timeout=120) as resp, open(dest_file, "wb") as out:
             shutil.copyfileobj(resp, out)
 
         sha = hashlib.sha256(dest_file.read_bytes()).hexdigest()[:16]

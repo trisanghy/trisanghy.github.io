@@ -21,7 +21,7 @@ from core.safety_guard import SafetyGuard
 from core.updater import AppUpdater, SettingsStore
 from core.vanced_manager import VancedManager
 
-APP_VERSION = "1.1.0.1"
+APP_VERSION = "1.1.0.2"
 
 
 def get_ui_index_path() -> Path:
@@ -131,13 +131,17 @@ class DesktopAPI:
     def inspect_device(self, serial: str) -> Dict[str, Any]:
         return self.inspector.inspect(serial)
 
+    def get_uad_status(self) -> Dict[str, Any]:
+        return self.profile_engine.get_uad_status()
+
     def sync_uad(self, force: bool = False) -> Dict[str, Any]:
         self._append_log("Đang đồng bộ cơ sở dữ liệu UAD-NG online...", "info")
         res = self.profile_engine.sync_uad_online(force=force)
         if res.get("ok"):
             self._append_log(f"Đã tải {res.get('count', 0)} gói từ UAD-NG ({res.get('source')}).", "success")
         else:
-            self._append_log("Không tải được UAD-NG online, dùng hồ sơ 12 hãng tích hợp sẵn.", "warn")
+            err = res.get("error", "lỗi kết nối")
+            self._append_log(f"Không tải được UAD-NG online ({err}), dùng hồ sơ 12 hãng tích hợp sẵn.", "warn")
         return res
 
     def scan_packages(self, serial: str) -> Dict[str, Any]:

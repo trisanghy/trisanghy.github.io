@@ -83,7 +83,7 @@ class AppUpdater:
                     "Cache-Control": "no-cache",
                 },
             )
-            with urllib.request.urlopen(req, timeout=20) as resp:
+            with urlopen_safe(req, timeout=20) as resp:
                 releases = json.loads(resp.read().decode("utf-8"))
         except Exception as exc:
             return {
@@ -140,7 +140,7 @@ class AppUpdater:
                 download_url,
                 headers={"User-Agent": f"AndroidDeepOptimizer/{self.current_version}"},
             )
-            with urllib.request.urlopen(req, timeout=180) as resp, open(dest_file, "wb") as out:
+            with urlopen_safe(req, timeout=180) as resp, open(dest_file, "wb") as out:
                 shutil.copyfileobj(resp, out)
 
             if IS_MACOS:

@@ -304,10 +304,48 @@ function bindEvents() {
   $("btnSyncUad").addEventListener("click", async () => {
     const a = api();
     if (!a) return;
+    const btn = $("btnSyncUad");
+    const statusEl = $("uadStatusText");
+    btn.disabled = true;
+    btn.textContent = "Đang đồng bộ...";
+    if (statusEl) {
+      statusEl.className = "uad-status-bar muted";
+      statusEl.textContent = "Đang tải cơ sở dữ liệu UAD-NG từ GitHub...";
+    }
     setProgress(true, 35, "Đang đồng bộ UAD-NG online...");
-    await a.sync_uad(true);
-    setProgress(true, 100, "Đã đồng bộ UAD-NG.");
-    setTimeout(() => setProgress(false), 1800);
+    try {
+      const res = await a.sync_uad(true);
+      if (res && res.ok) {
+        const countStr = Number(res.count || 0).toLocaleString("vi-VN");
+        const srcLabel = res.source === "online" ? "trực tuyến" : "bộ nhớ đệm";
+        if (statusEl) {
+          statusEl.className = "uad-status-bar ok";
+          statusEl.textContent = `Đã đồng bộ thành công ${countStr} gói từ UAD-NG (${srcLabel}).`;
+        }
+        setProgress(true, 100, `Đã đồng bộ ${countStr} gói UAD-NG.`);
+        if (state.serial) {
+          const scanRes = await a.scan_packages(state.serial);
+          state.packages = scanRes.packages || [];
+          renderPackagesTable();
+        }
+      } else {
+        const errMsg = (res && res.error) ? res.error : "Không thể kết nối GitHub";
+        if (statusEl) {
+          statusEl.className = "uad-status-bar err";
+          statusEl.textContent = `Đồng bộ UAD-NG thất bại: ${errMsg}`;
+        }
+        setProgress(true, 100, "Không tải được UAD-NG online.");
+      }
+    } catch (err) {
+      if (statusEl) {
+        statusEl.className = "uad-status-bar err";
+        statusEl.textContent = `Lỗi đồng bộ UAD-NG: ${err && err.message ? err.message : err}`;
+      }
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Đồng bộ UAD-NG online";
+      setTimeout(() => setProgress(false), 2200);
+    }
   });
 
   $("btnScanPackages").addEventListener("click", async () => {
@@ -394,10 +432,23 @@ function bindEvents() {
   });
 }
 
-window.addEventListener("pywebviewready", async () => {
+let _appInitialized = false;
+async function initApp() {
+  if (_appInitialized) return;
+  _appInitialized = true;
   bindEvents();
   await pollStatus();
   const a = api();
+  if (a && a.get_uad_status) {
+    try {
+      const uad = await a.get_uad_status();
+      const statusEl = $("uadStatusText");
+      if (statusEl && uad && uad.synced && uad.count > 0) {
+        statusEl.className = "uad-status-bar ok";
+        statusEl.textContent = `Đã có sẵn ${Number(uad.count).toLocaleString("vi-VN")} gói UAD-NG trong bộ nhớ đệm. Bấm "Đồng bộ UAD-NG online" để làm mới.`;
+      }
+    } catch (_) {}
+  }
   if (a && a.get_settings) {
     const cfg = await a.get_settings();
     const autoOn = cfg.auto_check_updates !== false;
@@ -407,4 +458,10 @@ window.addEventListener("pywebviewready", async () => {
   await refreshDevices();
   setInterval(pollStatus, 1800);
   setInterval(refreshDevices, 5000);
-});
+}
+
+if (window.pywebview && window.pywebview.api) {
+  initApp();
+} else {
+  window.addEventListener("pywebviewready", initApp);
+}

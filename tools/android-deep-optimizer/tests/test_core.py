@@ -205,5 +205,15 @@ class TestUpdaterAndSettings(unittest.TestCase):
             self.assertTrue(store.load()["auto_check_updates"])
 
 
+    def test_ssl_context_and_uad_status(self):
+        from core.net_utils import build_ssl_context
+        ctx = build_ssl_context()
+        self.assertIsNotNone(ctx)
+        pe = ProfileEngine(SafetyGuard())
+        st = pe.get_uad_status()
+        self.assertIn("synced", st)
+        self.assertIn("count", st)
+
+
 if __name__ == "__main__":
     unittest.main()
