@@ -21,7 +21,7 @@ from core.safety_guard import SafetyGuard
 from core.updater import AppUpdater, SettingsStore
 from core.vanced_manager import VancedManager
 
-APP_VERSION = "1.1.0.10"
+APP_VERSION = "1.1.0.11"
 
 
 def get_ui_index_path() -> Path:
@@ -291,7 +291,7 @@ def main() -> int:
         width=1180,
         height=780,
         min_size=(960, 640),
-        background_color="#0B0F17",
+        background_color="#16141A",
     )
     webview.start(debug=False)
     return 0

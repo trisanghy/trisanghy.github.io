@@ -51,20 +51,20 @@ def render_master_icon(canvas_size: int = 1024) -> Image.Image:
     shadow = shadow.filter(ImageFilter.GaussianBlur(radius=int(s * 0.025)))
     img = Image.alpha_composite(img, shadow)
 
-    # 2. Dark glassmorphic squircle background gradient
-    bg_grad = _diagonal_gradient(s, (16, 26, 46), (11, 15, 23))
+    # 2. OMP Graphite Purple squircle background (#26252b -> #16141a)
+    bg_grad = _diagonal_gradient(s, (38, 37, 43), (22, 20, 26))
     bg_mask = Image.new("L", (s, s), 0)
     ImageDraw.Draw(bg_mask).rounded_rectangle(rect, radius=radius, fill=255)
     bg_layer = Image.new("RGBA", (s, s), (0, 0, 0, 0))
     bg_layer.paste(bg_grad, (0, 0), bg_mask)
     img = Image.alpha_composite(img, bg_layer)
 
-    # 3. Subtle cyan/indigo ambient glow behind the shield
+    # 3. Restrained OMP slate-lavender ambient tint behind the shield
     glow = Image.new("RGBA", (s, s), (0, 0, 0, 0))
     gd = ImageDraw.Draw(glow)
     cx, cy = s // 2, int(s * 0.49)
     gr = int(s * 0.25)
-    gd.ellipse((cx - gr, cy - gr, cx + gr, cy + gr), fill=(56, 189, 248, 95))
+    gd.ellipse((cx - gr, cy - gr, cx + gr, cy + gr), fill=(161, 168, 204, 52))
     glow = glow.filter(ImageFilter.GaussianBlur(radius=int(s * 0.085)))
     glow_clipped = Image.new("RGBA", (s, s), (0, 0, 0, 0))
     glow_clipped.paste(glow, (0, 0), bg_mask)
@@ -81,7 +81,7 @@ def render_master_icon(canvas_size: int = 1024) -> Image.Image:
     )
     img = Image.alpha_composite(img, border_layer)
 
-    # 5. Center gradient shield (sky blue #38bdf8 -> indigo #6366f1)
+    # 5. Center shield matching OMP Graphite Purple accent (#b8bedd -> #7f86ab)
     shield_pts = [
         (s * 0.50, s * 0.235),
         (s * 0.725, s * 0.320),
@@ -96,7 +96,7 @@ def render_master_icon(canvas_size: int = 1024) -> Image.Image:
     ]
     shield_mask = Image.new("L", (s, s), 0)
     ImageDraw.Draw(shield_mask).polygon(shield_pts, fill=255)
-    shield_grad = _diagonal_gradient(s, (56, 189, 248), (99, 102, 241))
+    shield_grad = _diagonal_gradient(s, (184, 190, 221), (127, 134, 171))
     shield_layer = Image.new("RGBA", (s, s), (0, 0, 0, 0))
     shield_layer.paste(shield_grad, (0, 0), shield_mask)
     img = Image.alpha_composite(img, shield_layer)
