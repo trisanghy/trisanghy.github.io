@@ -2242,7 +2242,7 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener {
                 saved = addressBook.toggleBookmark(place)
                 setImageDrawable(UiIcons.icon(this@MainActivity, if (saved) "bookmark_filled" else "bookmark", 19, if (saved) cAccent else cSub))
-                showFloatingNotice(if (saved) "Đã lưu "${place.name}"" else "Đã bỏ lưu "${place.name}"")
+                showFloatingNotice(if (saved) "Đã lưu ${place.name}" else "Đã bỏ lưu ${place.name}")
             }
         }
         row.addView(ivLead)
@@ -2920,8 +2920,7 @@ class MainActivity : AppCompatActivity() {
                 selTraffic = !selTraffic
                 applyAndRefresh()
             })
-            detailRow.addView(makeTileCard("transit", "Phương tiện
-công cộng", selTransit) {
+            detailRow.addView(makeTileCard("transit", "Phương tiện\ncông cộng", selTransit) {
                 selTransit = !selTransit
                 applyAndRefresh()
             })

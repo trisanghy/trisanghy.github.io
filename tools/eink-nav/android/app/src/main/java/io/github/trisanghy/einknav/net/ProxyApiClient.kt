@@ -536,7 +536,7 @@ class ProxyApiClient(
                 else -> "^(motorway|trunk|primary|secondary|tertiary)$"
             }
             val alleyClause = if (clampedRad <= 500) {
-                "way[\"highway\"~\"^(footway|path|track)$\"][\"footway\"!~\"^(sidewalk|crossing)$\"][\"access\"!="private\"]($s,$w,$n,$e);"
+                "way[\"highway\"~\"^(footway|path|track)$\"][\"footway\"!~\"^(sidewalk|crossing)$\"][\"access\"!=\"private\"]($s,$w,$n,$e);"
             } else ""
             val query = "[out:json][timeout:18];(way[\"highway\"~\"$highwayFilter\"]($s,$w,$n,$e);$alleyClause);out tags geom qt;"
             val endpoints = listOf(

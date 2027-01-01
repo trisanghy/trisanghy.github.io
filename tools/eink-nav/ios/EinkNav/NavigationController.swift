@@ -65,7 +65,6 @@ final class NavigationController: NSObject, ObservableObject {
         } else {
             self.settings = AppSettings()
         }
-        self.mockSpeedKmh = self.settings.mockSpeedKmh
         if let sData = UserDefaults.standard.data(forKey: Self.savedPlacesKey),
            let sDecoded = try? JSONDecoder().decode([SavedPlace].self, from: sData) {
             self.savedPlaces = sDecoded
@@ -75,6 +74,7 @@ final class NavigationController: NSObject, ObservableObject {
             self.recentPlaces = rDecoded
         }
         super.init()
+        self.mockSpeedKmh = self.settings.mockSpeedKmh
 
         UIDevice.current.isBatteryMonitoringEnabled = true
         locationManager.delegate = self
