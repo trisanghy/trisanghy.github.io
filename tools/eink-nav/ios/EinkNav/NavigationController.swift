@@ -16,7 +16,10 @@ final class NavigationController: NSObject, ObservableObject {
     @Published var isSearching = false
     @Published var mockSpeedKmh: Double = 30
     @Published var settings: AppSettings {
-        didSet { saveSettings() }
+        didSet {
+            saveSettings()
+            applySchedulerSettings()
+        }
     }
 
     let ble = EpdBleManager()
@@ -118,7 +121,7 @@ final class NavigationController: NSObject, ObservableObject {
         f.currentPos = f.routePolyline.first ?? lastKnownLocation
         f.timeText = nowHHMM()
         f.batteryPercent = readBatteryPercent()
-        renderAndOptionallySend(frame: f, shouldSend: true, fullRefresh: true, reason: "Gửi test thủ công")
+        renderAndOptionallySend(frame: f, shouldSend: true, fullRefresh: settings.fastRefreshMode == 5, reason: "Gửi test thủ công")
     }
 
     func search(query: String) {

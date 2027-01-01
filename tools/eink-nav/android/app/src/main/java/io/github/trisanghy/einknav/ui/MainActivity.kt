@@ -1835,19 +1835,62 @@ class MainActivity : AppCompatActivity() {
         val svc = NavigationForegroundService.instance ?: return
         svc.startBleScan()
 
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(8), dp(12), dp(4))
+        }
+        val connectedBox = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = pillDrawable(if (currentIsDark) "#173322" else "#E6F4EA", if (currentIsDark) "#275A3A" else "#CEEAD6", 14)
+            setPadding(dp(12), dp(10), dp(10), dp(10))
+            visibility = View.GONE
+            val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            lp.bottomMargin = dp(8)
+            layoutParams = lp
+        }
+        val tvConnInfo = TextView(this).apply {
+            textSize = 13f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor(if (currentIsDark) "#81C995" else "#137333"))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val btnDisconnect = TextView(this).apply {
+            text = "Ngắt kết nối"
+            textSize = 12f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            background = pillDrawable("#D93025", "#D93025", 12)
+            setPadding(dp(10), dp(7), dp(10), dp(7))
+            setOnClickListener {
+                svc.disconnectBle()
+                showFloatingNotice("Đã ngắt kết nối thẻ E-Ink")
+            }
+        }
+        connectedBox.addView(tvConnInfo)
+        connectedBox.addView(btnDisconnect)
+        container.addView(connectedBox)
+
         val listView = ListView(this)
         val adapter = ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, mutableListOf("Đang quét thẻ NRF_EPD..."))
         listView.adapter = adapter
+        container.addView(listView)
 
         val dialog = AlertDialog.Builder(this)
             .setTitle("Chọn thẻ E-Ink (NRF_EPD)")
-            .setView(listView)
+            .setView(container)
             .setNegativeButton("Đóng", null)
             .create()
 
         var currentList = emptyList<io.github.trisanghy.einknav.epd.ScannedEpdDevice>()
         val job = lifecycleScope.launch {
             NavigationForegroundService.state.collect { st ->
+                if (st.ble.isConnected) {
+                    connectedBox.visibility = View.VISIBLE
+                    tvConnInfo.text = "● Đang nối: ${st.ble.connectedName ?: "Thẻ E-Ink"}\nMTU ${st.ble.mtu}"
+                } else {
+                    connectedBox.visibility = View.GONE
+                }
                 currentList = st.ble.devices
                 adapter.clear()
                 if (currentList.isEmpty()) {

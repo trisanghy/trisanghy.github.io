@@ -471,18 +471,43 @@ struct ContentView: View {
 
     private var bleScannerSheet: some View {
         NavigationStack {
-            List(nav.ble.devices) { dev in
-                Button {
-                    nav.ble.connect(device: dev)
-                    showBleSheet = false
-                } label: {
-                    HStack {
-                        VStack(alignment: .leading) {
-                            Text(dev.name).font(.headline)
-                            Text("RSSI: \(dev.rssi) dBm").font(.caption).foregroundStyle(.secondary)
+            List {
+                if nav.ble.isConnected {
+                    Section("Đang kết nối") {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(nav.ble.connectedName ?? "Thẻ E-Ink").font(.headline)
+                                Text("Đã kết nối · MTU \(nav.ble.mtu)").font(.caption).foregroundStyle(.green)
+                            }
+                            Spacer()
+                            Button("Ngắt kết nối", role: .destructive) {
+                                nav.ble.disconnect()
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(.red)
                         }
-                        Spacer()
-                        Text("Kết nối").foregroundStyle(.blue)
+                    }
+                }
+
+                Section(nav.ble.isScanning ? "Đang quét thiết bị..." : "Thiết bị tìm thấy") {
+                    if nav.ble.devices.isEmpty {
+                        Text(nav.ble.isScanning ? "Đang tìm thẻ NRF_EPD gần đây..." : "Chưa thấy thẻ nào — bấm Quét lại")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    ForEach(nav.ble.devices) { dev in
+                        Button {
+                            nav.ble.connect(device: dev)
+                            showBleSheet = false
+                        } label: {
+                            HStack {
+                                VStack(alignment: .leading) {
+                                    Text(dev.name).font(.headline)
+                                    Text("RSSI: \(dev.rssi) dBm").font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Text("Kết nối").foregroundStyle(.blue)
+                            }
+                        }
                     }
                 }
             }

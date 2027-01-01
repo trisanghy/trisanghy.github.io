@@ -182,16 +182,17 @@ final class NavRefreshScheduler {
     func evaluate(stepIndex: Int, distanceMeters: Int, speedKmh: Int, offRoute: Bool, now: TimeInterval, bearingDeg: Double = 0) -> RefreshDecision {
         let bucket = distanceBucket(distanceMeters)
 
+        let allowFull = fullRefreshEveryN > 0
         if lastStepIndex == -1 {
             enteredCloseUpForStep = distanceMeters < 150
-            return commit(full: true, updateMap: true, stepIndex: stepIndex, bucket: bucket, now: now, bearing: bearingDeg, reason: "Khởi tạo bản đồ & số mét")
+            return commit(full: !preferPartial, updateMap: true, stepIndex: stepIndex, bucket: bucket, now: now, bearing: bearingDeg, reason: "Khởi tạo bản đồ & số mét")
         }
         if stepIndex != lastStepIndex {
             enteredCloseUpForStep = distanceMeters < 150
-            return commit(full: true, updateMap: true, stepIndex: stepIndex, bucket: bucket, now: now, bearing: bearingDeg, reason: "Đổi bước rẽ → Full Refresh")
+            return commit(full: !preferPartial || allowFull, updateMap: true, stepIndex: stepIndex, bucket: bucket, now: now, bearing: bearingDeg, reason: "Đổi bước rẽ")
         }
         if offRoute && (now - lastSend >= 3.0) {
-            return commit(full: true, updateMap: true, stepIndex: stepIndex, bucket: bucket, now: now, bearing: bearingDeg, reason: "Lệch tuyến → Cập nhật ngay")
+            return commit(full: !preferPartial || allowFull, updateMap: true, stepIndex: stepIndex, bucket: bucket, now: now, bearing: bearingDeg, reason: "Lệch tuyến → Cập nhật ngay")
         }
 
         let bucketChanged = (bucket != lastBucket)
@@ -207,7 +208,7 @@ final class NavRefreshScheduler {
             return RefreshDecision(shouldSend: false, fullRefresh: false, updateMap: false, reason: "Chờ chống nghẽn BLE")
         }
 
-        let needFull = !preferPartial || partialStreak >= max(fullRefreshEveryN, 2)
+        let needFull = !preferPartial || (allowFull && partialStreak >= max(fullRefreshEveryN, 2))
         let finalUpdateMap = shouldUpdateMap || needFull
         if justEnteredCloseUp { enteredCloseUpForStep = true }
 
