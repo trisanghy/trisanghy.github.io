@@ -46,8 +46,13 @@ struct RouteStep: Codable {
         self.encodedPolyline = encodedPolyline
     }
 
+    private enum ExtraKeys: String, CodingKey {
+        case start, end
+    }
+
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        let extra = try decoder.container(keyedBy: ExtraKeys.self)
         index = try c.decodeIfPresent(Int.self, forKey: .index) ?? 0
         maneuver = try c.decodeIfPresent(String.self, forKey: .maneuver) ?? "STRAIGHT"
         instruction = try c.decodeIfPresent(String.self, forKey: .instruction) ?? ""
@@ -55,11 +60,28 @@ struct RouteStep: Codable {
         streetName = try c.decodeIfPresent(String.self, forKey: .streetName) ?? ""
         currentRoadName = try c.decodeIfPresent(String.self, forKey: .currentRoadName) ?? ""
         distanceMeters = try c.decodeIfPresent(Int.self, forKey: .distanceMeters) ?? 0
-        startLat = try c.decodeIfPresent(Double.self, forKey: .startLat) ?? 0
-        startLng = try c.decodeIfPresent(Double.self, forKey: .startLng) ?? 0
-        endLat = try c.decodeIfPresent(Double.self, forKey: .endLat) ?? 0
-        endLng = try c.decodeIfPresent(Double.self, forKey: .endLng) ?? 0
         encodedPolyline = try c.decodeIfPresent(String.self, forKey: .encodedPolyline) ?? ""
+
+        let startObj = try extra.decodeIfPresent(LatLng.self, forKey: .start)
+        let endObj = try extra.decodeIfPresent(LatLng.self, forKey: .end)
+        var sLat = try c.decodeIfPresent(Double.self, forKey: .startLat) ?? startObj?.lat ?? 0
+        var sLng = try c.decodeIfPresent(Double.self, forKey: .startLng) ?? startObj?.lng ?? 0
+        var eLat = try c.decodeIfPresent(Double.self, forKey: .endLat) ?? endObj?.lat ?? 0
+        var eLng = try c.decodeIfPresent(Double.self, forKey: .endLng) ?? endObj?.lng ?? 0
+
+        if !encodedPolyline.isEmpty && ((abs(sLat) < 0.001 && abs(sLng) < 0.001) || (abs(eLat) < 0.001 && abs(eLng) < 0.001)) {
+            let pts = PolylineDecoder.decode(encodedPolyline)
+            if abs(sLat) < 0.001 && abs(sLng) < 0.001, let f = pts.first {
+                sLat = f.lat; sLng = f.lng
+            }
+            if abs(eLat) < 0.001 && abs(eLng) < 0.001, let l = pts.last {
+                eLat = l.lat; eLng = l.lng
+            }
+        }
+        startLat = sLat
+        startLng = sLng
+        endLat = eLat
+        endLng = eLng
     }
 }
 

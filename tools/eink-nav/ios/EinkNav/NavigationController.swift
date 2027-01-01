@@ -294,12 +294,21 @@ final class NavigationController: NSObject, ObservableObject {
 
         var ends = Array(repeating: poly.count - 1, count: steps.count)
         var searchStart = 0
+        var accStepDist = 0.0
         for sIdx in steps.indices {
             if sIdx == steps.count - 1 {
                 ends[sIdx] = poly.count - 1
                 break
             }
+            accStepDist += Double(max(steps[sIdx].distanceMeters, 1))
             let target = steps[sIdx].end
+            if abs(target.lat) < 0.001 && abs(target.lng) < 0.001 {
+                var k = searchStart
+                while k < poly.count - 1 && cum[k] < accStepDist { k += 1 }
+                ends[sIdx] = k
+                searchStart = k
+                continue
+            }
             var bestIdx = searchStart
             var bestDist = Double.greatestFiniteMagnitude
             for k in searchStart..<poly.count {

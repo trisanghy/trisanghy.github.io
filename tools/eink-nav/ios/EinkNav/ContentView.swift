@@ -295,7 +295,7 @@ struct ContentView: View {
                 Text(formatRadius(nav.frameState.minimapRadiusMeters))
                     .font(.caption2.bold()).padding(.horizontal, 6).padding(.vertical, 2)
                     .background(Color.blue.opacity(0.15), in: Capsule())
-                Text("Chạm mở rộng").font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                Text("Mở rộng").font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                 Spacer()
                 Button(nav.fastRefreshModeShortLabel) {
                     nav.cycleFastRefreshMode()

@@ -341,10 +341,39 @@ final class ProxyApiClient {
         let env = try JSONDecoder().decode(RouteEnvelope.self, from: data)
         let poly = env.encodedPolyline.isEmpty ? [origin, destination] : PolylineDecoder.decode(env.encodedPolyline)
         func cleanStreet(_ raw: String) -> String {
-            let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-            let lo = s.lowercased()
-            if s.count < 2 || lo == "đường phía trước" || lo == "vòng xuyến" || lo.hasPrefix("vòng xuyến vào") || lo == "đi" { return "" }
-            return s
+            var c = raw.replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression)
+                .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            c = c.replacingOccurrences(of: "^(?:vào|ra|theo|trên|tại|qua|về hướng|hướng|lối ra(?:\\s+thứ)?\\s+\\d+\\s+vào)\\s+", with: "", options: [.regularExpression, .caseInsensitive])
+                .replacingOccurrences(of: "\\s+(?:về hướng|đi qua|tiếp tục|tại|vào Đi|rồi).*$", with: "", options: [.regularExpression, .caseInsensitive])
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let lo = c.lowercased()
+            if c.count < 2 || lo == "đường phía trước" || lo == "vòng xuyến" || lo == "bùng binh" || lo.hasPrefix("vòng xuyến vào") || lo.hasPrefix("lối ra") || lo == "đi" || lo == "đi thẳng" {
+                return ""
+            }
+            return c
+        }
+        func extractStreet(_ rawStreet: String, _ instruction: String) -> String {
+            let direct = cleanStreet(rawStreet)
+            if !direct.isEmpty { return direct }
+            let clean = instruction.replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression)
+                .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if clean.isEmpty { return "" }
+            let patterns = [
+                "(?:lối ra(?:\\s+thứ)?\\s+\\d+\\s+(?:vào|sang|theo|về hướng)|vào|trên|theo|về hướng|qua)\\s+([^,.;/]+)",
+                "(?:onto|on|toward|via)\\s+([^,.;/]+)"
+            ]
+            for pat in patterns {
+                guard let rx = try? NSRegularExpression(pattern: pat, options: [.caseInsensitive]) else { continue }
+                let ns = clean as NSString
+                let matches = rx.matches(in: clean, range: NSRange(location: 0, length: ns.length))
+                for m in matches where m.numberOfRanges >= 2 {
+                    let cand = cleanStreet(ns.substring(with: m.range(at: 1)))
+                    if !cand.isEmpty { return cand }
+                }
+            }
+            return ""
         }
         let shiftedSteps: [RouteStep]
         if env.steps.count <= 1 {
@@ -356,8 +385,8 @@ final class ProxyApiClient {
                 if idx + 1 < env.steps.count {
                     let nxt = env.steps[idx + 1]
                     let isArr = nxt.maneuver.uppercased() == "ARRIVE" || nxt.shortLabel.localizedCaseInsensitiveContains("Đến đích")
-                    let cleanCur = cleanStreet(cur.streetName)
-                    let cleanNxt = cleanStreet(nxt.streetName)
+                    let cleanCur = extractStreet(cur.streetName, cur.instruction)
+                    let cleanNxt = extractStreet(nxt.streetName, nxt.instruction)
                     arr.append(RouteStep(
                         index: arr.count,
                         maneuver: isArr ? "ARRIVE" : nxt.maneuver,
