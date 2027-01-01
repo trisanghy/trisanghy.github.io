@@ -681,14 +681,6 @@ struct ContentView: View {
 
     private var bottomSheetView: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Spacer()
-                Capsule()
-                    .fill(effectiveDark ? Color.white.opacity(0.22) : Color.black.opacity(0.16))
-                    .frame(width: 36, height: 4)
-                Spacer()
-            }
-            .padding(.top, -4)
             if nav.isNavigating {
                 HStack(spacing: 10) {
                     Button { nav.stopNavigation(keepRoute: false) } label: {

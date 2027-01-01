@@ -1060,7 +1060,7 @@ class MainActivity : AppCompatActivity() {
                 )
             }
             elevation = dp(12).toFloat()
-            setPadding(dp(22), dp(12), dp(22), dp(50))
+            setPadding(dp(18), dp(10), dp(18), dp(14))
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT
@@ -1068,15 +1068,6 @@ class MainActivity : AppCompatActivity() {
                 gravity = Gravity.BOTTOM
             }
         }
-
-        val handle = View(this).apply {
-            background = pillDrawable("#DADCE0", "#DADCE0", 4)
-            layoutParams = LinearLayout.LayoutParams(dp(36), dp(4)).apply {
-                gravity = Gravity.CENTER_HORIZONTAL
-                bottomMargin = dp(8)
-            }
-        }
-        bottomContainer.addView(handle)
 
         // 5A. Explore Mode Sheet
         exploreSheet = LinearLayout(this).apply {
