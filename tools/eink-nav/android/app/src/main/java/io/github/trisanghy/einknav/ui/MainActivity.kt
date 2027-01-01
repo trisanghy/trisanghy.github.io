@@ -2731,7 +2731,7 @@ class MainActivity : AppCompatActivity() {
     private fun showAddressBookDropdown() {
         val home = addressBook.getSpecial("home")
         val work = addressBook.getSpecial("work")
-        val saved = addressBook.getAll().filter { it.category != "home" && it.category != "work" && it.category != "recent" }
+        val saved = listOf("saved", "food", "family", "shopping", "health", "travel", "parking").flatMap { addressBook.getByCategory(it) }
         val recents = addressBook.getByCategory("recent")
         if (home == null && work == null && saved.isEmpty() && recents.isEmpty()) {
             resultsCard.visibility = View.GONE
@@ -2964,7 +2964,7 @@ class MainActivity : AppCompatActivity() {
 
         val home = addressBook.getSpecial("home")
         val work = addressBook.getSpecial("work")
-        val allSaved = addressBook.getAll().filter { it.category != "home" && it.category != "work" && it.category != "recent" }
+        val allSaved = listOf("saved", "food", "family", "shopping", "health", "travel", "parking").flatMap { addressBook.getByCategory(it) }
         val saved = if (selectedSavedCategoryFilter == "all") allSaved else allSaved.filter { it.category == selectedSavedCategoryFilter }
         val recents = addressBook.getByCategory("recent")
 
