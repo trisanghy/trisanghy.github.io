@@ -112,6 +112,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvPipMode: TextView
     private var pipExpanded = false
     private var showMiniPip = true
+    private var lastImeVisible = false
     private var isPinching = false
     private var pinchStartSpan = 1f
     private var pinchStartRadius = 260f
@@ -1370,6 +1371,12 @@ class MainActivity : AppCompatActivity() {
             tvFloatingNotice.requestLayout()
 
             bottomContainer.setPadding(dp(22), dp(12), dp(22), maxOf(bars.bottom, dp(16)) + dp(34))
+            val imeVisible = insets.isVisible(WindowInsetsCompat.Type.ime())
+            if (lastImeVisible && !imeVisible && ::etSearch.isInitialized && etSearch.text.toString().trim().isEmpty()) {
+                etSearch.clearFocus()
+                hideSearchResults()
+            }
+            lastImeVisible = imeVisible
             updateOverlayPositions()
             insets
         }
@@ -1384,6 +1391,19 @@ class MainActivity : AppCompatActivity() {
         showMiniPip = getSharedPreferences("eink_nav_prefs", MODE_PRIVATE).getBoolean("show_mini_pip", true)
         einkPipCard.visibility = if (showMiniPip) View.VISIBLE else View.GONE
         setContentView(root)
+        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (::resultsCard.isInitialized && (resultsCard.visibility == View.VISIBLE || etSearch.hasFocus())) {
+                    etSearch.clearFocus()
+                    hideKeyboard()
+                    hideSearchResults()
+                } else {
+                    isEnabled = false
+                    onBackPressedDispatcher.onBackPressed()
+                    isEnabled = true
+                }
+            }
+        })
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
