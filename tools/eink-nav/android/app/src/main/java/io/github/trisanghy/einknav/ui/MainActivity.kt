@@ -3499,11 +3499,11 @@ class MainActivity : AppCompatActivity() {
 
         val typeRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
         }
         val detailRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
         }
 
         var refreshUi: () -> Unit = {}
@@ -3524,6 +3524,7 @@ class MainActivity : AppCompatActivity() {
                 setOnClickListener { onClick() }
 
                 val frame = FrameLayout(this@MainActivity).apply {
+                    layoutParams = LinearLayout.LayoutParams(dp(72), dp(72))
                     background = GradientDrawable().apply {
                         setColor(Color.TRANSPARENT)
                         cornerRadius = dp(16).toFloat()
@@ -3533,7 +3534,8 @@ class MainActivity : AppCompatActivity() {
                 }
                 frame.addView(ImageView(this@MainActivity).apply {
                     setImageDrawable(UiIcons.mapPreviewThumb(this@MainActivity, kind, 64, 64))
-                    layoutParams = FrameLayout.LayoutParams(dp(64), dp(64))
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    layoutParams = FrameLayout.LayoutParams(dp(64), dp(64), Gravity.CENTER)
                 })
                 addView(frame)
                 addView(TextView(this@MainActivity).apply {

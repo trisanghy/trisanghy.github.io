@@ -499,79 +499,180 @@ object UiIcons {
             val l = b.left.toFloat()
             val t = b.top.toFloat()
             val r = RectF(l, t, l + w, t + h)
-            val rad = minOf(w, h) * 0.22f
+            val rad = minOf(w, h) * 0.20f
+            val clipPath = Path().apply { addRoundRect(r, rad, rad, Path.Direction.CW) }
+
+            canvas.save()
+            canvas.clipPath(clipPath)
 
             when (kind) {
                 "m" -> {
-                    pFill.color = Color.parseColor("#E8F5E9")
-                    canvas.drawRoundRect(r, rad, rad, pFill)
-                    pFill.color = Color.parseColor("#BBDEFB")
-                    canvas.drawRect(l + w * 0.55f, t, l + w, t + h * 0.45f, pFill)
-                    pStroke.color = Color.WHITE
-                    pStroke.strokeWidth = w * 0.14f
-                    canvas.drawLine(l + w * 0.1f, t + h * 0.85f, l + w * 0.85f, t + h * 0.15f, pStroke)
-                    pStroke.color = Color.parseColor("#4285F4")
-                    pStroke.strokeWidth = w * 0.08f
-                    canvas.drawLine(l + w * 0.1f, t + h * 0.85f, l + w * 0.85f, t + h * 0.15f, pStroke)
-                }
-                "y" -> {
-                    pFill.color = Color.parseColor("#2E3B32")
-                    canvas.drawRoundRect(r, rad, rad, pFill)
-                    pFill.color = Color.parseColor("#495A4E")
-                    canvas.drawCircle(l + w * 0.3f, t + h * 0.35f, w * 0.22f, pFill)
-                    pStroke.color = Color.parseColor("#9AA0A6")
-                    pStroke.strokeWidth = w * 0.10f
-                    canvas.drawLine(l + w * 0.12f, t + h * 0.25f, l + w * 0.88f, t + h * 0.78f, pStroke)
-                }
-                "p" -> {
-                    pFill.color = Color.parseColor("#D7E8D0")
-                    canvas.drawRoundRect(r, rad, rad, pFill)
-                    pFill.color = Color.parseColor("#9EBF93")
-                    val hill = Path().apply {
-                        moveTo(l, t + h)
-                        lineTo(l + w * 0.35f, t + h * 0.32f)
-                        lineTo(l + w * 0.65f, t + h * 0.62f)
-                        lineTo(l + w * 0.85f, t + h * 0.42f)
-                        lineTo(l + w, t + h)
+                    // Mặc định: bản đồ đường phố sáng với công viên, sông và tuyến đường
+                    pFill.color = Color.parseColor("#F1F3F4")
+                    canvas.drawRect(r, pFill)
+                    // Công viên xanh
+                    pFill.color = Color.parseColor("#C8E6C9")
+                    canvas.drawRect(l, t + h * 0.48f, l + w * 0.46f, t + h, pFill)
+                    // Mặt nước
+                    pFill.color = Color.parseColor("#AADAFF")
+                    val water = Path().apply {
+                        moveTo(l + w * 0.56f, t)
+                        lineTo(l + w, t)
+                        lineTo(l + w, t + h * 0.52f)
+                        quadTo(l + w * 0.68f, t + h * 0.44f, l + w * 0.56f, t)
                         close()
                     }
-                    canvas.drawPath(hill, pFill)
+                    canvas.drawPath(water, pFill)
+                    // Đường phụ trắng
                     pStroke.color = Color.WHITE
-                    pStroke.strokeWidth = w * 0.09f
-                    canvas.drawLine(l + w * 0.15f, t + h * 0.82f, l + w * 0.82f, t + h * 0.22f, pStroke)
+                    pStroke.strokeWidth = w * 0.08f
+                    canvas.drawLine(l - w * 0.05f, t + h * 0.28f, l + w * 1.05f, t + h * 0.72f, pStroke)
+                    // Trục đường chính
+                    pStroke.color = Color.WHITE
+                    pStroke.strokeWidth = w * 0.14f
+                    canvas.drawLine(l + w * 0.08f, t + h * 1.04f, l + w * 0.90f, t - h * 0.04f, pStroke)
+                    pStroke.color = Color.parseColor("#F9AB00")
+                    pStroke.strokeWidth = w * 0.06f
+                    canvas.drawLine(l + w * 0.08f, t + h * 1.04f, l + w * 0.90f, t - h * 0.04f, pStroke)
+                    // Ghim định vị xanh ở giữa trên
+                    pFill.color = Color.parseColor("#1A73E8")
+                    canvas.drawCircle(l + w * 0.48f, t + h * 0.42f, w * 0.11f, pFill)
+                    pFill.color = Color.WHITE
+                    canvas.drawCircle(l + w * 0.48f, t + h * 0.42f, w * 0.045f, pFill)
+                }
+                "y" -> {
+                    // Vệ tinh: mảng ảnh chụp từ trên cao
+                    pFill.color = Color.parseColor("#24342B")
+                    canvas.drawRect(r, pFill)
+                    pFill.color = Color.parseColor("#354A3E")
+                    canvas.drawRect(l, t, l + w * 0.46f, t + h * 0.44f, pFill)
+                    pFill.color = Color.parseColor("#475C4E")
+                    canvas.drawRect(l + w * 0.50f, t + h * 0.46f, l + w, t + h, pFill)
+                    pFill.color = Color.parseColor("#2C4C63")
+                    val river = Path().apply {
+                        moveTo(l + w * 0.62f, t)
+                        cubicTo(l + w * 0.46f, t + h * 0.35f, l + w * 0.36f, t + h * 0.65f, l + w * 0.18f, t + h)
+                        lineTo(l + w * 0.34f, t + h)
+                        cubicTo(l + w * 0.50f, t + h * 0.65f, l + w * 0.62f, t + h * 0.35f, l + w * 0.78f, t)
+                        close()
+                    }
+                    canvas.drawPath(river, pFill)
+                    // Đường giao thông mảnh màu xám sáng
+                    pStroke.color = Color.parseColor("#B0BEC5")
+                    pStroke.strokeWidth = w * 0.045f
+                    canvas.drawLine(l - w * 0.04f, t + h * 0.24f, l + w * 1.04f, t + h * 0.68f, pStroke)
+                }
+                "p" -> {
+                    // Địa hình: 2 lớp núi đồi rõ ràng
+                    pFill.color = Color.parseColor("#E3F2E1")
+                    canvas.drawRect(r, pFill)
+                    // Núi sau
+                    pFill.color = Color.parseColor("#A5C89F")
+                    val backHill = Path().apply {
+                        moveTo(l - w * 0.05f, t + h)
+                        lineTo(l + w * 0.66f, t + h * 0.30f)
+                        lineTo(l + w * 1.05f, t + h)
+                        close()
+                    }
+                    canvas.drawPath(backHill, pFill)
+                    // Đỉnh tuyết / highlight núi sau
+                    pFill.color = Color.parseColor("#E8F5E9")
+                    val peakCap = Path().apply {
+                        moveTo(l + w * 0.66f, t + h * 0.30f)
+                        lineTo(l + w * 0.56f, t + h * 0.46f)
+                        lineTo(l + w * 0.66f, t + h * 0.42f)
+                        lineTo(l + w * 0.74f, t + h * 0.48f)
+                        close()
+                    }
+                    canvas.drawPath(peakCap, pFill)
+                    // Núi trước
+                    pFill.color = Color.parseColor("#5B8E55")
+                    val frontHill = Path().apply {
+                        moveTo(l - w * 0.05f, t + h)
+                        lineTo(l + w * 0.34f, t + h * 0.42f)
+                        lineTo(l + w * 0.80f, t + h)
+                        close()
+                    }
+                    canvas.drawPath(frontHill, pFill)
                 }
                 "traffic" -> {
-                    pFill.color = Color.parseColor("#ECEFF1")
-                    canvas.drawRoundRect(r, rad, rad, pFill)
-                    pStroke.strokeWidth = w * 0.11f
-                    pStroke.color = Color.parseColor("#34A853")
-                    canvas.drawLine(l + w * 0.15f, t + h * 0.5f, l + w * 0.5f, t + h * 0.5f, pStroke)
-                    pStroke.color = Color.parseColor("#FBBC04")
-                    canvas.drawLine(l + w * 0.5f, t + h * 0.5f, l + w * 0.85f, t + h * 0.5f, pStroke)
-                    pStroke.color = Color.parseColor("#EA4335")
-                    canvas.drawLine(l + w * 0.5f, t + h * 0.15f, l + w * 0.5f, t + h * 0.85f, pStroke)
+                    // Giao thông: cột đèn xanh-vàng-đỏ trên nền tối dịu mắt
+                    pFill.color = Color.parseColor("#EEF2F5")
+                    canvas.drawRect(r, pFill)
+                    val boxW = w * 0.34f
+                    val boxH = h * 0.74f
+                    val bx = l + (w - boxW) * 0.5f
+                    val by = t + (h - boxH) * 0.5f
+                    pFill.color = Color.parseColor("#263238")
+                    canvas.drawRoundRect(RectF(bx, by, bx + boxW, by + boxH), boxW * 0.45f, boxW * 0.45f, pFill)
+                    val dotR = boxW * 0.28f
+                    pFill.color = Color.parseColor("#EA4335")
+                    canvas.drawCircle(l + w * 0.5f, by + boxH * 0.22f, dotR, pFill)
+                    pFill.color = Color.parseColor("#FBBC04")
+                    canvas.drawCircle(l + w * 0.5f, by + boxH * 0.50f, dotR, pFill)
+                    pFill.color = Color.parseColor("#34A853")
+                    canvas.drawCircle(l + w * 0.5f, by + boxH * 0.78f, dotR, pFill)
                 }
                 "transit" -> {
+                    // Phương tiện công cộng: đầu tàu điện/bus rõ nét
                     pFill.color = Color.parseColor("#E8F0FE")
-                    canvas.drawRoundRect(r, rad, rad, pFill)
-                    pStroke.color = Color.parseColor("#1A73E8")
-                    pStroke.strokeWidth = w * 0.10f
-                    canvas.drawLine(l + w * 0.15f, t + h * 0.45f, l + w * 0.85f, t + h * 0.45f, pStroke)
-                    pStroke.color = Color.parseColor("#9334E6")
-                    canvas.drawLine(l + w * 0.15f, t + h * 0.68f, l + w * 0.85f, t + h * 0.68f, pStroke)
+                    canvas.drawRect(r, pFill)
+                    val tw = w * 0.48f
+                    val th = h * 0.52f
+                    val tx = l + (w - tw) * 0.5f
+                    val ty = t + h * 0.16f
                     pFill.color = Color.parseColor("#1A73E8")
-                    canvas.drawCircle(l + w * 0.5f, t + h * 0.45f, w * 0.11f, pFill)
+                    canvas.drawRoundRect(RectF(tx, ty, tx + tw, ty + th), w * 0.10f, w * 0.10f, pFill)
+                    // Kính lái
+                    pFill.color = Color.parseColor("#E8F0FE")
+                    canvas.drawRoundRect(
+                        RectF(tx + tw * 0.14f, ty + th * 0.16f, tx + tw * 0.86f, ty + th * 0.52f),
+                        w * 0.04f, w * 0.04f, pFill
+                    )
+                    // Hai đèn pha
+                    pFill.color = Color.WHITE
+                    canvas.drawCircle(tx + tw * 0.28f, ty + th * 0.76f, w * 0.055f, pFill)
+                    canvas.drawCircle(tx + tw * 0.72f, ty + th * 0.76f, w * 0.055f, pFill)
+                    // Hai đường ray dưới chân
+                    pStroke.color = Color.parseColor("#1A73E8")
+                    pStroke.strokeWidth = w * 0.06f
+                    canvas.drawLine(tx + tw * 0.24f, ty + th + h * 0.02f, tx + tw * 0.10f, t + h * 0.84f, pStroke)
+                    canvas.drawLine(tx + tw * 0.76f, ty + th + h * 0.02f, tx + tw * 0.90f, t + h * 0.84f, pStroke)
+                    canvas.drawLine(l + w * 0.24f, t + h * 0.77f, l + w * 0.76f, t + h * 0.77f, pStroke)
                 }
-                else -> { // bike
+                else -> { // bike: biểu tượng xe đạp rõ nét
                     pFill.color = Color.parseColor("#E6F4EA")
-                    canvas.drawRoundRect(r, rad, rad, pFill)
-                    pStroke.color = Color.parseColor("#137333")
-                    pStroke.strokeWidth = w * 0.09f
-                    canvas.drawCircle(l + w * 0.5f, t + h * 0.5f, w * 0.24f, pStroke)
-                    canvas.drawLine(l + w * 0.12f, t + h * 0.5f, l + w * 0.26f, t + h * 0.5f, pStroke)
-                    canvas.drawLine(l + w * 0.74f, t + h * 0.5f, l + w * 0.88f, t + h * 0.5f, pStroke)
+                    canvas.drawRect(r, pFill)
+                    val col = Color.parseColor("#137333")
+                    pStroke.color = col
+                    pStroke.strokeWidth = w * 0.06f
+                    val wr = w * 0.15f
+                    val wy = t + h * 0.62f
+                    val wl = l + w * 0.27f
+                    val wrx = l + w * 0.73f
+                    // Hai bánh xe
+                    canvas.drawCircle(wl, wy, wr, pStroke)
+                    canvas.drawCircle(wrx, wy, wr, pStroke)
+                    // Khung xe đạp
+                    val pedalX = l + w * 0.48f
+                    val pedalY = t + h * 0.62f
+                    val seatX = l + w * 0.40f
+                    val seatY = t + h * 0.38f
+                    val handleX = l + w * 0.63f
+                    val handleY = t + h * 0.38f
+                    canvas.drawLine(wl, wy, pedalX, pedalY, pStroke)
+                    canvas.drawLine(wl, wy, seatX, seatY, pStroke)
+                    canvas.drawLine(seatX, seatY, pedalX, pedalY, pStroke)
+                    canvas.drawLine(pedalX, pedalY, handleX, handleY, pStroke)
+                    canvas.drawLine(seatX, seatY, handleX, handleY, pStroke)
+                    canvas.drawLine(handleX, handleY, wrx, wy, pStroke)
+                    // Yên & tay lái
+                    canvas.drawLine(seatX - w * 0.06f, seatY, seatX + w * 0.06f, seatY, pStroke)
+                    canvas.drawLine(handleX - w * 0.02f, handleY - h * 0.06f, handleX + w * 0.08f, handleY - h * 0.06f, pStroke)
                 }
             }
+
+            canvas.restore()
         }
 
         override fun setAlpha(alpha: Int) { pFill.alpha = alpha; pStroke.alpha = alpha }
