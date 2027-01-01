@@ -6,7 +6,7 @@ struct PhoneNavMapView: UIViewRepresentable {
     let route: NavRoute?
     let frame: NavFrameState
     let isDark: Bool
-    let satellite: Bool
+    let mapLyrs: String
     let pinMode: Bool
     let zoomTrigger: Int
     let zoomDelta: Int
@@ -40,7 +40,7 @@ struct PhoneNavMapView: UIViewRepresentable {
             route: route,
             frame: frame,
             isDark: isDark,
-            satellite: satellite,
+            mapLyrs: mapLyrs,
             pinMode: pinMode,
             zoomTrigger: zoomTrigger,
             zoomDelta: zoomDelta,
@@ -56,7 +56,7 @@ struct PhoneNavMapView: UIViewRepresentable {
         private var mapReady = false
         private var lastRouteKey = ""
         private var lastDark: Bool? = nil
-        private var lastSat: Bool? = nil
+        private var lastMapLyrs: String? = nil
         private var lastZoomTrig = 0
         private var lastRecenterTrig = 0
         private var lastFitTrig = 0
@@ -71,8 +71,8 @@ struct PhoneNavMapView: UIViewRepresentable {
             if let d = lastDark {
                 webView.evaluateJavaScript("window.setDarkMode && window.setDarkMode(\(d));")
             }
-            if let s = lastSat {
-                webView.evaluateJavaScript("window.setMapLayer && window.setMapLayer('\(s ? "y" : "m")');")
+            if let l = lastMapLyrs {
+                webView.evaluateJavaScript("window.setMapLayer && window.setMapLayer('\(l)');")
             }
         }
 
@@ -95,7 +95,7 @@ struct PhoneNavMapView: UIViewRepresentable {
             route: NavRoute?,
             frame: NavFrameState,
             isDark: Bool,
-            satellite: Bool,
+            mapLyrs: String,
             pinMode: Bool,
             zoomTrigger: Int,
             zoomDelta: Int,
@@ -107,9 +107,9 @@ struct PhoneNavMapView: UIViewRepresentable {
                 lastDark = isDark
                 if mapReady { wv.evaluateJavaScript("window.setDarkMode && window.setDarkMode(\(isDark));") }
             }
-            if lastSat != satellite {
-                lastSat = satellite
-                if mapReady { wv.evaluateJavaScript("window.setMapLayer && window.setMapLayer('\(satellite ? "y" : "m")');") }
+            if lastMapLyrs != mapLyrs {
+                lastMapLyrs = mapLyrs
+                if mapReady { wv.evaluateJavaScript("window.setMapLayer && window.setMapLayer('\(mapLyrs)');") }
             }
             guard mapReady else { return }
 
@@ -173,7 +173,7 @@ struct PhoneNavMapView: UIViewRepresentable {
       let tileLayer = null;
       window.setMapLayer = function(lyrs) {
         if (tileLayer) map.removeLayer(tileLayer);
-        document.body.classList.toggle('road-layer', lyrs === 'm');
+        document.body.classList.toggle('road-layer', lyrs.startsWith('m') || lyrs.startsWith('p'));
         tileLayer = L.tileLayer('https://' + 'mt{s}.google.com/vt?lyrs=' + lyrs + '&hl=vi&x={x}&y={y}&z={z}', { maxZoom:20, subdomains:['0','1','2','3'] }).addTo(map);
       };
       window.setDarkMode = function(d) { document.body.classList.toggle('dark', !!d); };

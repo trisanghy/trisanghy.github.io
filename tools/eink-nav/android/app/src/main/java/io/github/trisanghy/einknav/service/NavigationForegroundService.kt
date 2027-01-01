@@ -85,6 +85,7 @@ class NavigationForegroundService : Service() {
 
     private var activeRoute: NavRoute? = null
     @Volatile private var cachedNearbyRoads: List<List<LatLng>> = emptyList()
+    @Volatile private var cachedRoadMetas: List<RoadSegmentMeta> = emptyList()
     private var nearbyRoadsJob: Job? = null
     private var zoomRefetchJob: Job? = null
     @Volatile private var lastRoadsFetchPos: LatLng? = null
@@ -99,7 +100,14 @@ class NavigationForegroundService : Service() {
     private var bestLocation: Location? = null
     private var lastValidBearingDeg: Double = 0.0
     @set:JvmName("assignMockSpeedKmh") @Volatile var mockSpeedKmh: Int = 40
-    fun setMockSpeedKmh(kmh: Int) { mockSpeedKmh = kmh.coerceIn(10, 250) }
+    fun getMockSpeedKmh(): Int = mockSpeedKmh
+    fun getLastKnownLocation(): LatLng = lastKnownLocation
+    fun setMockSpeedKmh(kmh: Int) {
+        val clamped = kmh.coerceIn(10, 250)
+        mockSpeedKmh = clamped
+        currentSettings = currentSettings.copy(mockSpeedKmh = clamped)
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putInt("mock_speed_kmh", clamped).apply()
+    }
 
     private fun isBetterLocation(candidate: Location, current: Location?): Boolean {
         if (candidate.latitude == 0.0 && candidate.longitude == 0.0) return false
@@ -304,6 +312,10 @@ class NavigationForegroundService : Service() {
         scheduler.preferPartial = newSettings.fastPartialRefresh
         scheduler.fullRefreshEveryN = newSettings.fullRefreshEveryN
         scheduler.minPartialIntervalMs = newSettings.partialIntervalMs
+        if (::bleManager.isInitialized) {
+            bleManager.fastRefreshMode = newSettings.fastRefreshMode.coerceIn(0, 5)
+        }
+        mockSpeedKmh = newSettings.mockSpeedKmh.coerceIn(10, 250)
         getSharedPreferences(PREFS, MODE_PRIVATE).edit()
             .putString("proxy_url", newSettings.proxyBaseUrl)
             .putString("app_token", newSettings.appToken)
@@ -314,6 +326,12 @@ class NavigationForegroundService : Service() {
             .putLong("partial_interval_ms", newSettings.partialIntervalMs)
             .putInt("minimap_radius_m", newSettings.minimapRadiusMeters.coerceIn(100, 5000))
             .putString("theme_mode", newSettings.themeMode)
+            .putInt("fast_refresh_mode", newSettings.fastRefreshMode.coerceIn(0, 5))
+            .putInt("mock_speed_kmh", newSettings.mockSpeedKmh.coerceIn(10, 250))
+            .putString("map_type", newSettings.mapType)
+            .putBoolean("map_traffic", newSettings.showTraffic)
+            .putBoolean("map_transit", newSettings.showTransit)
+            .putBoolean("map_bike", newSettings.showBike)
             .putInt("schema_ver", 3)
             .apply()
     }
@@ -347,8 +365,18 @@ class NavigationForegroundService : Service() {
             travelMode = sp.getString("travel_mode", "TWO_WHEELER") ?: "TWO_WHEELER",
             partialIntervalMs = sp.getLong("partial_interval_ms", 2000L).coerceIn(500L, 10000L),
             minimapRadiusMeters = sp.getInt("minimap_radius_m", 260).coerceIn(100, 5000),
-            themeMode = sp.getString("theme_mode", "AUTO") ?: "AUTO"
+            themeMode = sp.getString("theme_mode", "AUTO") ?: "AUTO",
+            fastRefreshMode = sp.getInt("fast_refresh_mode", 1).coerceIn(0, 5),
+            mockSpeedKmh = sp.getInt("mock_speed_kmh", 40).coerceIn(10, 250),
+            mapType = sp.getString("map_type", "m") ?: "m",
+            showTraffic = sp.getBoolean("map_traffic", false),
+            showTransit = sp.getBoolean("map_transit", false),
+            showBike = sp.getBoolean("map_bike", false)
         )
+        if (::bleManager.isInitialized) {
+            bleManager.fastRefreshMode = currentSettings.fastRefreshMode
+        }
+        mockSpeedKmh = currentSettings.mockSpeedKmh
         scheduler.preferPartial = currentSettings.fastPartialRefresh
         scheduler.minPartialIntervalMs = currentSettings.partialIntervalMs
         scheduler.fullRefreshEveryN = currentSettings.fullRefreshEveryN
@@ -449,6 +477,20 @@ class NavigationForegroundService : Service() {
     suspend fun searchPlaces(query: String): Result<List<PlaceResult>> =
         apiClient.searchPlaces(query, lastKnownLocation)
 
+    suspend fun searchNearbyPoi(categoryKey: String): Result<List<PlaceResult>> =
+        apiClient.searchNearbyPoi(categoryKey, lastKnownLocation)
+
+    fun setMapLayers(mapType: String, traffic: Boolean, transit: Boolean, bike: Boolean) {
+        updateSettings(
+            currentSettings.copy(
+                mapType = mapType,
+                showTraffic = traffic,
+                showTransit = transit,
+                showBike = bike
+            )
+        )
+    }
+
     fun sendTestFrameNow() {
         val frame = NavFrameState(
             stepIndex = 0,
@@ -485,8 +527,8 @@ class NavigationForegroundService : Service() {
     }
 
     private fun roadsZoomTier(rad: Int): Int = when {
-        rad <= 650 -> 0
-        rad <= 1500 -> 1
+        rad <= 500 -> 0
+        rad <= 1000 -> 1
         rad <= 2600 -> 2
         else -> 3
     }
@@ -534,8 +576,17 @@ class NavigationForegroundService : Service() {
     }
 
     fun setFastRefreshMode(mode: Int): String {
-        if (!::bleManager.isInitialized) return "Chế độ: Cục bộ 0.35s"
-        bleManager.fastRefreshMode = mode.coerceIn(0, 5)
+        val clamped = mode.coerceIn(0, 5)
+        if (::bleManager.isInitialized) {
+            bleManager.fastRefreshMode = clamped
+        }
+        val fastPartial = clamped != 5
+        currentSettings = currentSettings.copy(fastRefreshMode = clamped, fastPartialRefresh = fastPartial)
+        scheduler.preferPartial = fastPartial
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+            .putInt("fast_refresh_mode", clamped)
+            .putBoolean("fast_partial", fastPartial)
+            .apply()
         val label = getFastRefreshModeLabel()
         _state.value = _state.value.copy(statusMessage = "Đã đổi $label")
         return label
@@ -962,6 +1013,7 @@ class NavigationForegroundService : Service() {
         }
 
         val totalRouteMeters = routeCumDistMeters.lastOrNull()?.toInt()?.coerceAtLeast(1) ?: route.distanceMeters.coerceAtLeast(1)
+        val prevStepIdx = currentStepIdx
         val distToTurn: Int
         val remainingTotal: Int
         val traveledMetersInt: Int
@@ -1054,12 +1106,15 @@ class NavigationForegroundService : Service() {
             arrowLeftFrame = (carX < 20.0 || carX > 108.0 || carY < 22.0 || carY > 114.0)
         }
 
-        // Only shift minimap background when turning/changing heading, arrow reaches frame edge, or anti-ghost refresh
-        if (frozenMapPos == null || decision.updateMap || arrowLeftFrame) {
+        val stepChanged = currentStepIdx != prevStepIdx
+        // Force-push newly rotated minimap immediately after passing a turn, when heading shifts, or arrow hits edge
+        if (stepChanged || frozenMapPos == null || decision.updateMap || arrowLeftFrame) {
             frozenMapPos = pos
             frozenMapBearing = bearingDeg
             frozenMapDist = distToTurn
         }
+
+        val (roadSpeedLimit, roadInResidential) = resolveRoadSigns(pos)
 
         val frame = NavFrameState(
             stepIndex = currentStepIdx,
@@ -1081,7 +1136,9 @@ class NavigationForegroundService : Service() {
             timeText = nowHHMM(),
             etaText = etaText,
             batteryPercent = readBatteryPercent(),
-            offRoute = isOffRoute
+            offRoute = isOffRoute,
+            speedLimitKmh = roadSpeedLimit,
+            inResidentialZone = roadInResidential
         )
 
         val distCompact = GeoMath.formatDistanceCompact(distToTurn)
@@ -1106,9 +1163,9 @@ class NavigationForegroundService : Service() {
 
         renderAndOptionallySend(
             frame = frame,
-            forceSend = decision.shouldSend || arrowLeftFrame,
+            forceSend = decision.shouldSend || arrowLeftFrame || stepChanged,
             forceFull = decision.fullRefresh,
-            reason = decision.reason
+            reason = if (stepChanged) "Qua lối rẽ → Bản đồ mới" else decision.reason
         )
 
         val stoppedAtDestination = (currentStepIdx >= steps.lastIndex && distToTurn <= 30 && speedKmh <= 3)
@@ -1131,6 +1188,26 @@ class NavigationForegroundService : Service() {
         }
     }
 
+    private fun resolveRoadSigns(pos: LatLng): Pair<Int?, Boolean> {
+        val metas = cachedRoadMetas
+        if (metas.isEmpty()) return Pair(null, false)
+        var bestDist = 38.0
+        var bestMeta: RoadSegmentMeta? = null
+        var anyUrbanNear = false
+        for (m in metas) {
+            if (m.points.size < 2) continue
+            val d = GeoMath.minDistanceToPolylineMeters(pos, m.points)
+            if (d <= 45.0 && m.inResidentialZone) anyUrbanNear = true
+            if (d < bestDist) {
+                bestDist = d
+                bestMeta = m
+            }
+        }
+        val limit = bestMeta?.maxSpeedKmh ?: if (anyUrbanNear) 50 else null
+        val inRes = (bestMeta?.inResidentialZone == true) || anyUrbanNear
+        return Pair(limit, inRes)
+    }
+
     private fun ensureNearbyRoadsAround(pos: LatLng, route: NavRoute, force: Boolean) {
         val nowMs = System.currentTimeMillis()
         val rad = currentSettings.minimapRadiusMeters.coerceIn(150, 5500)
@@ -1151,13 +1228,20 @@ class NavigationForegroundService : Service() {
         lastRoadsFetchRadius = rad
         lastRoadsFetchMs = nowMs
         nearbyRoadsJob = scope.launch {
-            val roads = apiClient.fetchNearbyBranchRoads(route.polyline, pos, rad)
+            val metas = apiClient.fetchNearbyRoadsWithMeta(route.polyline, pos, rad)
             if (isActive && activeRoute === route) {
-                if (roads.isNotEmpty()) {
+                if (metas.isNotEmpty()) {
+                    cachedRoadMetas = metas
+                    val roads = metas.map { it.points }
                     cachedNearbyRoads = roads
                     val cur = _state.value.frameState
+                    val (limit, resZone) = resolveRoadSigns(cur.currentPos)
                     renderAndOptionallySend(
-                        frame = cur.copy(nearbyRoads = roads),
+                        frame = cur.copy(
+                            nearbyRoads = roads,
+                            speedLimitKmh = limit,
+                            inResidentialZone = resZone
+                        ),
                         forceSend = _state.value.isNavigating || bleManager.state.value.isConnected,
                         forceFull = false,
                         reason = "Đã tải ${roads.size} đường bản đồ"

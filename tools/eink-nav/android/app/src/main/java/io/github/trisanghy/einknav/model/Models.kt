@@ -10,6 +10,23 @@ data class PlaceResult(
     val placeId: String = ""
 )
 
+data class SavedPlace(
+    val id: String,
+    val label: String,
+    val name: String,
+    val address: String,
+    val lat: Double,
+    val lng: Double,
+    val category: String = "saved" // "home", "work", "saved", "recent"
+)
+
+data class RoadSegmentMeta(
+    val points: List<LatLng>,
+    val maxSpeedKmh: Int? = null,
+    val inResidentialZone: Boolean = false,
+    val roadClass: String = ""
+)
+
 data class RouteStep(
     val index: Int,
     val maneuver: String,
@@ -52,7 +69,9 @@ data class NavFrameState(
     val timeText: String = "14:08",
     val etaText: String = "",
     val batteryPercent: Int = 85,
-    val offRoute: Boolean = false
+    val offRoute: Boolean = false,
+    val speedLimitKmh: Int? = null,
+    val inResidentialZone: Boolean = false
 )
 
 data class AppSettings(
@@ -64,8 +83,26 @@ data class AppSettings(
     val travelMode: String = "TWO_WHEELER",
     val partialIntervalMs: Long = 2000L,
     val minimapRadiusMeters: Int = 260,
-    val themeMode: String = "AUTO"
+    val themeMode: String = "AUTO",
+    val fastRefreshMode: Int = 1,
+    val mockSpeedKmh: Int = 40,
+    val mapType: String = "m",
+    val showTraffic: Boolean = false,
+    val showTransit: Boolean = false,
+    val showBike: Boolean = false
 ) {
+    fun composeMapLyrs(): String {
+        val base = when (mapType.lowercase()) {
+            "y" -> "y"
+            "p" -> "p"
+            else -> "m"
+        }
+        val sb = StringBuilder(base)
+        if (showTraffic) sb.append(",traffic")
+        if (showTransit) sb.append(",transit")
+        if (showBike) sb.append(",bike")
+        return sb.toString()
+    }
     companion object {
         const val DEFAULT_PROXY_URL = "https://eink-nav-proxy-1059329409677.asia-south1.run.app"
         const val DEFAULT_APP_TOKEN = "eink-nav-public-v1"

@@ -17,9 +17,9 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.0.42</string>
+	<string>1.0.43</string>
 	<key>CFBundleVersion</key>
-	<string>43</string>
+	<string>44</string>
 	<key>LSApplicationQueriesSchemes</key>
 	<array>
 		<string>livecontainer</string>
@@ -47,5 +47,9 @@
 	<string>E-Ink Nav cần Bluetooth (BLE) để quét, kết nối và gửi khung hình dẫn đường sang thẻ mực điện tử NRF_EPD.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>E-Ink Nav cần micro để tìm kiếm địa điểm bằng giọng nói tiếng Việt.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>E-Ink Nav sử dụng nhận diện giọng nói để tìm kiếm nhanh địa chỉ trên bản đồ.</string>
 </dict>
 </plist>

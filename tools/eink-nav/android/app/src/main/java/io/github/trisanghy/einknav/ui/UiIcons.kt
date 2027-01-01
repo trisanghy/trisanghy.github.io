@@ -1,0 +1,711 @@
+package io.github.trisanghy.einknav.ui
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.ColorFilter
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PixelFormat
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.graphics.drawable.Drawable
+import io.github.trisanghy.einknav.model.PlaceResult
+import io.github.trisanghy.einknav.model.SavedPlace
+import org.json.JSONArray
+import org.json.JSONObject
+import kotlin.math.cos
+import kotlin.math.sin
+
+object UiIcons {
+
+    fun icon(
+        context: Context,
+        name: String,
+        sizeDp: Int = 20,
+        color: Int = Color.parseColor("#3C4043")
+    ): Drawable {
+        val px = (sizeDp * context.resources.displayMetrics.density).toInt().coerceAtLeast(12)
+        return VectorIconDrawable(name, px, color)
+    }
+
+    fun speedLimitSign(context: Context, speedKmh: Int, sizeDp: Int = 46): Drawable {
+        val px = (sizeDp * context.resources.displayMetrics.density).toInt().coerceAtLeast(24)
+        return SpeedLimitSignDrawable(speedKmh, px)
+    }
+
+    fun residentialZoneSign(context: Context, widthDp: Int = 52, heightDp: Int = 38): Drawable {
+        val d = context.resources.displayMetrics.density
+        return ResidentialZoneSignDrawable((widthDp * d).toInt().coerceAtLeast(28), (heightDp * d).toInt().coerceAtLeast(20))
+    }
+
+    fun mapPreviewThumb(context: Context, kind: String, widthDp: Int = 64, heightDp: Int = 64): Drawable {
+        val d = context.resources.displayMetrics.density
+        return MapThumbDrawable(kind, (widthDp * d).toInt(), (heightDp * d).toInt())
+    }
+
+    private class VectorIconDrawable(
+        private val name: String,
+        private val sizePx: Int,
+        private val tintColor: Int
+    ) : Drawable() {
+
+        private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = tintColor
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = tintColor
+            style = Paint.Style.FILL
+        }
+
+        override fun getIntrinsicWidth(): Int = sizePx
+        override fun getIntrinsicHeight(): Int = sizePx
+
+        override fun draw(canvas: Canvas) {
+            val b = bounds
+            val w = if (b.width() > 0) b.width().toFloat() else sizePx.toFloat()
+            val h = if (b.height() > 0) b.height().toFloat() else sizePx.toFloat()
+            val s = minOf(w, h)
+            val ox = b.left + (w - s) / 2f
+            val oy = b.top + (h - s) / 2f
+            val u = s / 24f
+
+            strokePaint.strokeWidth = (2.0f * u).coerceAtLeast(1.5f)
+            canvas.save()
+            canvas.translate(ox, oy)
+
+            when (name) {
+                "search" -> {
+                    canvas.drawCircle(10.5f * u, 10.5f * u, 6.2f * u, strokePaint)
+                    canvas.drawLine(15.2f * u, 15.2f * u, 20.2f * u, 20.2f * u, strokePaint)
+                }
+                "mic" -> {
+                    val r = RectF(8.5f * u, 3f * u, 15.5f * u, 13.5f * u)
+                    canvas.drawRoundRect(r, 3.5f * u, 3.5f * u, strokePaint)
+                    val arc = RectF(5.5f * u, 7f * u, 18.5f * u, 17.5f * u)
+                    canvas.drawArc(arc, 0f, 180f, false, strokePaint)
+                    canvas.drawLine(12f * u, 17.5f * u, 12f * u, 21f * u, strokePaint)
+                    canvas.drawLine(8.5f * u, 21f * u, 15.5f * u, 21f * u, strokePaint)
+                }
+                "gear" -> {
+                    canvas.drawCircle(12f * u, 12f * u, 3.2f * u, strokePaint)
+                    canvas.drawCircle(12f * u, 12f * u, 7.2f * u, strokePaint)
+                    for (i in 0 until 8) {
+                        val a = Math.toRadians(i * 45.0)
+                        val x1 = 12f * u + (7.2f * u) * cos(a).toFloat()
+                        val y1 = 12f * u + (7.2f * u) * sin(a).toFloat()
+                        val x2 = 12f * u + (10.0f * u) * cos(a).toFloat()
+                        val y2 = 12f * u + (10.0f * u) * sin(a).toFloat()
+                        canvas.drawLine(x1, y1, x2, y2, strokePaint)
+                    }
+                }
+                "pin" -> {
+                    val p = Path().apply {
+                        moveTo(12f * u, 21.5f * u)
+                        cubicTo(12f * u, 21.5f * u, 5.5f * u, 14.5f * u, 5.5f * u, 9.5f * u)
+                        arcTo(RectF(5.5f * u, 3f * u, 18.5f * u, 16f * u), 180f, 180f, false)
+                        cubicTo(18.5f * u, 14.5f * u, 12f * u, 21.5f * u, 12f * u, 21.5f * u)
+                        close()
+                    }
+                    canvas.drawPath(p, strokePaint)
+                    canvas.drawCircle(12f * u, 9.5f * u, 2.3f * u, fillPaint)
+                }
+                "pin_filled" -> {
+                    val p = Path().apply {
+                        moveTo(12f * u, 22f * u)
+                        cubicTo(12f * u, 22f * u, 5f * u, 14.5f * u, 5f * u, 9.5f * u)
+                        arcTo(RectF(5f * u, 2.5f * u, 19f * u, 16.5f * u), 180f, 180f, false)
+                        cubicTo(19f * u, 14.5f * u, 12f * u, 22f * u, 12f * u, 22f * u)
+                        close()
+                    }
+                    canvas.drawPath(p, fillPaint)
+                    val hole = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; style = Paint.Style.FILL }
+                    canvas.drawCircle(12f * u, 9.5f * u, 2.8f * u, hole)
+                }
+                "layers" -> {
+                    val top = Path().apply {
+                        moveTo(12f * u, 3.5f * u)
+                        lineTo(20.5f * u, 8.2f * u)
+                        lineTo(12f * u, 12.9f * u)
+                        lineTo(3.5f * u, 8.2f * u)
+                        close()
+                    }
+                    canvas.drawPath(top, strokePaint)
+                    val mid = Path().apply {
+                        moveTo(3.5f * u, 12.5f * u)
+                        lineTo(12f * u, 17.2f * u)
+                        lineTo(20.5f * u, 12.5f * u)
+                    }
+                    canvas.drawPath(mid, strokePaint)
+                    val bot = Path().apply {
+                        moveTo(3.5f * u, 16.6f * u)
+                        lineTo(12f * u, 21.2f * u)
+                        lineTo(20.5f * u, 16.6f * u)
+                    }
+                    canvas.drawPath(bot, strokePaint)
+                }
+                "clock" -> {
+                    canvas.drawCircle(12f * u, 12f * u, 8.5f * u, strokePaint)
+                    canvas.drawLine(12f * u, 7f * u, 12f * u, 12f * u, strokePaint)
+                    canvas.drawLine(12f * u, 12f * u, 16f * u, 14.2f * u, strokePaint)
+                }
+                "history" -> {
+                    val arc = RectF(4f * u, 4f * u, 20f * u, 20f * u)
+                    canvas.drawArc(arc, -150f, 300f, false, strokePaint)
+                    canvas.drawLine(12f * u, 7.5f * u, 12f * u, 12.5f * u, strokePaint)
+                    canvas.drawLine(12f * u, 12.5f * u, 15.5f * u, 14.5f * u, strokePaint)
+                }
+                "play" -> {
+                    val p = Path().apply {
+                        moveTo(7f * u, 5f * u)
+                        lineTo(19.5f * u, 12f * u)
+                        lineTo(7f * u, 19f * u)
+                        close()
+                    }
+                    canvas.drawPath(p, fillPaint)
+                }
+                "stop" -> {
+                    canvas.drawRoundRect(RectF(6f * u, 6f * u, 18f * u, 18f * u), 2f * u, 2f * u, fillPaint)
+                }
+                "close" -> {
+                    canvas.drawLine(6.5f * u, 6.5f * u, 17.5f * u, 17.5f * u, strokePaint)
+                    canvas.drawLine(17.5f * u, 6.5f * u, 6.5f * u, 17.5f * u, strokePaint)
+                }
+                "plus" -> {
+                    canvas.drawLine(12f * u, 5.5f * u, 12f * u, 18.5f * u, strokePaint)
+                    canvas.drawLine(5.5f * u, 12f * u, 18.5f * u, 12f * u, strokePaint)
+                }
+                "minus" -> {
+                    canvas.drawLine(5.5f * u, 12f * u, 18.5f * u, 12f * u, strokePaint)
+                }
+                "expand" -> {
+                    canvas.drawLine(6f * u, 18f * u, 18f * u, 6f * u, strokePaint)
+                    canvas.drawLine(12.5f * u, 6f * u, 18f * u, 6f * u, strokePaint)
+                    canvas.drawLine(18f * u, 6f * u, 18f * u, 11.5f * u, strokePaint)
+                    canvas.drawLine(6f * u, 12.5f * u, 6f * u, 18f * u, strokePaint)
+                    canvas.drawLine(6f * u, 18f * u, 11.5f * u, 18f * u, strokePaint)
+                }
+                "my_location" -> {
+                    canvas.drawCircle(12f * u, 12f * u, 6.2f * u, strokePaint)
+                    canvas.drawCircle(12f * u, 12f * u, 2.4f * u, fillPaint)
+                    canvas.drawLine(12f * u, 2.5f * u, 12f * u, 5.5f * u, strokePaint)
+                    canvas.drawLine(12f * u, 18.5f * u, 12f * u, 21.5f * u, strokePaint)
+                    canvas.drawLine(2.5f * u, 12f * u, 5.5f * u, 12f * u, strokePaint)
+                    canvas.drawLine(18.5f * u, 12f * u, 21.5f * u, 12f * u, strokePaint)
+                }
+                "home" -> {
+                    val p = Path().apply {
+                        moveTo(3.5f * u, 11.5f * u)
+                        lineTo(12f * u, 4.2f * u)
+                        lineTo(20.5f * u, 11.5f * u)
+                    }
+                    canvas.drawPath(p, strokePaint)
+                    val bPath = Path().apply {
+                        moveTo(6f * u, 10.5f * u)
+                        lineTo(6f * u, 19.8f * u)
+                        lineTo(18f * u, 19.8f * u)
+                        lineTo(18f * u, 10.5f * u)
+                    }
+                    canvas.drawPath(bPath, strokePaint)
+                }
+                "work" -> {
+                    canvas.drawRoundRect(RectF(3.5f * u, 8f * u, 20.5f * u, 19.5f * u), 2.2f * u, 2.2f * u, strokePaint)
+                    val handle = Path().apply {
+                        moveTo(8.5f * u, 8f * u)
+                        lineTo(8.5f * u, 5.5f * u)
+                        lineTo(15.5f * u, 5.5f * u)
+                        lineTo(15.5f * u, 8f * u)
+                    }
+                    canvas.drawPath(handle, strokePaint)
+                }
+                "bookmark" -> {
+                    val p = Path().apply {
+                        moveTo(6.5f * u, 4f * u)
+                        lineTo(17.5f * u, 4f * u)
+                        lineTo(17.5f * u, 20.5f * u)
+                        lineTo(12f * u, 16.5f * u)
+                        lineTo(6.5f * u, 20.5f * u)
+                        close()
+                    }
+                    canvas.drawPath(p, strokePaint)
+                }
+                "bookmark_filled" -> {
+                    val p = Path().apply {
+                        moveTo(6.5f * u, 4f * u)
+                        lineTo(17.5f * u, 4f * u)
+                        lineTo(17.5f * u, 20.5f * u)
+                        lineTo(12f * u, 16.5f * u)
+                        lineTo(6.5f * u, 20.5f * u)
+                        close()
+                    }
+                    canvas.drawPath(p, fillPaint)
+                }
+                "ev_charge" -> {
+                    val p = Path().apply {
+                        moveTo(13.5f * u, 2.8f * u)
+                        lineTo(6.2f * u, 13.2f * u)
+                        lineTo(11.6f * u, 13.2f * u)
+                        lineTo(10.5f * u, 21.2f * u)
+                        lineTo(17.8f * u, 10.8f * u)
+                        lineTo(12.4f * u, 10.8f * u)
+                        close()
+                    }
+                    canvas.drawPath(p, fillPaint)
+                }
+                "gas" -> {
+                    canvas.drawRoundRect(RectF(4.5f * u, 4.5f * u, 14.5f * u, 20f * u), 2f * u, 2f * u, strokePaint)
+                    canvas.drawLine(6.8f * u, 9.5f * u, 12.2f * u, 9.5f * u, strokePaint)
+                    val hose = Path().apply {
+                        moveTo(14.5f * u, 8.5f * u)
+                        lineTo(17.5f * u, 8.5f * u)
+                        lineTo(17.5f * u, 16.5f * u)
+                        lineTo(19.5f * u, 16.5f * u)
+                        lineTo(19.5f * u, 7f * u)
+                    }
+                    canvas.drawPath(hose, strokePaint)
+                }
+                "food" -> {
+                    canvas.drawLine(7.5f * u, 4f * u, 7.5f * u, 20f * u, strokePaint)
+                    canvas.drawLine(5.2f * u, 4f * u, 5.2f * u, 10f * u, strokePaint)
+                    canvas.drawLine(9.8f * u, 4f * u, 9.8f * u, 10f * u, strokePaint)
+                    canvas.drawLine(5.2f * u, 10f * u, 9.8f * u, 10f * u, strokePaint)
+                    canvas.drawLine(16.5f * u, 4f * u, 16.5f * u, 20f * u, strokePaint)
+                    canvas.drawArc(RectF(14f * u, 4f * u, 19f * u, 12.5f * u), -90f, 180f, false, strokePaint)
+                }
+                "market" -> {
+                    canvas.drawRoundRect(RectF(4.5f * u, 8.5f * u, 19.5f * u, 20f * u), 2f * u, 2f * u, strokePaint)
+                    val handle = Path().apply {
+                        moveTo(8.5f * u, 8.5f * u)
+                        arcTo(RectF(8.5f * u, 4f * u, 15.5f * u, 12f * u), 180f, 180f, false)
+                    }
+                    canvas.drawPath(handle, strokePaint)
+                }
+                "school" -> {
+                    val cap = Path().apply {
+                        moveTo(12f * u, 4.5f * u)
+                        lineTo(21f * u, 9.2f * u)
+                        lineTo(12f * u, 14f * u)
+                        lineTo(3f * u, 9.2f * u)
+                        close()
+                    }
+                    canvas.drawPath(cap, strokePaint)
+                    val base = Path().apply {
+                        moveTo(6.5f * u, 11.5f * u)
+                        lineTo(6.5f * u, 17f * u)
+                        quadTo(12f * u, 20.5f * u, 17.5f * u, 17f * u)
+                        lineTo(17.5f * u, 11.5f * u)
+                    }
+                    canvas.drawPath(base, strokePaint)
+                }
+                "check" -> {
+                    val p = Path().apply {
+                        moveTo(5f * u, 12.5f * u)
+                        lineTo(9.8f * u, 17.5f * u)
+                        lineTo(19f * u, 6.8f * u)
+                    }
+                    canvas.drawPath(p, strokePaint)
+                }
+                "back" -> {
+                    canvas.drawLine(19f * u, 12f * u, 5.5f * u, 12f * u, strokePaint)
+                    val p = Path().apply {
+                        moveTo(11f * u, 6.5f * u)
+                        lineTo(5.5f * u, 12f * u)
+                        lineTo(11f * u, 17.5f * u)
+                    }
+                    canvas.drawPath(p, strokePaint)
+                }
+                "sun" -> {
+                    canvas.drawCircle(12f * u, 12f * u, 4.2f * u, strokePaint)
+                    for (i in 0 until 8) {
+                        val a = Math.toRadians(i * 45.0)
+                        canvas.drawLine(
+                            12f * u + (6.8f * u) * cos(a).toFloat(),
+                            12f * u + (6.8f * u) * sin(a).toFloat(),
+                            12f * u + (9.6f * u) * cos(a).toFloat(),
+                            12f * u + (9.6f * u) * sin(a).toFloat(),
+                            strokePaint
+                        )
+                    }
+                }
+                "moon" -> {
+                    val p = Path().apply {
+                        moveTo(15.5f * u, 4.5f * u)
+                        cubicTo(10f * u, 5.5f * u, 7f * u, 11.5f * u, 10.5f * u, 16.5f * u)
+                        cubicTo(13f * u, 19.8f * u, 18f * u, 19.5f * u, 19.5f * u, 17f * u)
+                        cubicTo(14.5f * u, 17.5f * u, 11.8f * u, 12f * u, 15.5f * u, 4.5f * u)
+                        close()
+                    }
+                    canvas.drawPath(p, strokePaint)
+                }
+                "auto_theme" -> {
+                    canvas.drawCircle(12f * u, 12f * u, 8.2f * u, strokePaint)
+                    val half = RectF(3.8f * u, 3.8f * u, 20.2f * u, 20.2f * u)
+                    canvas.drawArc(half, -90f, 180f, true, fillPaint)
+                }
+                "star" -> {
+                    val p = Path()
+                    for (i in 0 until 10) {
+                        val r = if (i % 2 == 0) 9.2f * u else 4.2f * u
+                        val a = Math.toRadians(i * 36.0 - 90.0)
+                        val x = 12f * u + r * cos(a).toFloat()
+                        val y = 12f * u + r * sin(a).toFloat()
+                        if (i == 0) p.moveTo(x, y) else p.lineTo(x, y)
+                    }
+                    p.close()
+                    canvas.drawPath(p, fillPaint)
+                }
+                else -> {
+                    canvas.drawCircle(12f * u, 12f * u, 5f * u, fillPaint)
+                }
+            }
+            canvas.restore()
+        }
+
+        override fun setAlpha(alpha: Int) {
+            strokePaint.alpha = alpha
+            fillPaint.alpha = alpha
+        }
+
+        override fun setColorFilter(colorFilter: ColorFilter?) {
+            strokePaint.colorFilter = colorFilter
+            fillPaint.colorFilter = colorFilter
+        }
+
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+    }
+
+    /**
+     * Vietnam QCVN 41 circular Speed Limit sign (white center, bold red ring, bold black speed).
+     */
+    private class SpeedLimitSignDrawable(
+        private val speedKmh: Int,
+        private val sizePx: Int
+    ) : Drawable() {
+        private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; style = Paint.Style.FILL }
+        private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#D93025"); style = Paint.Style.STROKE }
+        private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#111827")
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+
+        override fun getIntrinsicWidth(): Int = sizePx
+        override fun getIntrinsicHeight(): Int = sizePx
+
+        override fun draw(canvas: Canvas) {
+            val b = bounds
+            val s = minOf(if (b.width() > 0) b.width() else sizePx, if (b.height() > 0) b.height() else sizePx).toFloat()
+            val cx = b.left + (if (b.width() > 0) b.width() else sizePx) / 2f
+            val cy = b.top + (if (b.height() > 0) b.height() else sizePx) / 2f
+            val r = s * 0.44f
+            ringPaint.strokeWidth = s * 0.11f
+            canvas.drawCircle(cx, cy, r, bgPaint)
+            canvas.drawCircle(cx, cy, r, ringPaint)
+            textPaint.textSize = if (speedKmh >= 100) s * 0.32f else s * 0.39f
+            val fm = textPaint.fontMetrics
+            val ty = cy - (fm.ascent + fm.descent) / 2f
+            canvas.drawText(speedKmh.toString(), cx, ty, textPaint)
+        }
+
+        override fun setAlpha(alpha: Int) { bgPaint.alpha = alpha; ringPaint.alpha = alpha; textPaint.alpha = alpha }
+        override fun setColorFilter(cf: ColorFilter?) { bgPaint.colorFilter = cf; ringPaint.colorFilter = cf; textPaint.colorFilter = cf }
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+    }
+
+    /**
+     * Vietnam QCVN 41 R.420 Residential / Urban Zone sign (white rectangle, blue border, black city/house skyline).
+     */
+    private class ResidentialZoneSignDrawable(
+        private val wPx: Int,
+        private val hPx: Int
+    ) : Drawable() {
+        private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; style = Paint.Style.FILL }
+        private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#1A73E8"); style = Paint.Style.STROKE }
+        private val cityPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#111827"); style = Paint.Style.FILL }
+
+        override fun getIntrinsicWidth(): Int = wPx
+        override fun getIntrinsicHeight(): Int = hPx
+
+        override fun draw(canvas: Canvas) {
+            val b = bounds
+            val w = (if (b.width() > 0) b.width() else wPx).toFloat()
+            val h = (if (b.height() > 0) b.height() else hPx).toFloat()
+            val left = b.left.toFloat()
+            val top = b.top.toFloat()
+            val pad = minOf(w, h) * 0.08f
+            borderPaint.strokeWidth = minOf(w, h) * 0.09f
+            val rect = RectF(left + pad, top + pad, left + w - pad, top + h - pad)
+            val rad = minOf(w, h) * 0.16f
+            canvas.drawRoundRect(rect, rad, rad, bgPaint)
+            canvas.drawRoundRect(rect, rad, rad, borderPaint)
+
+            // Crisp house + apartment skyline silhouette inside
+            val baseY = top + h * 0.78f
+            val p = Path().apply {
+                moveTo(left + w * 0.17f, baseY)
+                lineTo(left + w * 0.17f, top + h * 0.48f)
+                lineTo(left + w * 0.28f, top + h * 0.34f)
+                lineTo(left + w * 0.39f, top + h * 0.48f)
+                lineTo(left + w * 0.39f, baseY)
+                // Tall apartment tower
+                lineTo(left + w * 0.43f, baseY)
+                lineTo(left + w * 0.43f, top + h * 0.27f)
+                lineTo(left + w * 0.62f, top + h * 0.27f)
+                lineTo(left + w * 0.62f, baseY)
+                // Second house
+                lineTo(left + w * 0.66f, baseY)
+                lineTo(left + w * 0.66f, top + h * 0.50f)
+                lineTo(left + w * 0.74f, top + h * 0.38f)
+                lineTo(left + w * 0.83f, top + h * 0.50f)
+                lineTo(left + w * 0.83f, baseY)
+                close()
+            }
+            canvas.drawPath(p, cityPaint)
+        }
+
+        override fun setAlpha(alpha: Int) { bgPaint.alpha = alpha; borderPaint.alpha = alpha; cityPaint.alpha = alpha }
+        override fun setColorFilter(cf: ColorFilter?) { bgPaint.colorFilter = cf; borderPaint.colorFilter = cf; cityPaint.colorFilter = cf }
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+    }
+
+    /**
+     * Crisp vector thumbnail cards for the Map Type & Map Details sheet (Google Maps style).
+     */
+    private class MapThumbDrawable(
+        private val kind: String,
+        private val wPx: Int,
+        private val hPx: Int
+    ) : Drawable() {
+        private val pFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        private val pStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+
+        override fun getIntrinsicWidth(): Int = wPx
+        override fun getIntrinsicHeight(): Int = hPx
+
+        override fun draw(canvas: Canvas) {
+            val b = bounds
+            val w = (if (b.width() > 0) b.width() else wPx).toFloat()
+            val h = (if (b.height() > 0) b.height() else hPx).toFloat()
+            val l = b.left.toFloat()
+            val t = b.top.toFloat()
+            val r = RectF(l, t, l + w, t + h)
+            val rad = minOf(w, h) * 0.22f
+
+            when (kind) {
+                "m" -> {
+                    pFill.color = Color.parseColor("#E8F5E9")
+                    canvas.drawRoundRect(r, rad, rad, pFill)
+                    pFill.color = Color.parseColor("#BBDEFB")
+                    canvas.drawRect(l + w * 0.55f, t, l + w, t + h * 0.45f, pFill)
+                    pStroke.color = Color.WHITE
+                    pStroke.strokeWidth = w * 0.14f
+                    canvas.drawLine(l + w * 0.1f, t + h * 0.85f, l + w * 0.85f, t + h * 0.15f, pStroke)
+                    pStroke.color = Color.parseColor("#4285F4")
+                    pStroke.strokeWidth = w * 0.08f
+                    canvas.drawLine(l + w * 0.1f, t + h * 0.85f, l + w * 0.85f, t + h * 0.15f, pStroke)
+                }
+                "y" -> {
+                    pFill.color = Color.parseColor("#2E3B32")
+                    canvas.drawRoundRect(r, rad, rad, pFill)
+                    pFill.color = Color.parseColor("#495A4E")
+                    canvas.drawCircle(l + w * 0.3f, t + h * 0.35f, w * 0.22f, pFill)
+                    pStroke.color = Color.parseColor("#9AA0A6")
+                    pStroke.strokeWidth = w * 0.10f
+                    canvas.drawLine(l + w * 0.12f, t + h * 0.25f, l + w * 0.88f, t + h * 0.78f, pStroke)
+                }
+                "p" -> {
+                    pFill.color = Color.parseColor("#D7E8D0")
+                    canvas.drawRoundRect(r, rad, rad, pFill)
+                    pFill.color = Color.parseColor("#9EBF93")
+                    val hill = Path().apply {
+                        moveTo(l, t + h)
+                        lineTo(l + w * 0.35f, t + h * 0.32f)
+                        lineTo(l + w * 0.65f, t + h * 0.62f)
+                        lineTo(l + w * 0.85f, t + h * 0.42f)
+                        lineTo(l + w, t + h)
+                        close()
+                    }
+                    canvas.drawPath(hill, pFill)
+                    pStroke.color = Color.WHITE
+                    pStroke.strokeWidth = w * 0.09f
+                    canvas.drawLine(l + w * 0.15f, t + h * 0.82f, l + w * 0.82f, t + h * 0.22f, pStroke)
+                }
+                "traffic" -> {
+                    pFill.color = Color.parseColor("#ECEFF1")
+                    canvas.drawRoundRect(r, rad, rad, pFill)
+                    pStroke.strokeWidth = w * 0.11f
+                    pStroke.color = Color.parseColor("#34A853")
+                    canvas.drawLine(l + w * 0.15f, t + h * 0.5f, l + w * 0.5f, t + h * 0.5f, pStroke)
+                    pStroke.color = Color.parseColor("#FBBC04")
+                    canvas.drawLine(l + w * 0.5f, t + h * 0.5f, l + w * 0.85f, t + h * 0.5f, pStroke)
+                    pStroke.color = Color.parseColor("#EA4335")
+                    canvas.drawLine(l + w * 0.5f, t + h * 0.15f, l + w * 0.5f, t + h * 0.85f, pStroke)
+                }
+                "transit" -> {
+                    pFill.color = Color.parseColor("#E8F0FE")
+                    canvas.drawRoundRect(r, rad, rad, pFill)
+                    pStroke.color = Color.parseColor("#1A73E8")
+                    pStroke.strokeWidth = w * 0.10f
+                    canvas.drawLine(l + w * 0.15f, t + h * 0.45f, l + w * 0.85f, t + h * 0.45f, pStroke)
+                    pStroke.color = Color.parseColor("#9334E6")
+                    canvas.drawLine(l + w * 0.15f, t + h * 0.68f, l + w * 0.85f, t + h * 0.68f, pStroke)
+                    pFill.color = Color.parseColor("#1A73E8")
+                    canvas.drawCircle(l + w * 0.5f, t + h * 0.45f, w * 0.11f, pFill)
+                }
+                else -> { // bike
+                    pFill.color = Color.parseColor("#E6F4EA")
+                    canvas.drawRoundRect(r, rad, rad, pFill)
+                    pStroke.color = Color.parseColor("#137333")
+                    pStroke.strokeWidth = w * 0.09f
+                    canvas.drawCircle(l + w * 0.5f, t + h * 0.5f, w * 0.24f, pStroke)
+                    canvas.drawLine(l + w * 0.12f, t + h * 0.5f, l + w * 0.26f, t + h * 0.5f, pStroke)
+                    canvas.drawLine(l + w * 0.74f, t + h * 0.5f, l + w * 0.88f, t + h * 0.5f, pStroke)
+                }
+            }
+        }
+
+        override fun setAlpha(alpha: Int) { pFill.alpha = alpha; pStroke.alpha = alpha }
+        override fun setColorFilter(cf: ColorFilter?) { pFill.colorFilter = cf; pStroke.colorFilter = cf }
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+    }
+}
+
+class AddressBookStore(context: Context) {
+    private val sp = context.getSharedPreferences("eink_nav_places", Context.MODE_PRIVATE)
+
+    fun loadAll(): MutableList<SavedPlace> {
+        val raw = sp.getString("places_json", null) ?: return mutableListOf()
+        val out = mutableListOf<SavedPlace>()
+        try {
+            val arr = JSONArray(raw)
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                out.add(
+                    SavedPlace(
+                        id = o.optString("id"),
+                        label = o.optString("label"),
+                        name = o.optString("name"),
+                        address = o.optString("address"),
+                        lat = o.optDouble("lat"),
+                        lng = o.optDouble("lng"),
+                        category = o.optString("category", "saved")
+                    )
+                )
+            }
+        } catch (_: Exception) {
+        }
+        return out
+    }
+
+    private fun saveAll(list: List<SavedPlace>) {
+        val arr = JSONArray()
+        for (p in list) {
+            arr.put(
+                JSONObject()
+                    .put("id", p.id)
+                    .put("label", p.label)
+                    .put("name", p.name)
+                    .put("address", p.address)
+                    .put("lat", p.lat)
+                    .put("lng", p.lng)
+                    .put("category", p.category)
+            )
+        }
+        sp.edit().putString("places_json", arr.toString()).apply()
+    }
+
+    fun getByCategory(cat: String): List<SavedPlace> = loadAll().filter { it.category == cat }
+
+    fun getSpecial(cat: String): SavedPlace? = loadAll().firstOrNull { it.category == cat }
+
+    fun setSpecial(cat: String, label: String, place: PlaceResult) {
+        val all = loadAll().filterNot { it.category == cat }.toMutableList()
+        all.add(
+            0,
+            SavedPlace(
+                id = "${cat}_${System.currentTimeMillis()}",
+                label = label,
+                name = place.name,
+                address = place.address,
+                lat = place.lat,
+                lng = place.lng,
+                category = cat
+            )
+        )
+        saveAll(all)
+    }
+
+    fun isBookmarked(place: PlaceResult): Boolean =
+        loadAll().any {
+            it.category == "saved" &&
+                kotlin.math.abs(it.lat - place.lat) < 0.0002 &&
+                kotlin.math.abs(it.lng - place.lng) < 0.0002
+        }
+
+    fun toggleBookmark(place: PlaceResult): Boolean {
+        val all = loadAll()
+        val idx = all.indexOfFirst {
+            it.category == "saved" &&
+                kotlin.math.abs(it.lat - place.lat) < 0.0002 &&
+                kotlin.math.abs(it.lng - place.lng) < 0.0002
+        }
+        return if (idx >= 0) {
+            all.removeAt(idx)
+            saveAll(all)
+            false
+        } else {
+            all.add(
+                0,
+                SavedPlace(
+                    id = "saved_${System.currentTimeMillis()}",
+                    label = place.name,
+                    name = place.name,
+                    address = place.address,
+                    lat = place.lat,
+                    lng = place.lng,
+                    category = "saved"
+                )
+            )
+            saveAll(all)
+            true
+        }
+    }
+
+    fun deleteById(id: String) {
+        val all = loadAll().filterNot { it.id == id }
+        saveAll(all)
+    }
+
+    fun recordRecent(place: PlaceResult) {
+        val all = loadAll()
+        val nonRecent = all.filterNot { it.category == "recent" }
+        val recents = all.filter { it.category == "recent" }.filterNot {
+            it.name.equals(place.name, ignoreCase = true) ||
+                (kotlin.math.abs(it.lat - place.lat) < 0.0002 && kotlin.math.abs(it.lng - place.lng) < 0.0002)
+        }.toMutableList()
+        recents.add(
+            0,
+            SavedPlace(
+                id = "recent_${System.currentTimeMillis()}",
+                label = place.name,
+                name = place.name,
+                address = place.address,
+                lat = place.lat,
+                lng = place.lng,
+                category = "recent"
+            )
+        )
+        saveAll(nonRecent + recents.take(10))
+    }
+}

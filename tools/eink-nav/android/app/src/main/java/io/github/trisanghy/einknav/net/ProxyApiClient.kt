@@ -1,5 +1,9 @@
 package io.github.trisanghy.einknav.net
 
+import java.util.Locale
+
+import io.github.trisanghy.einknav.nav.GeoMath
+
 import io.github.trisanghy.einknav.model.*
 import io.github.trisanghy.einknav.nav.PolylineDecoder
 import kotlinx.coroutines.Dispatchers
@@ -506,10 +510,16 @@ class ProxyApiClient(
         polyline: List<LatLng>,
         centerHint: LatLng? = null,
         radiusMeters: Int = 600
-    ): List<List<LatLng>> =
+    ): List<List<LatLng>> = fetchNearbyRoadsWithMeta(polyline, centerHint, radiusMeters).map { it.points }
+
+    suspend fun fetchNearbyRoadsWithMeta(
+        polyline: List<LatLng>,
+        centerHint: LatLng? = null,
+        radiusMeters: Int = 600
+    ): List<RoadSegmentMeta> =
         withContext(Dispatchers.IO) {
             val center = centerHint ?: polyline.firstOrNull() ?: return@withContext emptyList()
-            val clampedRad = radiusMeters.coerceIn(180, 5500)
+            val clampedRad = radiusMeters.coerceIn(150, 5500)
             // Cover full minimap diagonals + forward lookahead (originY=98/128 -> ~1.55x radius)
             val coverMeters = (clampedRad * 1.65).coerceIn(450.0, 7500.0)
             val degHalfLat = coverMeters / 111132.0
@@ -520,14 +530,15 @@ class ProxyApiClient(
             val w = center.lng - degHalfLng
             val e = center.lng + degHalfLng
 
-            // Zoom-tiered road classes WITHOUT quadtile truncation cap so roads cover 100% of minimap evenly
             val highwayFilter = when {
-                clampedRad <= 650 -> "^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|pedestrian|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"
-                clampedRad <= 1500 -> "^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|pedestrian|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"
-                clampedRad <= 2600 -> "^(motorway|trunk|primary|secondary|tertiary|unclassified|motorway_link|trunk_link|primary_link|secondary_link)$"
+                clampedRad <= 1000 -> "^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|road|pedestrian|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"
+                clampedRad <= 2600 -> "^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|motorway_link|trunk_link|primary_link|secondary_link)$"
                 else -> "^(motorway|trunk|primary|secondary|tertiary)$"
             }
-            val query = "[out:json][timeout:18];way[\"highway\"~\"$highwayFilter\"]($s,$w,$n,$e);out geom qt;"
+            val alleyClause = if (clampedRad <= 500) {
+                "way[\"highway\"~\"^(footway|path|track)$\"][\"footway\"!~\"^(sidewalk|crossing)$\"][\"access\"!="private\"]($s,$w,$n,$e);"
+            } else ""
+            val query = "[out:json][timeout:18];(way[\"highway\"~\"$highwayFilter\"]($s,$w,$n,$e);$alleyClause);out tags geom qt;"
             val endpoints = listOf(
                 "https://overpass-api.de/api/interpreter",
                 "https://overpass.kumi.systems/api/interpreter",
@@ -549,18 +560,20 @@ class ProxyApiClient(
                         val body = conn.inputStream.bufferedReader().use { it.readText() }
                         val root = JSONObject(body)
                         val elements = root.optJSONArray("elements") ?: continue
-                        val roads = ArrayList<List<LatLng>>(minOf(elements.length(), 4000))
+                        val roads = ArrayList<RoadSegmentMeta>(minOf(elements.length(), 4000))
                         for (i in 0 until elements.length()) {
                             if (roads.size >= 4000) break
                             val el = elements.optJSONObject(i) ?: continue
                             val geom = el.optJSONArray("geometry") ?: continue
                             if (geom.length() < 2) continue
-                            val road = ArrayList<LatLng>(geom.length())
+                            val pts = ArrayList<LatLng>(geom.length())
                             for (j in 0 until geom.length()) {
                                 val pt = geom.optJSONObject(j) ?: continue
-                                road.add(LatLng(pt.optDouble("lat"), pt.optDouble("lon")))
+                                pts.add(LatLng(pt.optDouble("lat"), pt.optDouble("lon")))
                             }
-                            if (road.size >= 2) roads.add(road)
+                            if (pts.size >= 2) {
+                                roads.add(parseRoadMeta(pts, el.optJSONObject("tags")))
+                            }
                         }
                         if (roads.isNotEmpty()) return@withContext roads
                     }
@@ -569,4 +582,142 @@ class ProxyApiClient(
             }
             emptyList()
         }
+
+    private fun parseRoadMeta(pts: List<LatLng>, tags: JSONObject?): RoadSegmentMeta {
+        if (tags == null) return RoadSegmentMeta(points = pts)
+        val hw = tags.optString("highway", "").lowercase(Locale.ROOT)
+        val zoneTraffic = tags.optString("zone:traffic", "").lowercase(Locale.ROOT)
+        val srcMax = tags.optString("source:maxspeed", "").lowercase(Locale.ROOT)
+        val trafficSign = tags.optString("traffic_sign", "").uppercase(Locale.ROOT)
+        val rawMax = tags.optString("maxspeed", "").trim()
+        val oneway = tags.optString("oneway", "").equals("yes", ignoreCase = true)
+        val dualCarriage = tags.optString("dual_carriageway", "").equals("yes", ignoreCase = true)
+        val lanes = tags.optString("lanes", "").toIntOrNull() ?: 0
+
+        val inResidential = zoneTraffic.contains("urban") ||
+            srcMax.contains("urban") ||
+            trafficSign.contains("R.420") ||
+            trafficSign.contains("CITY_LIMIT") ||
+            hw == "residential" ||
+            hw == "living_street"
+
+        var maxSpeed: Int? = parseSpeedNumber(rawMax)
+        if (maxSpeed == null && rawMax.isNotEmpty()) {
+            val lower = rawMax.lowercase(Locale.ROOT)
+            maxSpeed = when {
+                lower.contains("urban") -> if (oneway || dualCarriage || lanes >= 4) 60 else 50
+                lower.contains("rural") -> 80
+                else -> null
+            }
+        }
+        if (maxSpeed == null && inResidential) {
+            maxSpeed = if (oneway || dualCarriage || lanes >= 4) 60 else 50
+        }
+        return RoadSegmentMeta(
+            points = pts,
+            maxSpeedKmh = maxSpeed,
+            inResidentialZone = inResidential,
+            roadClass = hw
+        )
+    }
+
+    private fun parseSpeedNumber(raw: String): Int? {
+        if (raw.isBlank()) return null
+        val m = Regex("(\\d{2,3})").find(raw) ?: return null
+        val v = m.groupValues[1].toIntOrNull() ?: return null
+        return if (v in 10..140) v else null
+    }
+
+    suspend fun searchNearbyPoi(
+        categoryKey: String,
+        center: LatLng,
+        radiusMeters: Int = 4500
+    ): Result<List<PlaceResult>> = withContext(Dispatchers.IO) {
+        val (overpassFilter, fallbackLabel, fallbackQuery) = when (categoryKey) {
+            "charging" -> Triple(
+                """nwr["amenity"="charging_station"](around:$radiusMeters,${center.lat},${center.lng});""",
+                "Trạm sạc xe điện",
+                "trạm sạc"
+            )
+            "fuel" -> Triple(
+                """nwr["amenity"="fuel"](around:$radiusMeters,${center.lat},${center.lng});""",
+                "Trạm xăng",
+                "trạm xăng"
+            )
+            "food" -> Triple(
+                """nwr["amenity"~"^(restaurant|cafe|fast_food)$"](around:$radiusMeters,${center.lat},${center.lng});""",
+                "Quán ăn",
+                "quán ăn"
+            )
+            "market" -> Triple(
+                """nwr["amenity"="marketplace"](around:$radiusMeters,${center.lat},${center.lng});nwr["shop"~"^(supermarket|convenience)$"](around:$radiusMeters,${center.lat},${center.lng});""",
+                "Chợ / Siêu thị",
+                "chợ"
+            )
+            "school" -> Triple(
+                """nwr["amenity"~"^(school|university|college|kindergarten)$"](around:$radiusMeters,${center.lat},${center.lng});""",
+                "Trường học",
+                "trường học"
+            )
+            else -> Triple(
+                """nwr["amenity"="fuel"](around:$radiusMeters,${center.lat},${center.lng});""",
+                "Địa điểm gần đây",
+                categoryKey
+            )
+        }
+        val query = "[out:json][timeout:10];($overpassFilter);out center 30;"
+        val endpoints = listOf(
+            "https://overpass-api.de/api/interpreter",
+            "https://overpass.kumi.systems/api/interpreter",
+            "https://maps.mail.ru/osm/tools/overpass/api/interpreter"
+        )
+        for (ep in endpoints) {
+            try {
+                val conn = (URL(ep).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 5000
+                    readTimeout = 12000
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
+                    setRequestProperty("User-Agent", "EinkNav/1.0 (Android)")
+                }
+                val payload = "data=" + URLEncoder.encode(query, "UTF-8")
+                conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+                if (conn.responseCode in 200..299) {
+                    val body = conn.inputStream.bufferedReader().use { it.readText() }
+                    val elements = JSONObject(body).optJSONArray("elements") ?: continue
+                    val found = ArrayList<Pair<Double, PlaceResult>>()
+                    for (i in 0 until elements.length()) {
+                        val el = elements.optJSONObject(i) ?: continue
+                        val lat = if (el.has("lat")) el.optDouble("lat", Double.NaN) else el.optJSONObject("center")?.optDouble("lat", Double.NaN) ?: Double.NaN
+                        val lng = if (el.has("lon")) el.optDouble("lon", Double.NaN) else el.optJSONObject("center")?.optDouble("lon", Double.NaN) ?: Double.NaN
+                        if (lat.isNaN() || lng.isNaN()) continue
+                        val tags = el.optJSONObject("tags")
+                        val rawName = tags?.optString("name", "")?.trim().orEmpty()
+                        val brand = tags?.optString("brand", "")?.trim().orEmpty()
+                        val operatorName = tags?.optString("operator", "")?.trim().orEmpty()
+                        val name = when {
+                            rawName.isNotEmpty() -> rawName
+                            brand.isNotEmpty() -> "$fallbackLabel $brand"
+                            operatorName.isNotEmpty() -> "$fallbackLabel $operatorName"
+                            else -> fallbackLabel
+                        }
+                        val street = tags?.optString("addr:street", "")?.trim().orEmpty()
+                        val house = tags?.optString("addr:housenumber", "")?.trim().orEmpty()
+                        val distM = GeoMath.distanceMeters(center, LatLng(lat, lng))
+                        val distText = GeoMath.formatDistanceCompact(distM.toInt())
+                        val streetFull = listOf(house, street).filter { it.isNotEmpty() }.joinToString(" ")
+                        val addr = if (streetFull.isNotEmpty()) "$distText · $streetFull" else "$distText · $fallbackLabel"
+                        found.add(distM to PlaceResult(name = name, address = addr, lat = lat, lng = lng, placeId = "osm_${el.optLong("id")}"))
+                    }
+                    if (found.isNotEmpty()) {
+                        val sorted = found.sortedBy { it.first }.take(12).map { it.second }
+                        return@withContext Result.success(sorted)
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
+        searchPlaces(fallbackQuery, center)
+    }
 }

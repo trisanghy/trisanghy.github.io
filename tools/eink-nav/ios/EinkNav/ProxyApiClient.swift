@@ -432,8 +432,30 @@ final class ProxyApiClient {
         )
     }
 
-    func fetchNearbyBranchRoads(around center: LatLng, radiusMeters: Int) async -> [[LatLng]] {
-        let clampedRad = min(max(radiusMeters, 180), 5500)
+    private static func parseVietnamMaxSpeed(_ raw: String?) -> Int? {
+        guard let raw = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { return nil }
+        let low = raw.lowercased()
+        if low.contains("vn:urban") || low == "urban" { return 50 }
+        if low.contains("vn:rural") || low == "rural" { return 80 }
+        let digits = low.components(separatedBy: CharacterSet.decimalDigits.inverted).first(where: { !$0.isEmpty })
+        if let d = digits, let v = Int(d), v >= 10 && v <= 140 { return v }
+        return nil
+    }
+
+    private static func isResidentialFromTags(_ tags: [String: Any], highway: String) -> Bool {
+        let zt = (tags["zone:traffic"] as? String ?? "").lowercased()
+        let src = (tags["source:maxspeed"] as? String ?? "").lowercased()
+        let sign = (tags["traffic_sign"] as? String ?? "").lowercased()
+        let zmax = (tags["zone:maxspeed"] as? String ?? "").lowercased()
+        if zt.contains("urban") || src.contains("urban") || zmax.contains("urban") || sign.contains("420") || sign.contains("r.420") {
+            return true
+        }
+        if highway == "residential" || highway == "living_street" { return true }
+        return false
+    }
+
+    func fetchNearbyRoadsWithMeta(around center: LatLng, radiusMeters: Int) async -> [RoadSegmentMeta] {
+        let clampedRad = min(max(radiusMeters, 150), 5500)
         let coverMeters = min(max(Double(clampedRad) * 1.65, 450.0), 7500.0)
         let degHalfLat = coverMeters / 111132.0
         let cosLat = max(cos(center.lat * .pi / 180.0), 0.25)
@@ -443,18 +465,24 @@ final class ProxyApiClient {
         let w = center.lng - degHalfLng
         let e = center.lng + degHalfLng
 
-        let highwayFilter: String
-        if clampedRad <= 650 {
-            highwayFilter = "^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|pedestrian|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"
-        } else if clampedRad <= 1500 {
-            highwayFilter = "^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|pedestrian|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"
+        let query: String
+        if clampedRad <= 500 {
+            let mainFilter = "^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|pedestrian|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"
+            query = "[out:json][timeout:18];(way[\"highway\"~\"\(mainFilter)\"](\(s),\(w),\(n),\(e));way[\"highway\"~\"^(footway|path|track)$\"][\"footway\"!~\"^(sidewalk|crossing)$\"][\"access\"!=\"private\"](\(s),\(w),\(n),\(e)););out tags geom qt;"
+        } else if clampedRad <= 1000 {
+            let f = "^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|pedestrian|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"
+            query = "[out:json][timeout:18];way[\"highway\"~\"\(f)\"](\(s),\(w),\(n),\(e));out tags geom qt;"
+        } else if clampedRad <= 1600 {
+            let f = "^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|pedestrian|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"
+            query = "[out:json][timeout:18];way[\"highway\"~\"\(f)\"](\(s),\(w),\(n),\(e));out tags geom qt;"
         } else if clampedRad <= 2600 {
-            highwayFilter = "^(motorway|trunk|primary|secondary|tertiary|unclassified|motorway_link|trunk_link|primary_link|secondary_link)$"
+            let f = "^(motorway|trunk|primary|secondary|tertiary|unclassified|motorway_link|trunk_link|primary_link|secondary_link)$"
+            query = "[out:json][timeout:18];way[\"highway\"~\"\(f)\"](\(s),\(w),\(n),\(e));out tags geom qt;"
         } else {
-            highwayFilter = "^(motorway|trunk|primary|secondary|tertiary)$"
+            let f = "^(motorway|trunk|primary|secondary|tertiary)$"
+            query = "[out:json][timeout:18];way[\"highway\"~\"\(f)\"](\(s),\(w),\(n),\(e));out tags geom qt;"
         }
 
-        let query = "[out:json][timeout:18];way[\"highway\"~\"\(highwayFilter)\"](\(s),\(w),\(n),\(e));out geom qt;"
         let endpoints = [
             "https://overpass-api.de/api/interpreter",
             "https://overpass.kumi.systems/api/interpreter",
@@ -471,18 +499,33 @@ final class ProxyApiClient {
                 guard (resp as? HTTPURLResponse)?.statusCode == 200,
                       let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                       let elems = obj["elements"] as? [[String: Any]] else { continue }
-                var roads: [[LatLng]] = []
-                roads.reserveCapacity(min(elems.count, 4000))
+                var out: [RoadSegmentMeta] = []
+                out.reserveCapacity(min(elems.count, 4500))
                 for el in elems {
-                    if roads.count >= 4000 { break }
+                    if out.count >= 4500 { break }
                     guard let geom = el["geometry"] as? [[String: Any]], geom.count >= 2 else { continue }
                     let pts: [LatLng] = geom.compactMap { g in
                         guard let la = g["lat"] as? Double, let lo = g["lon"] as? Double else { return nil }
                         return LatLng(lat: la, lng: lo)
                     }
-                    if pts.count >= 2 { roads.append(pts) }
+                    guard pts.count >= 2 else { continue }
+                    let tags = el["tags"] as? [String: Any] ?? [:]
+                    let highway = (tags["highway"] as? String ?? "").lowercased()
+                    let isRes = Self.isResidentialFromTags(tags, highway: highway)
+                    var spd = Self.parseVietnamMaxSpeed(tags["maxspeed"] as? String)
+                        ?? Self.parseVietnamMaxSpeed(tags["maxspeed:forward"] as? String)
+                    if spd == nil && isRes {
+                        let oneway = (tags["oneway"] as? String ?? "").lowercased() == "yes"
+                        let lanes = Int(tags["lanes"] as? String ?? "") ?? 0
+                        if (oneway && lanes >= 2) || lanes >= 4 || highway == "trunk" || highway == "primary" {
+                            spd = 60
+                        } else {
+                            spd = 50
+                        }
+                    }
+                    out.append(RoadSegmentMeta(points: pts, maxSpeedKmh: spd, inResidentialZone: isRes, roadClass: highway))
                 }
-                if !roads.isEmpty { return roads }
+                if !out.isEmpty { return out }
             } catch {
                 continue
             }
@@ -490,4 +533,82 @@ final class ProxyApiClient {
         return []
     }
 
+    func fetchNearbyBranchRoads(around center: LatLng, radiusMeters: Int) async -> [[LatLng]] {
+        await fetchNearbyRoadsWithMeta(around: center, radiusMeters: radiusMeters).map { $0.points }
+    }
+
+    func searchNearbyPoi(categoryKey: String, near center: LatLng, settings: AppSettings) async -> [PlaceResult] {
+        let radius = 3500
+        let filter: String
+        let fallbackKeyword: String
+        switch categoryKey {
+        case "ev_charge":
+            filter = "nwr[\"amenity\"=\"charging_station\"](around:\(radius),\(center.lat),\(center.lng));"
+            fallbackKeyword = "trạm sạc"
+        case "fuel":
+            filter = "nwr[\"amenity\"=\"fuel\"](around:\(radius),\(center.lat),\(center.lng));"
+            fallbackKeyword = "trạm xăng"
+        case "food":
+            filter = "nwr[\"amenity\"~\"^(restaurant|cafe|fast_food|food_court)$\"](around:\(radius),\(center.lat),\(center.lng));"
+            fallbackKeyword = "quán ăn"
+        case "market":
+            filter = "(nwr[\"amenity\"=\"marketplace\"](around:\(radius),\(center.lat),\(center.lng));nwr[\"shop\"~\"^(supermarket|convenience)$\"](around:\(radius),\(center.lat),\(center.lng)););"
+            fallbackKeyword = "chợ"
+        case "school":
+            filter = "nwr[\"amenity\"~\"^(school|college|university|kindergarten)$\"](around:\(radius),\(center.lat),\(center.lng));"
+            fallbackKeyword = "trường học"
+        default:
+            filter = "nwr[\"amenity\"=\"fuel\"](around:\(radius),\(center.lat),\(center.lng));"
+            fallbackKeyword = categoryKey
+        }
+
+        let query = "[out:json][timeout:14];\(filter)out center 25;"
+        let endpoints = [
+            "https://overpass-api.de/api/interpreter",
+            "https://overpass.kumi.systems/api/interpreter",
+            "https://maps.mail.ru/osm/tools/overpass/api/interpreter"
+        ]
+        for ep in endpoints {
+            guard let url = URL(string: ep) else { continue }
+            var req = URLRequest(url: url, timeoutInterval: 14)
+            req.httpMethod = "POST"
+            req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+            req.httpBody = "data=\(query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")".data(using: .utf8)
+            do {
+                let (data, resp) = try await URLSession.shared.data(for: req)
+                guard (resp as? HTTPURLResponse)?.statusCode == 200,
+                      let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let elems = obj["elements"] as? [[String: Any]] else { continue }
+                var found: [(Double, PlaceResult)] = []
+                for el in elems {
+                    let la: Double?
+                    let lo: Double?
+                    if let lat = el["lat"] as? Double, let lon = el["lon"] as? Double {
+                        la = lat; lo = lon
+                    } else if let c = el["center"] as? [String: Any],
+                              let lat = c["lat"] as? Double, let lon = c["lon"] as? Double {
+                        la = lat; lo = lon
+                    } else {
+                        la = nil; lo = nil
+                    }
+                    guard let lat = la, let lng = lo else { continue }
+                    let tags = el["tags"] as? [String: Any] ?? [:]
+                    let name = (tags["name"] as? String ?? tags["brand"] as? String ?? tags["operator"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                    let displayName = name.isEmpty ? fallbackKeyword.capitalized : name
+                    let street = tags["addr:street"] as? String ?? ""
+                    let dist = GeoMath.distanceMeters(center, LatLng(lat: lat, lng: lng))
+                    let distLabel = GeoMath.formatDistanceCompact(Int(dist.rounded()))
+                    let addr = street.isEmpty ? "Cách \(distLabel)" : "\(street) · \(distLabel)"
+                    let pid = "osm_\(el["id"] ?? "\(lat),\(lng)")"
+                    found.append((dist, PlaceResult(name: displayName, address: addr, lat: lat, lng: lng, placeId: pid)))
+                }
+                found.sort { $0.0 < $1.0 }
+                let top = found.prefix(10).map { $0.1 }
+                if !top.isEmpty { return Array(top) }
+            } catch {
+                continue
+            }
+        }
+        return (try? await searchPlaces(query: fallbackKeyword, bias: center, settings: settings)) ?? []
+    }
 }

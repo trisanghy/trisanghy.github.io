@@ -3,13 +3,15 @@ import SwiftUI
 struct ContentView: View {
     @StateObject private var nav = NavigationController()
     @StateObject private var updater = SelfUpdater()
+    @StateObject private var voice = VoiceSearchManager()
     @Environment(\.colorScheme) private var systemScheme
 
     @State private var searchQuery = ""
     @State private var showSettings = false
     @State private var showBleSheet = false
+    @State private var showMapLayers = false
+    @State private var showAddressBook = false
     @State private var pipExpanded = false
-    @State private var satelliteMode = false
     @State private var pinMode = false
     @State private var pinCoords = LatLng(lat: 21.0285, lng: 105.8542)
     @State private var zoomTrigger = 0
@@ -45,6 +47,13 @@ struct ContentView: View {
         nav.frameState.remainingTotalMeters <= 35
     }
 
+    private var isOverspeed: Bool {
+        if let lim = nav.frameState.speedLimitKmh {
+            return nav.frameState.speedKmh > lim
+        }
+        return false
+    }
+
     var body: some View {
         ZStack {
             PhoneNavMapView(
@@ -52,7 +61,7 @@ struct ContentView: View {
                 route: nav.activeRoute,
                 frame: nav.frameState,
                 isDark: effectiveDark,
-                satellite: satelliteMode,
+                mapLyrs: nav.settings.composedMapLyrs,
                 pinMode: pinMode,
                 zoomTrigger: zoomTrigger,
                 zoomDelta: zoomDelta,
@@ -90,16 +99,7 @@ struct ContentView: View {
                 }
 
                 if !nav.isNavigating {
-                    HStack {
-                        Button { pinMode.toggle() } label: {
-                            Label(pinMode ? "Đang ghim" : "Ghim điểm", systemImage: "mappin.and.ellipse")
-                                .font(.caption.bold())
-                                .padding(.horizontal, 12).padding(.vertical, 8)
-                                .background(.ultraThinMaterial, in: Capsule())
-                        }
-                        Spacer()
-                    }
-                    .padding(.horizontal, 12)
+                    nearbyChipsBar
                 }
 
                 Spacer()
@@ -107,19 +107,51 @@ struct ContentView: View {
                 HStack(alignment: .bottom) {
                     VStack(alignment: .leading, spacing: 8) {
                         if nav.isNavigating {
-                            VStack(spacing: 0) {
-                                Text("\(nav.frameState.speedKmh)").font(.system(size: 18, weight: .bold)).foregroundStyle(.white)
-                                Text("km/h").font(.system(size: 9)).foregroundStyle(.white.opacity(0.8))
+                            HStack(spacing: 8) {
+                                VStack(spacing: 0) {
+                                    Text("\(nav.frameState.speedKmh)")
+                                        .font(.system(size: 18, weight: .bold))
+                                        .foregroundStyle(isOverspeed ? Color.red : Color.white)
+                                    Text("km/h")
+                                        .font(.system(size: 9))
+                                        .foregroundStyle(.white.opacity(0.8))
+                                }
+                                .frame(width: 48, height: 48)
+                                .background(isOverspeed ? Color.red.opacity(0.28) : Color.black.opacity(0.82), in: Circle())
+                                .overlay(Circle().stroke(isOverspeed ? Color.red : Color.white.opacity(0.2), lineWidth: isOverspeed ? 2.5 : 1))
+
+                                if let lim = nav.frameState.speedLimitKmh {
+                                    ZStack {
+                                        Circle().fill(Color.white)
+                                        Circle().stroke(Color(red: 0.85, green: 0.14, blue: 0.14), lineWidth: 4.5)
+                                        Text("\(lim)")
+                                            .font(.system(size: 16, weight: .heavy))
+                                            .foregroundStyle(.black)
+                                    }
+                                    .frame(width: 44, height: 44)
+                                    .shadow(color: .black.opacity(0.25), radius: 4, y: 2)
+                                }
+
+                                if nav.frameState.inResidentialZone {
+                                    ZStack {
+                                        RoundedRectangle(cornerRadius: 7)
+                                            .fill(Color.white)
+                                            .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color.black, lineWidth: 2))
+                                        Image(systemName: "building.2.fill")
+                                            .font(.system(size: 18, weight: .bold))
+                                            .foregroundStyle(.black)
+                                    }
+                                    .frame(width: 44, height: 34)
+                                    .shadow(color: .black.opacity(0.25), radius: 4, y: 2)
+                                }
                             }
-                            .frame(width: 48, height: 48)
-                            .background(Color.black.opacity(0.82), in: Circle())
                         }
                         einkLivePipCard
                     }
                     Spacer()
                     if !pipExpanded {
                         VStack(spacing: 8) {
-                            mapFab(icon: satelliteMode ? "map" : "globe.asia.australia.fill") { satelliteMode.toggle() }
+                            mapFab(icon: "square.3.layers.3d") { showMapLayers = true }
                             mapFab(icon: "plus") { zoomDelta = 1; zoomTrigger += 1 }
                             mapFab(icon: "minus") { zoomDelta = -1; zoomTrigger += 1 }
                             if nav.activeRoute != nil {
@@ -139,8 +171,67 @@ struct ContentView: View {
             nav.requestLocationPermission()
             updater.syncAutoListener()
         }
+        .onChange(of: nav.isNavigating) { active in
+            if active {
+                withAnimation(.spring(response: 0.28)) {
+                    pipExpanded = true
+                }
+            }
+        }
         .sheet(isPresented: $showSettings) { settingsSheet }
         .sheet(isPresented: $showBleSheet) { bleScannerSheet }
+        .sheet(isPresented: $showMapLayers) { mapLayersSheet }
+        .sheet(isPresented: $showAddressBook) { addressBookSheet }
+    }
+
+    private var nearbyChipsBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                chipButton(label: pinMode ? "Đang ghim" : "Ghim điểm", icon: "mappin.and.ellipse", active: pinMode) {
+                    pinMode.toggle()
+                }
+                chipButton(label: "Nhà riêng", icon: "house.fill", active: false) {
+                    if let home = nav.savedPlaces.first(where: { $0.category == "home" }) {
+                        nav.previewRoute(to: PlaceResult(name: home.name, address: home.address, lat: home.lat, lng: home.lng, placeId: home.id))
+                    } else {
+                        showAddressBook = true
+                    }
+                }
+                chipButton(label: "Đã lưu", icon: "bookmark.fill", active: false) {
+                    showAddressBook = true
+                }
+                chipButton(label: "Trạm sạc", icon: "bolt.car.fill", active: false) {
+                    nav.searchNearbyPoi(categoryKey: "ev_charge", label: "trạm sạc")
+                }
+                chipButton(label: "Trạm xăng", icon: "fuelpump.fill", active: false) {
+                    nav.searchNearbyPoi(categoryKey: "fuel", label: "trạm xăng")
+                }
+                chipButton(label: "Quán ăn", icon: "fork.knife", active: false) {
+                    nav.searchNearbyPoi(categoryKey: "food", label: "quán ăn")
+                }
+                chipButton(label: "Chợ", icon: "basket.fill", active: false) {
+                    nav.searchNearbyPoi(categoryKey: "market", label: "chợ")
+                }
+                chipButton(label: "Trường học", icon: "graduationcap.fill", active: false) {
+                    nav.searchNearbyPoi(categoryKey: "school", label: "trường học")
+                }
+            }
+            .padding(.horizontal, 12)
+        }
+    }
+
+    private func chipButton(label: String, icon: String, active: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Image(systemName: icon).font(.system(size: 12, weight: .semibold))
+                Text(label).font(.caption.bold())
+            }
+            .padding(.horizontal, 11).padding(.vertical, 7)
+            .background(active ? Color.blue.opacity(0.22) : Color.clear)
+            .background(.ultraThinMaterial, in: Capsule())
+            .overlay(Capsule().stroke(active ? Color.blue : Color.clear, lineWidth: 1.2))
+        }
+        .foregroundStyle(active ? Color.blue : Color.primary)
     }
 
     private var exploreTopBar: some View {
@@ -166,6 +257,18 @@ struct ContentView: View {
                         Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
                     }
                 }
+                Button {
+                    voice.toggleListening { spoken in
+                        searchQuery = spoken
+                        nav.search(query: spoken)
+                    }
+                } label: {
+                    Image(systemName: voice.isListening ? "stop.circle.fill" : "mic.fill")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(voice.isListening ? Color.red : Color.primary)
+                        .padding(6)
+                        .background((voice.isListening ? Color.red.opacity(0.16) : Color.gray.opacity(0.14)), in: Circle())
+                }
                 Button { nav.ble.startScan(); showBleSheet = true } label: {
                     HStack(spacing: 4) {
                         Circle().fill(nav.ble.isConnected ? Color.green : Color.gray).frame(width: 7, height: 7)
@@ -187,7 +290,8 @@ struct ContentView: View {
 
             if updater.downloadedIpaURL != nil, let ver = updater.availableVersion {
                 HStack(spacing: 8) {
-                    Text("✓ Đã tải bản v\(ver)").font(.caption.bold()).foregroundStyle(.green)
+                    Label("Đã tải bản v\(ver)", systemImage: "checkmark.circle.fill")
+                        .font(.caption.bold()).foregroundStyle(.green)
                     Spacer()
                     Button("Cập nhật LiveContainer") { updater.triggerLiveContainerInstall() }
                         .font(.caption.bold())
@@ -202,28 +306,39 @@ struct ContentView: View {
             if !nav.searchResults.isEmpty {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
-                        ForEach(nav.searchResults.prefix(6)) { place in
-                            Button {
-                                searchTask?.cancel()
-                                suppressNextSearch = true
-                                searchQuery = place.name
-                                nav.searchResults = []
-                                nav.previewRoute(to: place)
-                            } label: {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(place.name).font(.subheadline.bold()).foregroundStyle(.primary)
-                                    if !place.address.isEmpty {
-                                        Text(place.address).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        ForEach(nav.searchResults.prefix(8)) { place in
+                            HStack(spacing: 8) {
+                                Button {
+                                    searchTask?.cancel()
+                                    suppressNextSearch = true
+                                    searchQuery = place.name
+                                    nav.searchResults = []
+                                    nav.addRecentPlace(place)
+                                    nav.previewRoute(to: place)
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(place.name).font(.subheadline.bold()).foregroundStyle(.primary)
+                                        if !place.address.isEmpty {
+                                            Text(place.address).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                        }
                                     }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
                                 }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.horizontal, 14).padding(.vertical, 10)
+                                Button {
+                                    nav.toggleSavePlace(place)
+                                } label: {
+                                    Image(systemName: nav.isPlaceSaved(place) ? "bookmark.fill" : "bookmark")
+                                        .font(.system(size: 15))
+                                        .foregroundStyle(nav.isPlaceSaved(place) ? Color.blue : Color.secondary)
+                                        .padding(6)
+                                }
                             }
+                            .padding(.horizontal, 14).padding(.vertical, 10)
                             Divider()
                         }
                     }
                 }
-                .frame(maxHeight: 230)
+                .frame(maxHeight: 240)
                 .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
                 .shadow(color: .black.opacity(0.15), radius: 8, y: 3)
             }
@@ -300,7 +415,7 @@ struct ContentView: View {
                 Text(formatRadius(nav.frameState.minimapRadiusMeters))
                     .font(.caption2.bold()).padding(.horizontal, 6).padding(.vertical, 2)
                     .background(Color.blue.opacity(0.15), in: Capsule())
-                Text("Mở rộng").font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                Text(pipExpanded ? "Thu gọn" : "Mở rộng").font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                 Spacer()
                 Button(nav.fastRefreshModeShortLabel) {
                     nav.cycleFastRefreshMode()
@@ -343,16 +458,18 @@ struct ContentView: View {
                     }
                     Spacer()
                     if !nav.isMockMode && !isArrived {
-                        Button("▶ Thử") { nav.startMockNavigation() }
-                            .font(.caption.bold()).padding(.horizontal, 12).padding(.vertical, 9)
-                            .background(Color.blue.opacity(0.16), in: Capsule())
+                        Button { nav.startMockNavigation() } label: {
+                            Label("Thử", systemImage: "play.fill")
+                                .font(.caption.bold()).padding(.horizontal, 12).padding(.vertical, 9)
+                                .background(Color.blue.opacity(0.16), in: Capsule())
+                        }
                     }
                     if isArrived {
                         Button {
                             nav.stopNavigation(keepRoute: false)
                             nav.ble.returnToClockMode()
                         } label: {
-                            Text("🕐").font(.system(size: 19))
+                            Image(systemName: "clock").font(.system(size: 18, weight: .semibold))
                                 .frame(width: 42, height: 42).background(Color.gray.opacity(0.16), in: Circle())
                         }
                     }
@@ -369,19 +486,28 @@ struct ContentView: View {
                     .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 HStack(spacing: 8) {
                     Button {
-                        if nav.activeRoute != nil { nav.startActiveRouteReal() }
-                        else if !searchQuery.isEmpty { nav.search(query: searchQuery) }
+                        if nav.activeRoute != nil {
+                            withAnimation(.spring(response: 0.28)) { pipExpanded = true }
+                            nav.startActiveRouteReal()
+                        } else if !searchQuery.isEmpty {
+                            nav.search(query: searchQuery)
+                        }
                     } label: {
                         Label("Bắt đầu", systemImage: "play.fill")
                             .font(.subheadline.bold()).frame(maxWidth: .infinity).padding(.vertical, 11)
                             .background(Color.blue, in: Capsule()).foregroundStyle(.white)
                     }
-                    Button { searchTask?.cancel(); nav.searchResults = []; nav.startMockNavigation() } label: {
+                    Button {
+                        searchTask?.cancel()
+                        nav.searchResults = []
+                        withAnimation(.spring(response: 0.28)) { pipExpanded = true }
+                        nav.startMockNavigation()
+                    } label: {
                         Text("Chạy thử").font(.subheadline.bold()).frame(maxWidth: .infinity).padding(.vertical, 11)
                             .background(Color.blue.opacity(0.16), in: Capsule())
                     }
                     Button { nav.ble.returnToClockMode() } label: {
-                        Text("🕐").font(.system(size: 18))
+                        Image(systemName: "clock").font(.system(size: 17, weight: .semibold))
                             .frame(width: 42, height: 42).background(Color.gray.opacity(0.16), in: Circle())
                     }
                     if nav.activeRoute != nil {
@@ -407,14 +533,199 @@ struct ContentView: View {
         }
     }
 
+    private var mapLayersSheet: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    Text("Loại bản đồ").font(.headline)
+                    HStack(spacing: 12) {
+                        mapTypeCard(code: "m", title: "Mặc định", icon: "map.fill", tint: .blue)
+                        mapTypeCard(code: "y", title: "Vệ tinh", icon: "globe.asia.australia.fill", tint: .teal)
+                        mapTypeCard(code: "p", title: "Địa hình", icon: "mountain.2.fill", tint: .green)
+                    }
+
+                    Divider()
+
+                    Text("Thông tin chi tiết trên bản đồ").font(.headline)
+                    HStack(spacing: 12) {
+                        mapDetailToggle(title: "Giao thông", icon: "car.2.fill", isOn: $nav.settings.showTraffic)
+                        mapDetailToggle(title: "Công cộng", icon: "tram.fill", isOn: $nav.settings.showTransit)
+                        mapDetailToggle(title: "Đi xe đạp", icon: "bicycle", isOn: $nav.settings.showBike)
+                    }
+                }
+                .padding(16)
+            }
+            .navigationTitle("Lớp bản đồ")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Xong") { showMapLayers = false }
+                }
+            }
+        }
+        .presentationDetents([.medium])
+    }
+
+    private func mapTypeCard(code: String, title: String, icon: String, tint: Color) -> some View {
+        let active = nav.settings.mapType == code
+        return Button {
+            nav.settings.mapType = code
+        } label: {
+            VStack(spacing: 8) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 14)
+                        .fill(tint.opacity(active ? 0.22 : 0.12))
+                        .frame(height: 62)
+                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(active ? Color.blue : Color.clear, lineWidth: 2.5))
+                    Image(systemName: icon)
+                        .font(.system(size: 24, weight: .semibold))
+                        .foregroundStyle(active ? Color.blue : tint)
+                }
+                Text(title)
+                    .font(.caption.bold())
+                    .foregroundStyle(active ? Color.blue : Color.primary)
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func mapDetailToggle(title: String, icon: String, isOn: Binding<Bool>) -> some View {
+        Button {
+            isOn.wrappedValue.toggle()
+        } label: {
+            VStack(spacing: 8) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 14)
+                        .fill(isOn.wrappedValue ? Color.blue.opacity(0.2) : Color.gray.opacity(0.14))
+                        .frame(height: 58)
+                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(isOn.wrappedValue ? Color.blue : Color.clear, lineWidth: 2.5))
+                    Image(systemName: icon)
+                        .font(.system(size: 22, weight: .semibold))
+                        .foregroundStyle(isOn.wrappedValue ? Color.blue : Color.secondary)
+                }
+                Text(title)
+                    .font(.caption.bold())
+                    .foregroundStyle(isOn.wrappedValue ? Color.blue : Color.primary)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var addressBookSheet: some View {
+        NavigationStack {
+            List {
+                Section("Địa chỉ cố định") {
+                    quickFixedRow(category: "home", title: "Nhà riêng", icon: "house.fill")
+                    quickFixedRow(category: "work", title: "Nơi làm việc", icon: "briefcase.fill")
+                }
+
+                let saved = nav.savedPlaces.filter { $0.category == "saved" }
+                Section("Địa điểm đã lưu (\(saved.count))") {
+                    if saved.isEmpty {
+                        Text("Chưa có địa điểm đã lưu — bấm biểu tượng đánh dấu ở kết quả tìm kiếm để lưu.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    } else {
+                        ForEach(saved) { item in
+                            Button {
+                                showAddressBook = false
+                                nav.previewRoute(to: PlaceResult(name: item.name, address: item.address, lat: item.lat, lng: item.lng, placeId: item.id))
+                            } label: {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(item.name).font(.subheadline.bold()).foregroundStyle(.primary)
+                                    if !item.address.isEmpty {
+                                        Text(item.address).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                    }
+                                }
+                            }
+                            .swipeActions {
+                                Button(role: .destructive) { nav.removeSavedPlace(id: item.id) } label: {
+                                    Label("Xóa", systemImage: "trash")
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Section {
+                    if nav.recentPlaces.isEmpty {
+                        Text("Chưa có lịch sử tìm kiếm gần đây.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    } else {
+                        ForEach(nav.recentPlaces) { item in
+                            Button {
+                                showAddressBook = false
+                                nav.previewRoute(to: PlaceResult(name: item.name, address: item.address, lat: item.lat, lng: item.lng, placeId: item.id))
+                            } label: {
+                                HStack(spacing: 10) {
+                                    Image(systemName: "clock.arrow.circlepath").foregroundStyle(.secondary)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(item.name).font(.subheadline.bold()).foregroundStyle(.primary)
+                                        if !item.address.isEmpty {
+                                            Text(item.address).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } header: {
+                    HStack {
+                        Text("Gần đây")
+                        Spacer()
+                        if !nav.recentPlaces.isEmpty {
+                            Button("Xóa lịch sử") { nav.clearRecentPlaces() }.font(.caption)
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Sổ địa chỉ")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Đóng") { showAddressBook = false }
+                }
+            }
+        }
+    }
+
+    private func quickFixedRow(category: String, title: String, icon: String) -> some View {
+        let existing = nav.savedPlaces.first { $0.category == category }
+        return HStack(spacing: 10) {
+            Image(systemName: icon).foregroundStyle(.blue).frame(width: 24)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.subheadline.bold())
+                Text(existing?.name ?? "Chưa thiết lập (lưu từ vị trí hiện tại)")
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer()
+            if let item = existing {
+                Button("Đi tới") {
+                    showAddressBook = false
+                    nav.previewRoute(to: PlaceResult(name: item.name, address: item.address, lat: item.lat, lng: item.lng, placeId: item.id))
+                }
+                .font(.caption.bold())
+                .buttonStyle(.borderedProminent)
+            } else {
+                Button("Lưu vị trí này") {
+                    let pos = nav.frameState.currentPos
+                    nav.savePlace(PlaceResult(name: title, address: String(format: "%.5f, %.5f", pos.lat, pos.lng), lat: pos.lat, lng: pos.lng, placeId: category), category: category, label: title)
+                }
+                .font(.caption.bold())
+                .buttonStyle(.bordered)
+            }
+        }
+    }
+
     private var settingsSheet: some View {
         NavigationStack {
             Form {
                 Section("Giao diện (Sáng / Tối / Tự động)") {
                     Picker("Giao diện", selection: $nav.settings.themeMode) {
-                        Text("☀ Sáng").tag("LIGHT")
-                        Text("🌙 Tối").tag("DARK")
-                        Text("⚡ Tự động").tag("AUTO")
+                        Text("Sáng").tag("LIGHT")
+                        Text("Tối").tag("DARK")
+                        Text("Tự động").tag("AUTO")
                     }
                     .pickerStyle(.segmented)
                     Text("Tự động theo chế độ tối của máy hoặc ban đêm (18:00 – 06:00).")

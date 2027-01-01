@@ -13,6 +13,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import io.github.trisanghy.einknav.model.LatLng
@@ -33,7 +34,8 @@ import org.json.JSONArray
 class PhoneMapView(
     context: Context,
     private val onMapLongPressOrTapRoute: (lat: Double, lng: Double) -> Unit,
-    private val onRequestMyLocation: () -> Unit = {}
+    private val onRequestMyLocation: () -> Unit = {},
+    private val onOpenMapLayers: () -> Unit = {}
 ) : FrameLayout(context) {
 
     private val webView: WebView
@@ -42,11 +44,13 @@ class PhoneMapView(
     private val tvBannerInstruction: TextView
     private val tvGpsBadge: TextView
     private val rightControls: LinearLayout
-    private val btnMyLocation: TextView
-    private val btnFitRoute: TextView
-    private val btnLayer: TextView
+    private val btnMyLocation: ImageView
+    private val btnFitRoute: ImageView
+    private val btnLayer: ImageView
+    private val btnZoomIn: ImageView
+    private val btnZoomOut: ImageView
     private val btnPinMode: TextView
-    private val centerPinOverlay: TextView
+    private val centerPinOverlay: ImageView
     private val pinConfirmBar: LinearLayout
     private val tvPinCoords: TextView
 
@@ -60,7 +64,7 @@ class PhoneMapView(
     private var pinModeActive = false
     private var pinCenterLat = 21.0285
     private var pinCenterLng = 105.8542
-    private var layerIdx = 0 // 0=Street, 1=Satellite, 2=Terrain
+    private var currentMapLyrs = "m"
 
     private var safeTopPx = dp(82)
     private var safeBottomPx = dp(176)
@@ -81,6 +85,7 @@ class PhoneMapView(
                 override fun onPageFinished(view: WebView?, url: String?) {
                     mapReady = true
                     webView.evaluateJavascript("window.setDarkMode && window.setDarkMode($darkModeEnabled);", null)
+                    webView.evaluateJavascript("window.setMapLayer && window.setMapLayer('$currentMapLyrs');", null)
                     pendingRoute?.let { pushRouteToJs(it) }
                     pendingPos?.let { pushVehicleToJs(it, pendingBearing, pendingAccuracy, pendingHasFix) }
                 }
@@ -152,12 +157,11 @@ class PhoneMapView(
         }
         addView(tvGpsBadge)
 
-        // Fixed center crosshair pin for Pin-Drop mode
-        centerPinOverlay = TextView(context).apply {
-            text = "📍"
-            textSize = 34f
+        // Fixed center crosshair pin for Pin-Drop mode (crisp vector pin)
+        centerPinOverlay = ImageView(context).apply {
+            setImageDrawable(UiIcons.icon(context, "pin_filled", 40, Color.parseColor("#EA4335")))
             visibility = View.GONE
-            layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+            layoutParams = LayoutParams(dp(40), dp(40)).apply {
                 gravity = Gravity.CENTER
                 bottomMargin = dp(24)
             }
@@ -174,27 +178,20 @@ class PhoneMapView(
             }
         }
 
-        btnLayer = makeCircleButton("🗺", desc = "Lớp bản đồ") {
-            layerIdx = (layerIdx + 1) % 3
-            val (icon, lyrs) = when (layerIdx) {
-                1 -> "🛰" to "y"
-                2 -> "⛰" to "p"
-                else -> "🗺" to "m"
-            }
-            btnLayer.text = icon
-            if (mapReady) webView.evaluateJavascript("window.setMapLayer && window.setMapLayer('$lyrs');", null)
+        btnLayer = makeCircleIconButton("layers", desc = "Loại bản đồ") {
+            onOpenMapLayers()
         }
-        val btnZoomIn = makeCircleButton("+", desc = "Phóng to") {
+        btnZoomIn = makeCircleIconButton("plus", desc = "Phóng to") {
             if (mapReady) webView.evaluateJavascript("window.zoomInMap && window.zoomInMap();", null)
         }
-        val btnZoomOut = makeCircleButton("−", desc = "Thu nhỏ") {
+        btnZoomOut = makeCircleIconButton("minus", desc = "Thu nhỏ") {
             if (mapReady) webView.evaluateJavascript("window.zoomOutMap && window.zoomOutMap();", null)
         }
-        btnFitRoute = makeCircleButton("⤢", desc = "Toàn tuyến") {
+        btnFitRoute = makeCircleIconButton("expand", desc = "Toàn tuyến") {
             if (mapReady) webView.evaluateJavascript("window.fitRouteBounds && window.fitRouteBounds();", null)
         }.apply { visibility = View.GONE }
 
-        btnMyLocation = makeCircleButton("◎", textColor = "#1A73E8", sizeDp = 46, textSizeSp = 20f, desc = "Vị trí của tôi") {
+        btnMyLocation = makeCircleIconButton("my_location", iconColor = "#1A73E8", sizeDp = 46, iconDp = 22, desc = "Vị trí của tôi") {
             onRequestMyLocation()
             if (mapReady) webView.evaluateJavascript("window.recenterMap && window.recenterMap();", null)
         }
@@ -206,10 +203,11 @@ class PhoneMapView(
         rightControls.addView(btnMyLocation)
         addView(rightControls)
 
-        // Top-left Pin Mode toggle pill (keeps bottom-left completely free for E-Ink LiveView PiP)
-        btnPinMode = makePillButton("📌 Ghim điểm", textColor = "#1F1F1F") {
+        // Top-left Pin Mode toggle pill (hidden by default when MainActivity displays the unified chips bar)
+        btnPinMode = makePillButton("Ghim điểm", textColor = "#1F1F1F") {
             setPinMode(!pinModeActive)
         }.apply {
+            visibility = View.GONE
             layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
                 gravity = Gravity.TOP or Gravity.START
                 setMargins(dp(12), safeTopPx, 0, 0)
@@ -241,7 +239,7 @@ class PhoneMapView(
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         val btnConfirmPin = TextView(context).apply {
-            text = "✓ Dẫn đường"
+            text = "Dẫn đường"
             textSize = 12.5f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.WHITE)
@@ -258,7 +256,7 @@ class PhoneMapView(
             }
         }
         val btnCancelPin = TextView(context).apply {
-            text = "✕"
+            text = "Hủy"
             textSize = 13f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.parseColor("#3C4043"))
@@ -303,29 +301,22 @@ class PhoneMapView(
         tvGpsBadge.setTextColor(greenColor)
         btnPinMode.background = pillBg(bgHex, strokeHex)
         btnPinMode.setTextColor(fgColor)
-        listOf(btnLayer, btnFitRoute, btnMyLocation).forEach { b ->
+        val blueColor = Color.parseColor(if (enabled) "#8AB4F8" else "#1A73E8")
+        listOf(
+            btnLayer to "layers",
+            btnZoomIn to "plus",
+            btnZoomOut to "minus",
+            btnFitRoute to "expand",
+            btnMyLocation to "my_location"
+        ).forEach { (b, iconName) ->
             b.background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(Color.parseColor(bgHex))
                 setStroke(dp(1), Color.parseColor(strokeHex))
             }
-            b.setTextColor(fgColor)
-        }
-        for (i in 0 until childCount) {
-            val child = getChildAt(i)
-            if (child is LinearLayout && child !== pinConfirmBar && child !== navBanner) {
-                for (j in 0 until child.childCount) {
-                    val v = child.getChildAt(j)
-                    if (v is TextView && v.text in listOf("+", "−")) {
-                        v.background = GradientDrawable().apply {
-                            shape = GradientDrawable.OVAL
-                            setColor(Color.parseColor(bgHex))
-                            setStroke(dp(1), Color.parseColor(strokeHex))
-                        }
-                        v.setTextColor(fgColor)
-                    }
-                }
-            }
+            val c = if (iconName == "my_location") blueColor else fgColor
+            val sz = if (iconName == "my_location") 22 else 20
+            b.setImageDrawable(UiIcons.icon(context, iconName, sz, c))
         }
         pinConfirmBar.background = pillBg(bgHex, strokeHex)
         tvPinCoords.setTextColor(fgColor)
@@ -339,11 +330,25 @@ class PhoneMapView(
         if (!show) navBanner.visibility = View.GONE
     }
 
-    private fun setPinMode(enabled: Boolean) {
+    fun togglePinMode(): Boolean {
+        setPinMode(!pinModeActive)
+        return pinModeActive
+    }
+
+    fun isPinModeActive(): Boolean = pinModeActive
+
+    fun setMapLayers(lyrs: String) {
+        currentMapLyrs = lyrs.ifBlank { "m" }
+        if (mapReady) {
+            webView.evaluateJavascript("window.setMapLayer && window.setMapLayer('$currentMapLyrs');", null)
+        }
+    }
+
+    fun setPinMode(enabled: Boolean) {
         pinModeActive = enabled
         centerPinOverlay.visibility = if (enabled) View.VISIBLE else View.GONE
         pinConfirmBar.visibility = if (enabled) View.VISIBLE else View.GONE
-        btnPinMode.visibility = if (enabled) View.GONE else View.VISIBLE
+        btnPinMode.visibility = View.GONE
         if (mapReady) {
             webView.evaluateJavascript("window.setPinMode && window.setPinMode($enabled);", null)
         }
@@ -385,9 +390,7 @@ class PhoneMapView(
         }
 
         btnFitRoute.visibility = if (route != null && route.polyline.size >= 2) View.VISIBLE else View.GONE
-        if (!pinModeActive) {
-            btnPinMode.visibility = if (isNavigating) View.GONE else View.VISIBLE
-        }
+        btnPinMode.visibility = View.GONE
 
         if (route !== lastRouteRef) {
             lastRouteRef = route
@@ -456,20 +459,17 @@ class PhoneMapView(
         cornerRadius = dp(22).toFloat()
     }
 
-    private fun makeCircleButton(
-        symbol: String,
-        textColor: String = "#1F1F1F",
+    private fun makeCircleIconButton(
+        iconName: String,
+        iconColor: String = "#1F1F1F",
         sizeDp: Int = 42,
-        textSizeSp: Float = 17f,
+        iconDp: Int = 20,
         desc: String = "",
         onClick: () -> Unit
-    ): TextView = TextView(context).apply {
-        text = symbol
+    ): ImageView = ImageView(context).apply {
+        setImageDrawable(UiIcons.icon(context, iconName, iconDp, Color.parseColor(iconColor)))
+        scaleType = ImageView.ScaleType.CENTER
         contentDescription = desc
-        textSize = textSizeSp
-        setTypeface(null, Typeface.BOLD)
-        gravity = Gravity.CENTER
-        setTextColor(Color.parseColor(textColor))
         background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             setColor(Color.parseColor("#FAFFFFFF"))
@@ -541,7 +541,7 @@ class PhoneMapView(
                 let tileLayer = null;
                 window.setMapLayer = function(lyrs) {
                   if (tileLayer) map.removeLayer(tileLayer);
-                  document.body.classList.toggle('road-layer', lyrs === 'm');
+                  document.body.classList.toggle('road-layer', lyrs.startsWith('m') || lyrs.startsWith('p'));
                   tileLayer = L.tileLayer('https://' + 'mt{s}' + '.google.com/' + 'vt?lyrs=' + lyrs + '&hl=vi&x={x}&y={y}&z={z}', {
                     maxZoom: 20,
                     subdomains: ['0','1','2','3']

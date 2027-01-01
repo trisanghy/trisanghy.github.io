@@ -2,6 +2,8 @@ import Foundation
 import CoreLocation
 import CoreGraphics
 import UIKit
+import Speech
+import AVFoundation
 
 @MainActor
 final class NavigationController: NSObject, ObservableObject {
@@ -14,7 +16,15 @@ final class NavigationController: NSObject, ObservableObject {
     @Published var lastRefreshReason = "Khởi tạo"
     @Published var searchResults: [PlaceResult] = []
     @Published var isSearching = false
-    @Published var mockSpeedKmh: Double = 30
+    @Published var savedPlaces: [SavedPlace] = []
+    @Published var recentPlaces: [SavedPlace] = []
+    @Published var mockSpeedKmh: Double = 30 {
+        didSet {
+            if settings.mockSpeedKmh != mockSpeedKmh {
+                settings.mockSpeedKmh = mockSpeedKmh
+            }
+        }
+    }
     @Published var settings: AppSettings {
         didSet {
             saveSettings()
@@ -34,6 +44,7 @@ final class NavigationController: NSObject, ObservableObject {
     private var routeCumDist: [Double] = []
     private var stepEndPolyIdx: [Int] = []
     private var cachedNearbyRoads: [[LatLng]] = []
+    private var cachedRoadMetas: [RoadSegmentMeta] = []
     private var lastRoadsFetchPos: LatLng?
     private var lastRoadsFetchRadius: Int = 0
     private var roadsFetchTask: Task<Void, Never>?
@@ -44,6 +55,8 @@ final class NavigationController: NSObject, ObservableObject {
     private var frozenMapDist: Int?
 
     private static let settingsKey = "eink_nav_settings_v2"
+    private static let savedPlacesKey = "eink_nav_saved_places_v1"
+    private static let recentPlacesKey = "eink_nav_recent_places_v1"
 
     override init() {
         if let data = UserDefaults.standard.data(forKey: Self.settingsKey),
@@ -51,6 +64,15 @@ final class NavigationController: NSObject, ObservableObject {
             self.settings = decoded
         } else {
             self.settings = AppSettings()
+        }
+        self.mockSpeedKmh = self.settings.mockSpeedKmh
+        if let sData = UserDefaults.standard.data(forKey: Self.savedPlacesKey),
+           let sDecoded = try? JSONDecoder().decode([SavedPlace].self, from: sData) {
+            self.savedPlaces = sDecoded
+        }
+        if let rData = UserDefaults.standard.data(forKey: Self.recentPlacesKey),
+           let rDecoded = try? JSONDecoder().decode([SavedPlace].self, from: rData) {
+            self.recentPlaces = rDecoded
         }
         super.init()
 
@@ -105,10 +127,94 @@ final class NavigationController: NSObject, ObservableObject {
     }
 
     private func roadsZoomTier(_ rad: Int) -> Int {
-        if rad <= 650 { return 0 }
-        if rad <= 1500 { return 1 }
-        if rad <= 2600 { return 2 }
-        return 3
+        if rad <= 500 { return 0 }
+        if rad <= 1000 { return 1 }
+        if rad <= 1600 { return 2 }
+        if rad <= 2600 { return 3 }
+        return 4
+    }
+
+    func savePlace(_ place: PlaceResult, category: String = "saved", label: String? = nil) {
+        let cat = category
+        let resolvedLabel = label ?? (cat == "home" ? "Nhà riêng" : (cat == "work" ? "Nơi làm việc" : place.name))
+        if cat == "home" || cat == "work" {
+            savedPlaces.removeAll { $0.category == cat }
+        } else {
+            savedPlaces.removeAll { abs($0.lat - place.lat) < 0.0002 && abs($0.lng - place.lng) < 0.0002 && $0.category == "saved" }
+        }
+        let item = SavedPlace(
+            id: place.placeId.isEmpty ? UUID().uuidString : place.placeId,
+            label: resolvedLabel,
+            name: place.name,
+            address: place.address,
+            lat: place.lat,
+            lng: place.lng,
+            category: cat
+        )
+        savedPlaces.insert(item, at: 0)
+        persistAddressBook()
+    }
+
+    func removeSavedPlace(id: String) {
+        savedPlaces.removeAll { $0.id == id }
+        persistAddressBook()
+    }
+
+    func isPlaceSaved(_ place: PlaceResult) -> Bool {
+        savedPlaces.contains { abs($0.lat - place.lat) < 0.0002 && abs($0.lng - place.lng) < 0.0002 }
+    }
+
+    func toggleSavePlace(_ place: PlaceResult) {
+        if let existing = savedPlaces.first(where: { abs($0.lat - place.lat) < 0.0002 && abs($0.lng - place.lng) < 0.0002 }) {
+            removeSavedPlace(id: existing.id)
+        } else {
+            savePlace(place, category: "saved")
+        }
+    }
+
+    func addRecentPlace(_ place: PlaceResult) {
+        recentPlaces.removeAll { abs($0.lat - place.lat) < 0.0002 && abs($0.lng - place.lng) < 0.0002 }
+        let item = SavedPlace(
+            id: UUID().uuidString,
+            label: place.name,
+            name: place.name,
+            address: place.address,
+            lat: place.lat,
+            lng: place.lng,
+            category: "recent"
+        )
+        recentPlaces.insert(item, at: 0)
+        if recentPlaces.count > 10 {
+            recentPlaces = Array(recentPlaces.prefix(10))
+        }
+        persistAddressBook()
+    }
+
+    func clearRecentPlaces() {
+        recentPlaces = []
+        persistAddressBook()
+    }
+
+    private func persistAddressBook() {
+        if let sData = try? JSONEncoder().encode(savedPlaces) {
+            UserDefaults.standard.set(sData, forKey: Self.savedPlacesKey)
+        }
+        if let rData = try? JSONEncoder().encode(recentPlaces) {
+            UserDefaults.standard.set(rData, forKey: Self.recentPlacesKey)
+        }
+    }
+
+    func searchNearbyPoi(categoryKey: String, label: String) {
+        isSearching = true
+        statusMessage = "Đang tìm \(label) gần đây..."
+        Task {
+            let results = await api.searchNearbyPoi(categoryKey: categoryKey, near: lastKnownLocation, settings: settings)
+            if !self.isNavigating {
+                self.searchResults = results
+                self.statusMessage = results.isEmpty ? "Không tìm thấy \(label) gần đây" : "Tìm thấy \(results.count) \(label) gần đây"
+            }
+            self.isSearching = false
+        }
     }
 
     func setMinimapRadius(_ meters: Int) {
@@ -398,17 +504,36 @@ final class NavigationController: NSObject, ObservableObject {
         lastRoadsFetchPos = pos
         lastRoadsFetchRadius = rad
         roadsFetchTask = Task {
-            let roads = await api.fetchNearbyBranchRoads(around: pos, radiusMeters: rad)
+            let metas = await api.fetchNearbyRoadsWithMeta(around: pos, radiusMeters: rad)
             if Task.isCancelled { return }
-            if !roads.isEmpty {
+            if !metas.isEmpty {
+                self.cachedRoadMetas = metas
+                let roads = metas.map { $0.points }
                 self.cachedNearbyRoads = roads
+                let signs = self.resolveRoadSigns(at: self.frameState.currentPos)
                 var cur = self.frameState
                 cur.nearbyRoads = roads
+                cur.speedLimitKmh = signs.0
+                cur.inResidentialZone = signs.1
                 self.renderAndOptionallySend(frame: cur, shouldSend: self.ble.isConnected, fullRefresh: false, reason: "Đã tải \(roads.count) đường bản đồ")
             } else {
                 self.lastRoadsFetchRadius = 0
             }
         }
+    }
+
+    private func resolveRoadSigns(at pos: LatLng) -> (Int?, Bool) {
+        var bestDist = 38.0
+        var bestMeta: RoadSegmentMeta? = nil
+        for meta in cachedRoadMetas {
+            guard meta.points.count >= 2 else { continue }
+            let d = GeoMath.minDistanceToPolylineMeters(pos, polyline: meta.points)
+            if d < bestDist {
+                bestDist = d
+                bestMeta = meta
+            }
+        }
+        return (bestMeta?.maxSpeedKmh, bestMeta?.inResidentialZone ?? false)
     }
 
     private func processPositionUpdate(pos: LatLng, bearingDeg: Double, speedKmh: Int) {
@@ -417,6 +542,7 @@ final class NavigationController: NSObject, ObservableObject {
             prepareRouteGeometry(route)
         }
 
+        let prevStepIdx = currentStepIdx
         let distToTurn: Int
         let remainingTotal: Int
         let totalRoute = max(1.0, routeCumDist.last ?? Double(route.distanceMeters))
@@ -457,6 +583,7 @@ final class NavigationController: NSObject, ObservableObject {
             }
         }
 
+        let stepChanged = currentStepIdx != prevStepIdx
         let decision = scheduler.evaluate(
             stepIndex: currentStepIdx,
             distanceMeters: distToTurn,
@@ -465,11 +592,12 @@ final class NavigationController: NSObject, ObservableObject {
             now: now,
             bearingDeg: bearingDeg
         )
-        if frozenMapPos == nil || decision.updateMap {
+        if frozenMapPos == nil || decision.updateMap || stepChanged {
             frozenMapPos = pos
             frozenMapBearing = bearingDeg
             frozenMapDist = distToTurn
         }
+        let signs = resolveRoadSigns(at: pos)
 
         let frame = NavFrameState(
             stepIndex: currentStepIdx,
@@ -491,7 +619,9 @@ final class NavigationController: NSObject, ObservableObject {
             timeText: nowHHMM(),
             etaText: etaStr,
             batteryPercent: readBatteryPercent(),
-            offRoute: isOffRoute
+            offRoute: isOffRoute,
+            speedLimitKmh: signs.0,
+            inResidentialZone: signs.1
         )
 
         let progress = max(0.0, min(1.0, (totalRoute - Double(remainingTotal)) / totalRoute))
@@ -506,7 +636,7 @@ final class NavigationController: NSObject, ObservableObject {
             progress: progress
         )
 
-        renderAndOptionallySend(frame: frame, shouldSend: decision.shouldSend, fullRefresh: decision.fullRefresh, reason: decision.reason)
+        renderAndOptionallySend(frame: frame, shouldSend: decision.shouldSend || stepChanged, fullRefresh: decision.fullRefresh, reason: stepChanged ? "Vừa qua lối rẽ" : decision.reason)
     }
 
     private func triggerReroute(from origin: LatLng, oldRoute: NavRoute) {
@@ -570,5 +700,107 @@ extension NavigationController: CLLocationManagerDelegate {
                 self.frameState.bearingDeg = bearing
             }
         }
+    }
+}
+
+
+@MainActor
+final class VoiceSearchManager: ObservableObject {
+    @Published var isListening = false
+    @Published var errorMessage: String?
+
+    private let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "vi-VN"))
+    private let audioEngine = AVAudioEngine()
+    private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
+    private var recognitionTask: SFSpeechRecognitionTask?
+    private var onFinalText: ((String) -> Void)?
+
+    func toggleListening(onResult: @escaping (String) -> Void) {
+        if isListening {
+            stop()
+            return
+        }
+        onFinalText = onResult
+        SFSpeechRecognizer.requestAuthorization { status in
+            Task { @MainActor in
+                guard status == .authorized else {
+                    self.errorMessage = "Cần cấp quyền nhận dạng giọng nói"
+                    return
+                }
+                AVAudioSession.sharedInstance().requestRecordPermission { granted in
+                    Task { @MainActor in
+                        guard granted else {
+                            self.errorMessage = "Cần cấp quyền micro"
+                            return
+                        }
+                        self.startSession()
+                    }
+                }
+            }
+        }
+    }
+
+    private func startSession() {
+        stop()
+        guard let recognizer = recognizer, recognizer.isAvailable else {
+            errorMessage = "Nhận dạng giọng nói tạm chưa sẵn sàng"
+            return
+        }
+        do {
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.record, mode: .measurement, options: .duckOthers)
+            try session.setActive(true, options: .notifyOthersOnDeactivation)
+
+            let req = SFSpeechAudioBufferRecognitionRequest()
+            req.shouldReportPartialResults = true
+            self.recognitionRequest = req
+
+            let inputNode = audioEngine.inputNode
+            let format = inputNode.outputFormat(forBus: 0)
+            inputNode.removeTap(onBus: 0)
+            inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
+                req.append(buffer)
+            }
+            audioEngine.prepare()
+            try audioEngine.start()
+            isListening = true
+            errorMessage = nil
+
+            var latestText = ""
+            recognitionTask = recognizer.recognitionTask(with: req) { [weak self] result, err in
+                Task { @MainActor in
+                    guard let self = self else { return }
+                    if let r = result {
+                        latestText = r.bestTranscription.formattedString
+                        if r.isFinal {
+                            let finalStr = latestText
+                            self.stop()
+                            if !finalStr.isEmpty { self.onFinalText?(finalStr) }
+                        }
+                    }
+                    if err != nil {
+                        let fallback = latestText
+                        self.stop()
+                        if !fallback.isEmpty { self.onFinalText?(fallback) }
+                    }
+                }
+            }
+        } catch {
+            errorMessage = "Không mở được micro"
+            stop()
+        }
+    }
+
+    func stop() {
+        if audioEngine.isRunning {
+            audioEngine.stop()
+            audioEngine.inputNode.removeTap(onBus: 0)
+        }
+        recognitionRequest?.endAudio()
+        recognitionRequest = nil
+        recognitionTask?.cancel()
+        recognitionTask = nil
+        isListening = false
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 }

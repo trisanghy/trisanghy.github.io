@@ -16,6 +16,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
+import android.speech.RecognizerIntent
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.Gravity
@@ -59,9 +60,15 @@ class MainActivity : AppCompatActivity() {
     private lateinit var phoneMapView: PhoneMapView
     private lateinit var topOverlayContainer: LinearLayout
     private lateinit var searchPill: LinearLayout
+    private lateinit var searchIconIv: ImageView
     private lateinit var etSearch: EditText
-    private lateinit var btnClearSearch: TextView
+    private lateinit var btnVoiceSearch: ImageView
+    private lateinit var btnClearSearch: ImageView
     private lateinit var tvBlePill: TextView
+    private lateinit var btnGearIv: ImageView
+    private lateinit var nearbyChipsScroll: HorizontalScrollView
+    private lateinit var nearbyChipsRow: LinearLayout
+    private lateinit var addressBook: AddressBookStore
     private lateinit var updateCard: LinearLayout
     private lateinit var tvUpdateBanner: TextView
     private lateinit var btnUpdateAction: Button
@@ -96,9 +103,13 @@ class MainActivity : AppCompatActivity() {
     private var touchDownTime = 0L
     private var touchMovedFar = false
 
-    // Speedometer circle (Navigation Mode bottom-left)
+    // Speedometer + Traffic Signs row (Navigation Mode bottom-left)
+    private lateinit var speedHudRow: LinearLayout
     private lateinit var speedBadge: LinearLayout
     private lateinit var tvSpeedVal: TextView
+    private lateinit var ivSpeedLimitSign: ImageView
+    private lateinit var ivResidentialSign: ImageView
+    private var lastShownSpeedLimit: Int? = null
 
     // Bottom sheets: Explore mode vs Google Maps Navigation mode
     private lateinit var bottomContainer: LinearLayout
@@ -107,19 +118,20 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvTransferInfo: TextView
     private lateinit var btnPrimaryStart: TextView
     private lateinit var btnMockNav: TextView
-    private lateinit var btnSendTag: TextView
-    private lateinit var btnCancelNav: TextView
+    private lateinit var btnSendTag: ImageView
+    private lateinit var btnCancelNav: ImageView
 
     private lateinit var navBottomBar: LinearLayout
     private lateinit var tvEtaDuration: TextView
     private lateinit var tvEtaDetail: TextView
     private lateinit var btnNavMock: TextView
-    private lateinit var btnNavSend: TextView
-    private var navExitBtnRef: TextView? = null
+    private lateinit var btnNavSend: ImageView
+    private var navExitBtnRef: ImageView? = null
     private var appRootRef: FrameLayout? = null
     private var currentIsDark = false
     private lateinit var mockSpeedBox: LinearLayout
     private lateinit var tvMockSpeed: TextView
+    private lateinit var sbMockSpeed: SeekBar
 
     // Settings dialog live references
     private var settingsDialog: Dialog? = null
@@ -149,6 +161,22 @@ class MainActivity : AppCompatActivity() {
         NavigationForegroundService.instance?.refreshForegroundNotification()
     }
 
+    private val voiceSearchLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { res ->
+        if (res.resultCode == RESULT_OK) {
+            val matches = res.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+            val spoken = matches?.firstOrNull()?.trim().orEmpty()
+            if (spoken.isNotEmpty()) {
+                suppressLiveSearch = true
+                etSearch.setText(spoken)
+                etSearch.setSelection(spoken.length)
+                suppressLiveSearch = false
+                performSearch(autoStartIfSingle = false)
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         supportActionBar?.hide()
@@ -160,6 +188,7 @@ class MainActivity : AppCompatActivity() {
             isAppearanceLightNavigationBars = true
         }
 
+        addressBook = AddressBookStore(this)
         buildUi()
         refreshTheme()
         requestRequiredPermissions()
@@ -265,7 +294,7 @@ class MainActivity : AppCompatActivity() {
             }
             is UpdateProgress.UpToDate -> {
                 if (!silentIfUpToDate) {
-                    val msg = "✓ Đang dùng bản mới nhất (v${progress.currentVersion})"
+                    val msg = "Đang dùng bản mới nhất (v${progress.currentVersion})"
                     showFloatingNotice(msg)
                     tvSettingsAutoUpdateHint?.text = msg
                     updateCard.visibility = View.GONE
@@ -276,14 +305,14 @@ class MainActivity : AppCompatActivity() {
             }
             is UpdateProgress.Downloading -> {
                 updateCard.visibility = View.VISIBLE
-                val msg = "⬇ Đang tải bản mới v${progress.version}... ${progress.percent}%"
+                val msg = "Đang tải bản mới v${progress.version}... ${progress.percent}%"
                 tvUpdateBanner.text = msg
                 tvSettingsAutoUpdateHint?.text = msg
                 btnUpdateAction.visibility = View.GONE
             }
             is UpdateProgress.ReadyToInstall -> {
                 updateCard.visibility = View.VISIBLE
-                val msg = "✓ Đã tải xong v${progress.version} — Đang mở trình cài đặt..."
+                val msg = "Đã tải xong v${progress.version} — Đang mở trình cài đặt..."
                 tvUpdateBanner.text = msg
                 tvSettingsAutoUpdateHint?.text = msg
                 btnUpdateAction.visibility = View.VISIBLE
@@ -297,7 +326,7 @@ class MainActivity : AppCompatActivity() {
             is UpdateProgress.NeedsInstallPermission -> {
                 pendingInstallApk = progress.apkFile
                 updateCard.visibility = View.VISIBLE
-                val msg = "✓ Đã tải xong v${progress.version}! Bật quyền cài đặt 1 lần:"
+                val msg = "Đã tải xong v${progress.version}! Bật quyền cài đặt 1 lần:"
                 tvUpdateBanner.text = msg
                 tvSettingsAutoUpdateHint?.text = msg
                 btnUpdateAction.visibility = View.VISIBLE
@@ -311,8 +340,8 @@ class MainActivity : AppCompatActivity() {
             is UpdateProgress.Error -> {
                 if (!silentIfUpToDate) {
                     updateCard.visibility = View.VISIBLE
-                    tvUpdateBanner.text = "⚠ ${progress.message}"
-                    tvSettingsAutoUpdateHint?.text = "⚠ ${progress.message}"
+                    tvUpdateBanner.text = "Lỗi cập nhật: ${progress.message}"
+                    tvSettingsAutoUpdateHint?.text = "Lỗi cập nhật: ${progress.message}"
                     btnUpdateAction.visibility = View.VISIBLE
                     btnUpdateAction.text = "Thử lại"
                     btnUpdateAction.setOnClickListener {
@@ -343,10 +372,14 @@ class MainActivity : AppCompatActivity() {
             delay(250)
             refreshGmapsPermissionBadge()
             NavigationForegroundService.instance?.let { svc ->
-                val r = svc.getSettings().minimapRadiusMeters
-                lastAppliedPinchRadius = r
-                tvPipRadius.text = formatRadius(r)
+                val cfg = svc.getSettings()
+                lastAppliedPinchRadius = cfg.minimapRadiusMeters
+                tvPipRadius.text = formatRadius(cfg.minimapRadiusMeters)
                 tvPipMode.text = svc.getFastRefreshModeShortLabel()
+                val savedMock = svc.getMockSpeedKmh()
+                tvMockSpeed.text = "Tốc độ chạy thử: $savedMock km/h"
+                sbMockSpeed.progress = ((savedMock / 10) - 1).coerceIn(0, 24)
+                phoneMapView.setMapLayers(cfg.composeMapLyrs())
                 refreshTheme()
             }
         }
@@ -388,6 +421,9 @@ class MainActivity : AppCompatActivity() {
             },
             onRequestMyLocation = {
                 NavigationForegroundService.instance?.refreshInitialLocation()
+            },
+            onOpenMapLayers = {
+                openMapLayersDialog()
             }
         ).apply {
             layoutParams = FrameLayout.LayoutParams(
@@ -425,16 +461,16 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(52))
         }
 
-        val searchIcon = TextView(this).apply {
-            text = "🔍"
-            textSize = 16f
-            setPadding(0, 0, dp(8), 0)
+        searchIconIv = ImageView(this).apply {
+            setImageDrawable(UiIcons.icon(this@MainActivity, "search", 19, Color.parseColor("#5F6368")))
+            scaleType = ImageView.ScaleType.CENTER
+            layoutParams = LinearLayout.LayoutParams(dp(28), dp(28)).apply { marginEnd = dp(6) }
             setOnClickListener { performSearch(autoStartIfSingle = false) }
         }
-        searchPill.addView(searchIcon)
+        searchPill.addView(searchIconIv)
 
         etSearch = EditText(this).apply {
-            hint = "Tìm kiếm trên bản đồ..."
+            hint = "Tìm kiếm ở đây..."
             setTextColor(Color.parseColor("#1F1F1F"))
             setHintTextColor(Color.parseColor("#70757A"))
             setBackgroundColor(Color.TRANSPARENT)
@@ -442,6 +478,16 @@ class MainActivity : AppCompatActivity() {
             textSize = 15f
             imeOptions = EditorInfo.IME_ACTION_SEARCH
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
+            setOnFocusChangeListener { _, hasFocus ->
+                if (hasFocus && text.toString().trim().isEmpty()) {
+                    showAddressBookDropdown()
+                }
+            }
+            setOnClickListener {
+                if (text.toString().trim().isEmpty() && resultsCard.visibility != View.VISIBLE) {
+                    showAddressBookDropdown()
+                }
+            }
             setOnEditorActionListener { _, actionId, _ ->
                 if (actionId == EditorInfo.IME_ACTION_SEARCH || actionId == EditorInfo.IME_ACTION_DONE) {
                     performSearch(autoStartIfSingle = false)
@@ -453,8 +499,13 @@ class MainActivity : AppCompatActivity() {
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                     val text = s?.toString()?.trim() ?: ""
                     btnClearSearch.visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
+                    btnVoiceSearch.visibility = if (text.isEmpty()) View.VISIBLE else View.GONE
                     if (suppressLiveSearch) return
                     liveSearchJob?.cancel()
+                    if (text.isEmpty()) {
+                        if (hasFocus()) showAddressBookDropdown() else hideSearchResults()
+                        return
+                    }
                     if (text.length < 2) {
                         hideSearchResults()
                         return
@@ -469,17 +520,25 @@ class MainActivity : AppCompatActivity() {
         }
         searchPill.addView(etSearch)
 
-        btnClearSearch = TextView(this).apply {
-            text = "✕"
-            textSize = 15f
-            setTextColor(Color.parseColor("#5F6368"))
-            gravity = Gravity.CENTER
+        btnVoiceSearch = ImageView(this).apply {
+            setImageDrawable(UiIcons.icon(this@MainActivity, "mic", 19, Color.parseColor("#5F6368")))
+            scaleType = ImageView.ScaleType.CENTER
+            contentDescription = "Tìm kiếm bằng giọng nói"
+            layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
+            setOnClickListener { launchVoiceSearch() }
+        }
+        searchPill.addView(btnVoiceSearch)
+
+        btnClearSearch = ImageView(this).apply {
+            setImageDrawable(UiIcons.icon(this@MainActivity, "close", 17, Color.parseColor("#5F6368")))
+            scaleType = ImageView.ScaleType.CENTER
             visibility = View.GONE
-            setPadding(dp(8), dp(6), dp(8), dp(6))
+            layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
             setOnClickListener {
                 etSearch.setText("")
                 hideSearchResults()
                 hideKeyboard()
+                etSearch.clearFocus()
             }
         }
         searchPill.addView(btnClearSearch)
@@ -499,11 +558,10 @@ class MainActivity : AppCompatActivity() {
         }
         searchPill.addView(tvBlePill)
 
-        val btnGear = TextView(this).apply {
-            text = "⚙"
-            textSize = 20f
-            setTextColor(Color.parseColor("#3C4043"))
-            gravity = Gravity.CENTER
+        btnGearIv = ImageView(this).apply {
+            setImageDrawable(UiIcons.icon(this@MainActivity, "gear", 20, Color.parseColor("#3C4043")))
+            scaleType = ImageView.ScaleType.CENTER
+            contentDescription = "Cài đặt"
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(Color.parseColor("#F1F3F4"))
@@ -511,8 +569,28 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(dp(38), dp(38))
             setOnClickListener { openSettingsDialog() }
         }
-        searchPill.addView(btnGear)
+        searchPill.addView(btnGearIv)
         topOverlayContainer.addView(searchPill)
+
+        // 2A-2. Horizontal Google Maps Nearby & Quick Chips Bar
+        nearbyChipsScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            clipToPadding = false
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(8)
+            }
+        }
+        nearbyChipsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(2), dp(2), dp(8), dp(2))
+        }
+        nearbyChipsScroll.addView(nearbyChipsRow)
+        rebuildNearbyChips()
+        topOverlayContainer.addView(nearbyChipsScroll)
 
         // 2B. Google Maps Emerald Navigation Banner (shown automatically when navigating)
         navTopContainer = LinearLayout(this).apply {
@@ -580,11 +658,10 @@ class MainActivity : AppCompatActivity() {
         turnTextCol.addView(tvNavBannerDist)
         turnTextCol.addView(tvNavBannerRoad)
 
-        val btnNavGear = TextView(this).apply {
-            text = "⚙"
-            textSize = 19f
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
+        val btnNavGear = ImageView(this).apply {
+            setImageDrawable(UiIcons.icon(this@MainActivity, "gear", 20, Color.WHITE))
+            scaleType = ImageView.ScaleType.CENTER
+            contentDescription = "Cài đặt"
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(Color.parseColor("#33FFFFFF"))
@@ -821,7 +898,20 @@ class MainActivity : AppCompatActivity() {
         root.addView(einkPipCard)
         root.addView(topOverlayContainer)
 
-        // LAYER 4: Speedometer Badge (Navigation Mode bottom-left above bottom bar)
+        // LAYER 4: Speedometer + Traffic Signs Row (Navigation Mode bottom-left above E-Ink card)
+        speedHudRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = View.GONE
+            elevation = dp(6).toFloat()
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                gravity = Gravity.BOTTOM or Gravity.START
+                setMargins(dp(12), 0, 0, dp(120))
+            }
+        }
         speedBadge = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -830,12 +920,7 @@ class MainActivity : AppCompatActivity() {
                 setColor(Color.parseColor("#E61F2937"))
                 setStroke(dp(2), Color.parseColor("#4B5563"))
             }
-            elevation = dp(6).toFloat()
-            visibility = View.GONE
-            layoutParams = FrameLayout.LayoutParams(dp(56), dp(56)).apply {
-                gravity = Gravity.BOTTOM or Gravity.START
-                setMargins(dp(12), 0, 0, dp(120))
-            }
+            layoutParams = LinearLayout.LayoutParams(dp(56), dp(56))
         }
         tvSpeedVal = TextView(this).apply {
             text = "0"
@@ -852,7 +937,20 @@ class MainActivity : AppCompatActivity() {
         }
         speedBadge.addView(tvSpeedVal)
         speedBadge.addView(tvSpeedUnit)
-        root.addView(speedBadge)
+
+        ivSpeedLimitSign = ImageView(this).apply {
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(dp(46), dp(46)).apply { marginStart = dp(8) }
+        }
+        ivResidentialSign = ImageView(this).apply {
+            setImageDrawable(UiIcons.residentialZoneSign(this@MainActivity, 52, 38))
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(dp(52), dp(38)).apply { marginStart = dp(6) }
+        }
+        speedHudRow.addView(speedBadge)
+        speedHudRow.addView(ivSpeedLimitSign)
+        speedHudRow.addView(ivResidentialSign)
+        root.addView(speedHudRow)
 
         // LAYER 5: Bottom Sheet Container (Explore Sheet + Google Maps Navigation Bottom Bar)
         bottomContainer = LinearLayout(this).apply {
@@ -914,7 +1012,7 @@ class MainActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.WRAP_CONTENT
             )
         }
-        btnPrimaryStart = makeActionPill("▶ Bắt đầu", "#1A73E8", "#FFFFFF", weight = 1.2f) {
+        btnPrimaryStart = makeActionPill("Bắt đầu", "#1A73E8", "#FFFFFF", weight = 1.2f, iconName = "play") {
             val q = etSearch.text.toString().trim()
             val st = NavigationForegroundService.state.value
             when {
@@ -938,11 +1036,10 @@ class MainActivity : AppCompatActivity() {
             }
             NavigationForegroundService.instance?.startMockNavigation()
         }
-        btnSendTag = TextView(this).apply {
-            text = "🕐"
-            textSize = 18f
-            gravity = Gravity.CENTER
-            setTextColor(Color.parseColor("#1F1F1F"))
+        btnSendTag = ImageView(this).apply {
+            setImageDrawable(UiIcons.icon(this@MainActivity, "clock", 20, Color.parseColor("#1F1F1F")))
+            scaleType = ImageView.ScaleType.CENTER
+            contentDescription = "Về đồng hồ"
             background = pillDrawable("#F1F3F4", "#DADCE0", 22)
             layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginStart = dp(6) }
             setOnClickListener {
@@ -950,12 +1047,10 @@ class MainActivity : AppCompatActivity() {
                 showFloatingNotice("Đã chuyển thẻ E-Ink về Đồng hồ")
             }
         }
-        btnCancelNav = TextView(this).apply {
-            text = "✕"
-            textSize = 17f
-            setTypeface(null, Typeface.BOLD)
-            gravity = Gravity.CENTER
-            setTextColor(Color.parseColor("#C5221F"))
+        btnCancelNav = ImageView(this).apply {
+            setImageDrawable(UiIcons.icon(this@MainActivity, "close", 19, Color.parseColor("#C5221F")))
+            scaleType = ImageView.ScaleType.CENTER
+            contentDescription = "Hủy tuyến"
             background = pillDrawable("#FCE8E6", "#F6AEA9", 22)
             layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginStart = dp(6) }
             visibility = View.GONE
@@ -980,13 +1075,11 @@ class MainActivity : AppCompatActivity() {
             visibility = View.GONE
             setPadding(0, dp(2), 0, dp(2))
         }
-        val btnExitNav = TextView(this).apply {
+        val btnExitNav = ImageView(this).apply {
             navExitBtnRef = this
-            text = "✕"
-            textSize = 18f
-            setTypeface(null, Typeface.BOLD)
-            gravity = Gravity.CENTER
-            setTextColor(Color.parseColor("#1F1F1F"))
+            setImageDrawable(UiIcons.icon(this@MainActivity, "close", 20, Color.parseColor("#1F1F1F")))
+            scaleType = ImageView.ScaleType.CENTER
+            contentDescription = "Thoát dẫn đường"
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(Color.parseColor("#F1F3F4"))
@@ -1023,7 +1116,7 @@ class MainActivity : AppCompatActivity() {
         etaCol.addView(tvEtaDetail)
 
         btnNavMock = TextView(this).apply {
-            text = "▶ Thử"
+            text = "Chạy thử"
             textSize = 12f
             setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER
@@ -1038,11 +1131,10 @@ class MainActivity : AppCompatActivity() {
                 showFloatingNotice("Đang chạy thử trên tuyến này")
             }
         }
-        btnNavSend = TextView(this).apply {
-            text = "🕐"
-            textSize = 19f
-            gravity = Gravity.CENTER
-            setTextColor(Color.parseColor("#1F1F1F"))
+        btnNavSend = ImageView(this).apply {
+            setImageDrawable(UiIcons.icon(this@MainActivity, "clock", 20, Color.parseColor("#1F1F1F")))
+            scaleType = ImageView.ScaleType.CENTER
+            contentDescription = "Về đồng hồ"
             background = pillDrawable("#F1F3F4", "#DADCE0", 22)
             layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
             visibility = View.GONE
@@ -1070,14 +1162,16 @@ class MainActivity : AppCompatActivity() {
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.parseColor("#3C4043"))
         }
-        val sbMockSpeed = SeekBar(this).apply {
-            max = 19
+        sbMockSpeed = SeekBar(this).apply {
+            max = 24
             progress = 3
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
                     val kmh = (p + 1) * 10
                     tvMockSpeed.text = "Tốc độ chạy thử: $kmh km/h"
-                    NavigationForegroundService.instance?.setMockSpeedKmh(kmh)
+                    if (fromUser) {
+                        NavigationForegroundService.instance?.setMockSpeedKmh(kmh)
+                    }
                 }
                 override fun onStartTrackingTouch(s: SeekBar?) {}
                 override fun onStopTrackingTouch(s: SeekBar?) {}
@@ -1143,7 +1237,7 @@ class MainActivity : AppCompatActivity() {
             val h = navTopContainer.height
             topBarInsetPx + (if (h > 0) h + dp(18) else dp(108))
         } else {
-            topBarInsetPx + dp(70)
+            topBarInsetPx + dp(116)
         }
 
         val sheetH = if (bottomContainer.height > 0) bottomContainer.height else (navBarInsetPx + dp(170))
@@ -1151,17 +1245,21 @@ class MainActivity : AppCompatActivity() {
         einkPipCard.requestLayout()
 
         val pipH = if (einkPipCard.height > 0) einkPipCard.height else dp(126)
-        (speedBadge.layoutParams as FrameLayout.LayoutParams).bottomMargin = sheetH + pipH + dp(24)
-        speedBadge.requestLayout()
+        (speedHudRow.layoutParams as FrameLayout.LayoutParams).bottomMargin = sheetH + pipH + dp(24)
+        speedHudRow.requestLayout()
 
         phoneMapView.setSafeInsets(topBarH, sheetH + dp(16))
     }
 
     private fun toggleEinkPipSize() {
-        pipExpanded = !pipExpanded
+        setEinkPipExpanded(!pipExpanded)
+    }
+
+    private fun setEinkPipExpanded(expanded: Boolean) {
+        if (pipExpanded == expanded) return
+        pipExpanded = expanded
         val lp = einkPipCard.layoutParams as FrameLayout.LayoutParams
         if (pipExpanded) {
-            // Full screen width!
             lp.width = FrameLayout.LayoutParams.MATCH_PARENT
             lp.marginStart = dp(10)
             lp.marginEnd = dp(10)
@@ -1216,12 +1314,11 @@ class MainActivity : AppCompatActivity() {
             elevation = dp(3).toFloat()
             setPadding(dp(12), topBarInsetPx + dp(12), dp(16), dp(12))
         }
-        val btnBack = TextView(this).apply {
-            text = "←"
-            textSize = 22f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(cText)
-            setPadding(dp(6), dp(4), dp(14), dp(4))
+        val btnBack = ImageView(this).apply {
+            setImageDrawable(UiIcons.icon(this@MainActivity, "back", 22, cText))
+            scaleType = ImageView.ScaleType.CENTER
+            setPadding(dp(4), dp(4), dp(12), dp(4))
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(36))
             setOnClickListener { dialog.dismiss() }
         }
         val tvTitle = TextView(this).apply {
@@ -1268,9 +1365,9 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         }
         val themeOptions = listOf(
-            "LIGHT" to "☀ Sáng",
-            "DARK" to "🌙 Tối",
-            "AUTO" to "⚡ Tự động"
+            "LIGHT" to "Sáng",
+            "DARK" to "Tối",
+            "AUTO" to "Tự động"
         )
         val curThemeMode = cfg.themeMode.uppercase()
         themeOptions.forEachIndexed { idx, (key, label) ->
@@ -1309,7 +1406,7 @@ class MainActivity : AppCompatActivity() {
         val bleCard = makeSettingsCard("Thẻ E-Ink (NRF_EPD)")
         val bleState = NavigationForegroundService.state.value.ble
         tvSettingsBleStatus = TextView(this).apply {
-            text = if (bleState.isConnected) "✓ Đã nối: ${bleState.connectedName} (MTU ${bleState.mtu})" else "Chưa kết nối thẻ BLE"
+            text = if (bleState.isConnected) "Đã nối: ${bleState.connectedName} (MTU ${bleState.mtu})" else "Chưa kết nối thẻ BLE"
             textSize = 13.5f
             setTypeface(null, Typeface.BOLD)
             setTextColor(if (bleState.isConnected) cGreen else cSub)
@@ -1330,10 +1427,10 @@ class MainActivity : AppCompatActivity() {
 
         val bleRow2 = makeButtonRow()
         val speedBtn = makeSettingsButton(
-            if (svc?.isSpeedTestRunning() == true) "⏹ Dừng test 00-100m" else "▶ Test chạy số 00-100m"
+            if (svc?.isSpeedTestRunning() == true) "Dừng test 00-100m" else "Test chạy số 00-100m"
         ) {
             val running = NavigationForegroundService.instance?.toggleMeterSpeedTest() == true
-            btnSettingsSpeedTest?.text = if (running) "⏹ Dừng test 00-100m" else "▶ Test chạy số 00-100m"
+            btnSettingsSpeedTest?.text = if (running) "Dừng test 00-100m" else "Test chạy số 00-100m"
         }
         btnSettingsSpeedTest = speedBtn
         bleRow2.addView(speedBtn)
@@ -1695,21 +1792,21 @@ class MainActivity : AppCompatActivity() {
         advBox.addView(advBtnRow)
 
         val advBtnRow2 = makeButtonRow()
-        advBtnRow2.addView(makeSettingsButton("📖 Hướng dẫn & Lệnh tạo Proxy") {
+        advBtnRow2.addView(makeSettingsButton("Hướng dẫn tạo Proxy") {
             openProxySetupGuideDialog()
         })
         advBtnRow2.addView(makeSettingsButton("Quyền GPS nền") { requestBackgroundLocation() })
         advBox.addView(advBtnRow2)
 
         val btnToggleAdv = TextView(this).apply {
-            text = "▸ Cài đặt nâng cao (Proxy & GPS nền)"
+            text = "Cài đặt nâng cao (Proxy & GPS nền)"
             textSize = 12.5f
             setTextColor(cSub)
             setPadding(0, dp(10), 0, dp(4))
             setOnClickListener {
                 val open = advBox.visibility == View.GONE
                 advBox.visibility = if (open) View.VISIBLE else View.GONE
-                text = if (open) "▾ Ẩn cài đặt nâng cao" else "▸ Cài đặt nâng cao (Proxy & GPS nền)"
+                text = if (open) "Ẩn cài đặt nâng cao" else "Cài đặt nâng cao (Proxy & GPS nền)"
             }
         }
         sysCard.addView(btnToggleAdv)
@@ -1734,9 +1831,9 @@ class MainActivity : AppCompatActivity() {
         val tv = tvSettingsGmapsStatus ?: return
         val granted = GoogleMapsNotificationListener.isEnabled(this)
         tv.text = if (granted) {
-            "✓ Đã bật quyền đọc thông báo Google Maps"
+            "Đã bật quyền đọc thông báo Google Maps"
         } else {
-            "⚠ Chưa bật quyền đọc thông báo"
+            "Chưa bật quyền đọc thông báo"
         }
         tv.setTextColor(
             if (granted) Color.parseColor(if (currentIsDark) "#81C995" else "#137333")
@@ -1751,7 +1848,7 @@ class MainActivity : AppCompatActivity() {
                     tvPipMode.text = svc.getFastRefreshModeShortLabel()
                     val r = st.frameState.minimapRadiusMeters
                     if (!isPinching) tvPipRadius.text = formatRadius(r)
-                    btnSettingsSpeedTest?.text = if (svc.isSpeedTestRunning()) "⏹ Dừng test 00-100m" else "▶ Test chạy số 00-100m"
+                    btnSettingsSpeedTest?.text = if (svc.isSpeedTestRunning()) "Dừng test 00-100m" else "Test chạy số 00-100m"
                 }
 
                 st.previewBitmap?.let { previewImage.setImageBitmap(it) }
@@ -1762,7 +1859,7 @@ class MainActivity : AppCompatActivity() {
                     tvBlePill.text = "● E-Ink"
                     tvBlePill.setTextColor(Color.parseColor(if (currentIsDark) "#81C995" else "#137333"))
                     tvBlePill.background = pillDrawable(if (currentIsDark) "#173322" else "#E6F4EA", if (currentIsDark) "#275A3A" else "#CEEAD6", 16)
-                    tvSettingsBleStatus?.text = "✓ Đã nối: ${ble.connectedName} (MTU ${ble.mtu})"
+                    tvSettingsBleStatus?.text = "Đã nối: ${ble.connectedName} (MTU ${ble.mtu})"
                     tvSettingsBleStatus?.setTextColor(Color.parseColor(if (currentIsDark) "#81C995" else "#137333"))
                 } else {
                     tvBlePill.text = "E-Ink"
@@ -1776,11 +1873,17 @@ class MainActivity : AppCompatActivity() {
                 if (st.isNavigating != lastIsNavigating) {
                     lastIsNavigating = st.isNavigating
                     searchPill.visibility = if (st.isNavigating) View.GONE else View.VISIBLE
+                    nearbyChipsScroll.visibility = if (st.isNavigating) View.GONE else View.VISIBLE
                     navTopContainer.visibility = if (st.isNavigating) View.VISIBLE else View.GONE
                     exploreSheet.visibility = if (st.isNavigating) View.GONE else View.VISIBLE
                     navBottomBar.visibility = if (st.isNavigating) View.VISIBLE else View.GONE
-                    speedBadge.visibility = if (st.isNavigating) View.VISIBLE else View.GONE
-                    if (st.isNavigating) hideSearchResults()
+                    speedHudRow.visibility = if (st.isNavigating) View.VISIBLE else View.GONE
+                    if (st.isNavigating) {
+                        hideSearchResults()
+                        phoneMapView.setPinMode(false)
+                        // Auto-expand E-Ink live preview card when pressing Bắt đầu / Chạy thử
+                        setEinkPipExpanded(true)
+                    }
                     updateOverlayPositions()
                 }
 
@@ -1822,7 +1925,25 @@ class MainActivity : AppCompatActivity() {
                     }
 
                     // Speedometer & ETA bar
-                    tvSpeedVal.text = "${st.frameState.speedKmh.coerceAtLeast(0)}"
+                    val spd = st.frameState.speedKmh.coerceAtLeast(0)
+                    tvSpeedVal.text = "$spd"
+                    val spdLim = st.frameState.speedLimitKmh
+                    if (spdLim != null) {
+                        if (lastShownSpeedLimit != spdLim) {
+                            lastShownSpeedLimit = spdLim
+                            ivSpeedLimitSign.setImageDrawable(UiIcons.speedLimitSign(this@MainActivity, spdLim, 46))
+                        }
+                        ivSpeedLimitSign.visibility = View.VISIBLE
+                    } else {
+                        ivSpeedLimitSign.visibility = View.GONE
+                    }
+                    ivResidentialSign.visibility = if (st.frameState.inResidentialZone) View.VISIBLE else View.GONE
+                    val isOverspeed = spdLim != null && spd > spdLim
+                    speedBadge.background = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(Color.parseColor(if (isOverspeed) "#E6D93025" else "#E61F2937"))
+                        setStroke(dp(2), Color.parseColor(if (isOverspeed) "#FCA5A5" else "#4B5563"))
+                    }
                     val remMeters = st.frameState.remainingTotalMeters.coerceAtLeast(0)
                     val avgKmh = when {
                         st.isMockMode -> st.frameState.speedKmh.coerceIn(15, 120)
@@ -1997,7 +2118,7 @@ class MainActivity : AppCompatActivity() {
                     adapter.add(msg)
                 } else {
                     currentList.forEach { d ->
-                        val tag = if (d.isNrfEpd) "★ " else ""
+                        val tag = if (d.isNrfEpd) "[E-Ink] " else ""
                         adapter.add("$tag${d.name} (${d.rssi} dBm)\n${d.address}")
                     }
                 }
@@ -2066,11 +2187,15 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun addPlaceRow(place: PlaceResult) {
+    private fun addPlaceRow(place: PlaceResult, leadingIcon: String = "pin") {
+        val cText = Color.parseColor(if (currentIsDark) "#E8EAED" else "#1F1F1F")
+        val cSub = Color.parseColor(if (currentIsDark) "#9AA0A6" else "#5F6368")
+        val cAccent = Color.parseColor(if (currentIsDark) "#8AB4F8" else "#1A73E8")
         val row = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
             background = pillDrawable(if (currentIsDark) "#2B2F36" else "#F8F9FA", if (currentIsDark) "#3C414B" else "#E8EAED", 12)
-            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setPadding(dp(10), dp(10), dp(8), dp(10))
             isClickable = true
             isFocusable = true
             val lp = LinearLayout.LayoutParams(
@@ -2081,24 +2206,53 @@ class MainActivity : AppCompatActivity() {
             layoutParams = lp
             setOnClickListener { startNavToPlace(place) }
         }
-        row.addView(TextView(this).apply {
-            text = "📍 ${place.name}"
+        val ivLead = ImageView(this).apply {
+            setImageDrawable(UiIcons.icon(this@MainActivity, leadingIcon, 18, cSub))
+            scaleType = ImageView.ScaleType.CENTER
+            layoutParams = LinearLayout.LayoutParams(dp(28), dp(28)).apply { marginEnd = dp(8) }
+        }
+        val textCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        textCol.addView(TextView(this).apply {
+            text = place.name
             textSize = 14f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor(if (currentIsDark) "#E8EAED" else "#1F1F1F"))
+            setTextColor(cText)
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
         })
         if (place.address.isNotBlank()) {
-            row.addView(TextView(this).apply {
+            textCol.addView(TextView(this).apply {
                 text = place.address
                 textSize = 12f
-                setTextColor(Color.parseColor(if (currentIsDark) "#9AA0A6" else "#5F6368"))
+                setTextColor(cSub)
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
                 setPadding(0, dp(2), 0, 0)
             })
         }
+        var saved = addressBook.isBookmarked(place)
+        val btnSave = ImageView(this).apply {
+            setImageDrawable(UiIcons.icon(this@MainActivity, if (saved) "bookmark_filled" else "bookmark", 19, if (saved) cAccent else cSub))
+            scaleType = ImageView.ScaleType.CENTER
+            contentDescription = "Lưu địa chỉ"
+            layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
+            setOnClickListener {
+                saved = addressBook.toggleBookmark(place)
+                setImageDrawable(UiIcons.icon(this@MainActivity, if (saved) "bookmark_filled" else "bookmark", 19, if (saved) cAccent else cSub))
+                showFloatingNotice(if (saved) "Đã lưu "${place.name}"" else "Đã bỏ lưu "${place.name}"")
+            }
+        }
+        row.addView(ivLead)
+        row.addView(textCol)
+        row.addView(btnSave)
         resultsContainer.addView(row)
     }
 
     private fun startNavToPlace(place: PlaceResult) {
+        addressBook.recordRecent(place)
         liveSearchJob?.cancel()
         suppressLiveSearch = true
         etSearch.setText(place.name)
@@ -2153,13 +2307,19 @@ class MainActivity : AppCompatActivity() {
         bgHex: String,
         textHex: String,
         weight: Float,
+        iconName: String? = null,
         onClick: () -> Unit
     ): TextView = TextView(this).apply {
         text = label
         textSize = 13f
         setTypeface(null, Typeface.BOLD)
         gravity = Gravity.CENTER
-        setTextColor(Color.parseColor(textHex))
+        val tc = Color.parseColor(textHex)
+        setTextColor(tc)
+        if (iconName != null) {
+            setCompoundDrawablesWithIntrinsicBounds(UiIcons.icon(this@MainActivity, iconName, 15, tc), null, null, null)
+            compoundDrawablePadding = dp(5)
+        }
         background = GradientDrawable().apply {
             setColor(Color.parseColor(bgHex))
             cornerRadius = dp(22).toFloat()
@@ -2206,7 +2366,12 @@ class MainActivity : AppCompatActivity() {
         searchPill.background = GradientDrawable().apply { setColor(Color.parseColor(surface)); cornerRadius = dp(28).toFloat(); setStroke(dp(1), Color.parseColor(border)) }
         etSearch.setTextColor(textPrimary)
         etSearch.setHintTextColor(textSecondary)
-        btnClearSearch.setTextColor(textSecondary)
+        searchIconIv.setImageDrawable(UiIcons.icon(this, "search", 19, textSecondary))
+        btnVoiceSearch.setImageDrawable(UiIcons.icon(this, "mic", 19, textSecondary))
+        btnClearSearch.setImageDrawable(UiIcons.icon(this, "close", 17, textSecondary))
+        btnGearIv.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor(surfaceAlt)) }
+        btnGearIv.setImageDrawable(UiIcons.icon(this, "gear", 20, textPrimary))
+        rebuildNearbyChips()
         tvPipMode.background = pillDrawable(surfaceAlt, border, 10)
         tvPipMode.setTextColor(textSecondary)
         bottomContainer.background = GradientDrawable().apply { setColor(Color.parseColor(surface)); cornerRadii = floatArrayOf(dp(24).toFloat(), dp(24).toFloat(), dp(24).toFloat(), dp(24).toFloat(), 0f, 0f, 0f, 0f) }
@@ -2215,17 +2380,17 @@ class MainActivity : AppCompatActivity() {
         btnMockNav.background = pillDrawable(if (isDark) "#1B3252" else "#E8F0FE", if (isDark) "#2B4C7E" else "#D2E3FC", 22)
         btnMockNav.setTextColor(Color.parseColor(if (isDark) "#8AB4F8" else "#1967D2"))
         btnSendTag.background = pillDrawable(surfaceAlt, border, 22)
-        btnSendTag.setTextColor(textPrimary)
+        btnSendTag.setImageDrawable(UiIcons.icon(this, "clock", 20, textPrimary))
         btnCancelNav.background = pillDrawable(if (isDark) "#4A1F21" else "#FCE8E6", if (isDark) "#6E2B2F" else "#F6AEA9", 22)
-        btnCancelNav.setTextColor(Color.parseColor(if (isDark) "#F28B82" else "#C5221F"))
+        btnCancelNav.setImageDrawable(UiIcons.icon(this, "close", 19, Color.parseColor(if (isDark) "#F28B82" else "#C5221F")))
         navExitBtnRef?.background = pillDrawable(surfaceAlt, border, 22)
-        navExitBtnRef?.setTextColor(textPrimary)
+        navExitBtnRef?.setImageDrawable(UiIcons.icon(this, "close", 20, textPrimary))
         tvEtaDuration.setTextColor(Color.parseColor(if (isDark) "#81C995" else "#137333"))
         tvEtaDetail.setTextColor(textSecondary)
         btnNavMock.background = pillDrawable(if (isDark) "#1B3252" else "#E8F0FE", if (isDark) "#2B4C7E" else "#D2E3FC", 18)
         btnNavMock.setTextColor(Color.parseColor(if (isDark) "#8AB4F8" else "#1967D2"))
         btnNavSend.background = pillDrawable(surfaceAlt, border, 22)
-        btnNavSend.setTextColor(textPrimary)
+        btnNavSend.setImageDrawable(UiIcons.icon(this, "clock", 20, textPrimary))
         tvMockSpeed.setTextColor(textSecondary)
         einkPipCard.background = pillDrawable(if (isDark) "#EE1F2227" else "#FAFFFFFF", border, 14)
         resultsCard.background = pillDrawable(if (isDark) "#FA1F2227" else "#FAFFFFFF", border, 18)
@@ -2315,13 +2480,480 @@ class MainActivity : AppCompatActivity() {
         AlertDialog.Builder(this)
             .setTitle("Hướng dẫn tạo Proxy & App Token")
             .setMessage(guide)
-            .setPositiveButton("📋 Copy lệnh Terminal") { _, _ ->
+            .setPositiveButton("Copy lệnh Terminal") { _, _ ->
                 val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
                 cm.setPrimaryClip(ClipData.newPlainText("E-Ink Nav Proxy Setup", cmd))
                 showFloatingNotice("Đã copy lệnh cài Proxy vào clipboard!")
             }
             .setNegativeButton("Đóng", null)
             .show()
+    }
+
+
+    private fun launchVoiceSearch() {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "vi-VN")
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "Nói tên địa điểm cần tìm...")
+        }
+        try {
+            voiceSearchLauncher.launch(intent)
+        } catch (_: Exception) {
+            showFloatingNotice("Thiết bị chưa bật dịch vụ nhận diện giọng nói Google")
+        }
+    }
+
+    private fun rebuildNearbyChips() {
+        if (!::nearbyChipsRow.isInitialized) return
+        nearbyChipsRow.removeAllViews()
+        val bg = if (currentIsDark) "#EE1F2227" else "#FAFFFFFF"
+        val stroke = if (currentIsDark) "#353942" else "#E0E3E7"
+        val fg = Color.parseColor(if (currentIsDark) "#E8EAED" else "#1F1F1F")
+        val accent = Color.parseColor(if (currentIsDark) "#8AB4F8" else "#1A73E8")
+
+        val chips = listOf(
+            Triple("pin", "Ghim điểm", "pin"),
+            Triple("home", "Nhà riêng", "home"),
+            Triple("bookmark", "Đã lưu", "saved"),
+            Triple("ev_charge", "Trạm sạc", "charging"),
+            Triple("gas", "Trạm xăng", "fuel"),
+            Triple("food", "Quán ăn", "food"),
+            Triple("market", "Chợ", "market"),
+            Triple("school", "Trường học", "school")
+        )
+        chips.forEach { (iconName, label, actionKey) ->
+            val chip = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = pillDrawable(bg, stroke, 20)
+                elevation = dp(4).toFloat()
+                setPadding(dp(11), dp(7), dp(12), dp(7))
+                val lp = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+                lp.marginEnd = dp(7)
+                layoutParams = lp
+                setOnClickListener { handleChipClick(actionKey, label) }
+            }
+            val iv = ImageView(this).apply {
+                val icColor = if (actionKey in listOf("pin", "home", "saved")) accent else fg
+                setImageDrawable(UiIcons.icon(this@MainActivity, iconName, 16, icColor))
+                layoutParams = LinearLayout.LayoutParams(dp(16), dp(16)).apply { marginEnd = dp(6) }
+            }
+            val tv = TextView(this).apply {
+                text = label
+                textSize = 12.5f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(fg)
+            }
+            chip.addView(iv)
+            chip.addView(tv)
+            nearbyChipsRow.addView(chip)
+        }
+    }
+
+    private fun handleChipClick(actionKey: String, label: String) {
+        when (actionKey) {
+            "pin" -> {
+                hideSearchResults()
+                val active = phoneMapView.togglePinMode()
+                showFloatingNotice(if (active) "Kéo bản đồ để chọn điểm ghim" else "Đã tắt chế độ ghim")
+            }
+            "home" -> {
+                val home = addressBook.getSpecial("home")
+                if (home != null) {
+                    startNavToPlace(PlaceResult(home.name, home.address, home.lat, home.lng))
+                } else {
+                    openAddressBookDialog()
+                    showFloatingNotice("Chưa lưu Nhà riêng — bấm lưu ngay")
+                }
+            }
+            "saved" -> openAddressBookDialog()
+            else -> performNearbySearch(actionKey, label)
+        }
+    }
+
+    private fun performNearbySearch(categoryKey: String, label: String) {
+        val svc = NavigationForegroundService.instance ?: return
+        hideKeyboard()
+        etSearch.clearFocus()
+        resultsCard.visibility = View.VISIBLE
+        resultsContainer.removeAllViews()
+        resultsContainer.addView(makeLabel("Đang tìm $label gần đây..."))
+        lifecycleScope.launch {
+            val res = svc.searchNearbyPoi(categoryKey)
+            resultsContainer.removeAllViews()
+            res.onSuccess { places ->
+                if (places.isEmpty()) {
+                    resultsContainer.addView(makeLabel("Chưa thấy $label nào trong bán kính 4,5km."))
+                } else if (!NavigationForegroundService.state.value.isNavigating) {
+                    resultsCard.visibility = View.VISIBLE
+                    val iconName = when (categoryKey) {
+                        "charging" -> "ev_charge"
+                        "fuel" -> "gas"
+                        "food" -> "food"
+                        "market" -> "market"
+                        "school" -> "school"
+                        else -> "pin"
+                    }
+                    places.take(8).forEach { addPlaceRow(it, leadingIcon = iconName) }
+                }
+            }.onFailure { err ->
+                resultsContainer.addView(makeLabel("Không tải được $label gần đây: ${err.message}"))
+            }
+        }
+    }
+
+    private fun showAddressBookDropdown() {
+        val home = addressBook.getSpecial("home")
+        val work = addressBook.getSpecial("work")
+        val saved = addressBook.getByCategory("saved")
+        val recents = addressBook.getByCategory("recent")
+        if (home == null && work == null && saved.isEmpty() && recents.isEmpty()) {
+            resultsCard.visibility = View.GONE
+            return
+        }
+        resultsContainer.removeAllViews()
+        resultsCard.visibility = View.VISIBLE
+
+        val cText = Color.parseColor(if (currentIsDark) "#E8EAED" else "#1F1F1F")
+        val cSub = Color.parseColor(if (currentIsDark) "#9AA0A6" else "#5F6368")
+        val cAccent = Color.parseColor(if (currentIsDark) "#8AB4F8" else "#1A73E8")
+
+        // Quick Home / Work / Manage row
+        val quickRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(2), 0, dp(6))
+        }
+        fun addQuickCard(icon: String, title: String, sub: String, onClick: () -> Unit) {
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = pillDrawable(if (currentIsDark) "#2B2F36" else "#F1F3F4", if (currentIsDark) "#3C414B" else "#E0E3E7", 14)
+                setPadding(dp(10), dp(8), dp(10), dp(8))
+                val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                lp.marginEnd = dp(6)
+                layoutParams = lp
+                setOnClickListener { onClick() }
+            }
+            card.addView(ImageView(this).apply {
+                setImageDrawable(UiIcons.icon(this@MainActivity, icon, 18, cAccent))
+                layoutParams = LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginEnd = dp(7) }
+            })
+            val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            col.addView(TextView(this).apply {
+                text = title; textSize = 12.5f; setTypeface(null, Typeface.BOLD); setTextColor(cText); maxLines = 1
+            })
+            col.addView(TextView(this).apply {
+                text = sub; textSize = 11f; setTextColor(cSub); maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            })
+            card.addView(col)
+            quickRow.addView(card)
+        }
+        addQuickCard("home", "Nhà riêng", home?.name ?: "Chạm để đặt") {
+            if (home != null) startNavToPlace(PlaceResult(home.name, home.address, home.lat, home.lng))
+            else openAddressBookDialog()
+        }
+        addQuickCard("work", "Nơi làm việc", work?.name ?: "Chạm để đặt") {
+            if (work != null) startNavToPlace(PlaceResult(work.name, work.address, work.lat, work.lng))
+            else openAddressBookDialog()
+        }
+        resultsContainer.addView(quickRow)
+
+        if (saved.isNotEmpty()) {
+            resultsContainer.addView(makeLabel("Đã lưu"))
+            saved.take(4).forEach { sp ->
+                addPlaceRow(PlaceResult(sp.name, sp.address, sp.lat, sp.lng), leadingIcon = "bookmark_filled")
+            }
+        }
+        if (recents.isNotEmpty()) {
+            resultsContainer.addView(makeLabel("Gần đây"))
+            recents.take(5).forEach { rp ->
+                addPlaceRow(PlaceResult(rp.name, rp.address, rp.lat, rp.lng), leadingIcon = "history")
+            }
+        }
+    }
+
+    private fun openAddressBookDialog() {
+        val dark = currentIsDark
+        val cBg = Color.parseColor(if (dark) "#1F2227" else "#FFFFFF")
+        val cText = Color.parseColor(if (dark) "#E8EAED" else "#1F1F1F")
+        val cSub = Color.parseColor(if (dark) "#9AA0A6" else "#5F6368")
+        val cAccent = Color.parseColor(if (dark) "#8AB4F8" else "#1A73E8")
+
+        val dialog = Dialog(this, if (dark) android.R.style.Theme_Material_Dialog_NoActionBar else android.R.style.Theme_Material_Light_Dialog_NoActionBar)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(cBg)
+            setPadding(dp(18), dp(16), dp(18), dp(16))
+        }
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(10))
+        }
+        header.addView(TextView(this).apply {
+            text = "Sổ địa chỉ & Đã lưu"
+            textSize = 18f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(cText)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        header.addView(ImageView(this).apply {
+            setImageDrawable(UiIcons.icon(this@MainActivity, "close", 20, cSub))
+            scaleType = ImageView.ScaleType.CENTER
+            layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
+            setOnClickListener { dialog.dismiss() }
+        })
+        root.addView(header)
+
+        // Quick save current GPS as Home / Work / Bookmark
+        val saveRow = makeButtonRow()
+        fun currentGpsPlace(defaultLabel: String): PlaceResult {
+            val pos = NavigationForegroundService.instance?.getLastKnownLocation()
+                ?: io.github.trisanghy.einknav.model.LatLng(21.0285, 105.8542)
+            return PlaceResult(defaultLabel, "%.5f, %.5f".format(pos.lat, pos.lng), pos.lat, pos.lng)
+        }
+        saveRow.addView(makeSettingsButton("Lưu Nhà riêng", primary = true) {
+            addressBook.setSpecial("home", "Nhà riêng", currentGpsPlace("Nhà riêng"))
+            showFloatingNotice("Đã lưu vị trí hiện tại làm Nhà riêng")
+            dialog.dismiss()
+            openAddressBookDialog()
+        })
+        saveRow.addView(makeSettingsButton("Lưu Nơi làm việc") {
+            addressBook.setSpecial("work", "Nơi làm việc", currentGpsPlace("Nơi làm việc"))
+            showFloatingNotice("Đã lưu vị trí hiện tại làm Nơi làm việc")
+            dialog.dismiss()
+            openAddressBookDialog()
+        })
+        root.addView(saveRow)
+
+        val scroll = ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(340)).apply {
+                topMargin = dp(10)
+            }
+        }
+        val listCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
+        fun addSavedEntry(iconName: String, title: String, subtitle: String, place: PlaceResult, deleteId: String? = null) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = pillDrawable(if (dark) "#2B2F36" else "#F8F9FA", if (dark) "#3C414B" else "#E8EAED", 12)
+                setPadding(dp(10), dp(10), dp(8), dp(10))
+                val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                lp.topMargin = dp(6)
+                layoutParams = lp
+                setOnClickListener {
+                    dialog.dismiss()
+                    startNavToPlace(place)
+                }
+            }
+            row.addView(ImageView(this).apply {
+                setImageDrawable(UiIcons.icon(this@MainActivity, iconName, 18, cAccent))
+                layoutParams = LinearLayout.LayoutParams(dp(24), dp(24)).apply { marginEnd = dp(8) }
+            })
+            val col = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            col.addView(TextView(this).apply { text = title; textSize = 14f; setTypeface(null, Typeface.BOLD); setTextColor(cText) })
+            if (subtitle.isNotBlank()) {
+                col.addView(TextView(this).apply { text = subtitle; textSize = 12f; setTextColor(cSub) })
+            }
+            row.addView(col)
+            if (deleteId != null) {
+                row.addView(ImageView(this).apply {
+                    setImageDrawable(UiIcons.icon(this@MainActivity, "close", 16, cSub))
+                    scaleType = ImageView.ScaleType.CENTER
+                    layoutParams = LinearLayout.LayoutParams(dp(30), dp(30))
+                    setOnClickListener {
+                        addressBook.deleteById(deleteId)
+                        dialog.dismiss()
+                        openAddressBookDialog()
+                    }
+                })
+            }
+            listCol.addView(row)
+        }
+
+        val home = addressBook.getSpecial("home")
+        val work = addressBook.getSpecial("work")
+        val saved = addressBook.getByCategory("saved")
+        val recents = addressBook.getByCategory("recent")
+
+        if (home != null) addSavedEntry("home", "Nhà riêng", home.address, PlaceResult(home.name, home.address, home.lat, home.lng), home.id)
+        if (work != null) addSavedEntry("work", "Nơi làm việc", work.address, PlaceResult(work.name, work.address, work.lat, work.lng), work.id)
+        if (saved.isNotEmpty()) {
+            listCol.addView(makeLabel("Địa điểm đã lưu"))
+            saved.forEach { sp ->
+                addSavedEntry("bookmark_filled", sp.name, sp.address, PlaceResult(sp.name, sp.address, sp.lat, sp.lng), sp.id)
+            }
+        }
+        if (recents.isNotEmpty()) {
+            listCol.addView(makeLabel("Tìm kiếm gần đây"))
+            recents.forEach { rp ->
+                addSavedEntry("history", rp.name, rp.address, PlaceResult(rp.name, rp.address, rp.lat, rp.lng), rp.id)
+            }
+        }
+        if (home == null && work == null && saved.isEmpty() && recents.isEmpty()) {
+            listCol.addView(makeLabel("Chưa có địa điểm đã lưu. Bấm biểu tượng đánh dấu ở kết quả tìm kiếm hoặc lưu Nhà riêng / Nơi làm việc ở trên."))
+        }
+
+        scroll.addView(listCol)
+        root.addView(scroll)
+        dialog.setContentView(root)
+        dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.92).toInt(), LinearLayout.LayoutParams.WRAP_CONTENT)
+        dialog.show()
+    }
+
+    private fun openMapLayersDialog() {
+        val svc = NavigationForegroundService.instance
+        val cfg = svc?.getSettings() ?: io.github.trisanghy.einknav.model.AppSettings()
+        var selType = cfg.mapType
+        var selTraffic = cfg.showTraffic
+        var selTransit = cfg.showTransit
+        var selBike = cfg.showBike
+
+        val dark = currentIsDark
+        val cBg = Color.parseColor(if (dark) "#1F2227" else "#FFFFFF")
+        val cText = Color.parseColor(if (dark) "#E8EAED" else "#1F1F1F")
+        val cSub = Color.parseColor(if (dark) "#9AA0A6" else "#5F6368")
+        val cAccent = Color.parseColor(if (dark) "#8AB4F8" else "#1A73E8")
+
+        val dialog = Dialog(this, if (dark) android.R.style.Theme_Material_Dialog_NoActionBar else android.R.style.Theme_Material_Light_Dialog_NoActionBar)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(cBg)
+            setPadding(dp(18), dp(16), dp(18), dp(18))
+        }
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(12))
+        }
+        header.addView(TextView(this).apply {
+            text = "Loại bản đồ"
+            textSize = 18f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(cText)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        header.addView(ImageView(this).apply {
+            setImageDrawable(UiIcons.icon(this@MainActivity, "close", 20, cSub))
+            scaleType = ImageView.ScaleType.CENTER
+            layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
+            setOnClickListener { dialog.dismiss() }
+        })
+        root.addView(header)
+
+        val typeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        val detailRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+
+        var refreshUi: () -> Unit = {}
+        fun applyAndRefresh() {
+            NavigationForegroundService.instance?.setMapLayers(selType, selTraffic, selTransit, selBike)
+            val updated = NavigationForegroundService.instance?.getSettings()
+                ?: cfg.copy(mapType = selType, showTraffic = selTraffic, showTransit = selTransit, showBike = selBike)
+            phoneMapView.setMapLayers(updated.composeMapLyrs())
+            refreshUi()
+        }
+
+        fun makeTileCard(kind: String, label: String, active: Boolean, onClick: () -> Unit): LinearLayout {
+            return LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                setPadding(dp(4), dp(4), dp(4), dp(4))
+                setOnClickListener { onClick() }
+
+                val frame = FrameLayout(this@MainActivity).apply {
+                    background = GradientDrawable().apply {
+                        setColor(Color.TRANSPARENT)
+                        cornerRadius = dp(16).toFloat()
+                        setStroke(dp(if (active) 3 else 1), if (active) cAccent else Color.parseColor(if (dark) "#3C414B" else "#DADCE0"))
+                    }
+                    setPadding(dp(4), dp(4), dp(4), dp(4))
+                }
+                frame.addView(ImageView(this@MainActivity).apply {
+                    setImageDrawable(UiIcons.mapPreviewThumb(this@MainActivity, kind, 64, 64))
+                    layoutParams = FrameLayout.LayoutParams(dp(64), dp(64))
+                })
+                addView(frame)
+                addView(TextView(this@MainActivity).apply {
+                    text = label
+                    textSize = 12.5f
+                    gravity = Gravity.CENTER
+                    setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
+                    setTextColor(if (active) cAccent else cText)
+                    setPadding(0, dp(6), 0, 0)
+                })
+            }
+        }
+
+        fun buildCards() {
+            typeRow.removeAllViews()
+            listOf(
+                "m" to "Mặc định",
+                "y" to "Vệ tinh",
+                "p" to "Địa hình"
+            ).forEach { (key, label) ->
+                typeRow.addView(makeTileCard(key, label, selType == key) {
+                    selType = key
+                    applyAndRefresh()
+                })
+            }
+
+            detailRow.removeAllViews()
+            detailRow.addView(makeTileCard("traffic", "Giao thông", selTraffic) {
+                selTraffic = !selTraffic
+                applyAndRefresh()
+            })
+            detailRow.addView(makeTileCard("transit", "Phương tiện
+công cộng", selTransit) {
+                selTransit = !selTransit
+                applyAndRefresh()
+            })
+            detailRow.addView(makeTileCard("bike", "Đi xe đạp", selBike) {
+                selBike = !selBike
+                applyAndRefresh()
+            })
+        }
+
+        refreshUi = { buildCards() }
+        buildCards()
+        root.addView(typeRow)
+
+        root.addView(View(this).apply {
+            setBackgroundColor(Color.parseColor(if (dark) "#303640" else "#E0E3E7"))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)).apply {
+                topMargin = dp(14)
+                bottomMargin = dp(12)
+            }
+        })
+        root.addView(TextView(this).apply {
+            text = "Thông tin chi tiết trên bản đồ"
+            textSize = 16f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(cText)
+            setPadding(0, 0, 0, dp(10))
+        })
+        root.addView(detailRow)
+
+        dialog.setContentView(root)
+        dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.92).toInt(), LinearLayout.LayoutParams.WRAP_CONTENT)
+        dialog.show()
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()

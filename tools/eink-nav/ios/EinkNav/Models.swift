@@ -14,6 +14,23 @@ struct PlaceResult: Identifiable, Codable {
     let placeId: String
 }
 
+struct SavedPlace: Identifiable, Codable, Equatable {
+    let id: String
+    let label: String
+    let name: String
+    let address: String
+    let lat: Double
+    let lng: Double
+    let category: String // "home", "work", "saved", "recent"
+}
+
+struct RoadSegmentMeta {
+    let points: [LatLng]
+    let maxSpeedKmh: Int?
+    let inResidentialZone: Bool
+    let roadClass: String
+}
+
 struct RouteStep: Codable {
     let index: Int
     let maneuver: String
@@ -115,6 +132,8 @@ struct NavFrameState {
     var etaText: String = ""
     var batteryPercent: Int = 85
     var offRoute: Bool = false
+    var speedLimitKmh: Int? = nil
+    var inResidentialZone: Bool = false
 }
 
 struct AppSettings: Codable {
@@ -131,6 +150,20 @@ struct AppSettings: Codable {
     var minimapRadiusMeters: Int = 260
     var themeMode: String = "AUTO"
     var fastRefreshMode: Int = 1
+    var mockSpeedKmh: Double = 30
+    var mapType: String = "m"
+    var showTraffic: Bool = false
+    var showTransit: Bool = false
+    var showBike: Bool = false
+
+    var composedMapLyrs: String {
+        let base = (mapType == "y" || mapType == "p") ? mapType : "m"
+        var parts = [base]
+        if showTraffic { parts.append("traffic") }
+        if showTransit { parts.append("transit") }
+        if showBike { parts.append("bike") }
+        return parts.joined(separator: ",")
+    }
 
     init() {}
 
@@ -146,6 +179,11 @@ struct AppSettings: Codable {
         minimapRadiusMeters = try c.decodeIfPresent(Int.self, forKey: .minimapRadiusMeters) ?? 260
         themeMode = try c.decodeIfPresent(String.self, forKey: .themeMode) ?? "AUTO"
         fastRefreshMode = try c.decodeIfPresent(Int.self, forKey: .fastRefreshMode) ?? 1
+        mockSpeedKmh = try c.decodeIfPresent(Double.self, forKey: .mockSpeedKmh) ?? 30
+        mapType = try c.decodeIfPresent(String.self, forKey: .mapType) ?? "m"
+        showTraffic = try c.decodeIfPresent(Bool.self, forKey: .showTraffic) ?? false
+        showTransit = try c.decodeIfPresent(Bool.self, forKey: .showTransit) ?? false
+        showBike = try c.decodeIfPresent(Bool.self, forKey: .showBike) ?? false
     }
 }
 
