@@ -44,7 +44,7 @@ jobs:
       - name: Install build & Playwright WebKit dependencies
         run: |
           python3 -m pip install --upgrade pip
-          python3 -m pip install -r tools/android-deep-optimizer/requirements.txt pyinstaller playwright
+          python3 -m pip install -r tools/android-deep-optimizer/requirements.txt pyinstaller pillow playwright
           python3 -m playwright install webkit
       - name: Run functional E2E tests & capture 5 Retina screenshots
         run: |
@@ -53,8 +53,11 @@ jobs:
       - name: Build macOS .app & .dmg (zero Terminal window)
         working-directory: tools/android-deep-optimizer
         run: |
+          python3 assets/generate_icon.py --out-dir assets --iconset
+          iconutil -c icns assets/app_icon.iconset -o assets/app_icon.icns
           pyinstaller --noconfirm --clean --windowed \
             --name "Android Deep Optimizer" \
+            --icon "assets/app_icon.icns" \
             --osx-bundle-identifier "io.github.trisanghy.android-deep-optimizer" \
             --collect-all webview \
             --collect-data certifi \
@@ -91,13 +94,15 @@ jobs:
       - name: Install build dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -r tools/android-deep-optimizer/requirements.txt pyinstaller
+          python -m pip install -r tools/android-deep-optimizer/requirements.txt pyinstaller pillow
       - name: Build Windows .exe (zero CMD window)
         working-directory: tools/android-deep-optimizer
         shell: pwsh
         run: |
+          python assets/generate_icon.py --out-dir assets
           pyinstaller --noconfirm --clean --onefile --noconsole `
             --name "AndroidDeepOptimizer-Windows-x64" `
+            --icon "assets/app_icon.ico" `
             --collect-all webview `
             --collect-data certifi `
             --add-data "src/ui;ui" `
