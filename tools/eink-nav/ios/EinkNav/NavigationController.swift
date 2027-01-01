@@ -54,6 +54,13 @@ final class NavigationController: NSObject, ObservableObject {
     private var frozenMapPos: LatLng?
     private var frozenMapBearing: Double?
     private var frozenMapDist: Int?
+    private var tripStartDate: Date?
+    private var tripStartTimeText: String = ""
+    private var tripEndTimeText: String = ""
+    private var tripFinalDurationSec: Int = 0
+    private var tripDistanceAccumMeters: Double = 0.0
+    private var tripLastPos: LatLng?
+    private var tripMaxSpeedKmh: Int = 0
     private var lastPreviewPlace: PlaceResult?
 
     private static let settingsKey = "eink_nav_settings_v2"
@@ -371,6 +378,13 @@ final class NavigationController: NSObject, ObservableObject {
         frozenMapPos = nil
         frozenMapBearing = nil
         frozenMapDist = nil
+        tripStartDate = Date()
+        tripStartTimeText = nowHHMM()
+        tripEndTimeText = ""
+        tripFinalDurationSec = 0
+        tripDistanceAccumMeters = 0.0
+        tripLastPos = nil
+        tripMaxSpeedKmh = 0
         scheduler.reset()
         offRouteDetector.reset()
         isNavigating = true
@@ -813,6 +827,30 @@ final class NavigationController: NSObject, ObservableObject {
         let avgKmh = isMockMode ? Double(min(max(speedKmh, 15), 120)) : (speedKmh >= 12 ? Double(speedKmh) : 32.0)
         let etaMins = max(1, Int(((Double(remainingTotal) / 1000.0) / avgKmh * 60.0).rounded()))
         let etaStr = isArrived ? "" : nowHHMM(addMinutes: etaMins)
+        if let prevP = tripLastPos {
+            let stepD = GeoMath.distanceMeters(prevP, pos)
+            if stepD >= 1.0 && stepD <= 150.0 {
+                tripDistanceAccumMeters += stepD
+            }
+        }
+        tripLastPos = pos
+        if speedKmh > tripMaxSpeedKmh { tripMaxSpeedKmh = speedKmh }
+        if tripStartDate == nil {
+            tripStartDate = Date()
+            tripStartTimeText = nowHHMM()
+        }
+        if isArrived && tripEndTimeText.isEmpty {
+            tripEndTimeText = nowHHMM()
+            tripFinalDurationSec = max(1, Int(Date().timeIntervalSince(tripStartDate ?? Date()).rounded()))
+        }
+        let tripDurSec = tripFinalDurationSec > 0 ? tripFinalDurationSec : max(1, Int(Date().timeIntervalSince(tripStartDate ?? Date()).rounded()))
+        let tripDistMeters = tripDistanceAccumMeters >= Double(route.distanceMeters) * 0.5
+            ? Int(tripDistanceAccumMeters.rounded())
+            : max(route.distanceMeters, Int(tripDistanceAccumMeters.rounded()))
+        let rawAvgKmh = tripDurSec >= 3 && tripDistMeters > 0
+            ? Int(((Double(tripDistMeters) / Double(tripDurSec)) * 3.6).rounded())
+            : max(0, speedKmh)
+        let tripAvgKmh = tripMaxSpeedKmh > 0 ? min(rawAvgKmh, tripMaxSpeedKmh) : rawAvgKmh
 
         let now = Date().timeIntervalSince1970
         var isOffRoute = false
@@ -878,7 +916,13 @@ final class NavigationController: NSObject, ObservableObject {
             speedLimitKmh: signs.0,
             inResidentialZone: signs.1,
             nextSpeedLimitKmh: nextSign.0,
-            nextSpeedLimitDistanceMeters: nextSign.1
+            nextSpeedLimitDistanceMeters: nextSign.1,
+            tripDistanceMeters: tripDistMeters,
+            tripDurationSeconds: tripDurSec,
+            tripAvgSpeedKmh: tripAvgKmh,
+            tripMaxSpeedKmh: tripMaxSpeedKmh,
+            tripStartTimeText: tripStartTimeText,
+            tripEndTimeText: tripEndTimeText
         )
 
         let progress = max(0.0, min(1.0, (totalRoute - Double(remainingTotal)) / totalRoute))

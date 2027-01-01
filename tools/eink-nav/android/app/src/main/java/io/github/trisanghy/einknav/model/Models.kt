@@ -73,7 +73,13 @@ data class NavFrameState(
     val speedLimitKmh: Int? = null,
     val inResidentialZone: Boolean = false,
     val nextSpeedLimitKmh: Int? = null,
-    val nextSpeedLimitDistanceMeters: Int? = null
+    val nextSpeedLimitDistanceMeters: Int? = null,
+    val tripDistanceMeters: Int = 0,
+    val tripDurationSeconds: Int = 0,
+    val tripAvgSpeedKmh: Int = 0,
+    val tripMaxSpeedKmh: Int = 0,
+    val tripStartTimeText: String = "",
+    val tripEndTimeText: String = ""
 )
 
 data class AppSettings(

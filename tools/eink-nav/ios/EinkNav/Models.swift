@@ -136,6 +136,12 @@ struct NavFrameState {
     var inResidentialZone: Bool = false
     var nextSpeedLimitKmh: Int? = nil
     var nextSpeedLimitDistanceMeters: Int? = nil
+    var tripDistanceMeters: Int = 0
+    var tripDurationSeconds: Int = 0
+    var tripAvgSpeedKmh: Int = 0
+    var tripMaxSpeedKmh: Int = 0
+    var tripStartTimeText: String = ""
+    var tripEndTimeText: String = ""
 }
 
 struct AppSettings: Codable {

@@ -319,8 +319,7 @@ enum CpuMapRenderer {
             state.remainingTotalMeters <= 35
 
         if isArrived {
-            drawManeuverIcon(ctx: ctx, cx: rightCenterX, cy: 46, maneuver: "ARRIVE", shortLabel: "Đến đích")
-            drawText(ctx: ctx, text: "Bạn đã đến nơi", x: rightCenterX, y: 80, size: 13.5, weight: .bold, align: .center)
+            drawArrivalSummary(ctx: ctx, state: state, rightCenterX: rightCenterX)
             ctx.restoreGState()
             return
         }
@@ -451,6 +450,77 @@ enum CpuMapRenderer {
             }
         }
         return cur
+    }
+
+
+    private static func formatTripDuration(_ secs: Int) -> String {
+        let s = max(1, secs)
+        if s < 60 { return "\(s) giây" }
+        let mins = Int((Double(s) / 60.0).rounded())
+        if mins < 60 { return "\(mins) phút" }
+        let h = mins / 60
+        let m = mins % 60
+        return m > 0 ? "\(h)h \(m)p" : "\(h) giờ"
+    }
+
+    private static func formatTripDistance(_ meters: Int) -> String {
+        let m = max(0, meters)
+        if m >= 1000 {
+            let km = Double(m) / 1000.0
+            return km >= 100.0 ? String(format: "%.0f km", km) : String(format: "%.1f km", km)
+        }
+        return "\(m) m"
+    }
+
+    private static func drawArrivalSummary(ctx: CGContext, state: NavFrameState, rightCenterX: CGFloat) {
+        // 1. Checkered flag icon at top-left of right panel
+        let fx: CGFloat = CGFloat(splitX) + 5.0
+        let fy: CGFloat = 7.0
+        ctx.setFillColor(UIColor.black.cgColor)
+        ctx.fill(CGRect(x: fx, y: fy, width: 2.0, height: 17.0))
+        let cell: CGFloat = 3.0
+        for r in 0..<3 {
+            for c in 0..<4 {
+                if (r + c) % 2 == 0 {
+                    ctx.fill(CGRect(x: fx + 2.0 + CGFloat(c) * cell, y: fy + CGFloat(r) * cell, width: cell, height: cell))
+                }
+            }
+        }
+        ctx.setStrokeColor(UIColor.black.cgColor)
+        ctx.setLineWidth(1.0)
+        ctx.stroke(CGRect(x: fx + 2.0, y: fy, width: 12.0, height: 9.0))
+
+        // Header title
+        drawText(ctx: ctx, text: "Bạn đã đến nơi", x: fx + 17.0, y: 9.0, size: 11.5, weight: .bold, align: .left)
+
+        // Top divider
+        ctx.fill(CGRect(x: CGFloat(splitX) + 4.0, y: 28.0, width: CGFloat(width - splitX) - 9.0, height: 1.2))
+
+        // 2x2 Trip stats grid
+        let col1X: CGFloat = CGFloat(splitX) + 5.0
+        let col2X: CGFloat = CGFloat(splitX) + 65.0
+        let distText = formatTripDistance(state.tripDistanceMeters)
+        let durText = formatTripDuration(state.tripDurationSeconds)
+        let avgText = "\(max(0, state.tripAvgSpeedKmh)) km/h"
+        let maxText = "\(max(0, state.tripMaxSpeedKmh)) km/h"
+
+        drawText(ctx: ctx, text: "Quãng đường", x: col1X, y: 33.0, size: 8.0, weight: .regular, align: .left)
+        drawText(ctx: ctx, text: distText, x: col1X, y: 45.0, size: 11.5, weight: .bold, align: .left)
+
+        drawText(ctx: ctx, text: "Thời gian", x: col2X, y: 33.0, size: 8.0, weight: .regular, align: .left)
+        drawText(ctx: ctx, text: durText, x: col2X, y: 45.0, size: 11.5, weight: .bold, align: .left)
+
+        drawText(ctx: ctx, text: "Tốc độ TB", x: col1X, y: 66.0, size: 8.0, weight: .regular, align: .left)
+        drawText(ctx: ctx, text: avgText, x: col1X, y: 78.0, size: 11.5, weight: .bold, align: .left)
+
+        drawText(ctx: ctx, text: "Tốc độ max", x: col2X, y: 66.0, size: 8.0, weight: .regular, align: .left)
+        drawText(ctx: ctx, text: maxText, x: col2X, y: 78.0, size: 11.5, weight: .bold, align: .left)
+
+        // Bottom divider + start -> end time
+        ctx.fill(CGRect(x: CGFloat(splitX) + 4.0, y: 101.0, width: CGFloat(width - splitX) - 9.0, height: 1.2))
+        let startT = state.tripStartTimeText.isEmpty ? state.timeText : state.tripStartTimeText
+        let endT = state.tripEndTimeText.isEmpty ? state.timeText : state.tripEndTimeText
+        drawText(ctx: ctx, text: "\(startT) → \(endT)", x: rightCenterX, y: 106.0, size: 11.5, weight: .bold, align: .center)
     }
 
     private static func drawText(ctx: CGContext, text: String, x: CGFloat, y: CGFloat, size: CGFloat, weight: UIFont.Weight, align: NSTextAlignment, mono: Bool = false) {

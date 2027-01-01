@@ -789,6 +789,13 @@ class NavigationForegroundService : Service() {
         frozenMapPos = null
         frozenMapBearing = null
         frozenMapDist = null
+        tripStartEpochMs = System.currentTimeMillis()
+        tripStartTimeText = nowHHMM()
+        tripEndTimeText = ""
+        tripFinalDurationSec = 0
+        tripDistanceAccumMeters = 0.0
+        tripLastPos = null
+        tripMaxSpeedKmh = 0
         scheduler.reset()
         offRouteDetector.reset()
 
@@ -914,6 +921,13 @@ class NavigationForegroundService : Service() {
     private var frozenMapPos: LatLng? = null
     private var frozenMapBearing: Double? = null
     private var frozenMapDist: Int? = null
+    private var tripStartEpochMs: Long = 0L
+    private var tripStartTimeText: String = ""
+    private var tripEndTimeText: String = ""
+    private var tripFinalDurationSec: Int = 0
+    private var tripDistanceAccumMeters: Double = 0.0
+    private var tripLastPos: LatLng? = null
+    private var tripMaxSpeedKmh: Int = 0
     private var routeCumDistMeters: DoubleArray = DoubleArray(0)
     private var stepEndPolyIndices: IntArray = IntArray(0)
     private var currentPolyIdx: Int = 0
@@ -1207,6 +1221,36 @@ class NavigationForegroundService : Service() {
         }
         val etaMins = ((remainingTotal / 1000.0) / avgKmh * 60.0).roundToInt().coerceAtLeast(1)
         val etaText = if (isArrived) "" else timeFormat.format(Date(System.currentTimeMillis() + etaMins * 60_000L))
+        val prevTripPos = tripLastPos
+        if (prevTripPos != null) {
+            val stepD = GeoMath.distanceMeters(prevTripPos, pos)
+            if (stepD in 1.0..150.0) {
+                tripDistanceAccumMeters += stepD
+            }
+        }
+        tripLastPos = pos
+        if (speedKmh > tripMaxSpeedKmh) tripMaxSpeedKmh = speedKmh
+        if (tripStartEpochMs == 0L) {
+            tripStartEpochMs = System.currentTimeMillis()
+            tripStartTimeText = nowHHMM()
+        }
+        if (isArrived && tripEndTimeText.isEmpty()) {
+            tripEndTimeText = nowHHMM()
+            tripFinalDurationSec = ((System.currentTimeMillis() - tripStartEpochMs) / 1000L).toInt().coerceAtLeast(1)
+        }
+        val tripDurSec = if (tripFinalDurationSec > 0) tripFinalDurationSec
+            else ((System.currentTimeMillis() - tripStartEpochMs) / 1000L).toInt().coerceAtLeast(1)
+        val tripDistMeters = if (tripDistanceAccumMeters >= route.distanceMeters * 0.5) {
+            tripDistanceAccumMeters.roundToInt()
+        } else {
+            maxOf(route.distanceMeters, tripDistanceAccumMeters.roundToInt())
+        }
+        val rawAvgKmh = if (tripDurSec >= 3 && tripDistMeters > 0) {
+            ((tripDistMeters.toDouble() / tripDurSec.toDouble()) * 3.6).roundToInt()
+        } else {
+            speedKmh.coerceAtLeast(0)
+        }
+        val tripAvgKmh = if (tripMaxSpeedKmh > 0) minOf(rawAvgKmh, tripMaxSpeedKmh) else rawAvgKmh
 
         // Refresh nearby branch roads dynamically around live position (supports 300km+ long routes!)
         ensureNearbyRoadsAround(pos, route, force = false)
@@ -1291,7 +1335,13 @@ class NavigationForegroundService : Service() {
             speedLimitKmh = roadSpeedLimit,
             inResidentialZone = roadInResidential,
             nextSpeedLimitKmh = nextSpeedLimit,
-            nextSpeedLimitDistanceMeters = nextSpeedDist
+            nextSpeedLimitDistanceMeters = nextSpeedDist,
+            tripDistanceMeters = tripDistMeters,
+            tripDurationSeconds = tripDurSec,
+            tripAvgSpeedKmh = tripAvgKmh,
+            tripMaxSpeedKmh = tripMaxSpeedKmh,
+            tripStartTimeText = tripStartTimeText,
+            tripEndTimeText = tripEndTimeText
         )
 
         val distCompact = GeoMath.formatDistanceCompact(distToTurn)

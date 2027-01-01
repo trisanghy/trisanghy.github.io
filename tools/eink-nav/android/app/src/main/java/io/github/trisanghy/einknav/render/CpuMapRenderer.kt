@@ -529,6 +529,114 @@ object CpuMapRenderer {
         }
     }
 
+
+    private fun formatTripDuration(secs: Int): String {
+        val s = secs.coerceAtLeast(1)
+        if (s < 60) return "$s giây"
+        val mins = kotlin.math.round(s / 60.0).toInt().coerceAtLeast(1)
+        if (mins < 60) return "$mins phút"
+        val h = mins / 60
+        val m = mins % 60
+        return if (m > 0) "${h}h ${m}p" else "$h giờ"
+    }
+
+    private fun formatTripDistance(meters: Int): String {
+        val m = meters.coerceAtLeast(0)
+        return if (m >= 1000) {
+            val km = m / 1000.0
+            if (km >= 100.0) String.format(java.util.Locale.US, "%.0f km", km)
+            else String.format(java.util.Locale.US, "%.1f km", km)
+        } else {
+            "$m m"
+        }
+    }
+
+    private fun drawArrivalSummary(canvas: Canvas, state: NavFrameState, rightCenterX: Float) {
+        val fillPaint = Paint().apply {
+            color = Color.BLACK
+            style = Paint.Style.FILL
+            isAntiAlias = false
+        }
+        val strokePaint = Paint().apply {
+            color = Color.BLACK
+            style = Paint.Style.STROKE
+            strokeWidth = 1f
+            isAntiAlias = false
+        }
+
+        // 1. Checkered flag icon at top-left of right panel
+        val fx = SPLIT_X + 5f
+        val fy = 7f
+        canvas.drawRect(fx, fy, fx + 2f, fy + 17f, fillPaint)
+        val cell = 3f
+        for (r in 0 until 3) {
+            for (c in 0 until 4) {
+                if ((r + c) % 2 == 0) {
+                    val x0 = fx + 2f + c * cell
+                    val y0 = fy + r * cell
+                    canvas.drawRect(x0, y0, x0 + cell, y0 + cell, fillPaint)
+                }
+            }
+        }
+        canvas.drawRect(fx + 2f, fy, fx + 14f, fy + 9f, strokePaint)
+
+        // Header title
+        val titlePaint = Paint().apply {
+            color = Color.BLACK
+            textSize = 11.5f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textAlign = Paint.Align.LEFT
+            isAntiAlias = false
+        }
+        canvas.drawText("Bạn đã đến nơi", fx + 17f, 20f, titlePaint)
+
+        // Top divider
+        canvas.drawRect(SPLIT_X + 4f, 28f, WIDTH - 5f, 29.2f, fillPaint)
+
+        // 2x2 Trip stats grid
+        val labelPaint = Paint().apply {
+            color = Color.BLACK
+            textSize = 8f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+            textAlign = Paint.Align.LEFT
+            isAntiAlias = false
+        }
+        val valPaint = Paint().apply {
+            color = Color.BLACK
+            textSize = 11.5f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textAlign = Paint.Align.LEFT
+            isAntiAlias = false
+        }
+        val col1X = SPLIT_X + 5f
+        val col2X = SPLIT_X + 65f
+
+        canvas.drawText("Quãng đường", col1X, 42f, labelPaint)
+        canvas.drawText(formatTripDistance(state.tripDistanceMeters), col1X, 57f, valPaint)
+
+        canvas.drawText("Thời gian", col2X, 42f, labelPaint)
+        canvas.drawText(formatTripDuration(state.tripDurationSeconds), col2X, 57f, valPaint)
+
+        canvas.drawText("Tốc độ TB", col1X, 75f, labelPaint)
+        canvas.drawText("${state.tripAvgSpeedKmh.coerceAtLeast(0)} km/h", col1X, 90f, valPaint)
+
+        canvas.drawText("Tốc độ max", col2X, 75f, labelPaint)
+        canvas.drawText("${state.tripMaxSpeedKmh.coerceAtLeast(0)} km/h", col2X, 90f, valPaint)
+
+        // Bottom divider + start -> end time
+        canvas.drawRect(SPLIT_X + 4f, 101f, WIDTH - 5f, 102.2f, fillPaint)
+        val footPaint = Paint().apply {
+            color = Color.BLACK
+            textSize = 11.5f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+            isAntiAlias = false
+        }
+        val startT = state.tripStartTimeText.ifBlank { state.timeText }
+        val endT = state.tripEndTimeText.ifBlank { state.timeText }
+        canvas.drawText("$startT → $endT", rightCenterX, 119f, footPaint)
+    }
+
     private fun drawRightTurnHud(canvas: Canvas, state: NavFrameState) {
         canvas.save()
         canvas.clipRect(SPLIT_X + 2, 0, WIDTH, HEIGHT)
@@ -541,22 +649,7 @@ object CpuMapRenderer {
             state.remainingTotalMeters <= 35
 
         if (isArrived) {
-            // Clean arrival screen: destination pin + "Bạn đã đến nơi" only
-            drawManeuverIcon(canvas, rightCenterX, 46f, "ARRIVE", "Đến đích")
-            val arrivePaint = Paint().apply {
-                color = Color.BLACK
-                textSize = 14.5f
-                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-                textAlign = Paint.Align.CENTER
-                isAntiAlias = false
-            }
-            val msg = "Bạn đã đến nơi"
-            if (arrivePaint.measureText(msg) <= maxW) {
-                canvas.drawText(msg, rightCenterX, 94f, arrivePaint)
-            } else {
-                canvas.drawText("Bạn đã", rightCenterX, 86f, arrivePaint)
-                canvas.drawText("đến nơi", rightCenterX, 105f, arrivePaint)
-            }
+            drawArrivalSummary(canvas, state, rightCenterX)
             canvas.restore()
             return
         }
