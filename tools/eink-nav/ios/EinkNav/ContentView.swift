@@ -485,6 +485,23 @@ struct ContentView: View {
                 Text("\(nav.ble.lastTransferInfo) · \(nav.lastRefreshReason)")
                     .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 HStack(spacing: 8) {
+                    let isMoto = nav.settings.travelMode != "DRIVE"
+                    Button { nav.setTravelMode("TWO_WHEELER") } label: {
+                        Label("Xe máy", systemImage: "scooter")
+                            .font(.caption.bold())
+                            .frame(maxWidth: .infinity).padding(.vertical, 7)
+                            .background(isMoto ? Color.blue : Color.gray.opacity(0.16), in: Capsule())
+                            .foregroundStyle(isMoto ? .white : .primary)
+                    }
+                    Button { nav.setTravelMode("DRIVE") } label: {
+                        Label("Ô tô", systemImage: "car.fill")
+                            .font(.caption.bold())
+                            .frame(maxWidth: .infinity).padding(.vertical, 7)
+                            .background(!isMoto ? Color.blue : Color.gray.opacity(0.16), in: Capsule())
+                            .foregroundStyle(!isMoto ? .white : .primary)
+                    }
+                }
+                HStack(spacing: 8) {
                     Button {
                         if nav.activeRoute != nil {
                             withAnimation(.spring(response: 0.28)) { pipExpanded = true }

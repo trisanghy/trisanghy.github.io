@@ -53,6 +53,7 @@ final class NavigationController: NSObject, ObservableObject {
     private var frozenMapPos: LatLng?
     private var frozenMapBearing: Double?
     private var frozenMapDist: Int?
+    private var lastPreviewPlace: PlaceResult?
 
     private static let settingsKey = "eink_nav_settings_v2"
     private static let savedPlacesKey = "eink_nav_saved_places_v1"
@@ -287,7 +288,17 @@ final class NavigationController: NSObject, ObservableObject {
         }
     }
 
+    func setTravelMode(_ mode: String) {
+        let norm = (mode == "DRIVE") ? "DRIVE" : "TWO_WHEELER"
+        if settings.travelMode == norm { return }
+        settings.travelMode = norm
+        if !isNavigating, let p = lastPreviewPlace, activeRoute != nil {
+            previewRoute(to: p)
+        }
+    }
+
     func previewRoute(to place: PlaceResult) {
+        lastPreviewPlace = place
         statusMessage = "Đang tính đường tới \(place.name)..."
         Task {
             do {
