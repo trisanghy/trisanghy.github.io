@@ -10,6 +10,13 @@ import android.graphics.Bitmap
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import com.google.android.gms.location.FusedLocationProviderClient
+import com.google.android.gms.location.Granularity
+import com.google.android.gms.location.LocationCallback
+import com.google.android.gms.location.LocationRequest
+import com.google.android.gms.location.LocationResult
+import com.google.android.gms.location.LocationServices
+import com.google.android.gms.location.Priority
 import android.os.*
 import androidx.core.app.NotificationCompat
 import io.github.trisanghy.einknav.R
@@ -70,6 +77,7 @@ class NavigationForegroundService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private lateinit var bleManager: EpdBleManager
     private lateinit var locationManager: LocationManager
+    private lateinit var fusedLocationClient: FusedLocationProviderClient
     private lateinit var apiClient: ProxyApiClient
     private val scheduler = NavRefreshScheduler()
     private val offRouteDetector = OffRouteDetector()
@@ -95,22 +103,34 @@ class NavigationForegroundService : Service() {
 
     private fun isBetterLocation(candidate: Location, current: Location?): Boolean {
         if (candidate.latitude == 0.0 && candidate.longitude == 0.0) return false
-        if (current == null) return true
+        if (!candidate.hasAccuracy() || candidate.accuracy <= 0f) return current == null
+        if (current == null) return candidate.accuracy <= 250f || candidate.provider == LocationManager.GPS_PROVIDER
+
         val timeDelta = candidate.time - current.time
-        val isSignificantlyNewer = timeDelta > 15_000L
         val isSignificantlyOlder = timeDelta < -15_000L
-        if (isSignificantlyNewer) return true
         if (isSignificantlyOlder) return false
 
-        // Reject wild teleport spikes (> 300 km/h in < 5s) from low-accuracy fixes
-        if (timeDelta in 1..5000L && candidate.accuracy > 25f) {
+        // Never let a coarse cell/Wi-Fi fix (> 45m) overwrite a crisp GNSS/Fused fix (<= 25m) within 3 minutes
+        if (current.accuracy <= 25f && candidate.accuracy > 45f && timeDelta < 180_000L) {
+            return false
+        }
+        // Never downgrade dramatically to a very coarse fix (> 100m) when we already have a better fix
+        if (candidate.accuracy > 100f && candidate.accuracy > current.accuracy * 1.5f && timeDelta < 300_000L) {
+            return false
+        }
+
+        // Reject wild teleport spikes (> 250 km/h) from low-accuracy fixes
+        if (timeDelta in 1..15_000L && candidate.accuracy > 20f) {
             val jumpM = GeoMath.distanceMeters(
                 LatLng(current.latitude, current.longitude),
                 LatLng(candidate.latitude, candidate.longitude)
             )
             val speedMs = jumpM / (timeDelta / 1000.0)
-            if (speedMs > 85.0) return false
+            if (speedMs > 70.0) return false
         }
+
+        val isSignificantlyNewer = timeDelta > 20_000L
+        if (isSignificantlyNewer && candidate.accuracy <= 45f) return true
 
         val accDelta = (candidate.accuracy - current.accuracy).toInt()
         val isMoreAccurate = accDelta < 0
@@ -171,17 +191,23 @@ class NavigationForegroundService : Service() {
 
     private val timeFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
 
-    private val locationListener = object : LocationListener {
-        override fun onLocationChanged(location: Location) {
-            if (_state.value.isMockMode || isSpeedTestRunning()) return
-            if (!isBetterLocation(location, bestLocation)) return
-            val prev = bestLocation
-            bestLocation = location
-            val pos = LatLng(location.latitude, location.longitude)
-            lastKnownLocation = pos
-            val bearing = resolveSmoothBearing(location, pos, prev)
+    private fun handleLocationUpdate(location: Location, isIdleProbe: Boolean) {
+        if (!isIdleProbe && (_state.value.isMockMode || isSpeedTestRunning())) return
+        if (!isBetterLocation(location, bestLocation)) return
+        val prev = bestLocation
+        bestLocation = location
+        val pos = LatLng(location.latitude, location.longitude)
+        lastKnownLocation = pos
+        val bearing = resolveSmoothBearing(location, pos, prev)
+        currentGpsAccuracyMeters = location.accuracy
+        if (!_state.value.isNavigating) {
+            _state.value = _state.value.copy(
+                frameState = _state.value.frameState.copy(currentPos = pos, bearingDeg = bearing),
+                gpsAccuracyMeters = location.accuracy,
+                hasGpsFix = true
+            )
+        } else if (!isIdleProbe) {
             val speedKmh = (location.speed * 3.6f).toInt().coerceAtLeast(0)
-            currentGpsAccuracyMeters = location.accuracy
             _state.value = _state.value.copy(
                 gpsAccuracyMeters = location.accuracy,
                 hasGpsFix = true
@@ -190,10 +216,34 @@ class NavigationForegroundService : Service() {
         }
     }
 
+    private val fusedNavCallback = object : LocationCallback() {
+        override fun onLocationResult(result: LocationResult) {
+            val loc = result.lastLocation ?: return
+            handleLocationUpdate(loc, isIdleProbe = !_state.value.isNavigating)
+        }
+    }
+
+    private val fusedIdleCallback = object : LocationCallback() {
+        override fun onLocationResult(result: LocationResult) {
+            val loc = result.lastLocation ?: return
+            handleLocationUpdate(loc, isIdleProbe = true)
+            if (loc.accuracy <= 10f) {
+                try { fusedLocationClient.removeLocationUpdates(this) } catch (_: Exception) {}
+            }
+        }
+    }
+
+    private val locationListener = object : LocationListener {
+        override fun onLocationChanged(location: Location) {
+            handleLocationUpdate(location, isIdleProbe = false)
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         bleManager = EpdBleManager(this)
         locationManager = getSystemService(Context.LOCATION_SERVICE) as LocationManager
+        fusedLocationClient = LocationServices.getFusedLocationProviderClient(this)
         apiClient = ProxyApiClient { currentSettings }
         instance = this
         loadSettings()
@@ -692,15 +742,25 @@ class NavigationForegroundService : Service() {
         } else {
             try {
                 try { locationManager.removeUpdates(initialLocationListener) } catch (_: Exception) {}
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                    locationManager.allProviders.contains(LocationManager.FUSED_PROVIDER)) {
-                    locationManager.requestLocationUpdates(LocationManager.FUSED_PROVIDER, 600L, 1f, locationListener, Looper.getMainLooper())
+                // Primary: Google Play Services FusedLocationProviderClient (GNSS + Wi-Fi + IMU, same engine as Google Maps)
+                val flpReq = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 1000L)
+                    .setMinUpdateIntervalMillis(500L)
+                    .setMaxUpdateDelayMillis(1200L)
+                    .setGranularity(Granularity.GRANULARITY_FINE)
+                    .setWaitForAccurateLocation(false)
+                    .build()
+                try {
+                    fusedLocationClient.removeLocationUpdates(fusedNavCallback)
+                    fusedLocationClient.requestLocationUpdates(flpReq, fusedNavCallback, Looper.getMainLooper())
+                } catch (_: Exception) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                        locationManager.allProviders.contains(LocationManager.FUSED_PROVIDER)) {
+                        locationManager.requestLocationUpdates(LocationManager.FUSED_PROVIDER, 600L, 1f, locationListener, Looper.getMainLooper())
+                    }
                 }
+                // Direct GNSS backup (no noisy cell-tower NETWORK_PROVIDER polling during nav)
                 if (locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
-                    locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 500L, 1f, locationListener, Looper.getMainLooper())
-                }
-                if (locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
-                    locationManager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 2500L, 5f, locationListener, Looper.getMainLooper())
+                    locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 1f, locationListener, Looper.getMainLooper())
                 }
             } catch (e: SecurityException) {
                 _state.value = _state.value.copy(statusMessage = "Thiếu quyền GPS: ${e.message}")
@@ -751,7 +811,7 @@ class NavigationForegroundService : Service() {
         arrivedCleanJob?.cancel()
         arrivedCleanJob = null
         try {
-            locationManager.removeUpdates(locationListener)
+            locationManager.removeUpdates(locationListener); try { fusedLocationClient.removeLocationUpdates(fusedNavCallback) } catch (_: Exception) {}
         } catch (_: Exception) {
         }
         if (wakeLock?.isHeld == true) {
@@ -1206,12 +1266,24 @@ class NavigationForegroundService : Service() {
         }
         if (!_state.value.isNavigating) {
             try { locationManager.removeUpdates(initialLocationListener) } catch (_: Exception) {}
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                locationManager.allProviders.contains(LocationManager.FUSED_PROVIDER)) {
-                try { locationManager.requestLocationUpdates(LocationManager.FUSED_PROVIDER, 1000L, 1f, initialLocationListener, Looper.getMainLooper()) } catch (_: Exception) {}
+            try { fusedLocationClient.removeLocationUpdates(fusedIdleCallback) } catch (_: Exception) {}
+            try {
+                fusedLocationClient.lastLocation.addOnSuccessListener { loc ->
+                    if (loc != null) handleLocationUpdate(loc, isIdleProbe = true)
+                }
+                val idleReq = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 1000L)
+                    .setMinUpdateIntervalMillis(500L)
+                    .setGranularity(Granularity.GRANULARITY_FINE)
+                    .setMaxUpdates(15)
+                    .build()
+                fusedLocationClient.requestLocationUpdates(idleReq, fusedIdleCallback, Looper.getMainLooper())
+            } catch (_: Exception) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    locationManager.allProviders.contains(LocationManager.FUSED_PROVIDER)) {
+                    try { locationManager.requestLocationUpdates(LocationManager.FUSED_PROVIDER, 1000L, 1f, initialLocationListener, Looper.getMainLooper()) } catch (_: Exception) {}
+                }
             }
             try { locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 1f, initialLocationListener, Looper.getMainLooper()) } catch (_: Exception) {}
-            try { locationManager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 1500L, 3f, initialLocationListener, Looper.getMainLooper()) } catch (_: Exception) {}
         }
     }
 

@@ -57,6 +57,8 @@ final class NavigationController: NSObject, ObservableObject {
         UIDevice.current.isBatteryMonitoringEnabled = true
         locationManager.delegate = self
         locationManager.desiredAccuracy = kCLLocationAccuracyBestForNavigation
+        locationManager.activityType = .automotiveNavigation
+        locationManager.distanceFilter = kCLDistanceFilterNone
         locationManager.allowsBackgroundLocationUpdates = true
         locationManager.pausesLocationUpdatesAutomatically = false
 
@@ -553,7 +555,9 @@ final class NavigationController: NSObject, ObservableObject {
 
 extension NavigationController: CLLocationManagerDelegate {
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        guard let loc = locations.last else { return }
+        // Pick the most accurate recent fix; ignore invalid or very coarse cell-tower fixes (> 65m)
+        let valid = locations.filter { $0.horizontalAccuracy >= 0 && $0.horizontalAccuracy <= 65 }
+        guard let loc = valid.last ?? locations.last(where: { $0.horizontalAccuracy >= 0 && $0.horizontalAccuracy <= 150 }) else { return }
         let pos = LatLng(lat: loc.coordinate.latitude, lng: loc.coordinate.longitude)
         let bearing = loc.course >= 0 ? loc.course : 0
         let speedKmh = max(0, Int(loc.speed * 3.6))

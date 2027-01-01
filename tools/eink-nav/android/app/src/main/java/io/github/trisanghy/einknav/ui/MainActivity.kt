@@ -1001,14 +1001,18 @@ class MainActivity : AppCompatActivity() {
         }
         val etaCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = dp(16)
+                marginEnd = dp(12)
+            }
         }
         tvEtaDuration = TextView(this).apply {
             text = "5 phút"
             textSize = 21f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.parseColor("#137333"))
+            setPadding(0, 0, 0, dp(2))
         }
         tvEtaDetail = TextView(this).apply {
             text = "1,4 km · 02:45"
