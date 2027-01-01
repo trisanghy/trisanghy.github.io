@@ -217,12 +217,14 @@ class OptimizerEngine:
         step(15, "Đang đọc danh sách gói & quyền Role mặc định (chống brick)...")
         all_pkgs, usr_pkgs = self.list_packages(serial)
         roles = self.safety_guard.read_default_roles(serial)
+        exempt_user = self.profile_engine.get_exempt_user_packages(all_pkgs, options)
         protected = self.safety_guard.compute_protected_set(
             all_pkgs,
             usr_pkgs,
             roles,
             manufacturer=before.get("manufacturer", ""),
             allow_remove_browsers=bool(options.get("remove_browsers", True)),
+            exempt_user_packages=exempt_user,
         )
 
         adware_hits = [

@@ -84,6 +84,8 @@ CATEGORY_PACKAGES: Dict[str, Set[str]] = {
         "com.playrix.gardenscapes",
         "com.playrix.homescapes",
         "com.zynga.words3",
+        "com.blockblast.vn",
+        "com.wood.block.sudoku.puzzle.bm",
     },
     "sim_apps": {
         "com.android.stk",
@@ -123,6 +125,19 @@ CATEGORY_PACKAGES: Dict[str, Set[str]] = {
         "com.dsi.ant.server",
         "com.samsung.android.forest",
         "com.samsung.android.smartmirroring",
+        "com.android.email.partnerprovider",
+        "com.android.htmlviewer",
+        "com.android.calllogbackup",
+        "com.android.wallpaper.livepicker",
+        "com.android.wallpaperbackup",
+        "com.android.wallpapercropper",
+        "com.android.carrierdefaultapp",
+        "com.mediatek.omacp",
+        "com.qualcomm.qti.loadcarrier",
+        "com.qualcomm.wfd.service",
+        "com.qualcomm.embms",
+        "com.google.android.onetimeinitializer",
+        "com.google.android.tag",
     },
 }
 
@@ -252,9 +267,24 @@ class ProfileEngine:
             if pkg in pkgs:
                 return cat
         low = pkg.lower()
-        if any(k in low for k in (".game.", "gameloft", "candycrush", "solitaire")):
+        if any(k in low for k in (".game.", "gameloft", "candycrush", "solitaire", "blockblast", "sudoku")):
             return "games"
         return "other"
+
+    def get_exempt_user_packages(
+        self,
+        installed_packages: Iterable[str],
+        options: Dict[str, Any],
+    ) -> Set[str]:
+        installed = set(installed_packages)
+        exempt: Set[str] = set()
+        if options.get("remove_google_bloat", True):
+            exempt.update(CATEGORY_PACKAGES["google_bloat"])
+        if options.get("remove_games", True):
+            exempt.update(CATEGORY_PACKAGES["games"])
+        if options.get("remove_browsers", True):
+            exempt.update(CATEGORY_PACKAGES["browsers"])
+        return exempt.intersection(installed)
 
     def select_targets(
         self,
@@ -267,6 +297,7 @@ class ProfileEngine:
         targets: Set[str] = set()
         if options.get("remove_oem_bloat", True):
             targets.update(CATEGORY_PACKAGES["oem_bloat"])
+            targets.update(CATEGORY_PACKAGES["round2_extras"])
         if options.get("remove_google_bloat", True):
             targets.update(CATEGORY_PACKAGES["google_bloat"])
         if options.get("remove_games", True):

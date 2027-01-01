@@ -215,5 +215,70 @@ class TestUpdaterAndSettings(unittest.TestCase):
         self.assertIn("count", st)
 
 
+    def test_v1103_exempt_games_and_google_bloat(self):
+        sg = SafetyGuard()
+        pe = ProfileEngine(sg)
+        installed = [
+            "com.zing.zalo",
+            "com.vnid",
+            "com.facebook.lite",
+            "com.google.android.apps.tachyon",
+            "com.google.android.music",
+            "com.google.android.videos",
+            "com.king.candycrushsaga",
+            "com.blockblast.vn",
+            "com.wood.block.sudoku.puzzle.bm",
+            "com.coloros.appmanager",
+            "com.daemon.shelper",
+            "com.dropboxchmod",
+            "com.oppo.qualityprotect",
+            "com.qualcomm.wfd.service",
+            "com.oppo.launcher",
+        ]
+        user_pkgs = {
+            "com.zing.zalo",
+            "com.vnid",
+            "com.facebook.lite",
+            "com.google.android.apps.tachyon",
+            "com.google.android.music",
+            "com.google.android.videos",
+            "com.king.candycrushsaga",
+            "com.blockblast.vn",
+            "com.wood.block.sudoku.puzzle.bm",
+        }
+        opts = {
+            "remove_oem_bloat": True,
+            "remove_google_bloat": True,
+            "remove_games": True,
+            "remove_browsers": True,
+            "remove_sim_apps": True,
+            "senior_mode": True,
+        }
+        exempt = pe.get_exempt_user_packages(installed, opts)
+        protected = sg.compute_protected_set(
+            installed, user_pkgs, {}, manufacturer="OPPO", exempt_user_packages=exempt
+        )
+        targets = set(pe.select_targets(installed, protected, opts, manufacturer="OPPO"))
+        # Real user apps & launcher MUST remain protected
+        for keep in ("com.zing.zalo", "com.vnid", "com.facebook.lite", "com.oppo.launcher"):
+            self.assertNotIn(keep, targets)
+            self.assertIn(keep, protected)
+        # Google bloat, games & ColorOS 5.x bloat MUST be targeted
+        for rem in (
+            "com.google.android.apps.tachyon",
+            "com.google.android.music",
+            "com.google.android.videos",
+            "com.king.candycrushsaga",
+            "com.blockblast.vn",
+            "com.wood.block.sudoku.puzzle.bm",
+            "com.coloros.appmanager",
+            "com.daemon.shelper",
+            "com.dropboxchmod",
+            "com.oppo.qualityprotect",
+            "com.qualcomm.wfd.service",
+        ):
+            self.assertIn(rem, targets)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -140,12 +140,16 @@ class SafetyGuard:
         roles: Dict[str, Set[str]],
         manufacturer: str = "",
         allow_remove_browsers: bool = True,
+        exempt_user_packages: Optional[Iterable[str]] = None,
     ) -> Set[str]:
         installed = set(installed_packages)
         protected: Set[str] = set(GLOBAL_NEVER_REMOVE)
 
-        # Preserve 100% of user-installed apps by default
-        protected.update(user_packages)
+        # Preserve real user-installed apps by default (exempt only explicit Google bloat/game targets)
+        exempt_set = set(exempt_user_packages or ())
+        for upkg in user_packages:
+            if upkg not in exempt_set:
+                protected.add(upkg)
 
         # Preserve OEM-specific sentinels
         oem_family = resolve_oem_family(manufacturer)
