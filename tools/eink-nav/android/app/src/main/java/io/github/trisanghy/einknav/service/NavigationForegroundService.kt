@@ -99,7 +99,7 @@ class NavigationForegroundService : Service() {
     private var lastKnownLocation: LatLng = LatLng(21.0285, 105.8542)
     private var bestLocation: Location? = null
     private var lastValidBearingDeg: Double = 0.0
-    @set:JvmName("assignMockSpeedKmh") @Volatile var mockSpeedKmh: Int = 40
+    @get:JvmName("readMockSpeedKmh") @set:JvmName("assignMockSpeedKmh") @Volatile var mockSpeedKmh: Int = 40
     fun getMockSpeedKmh(): Int = mockSpeedKmh
     fun getLastKnownLocation(): LatLng = lastKnownLocation
     fun setMockSpeedKmh(kmh: Int) {
