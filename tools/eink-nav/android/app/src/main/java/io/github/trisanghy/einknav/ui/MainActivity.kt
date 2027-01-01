@@ -121,6 +121,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var exploreSheet: LinearLayout
     private lateinit var tvNavStatus: TextView
     private lateinit var tvTransferInfo: TextView
+    private lateinit var btnModeMoto: TextView
+    private lateinit var btnModeCar: TextView
     private lateinit var btnPrimaryStart: TextView
     private lateinit var btnMockNav: TextView
     private lateinit var btnSendTag: ImageView
@@ -381,6 +383,7 @@ class MainActivity : AppCompatActivity() {
                 lastAppliedPinchRadius = cfg.minimapRadiusMeters
                 tvPipRadius.text = formatRadius(cfg.minimapRadiusMeters)
                 tvPipMode.text = svc.getFastRefreshModeShortLabel()
+                refreshTravelModePills(cfg.travelMode)
                 val savedMock = svc.getMockSpeedKmh()
                 tvMockSpeed.text = "Tốc độ chạy thử: $savedMock km/h"
                 sbMockSpeed.progress = ((savedMock / 10) - 1).coerceIn(0, 24)
@@ -1039,6 +1042,43 @@ class MainActivity : AppCompatActivity() {
         }
         exploreSheet.addView(tvTransferInfo)
 
+        val modeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
+        }
+        btnModeMoto = TextView(this).apply {
+            text = "Xe máy"
+            textSize = 12.5f
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setPadding(dp(10), dp(7), dp(10), dp(7))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) }
+            setOnClickListener {
+                NavigationForegroundService.instance?.setTravelMode("TWO_WHEELER")
+                refreshTravelModePills("TWO_WHEELER")
+            }
+        }
+        btnModeCar = TextView(this).apply {
+            text = "Ô tô"
+            textSize = 12.5f
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setPadding(dp(10), dp(7), dp(10), dp(7))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            setOnClickListener {
+                NavigationForegroundService.instance?.setTravelMode("DRIVE")
+                refreshTravelModePills("DRIVE")
+            }
+        }
+        modeRow.addView(btnModeMoto)
+        modeRow.addView(btnModeCar)
+        exploreSheet.addView(modeRow)
+        refreshTravelModePills(NavigationForegroundService.instance?.getSettings()?.travelMode ?: "TWO_WHEELER")
+
         val actionRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -1288,6 +1328,15 @@ class MainActivity : AppCompatActivity() {
         speedHudRow.requestLayout()
 
         phoneMapView.setSafeInsets(topBarH, sheetH + dp(16))
+    }
+
+    private fun refreshTravelModePills(travelMode: String) {
+        if (!::btnModeMoto.isInitialized || !::btnModeCar.isInitialized) return
+        val isMoto = travelMode != "DRIVE"
+        btnModeMoto.background = pillDrawable(if (isMoto) "#1A73E8" else "#F1F3F4", if (isMoto) "#1A73E8" else "#DADCE0", 18)
+        btnModeMoto.setTextColor(Color.parseColor(if (isMoto) "#FFFFFF" else "#1F1F1F"))
+        btnModeCar.background = pillDrawable(if (!isMoto) "#1A73E8" else "#F1F3F4", if (!isMoto) "#1A73E8" else "#DADCE0", 18)
+        btnModeCar.setTextColor(Color.parseColor(if (!isMoto) "#FFFFFF" else "#1F1F1F"))
     }
 
     private fun toggleEinkPipSize() {

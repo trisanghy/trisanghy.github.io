@@ -100,9 +100,9 @@ enum CpuMapRenderer {
 
         if !state.nearbyRoads.isEmpty {
             ctx.setStrokeColor(UIColor.black.cgColor)
-            ctx.setLineWidth(1.2)
-            ctx.setLineCap(.round)
-            ctx.setLineJoin(.round)
+            ctx.setLineWidth(0.85)
+            ctx.setLineCap(.butt)
+            ctx.setLineJoin(.bevel)
             for road in state.nearbyRoads where road.count >= 2 {
                 let path = CGMutablePath()
                 var minX = CGFloat.greatestFiniteMagnitude

@@ -307,6 +307,22 @@ class NavigationForegroundService : Service() {
         _state.value = _state.value.copy(gmapsBridgeEnabled = enabled)
     }
 
+    fun setTravelMode(mode: String) {
+        val norm = if (mode == "DRIVE") "DRIVE" else "TWO_WHEELER"
+        if (currentSettings.travelMode == norm) return
+        updateSettings(currentSettings.copy(travelMode = norm))
+        val route = activeRoute
+        if (route != null && !_state.value.isNavigating) {
+            val dest = route.polyline.lastOrNull()
+            if (dest != null) {
+                previewRoute(
+                    PlaceResult(name = route.destinationName, address = "", lat = dest.lat, lng = dest.lng, placeId = ""),
+                    onError = {}
+                )
+            }
+        }
+    }
+
     fun updateSettings(newSettings: AppSettings) {
         currentSettings = newSettings
         scheduler.preferPartial = newSettings.fastPartialRefresh
