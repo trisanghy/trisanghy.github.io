@@ -187,7 +187,7 @@ struct ContentView: View {
     private var nearbyChipsBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                chipButton(label: pinMode ? "Đang ghim" : "Ghim điểm", icon: "mappin.and.ellipse", active: pinMode) {
+                chipButton(label: pinMode ? "Đang chọn" : "Chọn điểm đến", icon: "mappin.and.ellipse", active: pinMode) {
                     pinMode.toggle()
                 }
                 chipButton(label: "Nhà riêng", icon: "house.fill", active: false) {

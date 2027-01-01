@@ -101,7 +101,7 @@ final class NavigationController: NSObject, ObservableObject {
     func applySchedulerSettings() {
         scheduler.preferPartial = settings.fastPartialRefresh && settings.fastRefreshMode != 6
         scheduler.fullRefreshEveryN = settings.fullRefreshEveryN
-        scheduler.minPartialIntervalSec = max(0.5, Double(settings.partialIntervalMs) / 1000.0)
+        scheduler.minPartialIntervalSec = max(0.3, Double(settings.partialIntervalMs) / 1000.0)
         ble.fastRefreshMode = settings.fastRefreshMode
     }
 
@@ -680,9 +680,11 @@ final class NavigationController: NSObject, ObservableObject {
         self.previewImage = rendered.cgImage
         self.lastRefreshReason = reason
         if shouldSend && ble.isConnected {
+            let tPack = Date()
             let gray = stride(from: 0, to: rendered.rgbaBytes.count, by: 4).map { rendered.rgbaBytes[$0] }
             let bwPlane = EpdCodec.packGray8To1BitBw(gray: gray, width: CpuMapRenderer.width, height: CpuMapRenderer.height, rotationDeg: settings.rotationDeg)
-            ble.enqueueBwFrame(bwPlane, fullRefresh: fullRefresh)
+            let packMs = Int(Date().timeIntervalSince(tPack) * 1000.0)
+            ble.enqueueBwFrame(bwPlane, fullRefresh: fullRefresh, renderMs: packMs)
         }
     }
 

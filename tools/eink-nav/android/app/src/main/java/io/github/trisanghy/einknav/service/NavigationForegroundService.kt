@@ -313,7 +313,7 @@ class NavigationForegroundService : Service() {
         scheduler.fullRefreshEveryN = newSettings.fullRefreshEveryN
         scheduler.minPartialIntervalMs = newSettings.partialIntervalMs
         if (::bleManager.isInitialized) {
-            bleManager.fastRefreshMode = newSettings.fastRefreshMode.coerceIn(0, 5)
+            bleManager.fastRefreshMode = newSettings.fastRefreshMode.coerceIn(0, 6)
         }
         mockSpeedKmh = newSettings.mockSpeedKmh.coerceIn(10, 250)
         getSharedPreferences(PREFS, MODE_PRIVATE).edit()
@@ -363,7 +363,7 @@ class NavigationForegroundService : Service() {
             fullRefreshEveryN = sp.getInt("full_every_n", 6),
             rotationDeg = sp.getInt("rotation_deg", 270),
             travelMode = sp.getString("travel_mode", "TWO_WHEELER") ?: "TWO_WHEELER",
-            partialIntervalMs = sp.getLong("partial_interval_ms", 2000L).coerceIn(500L, 10000L),
+            partialIntervalMs = sp.getLong("partial_interval_ms", 600L).coerceIn(300L, 10000L),
             minimapRadiusMeters = sp.getInt("minimap_radius_m", 260).coerceIn(100, 5000),
             themeMode = sp.getString("theme_mode", "AUTO") ?: "AUTO",
             fastRefreshMode = sp.getInt("fast_refresh_mode", 1).coerceIn(0, 6),
@@ -458,6 +458,7 @@ class NavigationForegroundService : Service() {
 
     private fun pushBitmapToBleIfConnected(bmp: Bitmap, fullRefresh: Boolean) {
         if (!bleManager.state.value.isConnected) return
+        val tPack = System.currentTimeMillis()
         val pixels = IntArray(CpuMapRenderer.WIDTH * CpuMapRenderer.HEIGHT)
         bmp.getPixels(pixels, 0, CpuMapRenderer.WIDTH, 0, 0, CpuMapRenderer.WIDTH, CpuMapRenderer.HEIGHT)
         val bwPlane = EpdCodec.packArgbTo1BitBw(
@@ -466,7 +467,8 @@ class NavigationForegroundService : Service() {
             height = CpuMapRenderer.HEIGHT,
             rotationDeg = currentSettings.rotationDeg
         )
-        bleManager.enqueueBwFrame(bwPlane, fullRefresh = fullRefresh)
+        val packMs = System.currentTimeMillis() - tPack
+        bleManager.enqueueBwFrame(bwPlane, fullRefresh = fullRefresh, renderMs = packMs)
     }
 
     fun startBleScan() = bleManager.startScan()
@@ -508,7 +510,7 @@ class NavigationForegroundService : Service() {
     private var speedTestJob: Job? = null
 
     fun setPartialIntervalMs(ms: Long) {
-        val clamped = ms.coerceIn(500L, 10000L)
+        val clamped = ms.coerceIn(300L, 10000L)
         currentSettings = currentSettings.copy(partialIntervalMs = clamped)
         scheduler.minPartialIntervalMs = clamped
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().putLong("partial_interval_ms", clamped).apply()
@@ -1288,6 +1290,7 @@ class NavigationForegroundService : Service() {
         forceFull: Boolean,
         reason: String
     ) {
+        val tRender = System.currentTimeMillis()
         val bmp = CpuMapRenderer.render(frame)
         _state.value = _state.value.copy(
             frameState = frame,
@@ -1304,7 +1307,8 @@ class NavigationForegroundService : Service() {
                 height = CpuMapRenderer.HEIGHT,
                 rotationDeg = currentSettings.rotationDeg
             )
-            bleManager.enqueueBwFrame(bwPlane, fullRefresh = forceFull)
+            val renderMs = System.currentTimeMillis() - tRender
+            bleManager.enqueueBwFrame(bwPlane, fullRefresh = forceFull, renderMs = renderMs)
         }
     }
 

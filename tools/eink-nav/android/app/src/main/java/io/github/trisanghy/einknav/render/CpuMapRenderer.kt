@@ -439,8 +439,6 @@ object CpuMapRenderer {
         val fillW = ((9.5f * bat) / 100f).coerceIn(0f, 9.5f)
         if (fillW > 0.5f) canvas.drawRect(bx + 1.8f, by + 1.8f, bx + 1.8f + fillW, by + 5.8f, fillP)
 
-        drawRoadSignBadgesBw(canvas, state)
-
         canvas.restore()
     }
 
@@ -452,24 +450,24 @@ object CpuMapRenderer {
 
         val whiteFill = Paint().apply { color = Color.WHITE; style = Paint.Style.FILL; isAntiAlias = false }
         val blackFill = Paint().apply { color = Color.BLACK; style = Paint.Style.FILL; isAntiAlias = false }
-        val blackRing = Paint().apply { color = Color.BLACK; style = Paint.Style.STROKE; strokeWidth = 2.4f; isAntiAlias = false }
-        val blackBorder = Paint().apply { color = Color.BLACK; style = Paint.Style.STROKE; strokeWidth = 1.5f; isAntiAlias = false }
+        val blackRing = Paint().apply { color = Color.BLACK; style = Paint.Style.STROKE; strokeWidth = 1.4f; isAntiAlias = false }
+        val blackBorder = Paint().apply { color = Color.BLACK; style = Paint.Style.STROKE; strokeWidth = 1.3f; isAntiAlias = false }
 
-        var nextX = 3f
+        // Top-left of right HUD panel (left of turn arrow): Speed limit circle with thin ring & large bold digits
         if (lim != null) {
-            val cx = nextX + 11f
-            val cy = 109f
+            val cx = (SPLIT_X + 20).toFloat() // 146f
+            val cy = 20f
             val overspeed = state.speedKmh > lim
-            canvas.drawCircle(cx, cy, 13f, whiteFill)
+            canvas.drawCircle(cx, cy, 14f, whiteFill)
             if (overspeed) {
-                canvas.drawCircle(cx, cy, 11f, blackFill)
+                canvas.drawCircle(cx, cy, 13f, blackFill)
             } else {
-                canvas.drawCircle(cx, cy, 10.2f, blackRing)
+                canvas.drawCircle(cx, cy, 12.5f, blackRing)
             }
             val txt = lim.toString()
             val tp = Paint().apply {
                 color = if (overspeed) Color.WHITE else Color.BLACK
-                textSize = if (txt.length >= 3) 8.5f else 10.5f
+                textSize = if (txt.length >= 3) 11.5f else 15.0f
                 typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
                 textAlign = Paint.Align.CENTER
                 isAntiAlias = false
@@ -477,29 +475,29 @@ object CpuMapRenderer {
             val fm = tp.fontMetrics
             val baseline = cy - (fm.ascent + fm.descent) / 2f
             canvas.drawText(txt, cx, baseline, tp)
-            nextX += 25f
         }
 
+        // Top-right of right HUD panel (right of turn arrow): R.420 residential zone sign
         if (inRes) {
-            val left = nextX
-            val top = 100f
-            val w = 21f
-            val h = 18f
+            val w = 23f
+            val h = 20f
+            val left = (WIDTH - w - 5f) // 222f
+            val top = 10f
             canvas.drawRoundRect(left - 1.5f, top - 1.5f, left + w + 1.5f, top + h + 1.5f, 3f, 3f, whiteFill)
             canvas.drawRoundRect(left, top, left + w, top + h, 2.5f, 2.5f, blackBorder)
             val roof = Path().apply {
-                moveTo(left + 2.5f, top + 10.5f)
-                lineTo(left + 5.5f, top + 7f)
-                lineTo(left + 8.5f, top + 10.5f)
+                moveTo(left + 2.5f, top + 11.5f)
+                lineTo(left + 6.0f, top + 7.5f)
+                lineTo(left + 9.5f, top + 11.5f)
                 close()
             }
             canvas.drawPath(roof, blackFill)
-            canvas.drawRect(left + 3.2f, top + 10.5f, left + 7.8f, top + 15.5f, blackFill)
-            canvas.drawRect(left + 8.8f, top + 4.5f, left + 13.8f, top + 15.5f, blackFill)
-            canvas.drawRect(left + 10.3f, top + 6.5f, left + 12.3f, top + 8.3f, whiteFill)
-            canvas.drawRect(left + 10.3f, top + 10.0f, left + 12.3f, top + 11.8f, whiteFill)
-            canvas.drawRect(left + 14.5f, top + 8.0f, left + 18.5f, top + 15.5f, blackFill)
-            canvas.drawRect(left + 15.8f, top + 10.0f, left + 17.2f, top + 11.6f, whiteFill)
+            canvas.drawRect(left + 3.5f, top + 11.5f, left + 8.5f, top + 17.5f, blackFill)
+            canvas.drawRect(left + 9.5f, top + 5.0f, left + 15.0f, top + 17.5f, blackFill)
+            canvas.drawRect(left + 11.2f, top + 7.2f, left + 13.3f, top + 9.2f, whiteFill)
+            canvas.drawRect(left + 11.2f, top + 11.0f, left + 13.3f, top + 13.0f, whiteFill)
+            canvas.drawRect(left + 15.8f, top + 9.0f, left + 20.5f, top + 17.5f, blackFill)
+            canvas.drawRect(left + 17.3f, top + 11.2f, left + 19.0f, top + 13.0f, whiteFill)
         }
     }
 
@@ -538,8 +536,9 @@ object CpuMapRenderer {
         val hasStreet = !state.offRoute && state.streetName.isNotBlank()
         val hasFooter = !state.offRoute && (state.remainingTotalMeters > 0 || state.etaText.isNotBlank()) && state.shortLabel != "Test 00-100m"
 
-        // 1. Large crisp turn arrow at top (clock & battery moved to minimap)
+        // 1. Large crisp turn arrow at top (clock & battery moved to minimap) + top-corner road signs
         drawManeuverIcon(canvas, rightCenterX, if (hasStreet && hasFooter) 24f else 29f, state.maneuver, state.shortLabel)
+        drawRoadSignBadgesBw(canvas, state)
 
         // 2. Giant bold distance
         val distText = if (state.offRoute) "LỆCH"

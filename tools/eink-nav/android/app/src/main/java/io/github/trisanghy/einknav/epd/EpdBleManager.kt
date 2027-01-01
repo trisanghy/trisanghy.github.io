@@ -58,8 +58,10 @@ class EpdBleManager(private val context: Context) {
     private var writeAck: CompletableDeferred<Boolean>? = null
     private var mtuAck: CompletableDeferred<Int>? = null
 
+    private data class QueuedFrame(val bwPlane: ByteArray, val fullRefresh: Boolean, val renderMs: Long = 0L)
+
     @Volatile
-    private var pendingFrame: Pair<ByteArray, Boolean>? = null
+    private var pendingFrame: QueuedFrame? = null
     private var isDrainingQueue = false
 
     private val scanCallback = object : ScanCallback() {
@@ -98,6 +100,7 @@ class EpdBleManager(private val context: Context) {
                     connectedName = g.device.name ?: "NRF_EPD",
                     connectedAddress = g.device.address
                 )
+                try { g.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH) } catch (_: Exception) {}
                 g.requestMtu(247)
                 g.discoverServices()
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
@@ -105,6 +108,9 @@ class EpdBleManager(private val context: Context) {
                 hasInitializedEpdInSession = false
                 lastDisplayedBwPlane = null
                 lastWasHardwareFull = false
+                lutLoadedMode = -1
+                lutLoadedVcom = -1
+                redBypassConfigured = false
                 writeAck?.complete(false)
                 _state.value = _state.value.copy(
                     isConnected = false,
@@ -126,6 +132,7 @@ class EpdBleManager(private val context: Context) {
 
         override fun onMtuChanged(g: BluetoothGatt, mtu: Int, status: Int) {
             val usable = (mtu - 3).coerceAtLeast(20)
+            try { g.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH) } catch (_: Exception) {}
             _state.value = _state.value.copy(mtu = usable)
             mtuAck?.complete(usable)
         }
@@ -272,17 +279,17 @@ class EpdBleManager(private val context: Context) {
      * Enqueues a 1-bit B&W frame for BLE transfer. If BLE is currently busy,
      * coalesces into pendingFrame so only the freshest frame is sent next (zero packet pile-up).
      */
-    fun enqueueBwFrame(bwPlane: ByteArray, fullRefresh: Boolean) {
+    fun enqueueBwFrame(bwPlane: ByteArray, fullRefresh: Boolean, renderMs: Long = 0L) {
         if (!_state.value.isConnected) return
-       val prevFull = pendingFrame?.second == true
-        pendingFrame = Pair(bwPlane, fullRefresh || prevFull)
+        val prevFull = pendingFrame?.fullRefresh == true
+        pendingFrame = QueuedFrame(bwPlane, fullRefresh || prevFull, renderMs)
         scope.launch { drainFrameQueue() }
     }
 
-    suspend fun sendBwFrameBlocking(bwPlane: ByteArray, fullRefresh: Boolean): Long {
+    suspend fun sendBwFrameBlocking(bwPlane: ByteArray, fullRefresh: Boolean, renderMs: Long = 0L): Long {
         if (!_state.value.isConnected) return 0L
         val t0 = System.currentTimeMillis()
-        writeMutex.withLock { sendBwFrameInternal(bwPlane, fullRefresh) }
+        writeMutex.withLock { sendBwFrameInternal(bwPlane, fullRefresh, renderMs) }
         return System.currentTimeMillis() - t0
     }
 
@@ -293,7 +300,7 @@ class EpdBleManager(private val context: Context) {
             while (true) {
                 val item = pendingFrame ?: break
                 pendingFrame = null
-                sendBwFrameInternal(item.first, item.second)
+                sendBwFrameInternal(item.bwPlane, item.fullRefresh, item.renderMs)
             }
         } finally {
             isDrainingQueue = false
@@ -304,13 +311,18 @@ class EpdBleManager(private val context: Context) {
       @Volatile
     var fastRefreshMode: Int = 1
 
-  private var hasInitializedEpdInSession = false
+    private var hasInitializedEpdInSession = false
     private var lastDisplayedBwPlane: ByteArray? = null
     @Volatile
     private var lastWasHardwareFull: Boolean = false
+    private var lutLoadedMode: Int = -1
+    private var lutLoadedVcom: Int = -1
+    private var redBypassConfigured: Boolean = false
 
     fun onRefreshModeChanged() {
         lastDisplayedBwPlane = null
+        lutLoadedMode = -1
+        lutLoadedVcom = -1
     }
 
     // Modes 0..3 (<5s): 1-phase direct drive, ZERO flash, ZERO invert!
@@ -382,14 +394,14 @@ class EpdBleManager(private val context: Context) {
         }
     }
 
-    private suspend fun sendBwFrameInternal(bwPlane: ByteArray, fullRefresh: Boolean) {
+    private suspend fun sendBwFrameInternal(bwPlane: ByteArray, fullRefresh: Boolean, renderMs: Long = 0L) {
         if (!_state.value.isConnected || epdChar == null) return
         _state.value = _state.value.copy(isBusySending = true)
         val t0 = System.currentTimeMillis()
         val mtu = _state.value.mtu
         val rle = _state.value.rleSupport
 
-        // Force Full B&W baseline on first frame so RAM2 is cleanly synchronized
+        // Keep panel awake on continuous power; only full-init on first frame, explicit fullRefresh, or recovery from Full 0x05
         val recoveringFromFull = lastWasHardwareFull && fastRefreshMode != 6
         val effectiveFull = fullRefresh || !hasInitializedEpdInSession || lastDisplayedBwPlane == null || recoveringFromFull
 
@@ -402,6 +414,9 @@ class EpdBleManager(private val context: Context) {
             delay(35)
             val isFirstInit = !hasInitializedEpdInSession
             hasInitializedEpdInSession = true
+            lutLoadedMode = -1
+            lutLoadedVcom = -1
+            redBypassConfigured = false
 
             // 1. Clear RED RAM2 (0x26) to all 0xFF ONLY on first init in session
             if (isFirstInit) {
@@ -415,7 +430,7 @@ class EpdBleManager(private val context: Context) {
                 sendPacketListReliably(redClearBatch.packets)
             }
 
-            // 2. Write B&W image to RAM1 (0x24) via official CMD_WRITE_IMG (isBlack=true)
+            // 2. Write B&W image to RAM1 (0x24)
             val batch = EpdCodec.buildWriteImagePackets(
                 bwPlane = bwPlane,
                 mtu = mtu,
@@ -424,16 +439,21 @@ class EpdBleManager(private val context: Context) {
             )
             sendPacketListReliably(batch.packets)
 
-            // 3. Bypass RED RAM as 0 (0x21 = 0x40, 0x00) and refresh cleanly without 20s red flash
-            writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x3C), true)
-            writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x80.toByte()), true)
-            writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x21), true)
+            // 3. Configure border & bypass RED RAM (0x21 = 0x40, 0x00) once per wake session
+            writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x3C), false)
+            writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x80.toByte()), false)
+            writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x21), false)
             writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x40, 0x00), true)
+            redBypassConfigured = true
+
             val waitMs: Long
             val tag: String
             if (fastRefreshMode == 6) {
                 writePacket(byteArrayOf(EpdCodec.CMD_REFRESH), withResponse = true)
                 lastWasHardwareFull = true
+                lutLoadedMode = -1
+                lutLoadedVcom = -1
+                redBypassConfigured = false
                 waitMs = 3200L
                 tag = "Full 0x05"
             } else {
@@ -445,7 +465,10 @@ class EpdBleManager(private val context: Context) {
                     recoveringFromFull -> 0x2E
                     else -> 0x26
                 }
-                triggerHemaLutRefresh(lut, vcom = vcom)
+                val cacheKey = if (useClean && effMode != 4) 5 else effMode
+                triggerHemaLutRefresh(lut, vcom = vcom, loadLut = true)
+                lutLoadedMode = cacheKey
+                lutLoadedVcom = vcom
                 lastWasHardwareFull = false
                 waitMs = dMs
                 tag = when {
@@ -457,95 +480,99 @@ class EpdBleManager(private val context: Context) {
             }
 
             lastDisplayedBwPlane = bwPlane.copyOf()
-            val elapsed = System.currentTimeMillis() - t0
+            val bleWriteMs = System.currentTimeMillis() - t0
+            val totalMs = renderMs + bleWriteMs + waitMs
             val proto = if (rle) "RLE" else "Legacy"
             _state.value = _state.value.copy(
-                lastTransferInfo = "$tag ($proto) · ${batch.wireBytes}B (${elapsed}ms)"
+                lastTransferInfo = "$tag ($proto) · ${batch.wireBytes}B | R:${renderMs} BLE:${bleWriteMs} EPD:${waitMs} = ${totalMs}ms"
             )
             delay(waitMs)
         } else {
             if (lastDisplayedBwPlane != null && bwPlane.contentEquals(lastDisplayedBwPlane!!)) return
-            var initOk = false
-            for (attempt in 0 until 22) {
-                if (writePacket(byteArrayOf(EpdCodec.CMD_INIT), withResponse = true)) {
-                    initOk = true
-                    break
-                }
-                delay(1000)
-            }
-            if (!initOk) return
-            delay(35)
+            // Panel stays awake: SKIP redundant CMD_INIT (0x01) + delay(35) and reuse loaded LUT!
             val batch = EpdCodec.buildWriteImagePackets(bwPlane = bwPlane, mtu = mtu, rleSupport = rle, isBlack = true)
             sendPacketListReliably(batch.packets)
             val sentBytes = batch.wireBytes
             val proto = if (rle) "RLE" else "Legacy"
-                val modeTag = when (fastRefreshMode) {
-                    0 -> "0.25s"
-                    1 -> "0.35s"
-                    2 -> "0.55s"
-                    3 -> "0.9s"
-                    4 -> "Khu mo 3s"
-                    5 -> "Khu mo 5s"
-                    else -> "Full 0x05"
-                }
+            val modeTag = when (fastRefreshMode) {
+                0 -> "0.25s"
+                1 -> "0.35s"
+                2 -> "0.55s"
+                3 -> "0.9s"
+                4 -> "Khử mờ 3s"
+                5 -> "Khử mờ 5s"
+                else -> "Full 0x05"
+            }
             val modeLabel = "Fast[$modeTag] ($proto)"
 
-            // 2. Configure border & bypass RED RAM as 0 (0x21 = 0x40, 0x00) so it never turns red
-            writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x3C), true)
-            writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x80.toByte()), true)
-            writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x21), true)
-            writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x40, 0x00), true)
+            if (!redBypassConfigured) {
+                writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x3C), false)
+                writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x80.toByte()), false)
+                writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x21), false)
+                writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x40, 0x00), true)
+                redBypassConfigured = true
+            }
 
             val waitMs: Long
             if (fastRefreshMode == 6) {
                 writePacket(byteArrayOf(EpdCodec.CMD_REFRESH), withResponse = true)
                 lastWasHardwareFull = true
+                lutLoadedMode = -1
+                lutLoadedVcom = -1
+                redBypassConfigured = false
                 waitMs = 3200L
             } else {
                 val isCleanMode = (fastRefreshMode == 4 || fastRefreshMode == 5)
+                val vcom = if (isCleanMode) 0x36 else 0x26
                 val (lut, dMs) = lutForMode(fastRefreshMode, forceGentleClean = isCleanMode)
-                triggerHemaLutRefresh(lut, vcom = if (isCleanMode) 0x36 else 0x26)
+                val needLutUpload = (lutLoadedMode != fastRefreshMode || lutLoadedVcom != vcom)
+                triggerHemaLutRefresh(lut, vcom = vcom, loadLut = needLutUpload)
+                lutLoadedMode = fastRefreshMode
+                lutLoadedVcom = vcom
                 lastWasHardwareFull = false
                 waitMs = dMs
             }
 
             lastDisplayedBwPlane = bwPlane.copyOf()
-            val elapsed = System.currentTimeMillis() - t0
+            val bleWriteMs = System.currentTimeMillis() - t0
+            val totalMs = renderMs + bleWriteMs + waitMs
             _state.value = _state.value.copy(
-                lastTransferInfo = "$modeLabel · ${sentBytes}B (${elapsed}ms)"
+                lastTransferInfo = "$modeLabel · ${sentBytes}B | R:${renderMs} BLE:${bleWriteMs} EPD:${waitMs} = ${totalMs}ms"
             )
             delay(waitMs)
         }
     }
 
-    private suspend fun triggerHemaLutRefresh(lut: ByteArray, vcom: Int = 0x26) {
-        writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x2C), true)
-        writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, vcom.toByte()), true)
-        writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x03), true)
-        writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x15), true)
-        writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x04), true)
-        writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x41, 0x00, 0x32), true)
-        writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x3A), true)
-        writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x30), true)
-        writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x3B), true)
-        writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x0A), true)
-        writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x32), true)
-        val lutPkt = ByteArray(1 + lut.size)
-        lutPkt[0] = EpdCodec.CMD_SEND_DATA
-        lut.copyInto(lutPkt, 1)
-        writePacket(lutPkt, true)
-        writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x22), true)
-        writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0xC7.toByte()), true)
+    private suspend fun triggerHemaLutRefresh(lut: ByteArray, vcom: Int = 0x26, loadLut: Boolean = true) {
+        if (loadLut) {
+            writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x2C), false)
+            writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, vcom.toByte()), false)
+            writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x03), false)
+            writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x15), false)
+            writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x04), false)
+            writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x41, 0x00, 0x32), false)
+            writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x3A), false)
+            writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x30), false)
+            writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x3B), false)
+            writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x0A), false)
+            writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x32), false)
+            val lutPkt = ByteArray(1 + lut.size)
+            lutPkt[0] = EpdCodec.CMD_SEND_DATA
+            lut.copyInto(lutPkt, 1)
+            writePacket(lutPkt, true)
+        }
+        writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x22), false)
+        writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0xC7.toByte()), false)
         writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x20), true)
     }
 
     private suspend fun sendPacketListReliably(packets: List<ByteArray>) {
-        var noReplyLeft = 3
+        var noReplyLeft = 10
         for (i in packets.indices) {
             val isLast = i == packets.lastIndex
             val withResp = isLast || noReplyLeft <= 0
             writePacket(packets[i], withResponse = withResp)
-            noReplyLeft = if (withResp) 3 else noReplyLeft - 1
+            noReplyLeft = if (withResp) 10 else noReplyLeft - 1
         }
     }
 
@@ -567,6 +594,9 @@ class EpdBleManager(private val context: Context) {
                 hasInitializedEpdInSession = false
                 lastDisplayedBwPlane = null
                 lastWasHardwareFull = false
+                lutLoadedMode = -1
+                lutLoadedVcom = -1
+                redBypassConfigured = false
             }
         }
     }

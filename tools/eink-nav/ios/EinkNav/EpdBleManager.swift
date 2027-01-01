@@ -31,7 +31,7 @@ final class EpdBleManager: NSObject, ObservableObject {
     private var discoveredMap: [UUID: ScannedEpdDevice] = [:]
 
     // Busy guard & latest-frame coalescing queue
-    private var pendingFrame: (Data, Bool)?
+    private var pendingFrame: (Data, Bool, Int)?
     private var isSendingLoopActive = false
     private var writeContinuation: CheckedContinuation<Bool, Never>?
 
@@ -95,11 +95,15 @@ final class EpdBleManager: NSObject, ObservableObject {
         hasInitializedEpdInSession = false
         lastDisplayedBwPlane = nil
         lastWasHardwareFull = false
+        lutLoadedMode = -1
+        lutLoadedVcom = 0
+        redBypassConfigured = false
     }
 
-    func enqueueBwFrame(_ bwPlane: Data, fullRefresh: Bool) {
+    func enqueueBwFrame(_ bwPlane: Data, fullRefresh: Bool, renderMs: Int = 0) {
         guard isConnected, epdChar != nil else { return }
-        pendingFrame = (bwPlane, fullRefresh)
+        let prevFull = pendingFrame?.1 ?? false
+        pendingFrame = (bwPlane, fullRefresh || prevFull, renderMs)
         if !isSendingLoopActive {
             isSendingLoopActive = true
             Task { @MainActor in
@@ -122,6 +126,12 @@ final class EpdBleManager: NSObject, ObservableObject {
             2
         ])
         p.writeValue(cmd, for: ch, type: .withResponse)
+        hasInitializedEpdInSession = false
+        lastDisplayedBwPlane = nil
+        lastWasHardwareFull = false
+        lutLoadedMode = -1
+        lutLoadedVcom = 0
+        redBypassConfigured = false
         lastTransferInfo = "Đã gửi lệnh về Đồng hồ"
     }
 
@@ -133,17 +143,22 @@ final class EpdBleManager: NSObject, ObservableObject {
         }
         while let next = pendingFrame {
             pendingFrame = nil
-            await sendFrameNow(bwPlane: next.0, fullRefresh: next.1)
+            await sendFrameNow(bwPlane: next.0, fullRefresh: next.1, renderMs: next.2)
         }
     }
 
     private var hasInitializedEpdInSession = false
     private var lastDisplayedBwPlane: Data?
     private var lastWasHardwareFull = false
+    private var lutLoadedMode: Int = -1
+    private var lutLoadedVcom: UInt8 = 0
+    private var redBypassConfigured = false
 
     func onRefreshModeChanged() {
         lastDisplayedBwPlane = nil
         lastWasHardwareFull = false
+        lutLoadedMode = -1
+        lutLoadedVcom = 0
     }
 
     // Modes 0..3 (<5s): 1-phase direct drive, ZERO flash, ZERO invert (identical to Android)
@@ -207,28 +222,31 @@ final class EpdBleManager: NSObject, ObservableObject {
     }
 
     @MainActor
-    private func triggerHemaLutRefresh(lut: [UInt8], vcom: UInt8, mtu effectiveMtu: Int, to p: CBPeripheral, char ch: CBCharacteristic) async {
-        _ = await writeAndWait(Data([EpdCodec.cmdSendCmd, 0x2C]), to: p, char: ch, withResponse: true)
-        _ = await writeAndWait(Data([EpdCodec.cmdSendData, vcom]), to: p, char: ch, withResponse: true)
-        _ = await writeAndWait(Data([EpdCodec.cmdSendCmd, 0x03]), to: p, char: ch, withResponse: true)
-        _ = await writeAndWait(Data([EpdCodec.cmdSendData, 0x15]), to: p, char: ch, withResponse: true)
-        _ = await writeAndWait(Data([EpdCodec.cmdSendCmd, 0x04]), to: p, char: ch, withResponse: true)
-        _ = await writeAndWait(Data([EpdCodec.cmdSendData, 0x41, 0x00, 0x32]), to: p, char: ch, withResponse: true)
-        _ = await writeAndWait(Data([EpdCodec.cmdSendCmd, 0x3A]), to: p, char: ch, withResponse: true)
-        _ = await writeAndWait(Data([EpdCodec.cmdSendData, 0x30]), to: p, char: ch, withResponse: true)
-        _ = await writeAndWait(Data([EpdCodec.cmdSendCmd, 0x3B]), to: p, char: ch, withResponse: true)
-        _ = await writeAndWait(Data([EpdCodec.cmdSendData, 0x0A]), to: p, char: ch, withResponse: true)
-        _ = await writeAndWait(Data([EpdCodec.cmdSendCmd, 0x32]), to: p, char: ch, withResponse: true)
-        for pkt in EpdCodec.buildRawSendDataPackets(Data(lut), mtu: effectiveMtu) {
-            _ = await writeAndWait(pkt, to: p, char: ch, withResponse: true)
+    private func triggerHemaLutRefresh(lut: [UInt8], vcom: UInt8, mtu effectiveMtu: Int, loadLut: Bool, to p: CBPeripheral, char ch: CBCharacteristic) async {
+        if loadLut {
+            _ = await writeAndWait(Data([EpdCodec.cmdSendCmd, 0x2C]), to: p, char: ch, withResponse: false)
+            _ = await writeAndWait(Data([EpdCodec.cmdSendData, vcom]), to: p, char: ch, withResponse: false)
+            _ = await writeAndWait(Data([EpdCodec.cmdSendCmd, 0x03]), to: p, char: ch, withResponse: false)
+            _ = await writeAndWait(Data([EpdCodec.cmdSendData, 0x15]), to: p, char: ch, withResponse: false)
+            _ = await writeAndWait(Data([EpdCodec.cmdSendCmd, 0x04]), to: p, char: ch, withResponse: false)
+            _ = await writeAndWait(Data([EpdCodec.cmdSendData, 0x41, 0x00, 0x32]), to: p, char: ch, withResponse: false)
+            _ = await writeAndWait(Data([EpdCodec.cmdSendCmd, 0x3A]), to: p, char: ch, withResponse: false)
+            _ = await writeAndWait(Data([EpdCodec.cmdSendData, 0x30]), to: p, char: ch, withResponse: false)
+            _ = await writeAndWait(Data([EpdCodec.cmdSendCmd, 0x3B]), to: p, char: ch, withResponse: false)
+            _ = await writeAndWait(Data([EpdCodec.cmdSendData, 0x0A]), to: p, char: ch, withResponse: false)
+            _ = await writeAndWait(Data([EpdCodec.cmdSendCmd, 0x32]), to: p, char: ch, withResponse: false)
+            let lutPkts = EpdCodec.buildRawSendDataPackets(Data(lut), mtu: effectiveMtu)
+            for (idx, pkt) in lutPkts.enumerated() {
+                _ = await writeAndWait(pkt, to: p, char: ch, withResponse: idx == lutPkts.count - 1)
+            }
         }
-        _ = await writeAndWait(Data([EpdCodec.cmdSendCmd, 0x22]), to: p, char: ch, withResponse: true)
-        _ = await writeAndWait(Data([EpdCodec.cmdSendData, 0xC7]), to: p, char: ch, withResponse: true)
+        _ = await writeAndWait(Data([EpdCodec.cmdSendCmd, 0x22]), to: p, char: ch, withResponse: false)
+        _ = await writeAndWait(Data([EpdCodec.cmdSendData, 0xC7]), to: p, char: ch, withResponse: false)
         _ = await writeAndWait(Data([EpdCodec.cmdSendCmd, 0x20]), to: p, char: ch, withResponse: true)
     }
 
     @MainActor
-    private func sendFrameNow(bwPlane: Data, fullRefresh: Bool) async {
+    private func sendFrameNow(bwPlane: Data, fullRefresh: Bool, renderMs: Int = 0) async {
         guard isConnected, let p = activePeripheral, let ch = epdChar else { return }
         isBusySending = true
         let t0 = Date()
@@ -246,6 +264,9 @@ final class EpdBleManager: NSObject, ObservableObject {
             try? await Task.sleep(nanoseconds: 35_000_000)
             let isFirstInit = !hasInitializedEpdInSession
             hasInitializedEpdInSession = true
+            lutLoadedMode = -1
+            lutLoadedVcom = 0
+            redBypassConfigured = false
 
             if isFirstInit {
                 let allWhite = Data(repeating: 0xFF, count: bwPlane.count)
@@ -266,17 +287,21 @@ final class EpdBleManager: NSObject, ObservableObject {
             )
             await sendPacketListReliably(batch.packets, to: p, char: ch)
 
-            // Bypass RED RAM as 0 (0x21 = 0x40, 0x00) so it never flashes red
-            _ = await writeAndWait(Data([EpdCodec.cmdSendCmd, 0x3C]), to: p, char: ch, withResponse: true)
-            _ = await writeAndWait(Data([EpdCodec.cmdSendData, 0x80]), to: p, char: ch, withResponse: true)
-            _ = await writeAndWait(Data([EpdCodec.cmdSendCmd, 0x21]), to: p, char: ch, withResponse: true)
+            // Bypass RED RAM as 0 (0x21 = 0x40, 0x00) once per wake session
+            _ = await writeAndWait(Data([EpdCodec.cmdSendCmd, 0x3C]), to: p, char: ch, withResponse: false)
+            _ = await writeAndWait(Data([EpdCodec.cmdSendData, 0x80]), to: p, char: ch, withResponse: false)
+            _ = await writeAndWait(Data([EpdCodec.cmdSendCmd, 0x21]), to: p, char: ch, withResponse: false)
             _ = await writeAndWait(Data([EpdCodec.cmdSendData, 0x40, 0x00]), to: p, char: ch, withResponse: true)
+            redBypassConfigured = true
 
             let waitNs: UInt64
             let tag: String
             if fastRefreshMode == 6 {
                 _ = await writeAndWait(Data([EpdCodec.cmdRefresh]), to: p, char: ch, withResponse: true)
                 lastWasHardwareFull = true
+                lutLoadedMode = -1
+                lutLoadedVcom = 0
+                redBypassConfigured = false
                 waitNs = 3_200_000_000
                 tag = "Full 0x05"
             } else {
@@ -284,7 +309,10 @@ final class EpdBleManager: NSObject, ObservableObject {
                 let effMode = (recoveringFromFull && fastRefreshMode < 2) ? 2 : fastRefreshMode
                 let (lut, dNs) = lutForMode(effMode, forceGentleClean: useClean)
                 let vcom: UInt8 = useClean ? 0x36 : (recoveringFromFull ? 0x2E : 0x26)
-                await triggerHemaLutRefresh(lut: lut, vcom: vcom, mtu: effectiveMtu, to: p, char: ch)
+                let cacheKey = (useClean && effMode != 4) ? 5 : effMode
+                await triggerHemaLutRefresh(lut: lut, vcom: vcom, mtu: effectiveMtu, loadLut: true, to: p, char: ch)
+                lutLoadedMode = cacheKey
+                lutLoadedVcom = vcom
                 lastWasHardwareFull = false
                 waitNs = dNs
                 if fastRefreshMode == 4 { tag = "Khử mờ 3s" }
@@ -294,15 +322,15 @@ final class EpdBleManager: NSObject, ObservableObject {
             }
 
             lastDisplayedBwPlane = bwPlane
-            let elapsedMs = Int(Date().timeIntervalSince(t0) * 1000.0)
+            let bleWriteMs = Int(Date().timeIntervalSince(t0) * 1000.0)
+            let waitMs = Int(waitNs / 1_000_000)
+            let totalMs = renderMs + bleWriteMs + waitMs
             let proto = rleSupport ? "RLE" : "Legacy"
-            lastTransferInfo = "\(tag) (\(proto)) · \(batch.wireBytes)B (\(elapsedMs)ms)"
+            lastTransferInfo = "\(tag) (\(proto)) · \(batch.wireBytes)B | R:\(renderMs) BLE:\(bleWriteMs) EPD:\(waitMs) = \(totalMs)ms"
             try? await Task.sleep(nanoseconds: waitNs)
         } else {
             if lastDisplayedBwPlane == bwPlane { return }
-            _ = await writeAndWait(Data([EpdCodec.cmdInit]), to: p, char: ch, withResponse: true)
-            try? await Task.sleep(nanoseconds: 35_000_000)
-
+            // Panel stays awake: SKIP redundant CMD_INIT (0x01) + delay(35ms) and reuse loaded LUT!
             let batch = EpdCodec.buildWriteImagePackets(
                 bwPlane: bwPlane,
                 mtu: effectiveMtu,
@@ -311,10 +339,13 @@ final class EpdBleManager: NSObject, ObservableObject {
             )
             await sendPacketListReliably(batch.packets, to: p, char: ch)
 
-            _ = await writeAndWait(Data([EpdCodec.cmdSendCmd, 0x3C]), to: p, char: ch, withResponse: true)
-            _ = await writeAndWait(Data([EpdCodec.cmdSendData, 0x80]), to: p, char: ch, withResponse: true)
-            _ = await writeAndWait(Data([EpdCodec.cmdSendCmd, 0x21]), to: p, char: ch, withResponse: true)
-            _ = await writeAndWait(Data([EpdCodec.cmdSendData, 0x40, 0x00]), to: p, char: ch, withResponse: true)
+            if !redBypassConfigured {
+                _ = await writeAndWait(Data([EpdCodec.cmdSendCmd, 0x3C]), to: p, char: ch, withResponse: false)
+                _ = await writeAndWait(Data([EpdCodec.cmdSendData, 0x80]), to: p, char: ch, withResponse: false)
+                _ = await writeAndWait(Data([EpdCodec.cmdSendCmd, 0x21]), to: p, char: ch, withResponse: false)
+                _ = await writeAndWait(Data([EpdCodec.cmdSendData, 0x40, 0x00]), to: p, char: ch, withResponse: true)
+                redBypassConfigured = true
+            }
 
             let waitNs: UInt64
             let modeTag: String
@@ -331,35 +362,47 @@ final class EpdBleManager: NSObject, ObservableObject {
             if fastRefreshMode == 6 {
                 _ = await writeAndWait(Data([EpdCodec.cmdRefresh]), to: p, char: ch, withResponse: true)
                 lastWasHardwareFull = true
+                lutLoadedMode = -1
+                lutLoadedVcom = 0
+                redBypassConfigured = false
                 waitNs = 3_200_000_000
             } else {
                 let isCleanMode = (fastRefreshMode == 4 || fastRefreshMode == 5)
+                let vcom: UInt8 = isCleanMode ? 0x36 : 0x26
                 let (lut, dNs) = lutForMode(fastRefreshMode, forceGentleClean: isCleanMode)
-                await triggerHemaLutRefresh(lut: lut, vcom: isCleanMode ? 0x36 : 0x26, mtu: effectiveMtu, to: p, char: ch)
+                let needLutUpload = (lutLoadedMode != fastRefreshMode || lutLoadedVcom != vcom)
+                await triggerHemaLutRefresh(lut: lut, vcom: vcom, mtu: effectiveMtu, loadLut: needLutUpload, to: p, char: ch)
+                lutLoadedMode = fastRefreshMode
+                lutLoadedVcom = vcom
                 lastWasHardwareFull = false
                 waitNs = dNs
             }
 
             lastDisplayedBwPlane = bwPlane
-            let elapsedMs = Int(Date().timeIntervalSince(t0) * 1000.0)
+            let bleWriteMs = Int(Date().timeIntervalSince(t0) * 1000.0)
+            let waitMs = Int(waitNs / 1_000_000)
+            let totalMs = renderMs + bleWriteMs + waitMs
             let proto = rleSupport ? "RLE" : "Legacy"
-            lastTransferInfo = "Fast[\(modeTag)] (\(proto)) · \(batch.wireBytes)B (\(elapsedMs)ms)"
+            lastTransferInfo = "Fast[\(modeTag)] (\(proto)) · \(batch.wireBytes)B | R:\(renderMs) BLE:\(bleWriteMs) EPD:\(waitMs) = \(totalMs)ms"
             try? await Task.sleep(nanoseconds: waitNs)
         }
     }
 
     @MainActor
     private func sendPacketListReliably(_ packets: [Data], to p: CBPeripheral, char: CBCharacteristic) async {
-        var noReplyLeft = 6
+        var noReplyLeft = 10
         for (idx, pkt) in packets.enumerated() {
             let isLast = (idx == packets.count - 1)
             let withResp = isLast || noReplyLeft <= 0
+            if !withResp && !p.canSendWriteWithoutResponse {
+                try? await Task.sleep(nanoseconds: 3_000_000)
+            }
             _ = await writeAndWait(pkt, to: p, char: char, withResponse: withResp)
             if withResp {
-                noReplyLeft = 6
+                noReplyLeft = 10
             } else {
                 noReplyLeft -= 1
-                try? await Task.sleep(nanoseconds: 12_000_000)
+                try? await Task.sleep(nanoseconds: 2_000_000)
             }
         }
     }
@@ -429,6 +472,9 @@ extension EpdBleManager: CBCentralManagerDelegate {
         hasInitializedEpdInSession = false
         lastDisplayedBwPlane = nil
         lastWasHardwareFull = false
+        lutLoadedMode = -1
+        lutLoadedVcom = 0
+        redBypassConfigured = false
         if let cont = writeContinuation {
             writeContinuation = nil
             cont.resume(returning: false)

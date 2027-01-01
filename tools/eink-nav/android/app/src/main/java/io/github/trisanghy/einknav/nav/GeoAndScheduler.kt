@@ -150,7 +150,7 @@ data class RefreshDecision(
 class NavRefreshScheduler(
     var preferPartial: Boolean = true,
     var fullRefreshEveryN: Int = 6,
-    var minPartialIntervalMs: Long = 2000L
+    var minPartialIntervalMs: Long = 600L
 ) {
     private var lastStepIndex: Int = -1
     private var lastBucket: String? = null

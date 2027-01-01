@@ -146,7 +146,7 @@ struct AppSettings: Codable {
     var fullRefreshEveryN: Int = 6
     var rotationDeg: Int = 270
     var travelMode: String = "TWO_WHEELER"
-    var partialIntervalMs: Int = 2000
+    var partialIntervalMs: Int = 600
     var minimapRadiusMeters: Int = 260
     var themeMode: String = "AUTO"
     var fastRefreshMode: Int = 1
@@ -175,7 +175,7 @@ struct AppSettings: Codable {
         fullRefreshEveryN = try c.decodeIfPresent(Int.self, forKey: .fullRefreshEveryN) ?? 6
         rotationDeg = try c.decodeIfPresent(Int.self, forKey: .rotationDeg) ?? 270
         travelMode = try c.decodeIfPresent(String.self, forKey: .travelMode) ?? "TWO_WHEELER"
-        partialIntervalMs = try c.decodeIfPresent(Int.self, forKey: .partialIntervalMs) ?? 2000
+        partialIntervalMs = try c.decodeIfPresent(Int.self, forKey: .partialIntervalMs) ?? 600
         minimapRadiusMeters = try c.decodeIfPresent(Int.self, forKey: .minimapRadiusMeters) ?? 260
         themeMode = try c.decodeIfPresent(String.self, forKey: .themeMode) ?? "AUTO"
         fastRefreshMode = try c.decodeIfPresent(Int.self, forKey: .fastRefreshMode) ?? 1

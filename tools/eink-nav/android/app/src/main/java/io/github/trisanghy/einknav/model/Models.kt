@@ -81,7 +81,7 @@ data class AppSettings(
     val fullRefreshEveryN: Int = 6,
     val rotationDeg: Int = 270,
     val travelMode: String = "TWO_WHEELER",
-    val partialIntervalMs: Long = 2000L,
+    val partialIntervalMs: Long = 600L,
     val minimapRadiusMeters: Int = 260,
     val themeMode: String = "AUTO",
     val fastRefreshMode: Int = 1,

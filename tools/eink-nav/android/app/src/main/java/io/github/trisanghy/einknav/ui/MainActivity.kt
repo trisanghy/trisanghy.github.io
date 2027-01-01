@@ -2513,7 +2513,7 @@ class MainActivity : AppCompatActivity() {
         val accent = Color.parseColor(if (currentIsDark) "#8AB4F8" else "#1A73E8")
 
         val chips = listOf(
-            Triple("pin", "Ghim điểm", "pin"),
+            Triple("pin", "Chọn điểm đến", "pin"),
             Triple("home", "Nhà riêng", "home"),
             Triple("bookmark", "Đã lưu", "saved"),
             Triple("ev_charge", "Trạm sạc", "charging"),
@@ -2559,7 +2559,7 @@ class MainActivity : AppCompatActivity() {
             "pin" -> {
                 hideSearchResults()
                 val active = phoneMapView.togglePinMode()
-                showFloatingNotice(if (active) "Kéo bản đồ để chọn điểm ghim" else "Đã tắt chế độ ghim")
+                showFloatingNotice(if (active) "Kéo bản đồ để chọn điểm đến" else "Đã tắt chọn điểm đến")
             }
             "home" -> {
                 val home = addressBook.getSpecial("home")

@@ -154,7 +154,7 @@ final class NavRefreshScheduler {
     private var postTurnMapPending = false
     private var stepChangedAt: TimeInterval = -9999
 
-    init(preferPartial: Bool = true, fullRefreshEveryN: Int = 6, minPartialIntervalSec: TimeInterval = 2.0) {
+    init(preferPartial: Bool = true, fullRefreshEveryN: Int = 6, minPartialIntervalSec: TimeInterval = 0.6) {
         self.preferPartial = preferPartial
         self.fullRefreshEveryN = fullRefreshEveryN
         self.minPartialIntervalSec = minPartialIntervalSec

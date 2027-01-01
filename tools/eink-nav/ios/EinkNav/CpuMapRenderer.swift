@@ -218,8 +218,6 @@ enum CpuMapRenderer {
             ctx.fill(CGRect(x: bx + 1.8, y: by + 1.8, width: fillW, height: 4.0))
         }
 
-        drawRoadSignBadgesBw(ctx: ctx, state: state)
-
         ctx.restoreGState()
     }
 
@@ -229,23 +227,23 @@ enum CpuMapRenderer {
         let inRes = state.inResidentialZone
         if lim == nil && !inRes { return }
 
-        var nextX: CGFloat = 3.0
+        // Top-left of right HUD panel (left of turn arrow): Speed limit circle with thin ring & large bold digits
         if let lim = lim {
-            let cx = nextX + 11.0
-            let cy: CGFloat = 109.0
+            let cx = CGFloat(splitX) + 20.0 // 146.0
+            let cy: CGFloat = 20.0
             let overspeed = state.speedKmh > lim
             ctx.setFillColor(UIColor.white.cgColor)
-            ctx.fillEllipse(in: CGRect(x: cx - 13.0, y: cy - 13.0, width: 26.0, height: 26.0))
+            ctx.fillEllipse(in: CGRect(x: cx - 14.0, y: cy - 14.0, width: 28.0, height: 28.0))
             if overspeed {
                 ctx.setFillColor(UIColor.black.cgColor)
-                ctx.fillEllipse(in: CGRect(x: cx - 11.0, y: cy - 11.0, width: 22.0, height: 22.0))
+                ctx.fillEllipse(in: CGRect(x: cx - 13.0, y: cy - 13.0, width: 26.0, height: 26.0))
             } else {
                 ctx.setStrokeColor(UIColor.black.cgColor)
-                ctx.setLineWidth(2.4)
-                ctx.strokeEllipse(in: CGRect(x: cx - 10.2, y: cy - 10.2, width: 20.4, height: 20.4))
+                ctx.setLineWidth(1.4)
+                ctx.strokeEllipse(in: CGRect(x: cx - 12.5, y: cy - 12.5, width: 25.0, height: 25.0))
             }
             let txt = "\(lim)"
-            let fontSize: CGFloat = txt.count >= 3 ? 8.5 : 10.5
+            let fontSize: CGFloat = txt.count >= 3 ? 11.5 : 15.0
             let font = UIFont.systemFont(ofSize: fontSize, weight: .bold)
             let attrs: [NSAttributedString.Key: Any] = [
                 .font: font,
@@ -255,34 +253,34 @@ enum CpuMapRenderer {
             UIGraphicsPushContext(ctx)
             (txt as NSString).draw(at: CGPoint(x: cx - sz.width / 2.0, y: cy - sz.height / 2.0), withAttributes: attrs)
             UIGraphicsPopContext()
-            nextX += 25.0
         }
 
+        // Top-right of right HUD panel (right of turn arrow): R.420 residential zone sign
         if inRes {
-            let left = nextX
-            let top: CGFloat = 100.0
-            let w: CGFloat = 21.0
-            let h: CGFloat = 18.0
+            let w: CGFloat = 23.0
+            let h: CGFloat = 20.0
+            let left = CGFloat(width) - w - 5.0 // 222.0
+            let top: CGFloat = 10.0
             ctx.setFillColor(UIColor.white.cgColor)
             ctx.fill(CGRect(x: left - 1.5, y: top - 1.5, width: w + 3.0, height: h + 3.0))
             ctx.setStrokeColor(UIColor.black.cgColor)
-            ctx.setLineWidth(1.5)
+            ctx.setLineWidth(1.3)
             ctx.stroke(CGRect(x: left, y: top, width: w, height: h))
 
             ctx.setFillColor(UIColor.black.cgColor)
             ctx.beginPath()
-            ctx.move(to: CGPoint(x: left + 2.5, y: top + 10.5))
-            ctx.addLine(to: CGPoint(x: left + 5.5, y: top + 7.0))
-            ctx.addLine(to: CGPoint(x: left + 8.5, y: top + 10.5))
+            ctx.move(to: CGPoint(x: left + 2.5, y: top + 11.5))
+            ctx.addLine(to: CGPoint(x: left + 6.0, y: top + 7.5))
+            ctx.addLine(to: CGPoint(x: left + 9.5, y: top + 11.5))
             ctx.closePath()
             ctx.fillPath()
-            ctx.fill(CGRect(x: left + 3.2, y: top + 10.5, width: 4.6, height: 5.0))
-            ctx.fill(CGRect(x: left + 8.8, y: top + 4.5, width: 5.0, height: 11.0))
-            ctx.fill(CGRect(x: left + 14.5, y: top + 8.0, width: 4.0, height: 7.5))
+            ctx.fill(CGRect(x: left + 3.5, y: top + 11.5, width: 5.0, height: 6.0))
+            ctx.fill(CGRect(x: left + 9.5, y: top + 5.0, width: 5.5, height: 12.5))
+            ctx.fill(CGRect(x: left + 15.8, y: top + 9.0, width: 4.7, height: 8.5))
             ctx.setFillColor(UIColor.white.cgColor)
-            ctx.fill(CGRect(x: left + 10.3, y: top + 6.5, width: 2.0, height: 1.8))
-            ctx.fill(CGRect(x: left + 10.3, y: top + 10.0, width: 2.0, height: 1.8))
-            ctx.fill(CGRect(x: left + 15.8, y: top + 10.0, width: 1.4, height: 1.6))
+            ctx.fill(CGRect(x: left + 11.2, y: top + 7.2, width: 2.1, height: 2.0))
+            ctx.fill(CGRect(x: left + 11.2, y: top + 11.0, width: 2.1, height: 2.0))
+            ctx.fill(CGRect(x: left + 17.3, y: top + 11.2, width: 1.7, height: 1.8))
         }
     }
 
@@ -308,6 +306,7 @@ enum CpuMapRenderer {
         let hasFooter = !state.offRoute && (state.remainingTotalMeters > 0 || !state.etaText.isEmpty)
 
         drawManeuverIcon(ctx: ctx, cx: rightCenterX, cy: (hasStreet && hasFooter) ? 24 : 29, maneuver: state.maneuver, shortLabel: state.shortLabel)
+        drawRoadSignBadgesBw(ctx: ctx, state: state)
 
         let distText = state.offRoute ? "LỆCH" : GeoMath.formatDistanceCompact(state.distanceToTurnMeters)
         let distSize: CGFloat = distText.count >= 6 ? 21 : 24
