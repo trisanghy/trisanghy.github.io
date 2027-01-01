@@ -445,24 +445,27 @@ object CpuMapRenderer {
 
     private fun drawRoadSignBadgesBw(canvas: Canvas, state: NavFrameState) {
         val lim = state.speedLimitKmh
+        val nextLim = state.nextSpeedLimitKmh
+        val nextDist = state.nextSpeedLimitDistanceMeters
         val inRes = state.inResidentialZone
-        if (lim == null && !inRes) return
+        if (lim == null && nextLim == null && !inRes) return
 
         val whiteFill = Paint().apply { color = Color.WHITE; style = Paint.Style.FILL; isAntiAlias = false }
         val blackFill = Paint().apply { color = Color.BLACK; style = Paint.Style.FILL; isAntiAlias = false }
         val blackRing = Paint().apply { color = Color.BLACK; style = Paint.Style.STROKE; strokeWidth = 1.4f; isAntiAlias = false }
+        val nextRing = Paint().apply { color = Color.BLACK; style = Paint.Style.STROKE; strokeWidth = 1.2f; isAntiAlias = false }
         val blackBorder = Paint().apply { color = Color.BLACK; style = Paint.Style.STROKE; strokeWidth = 1.3f; isAntiAlias = false }
 
-        // Top-left of right HUD panel (left of turn arrow): Speed limit circle with thin ring & large bold digits
+        // Top-left column of right HUD panel: current speed limit, next speed limit below, distance below that
+        val cx = (SPLIT_X + 17).toFloat() // 143f
         if (lim != null) {
-            val cx = (SPLIT_X + 20).toFloat() // 146f
-            val cy = 20f
+            val cy = 18f
             val overspeed = state.speedKmh > lim
-            canvas.drawCircle(cx, cy, 14f, whiteFill)
+            canvas.drawCircle(cx, cy, 13.5f, whiteFill)
             if (overspeed) {
-                canvas.drawCircle(cx, cy, 13f, blackFill)
+                canvas.drawCircle(cx, cy, 12.5f, blackFill)
             } else {
-                canvas.drawCircle(cx, cy, 12.5f, blackRing)
+                canvas.drawCircle(cx, cy, 12.2f, blackRing)
             }
             val txt = lim.toString()
             val tp = Paint().apply {
@@ -475,6 +478,32 @@ object CpuMapRenderer {
             val fm = tp.fontMetrics
             val baseline = cy - (fm.ascent + fm.descent) / 2f
             canvas.drawText(txt, cx, baseline, tp)
+        }
+
+        if (nextLim != null && nextDist != null && nextDist > 0) {
+            val nCy = if (lim != null) 41f else 18f
+            canvas.drawCircle(cx, nCy, 9.5f, whiteFill)
+            canvas.drawCircle(cx, nCy, 8.5f, nextRing)
+            val nTxt = nextLim.toString()
+            val nTp = Paint().apply {
+                color = Color.BLACK
+                textSize = if (nTxt.length >= 3) 8.0f else 10.0f
+                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                textAlign = Paint.Align.CENTER
+                isAntiAlias = false
+            }
+            val nFm = nTp.fontMetrics
+            canvas.drawText(nTxt, cx, nCy - (nFm.ascent + nFm.descent) / 2f, nTp)
+
+            val distStr = GeoMath.formatDistanceCompact(nextDist)
+            val dTp = Paint().apply {
+                color = Color.BLACK
+                textSize = 8.5f
+                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                textAlign = Paint.Align.CENTER
+                isAntiAlias = false
+            }
+            canvas.drawText(distStr, cx, nCy + 17.5f, dTp)
         }
 
         // Top-right of right HUD panel (right of turn arrow): R.420 residential zone sign

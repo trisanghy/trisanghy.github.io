@@ -71,7 +71,9 @@ data class NavFrameState(
     val batteryPercent: Int = 85,
     val offRoute: Boolean = false,
     val speedLimitKmh: Int? = null,
-    val inResidentialZone: Boolean = false
+    val inResidentialZone: Boolean = false,
+    val nextSpeedLimitKmh: Int? = null,
+    val nextSpeedLimitDistanceMeters: Int? = null
 )
 
 data class AppSettings(

@@ -520,10 +520,13 @@ final class NavigationController: NSObject, ObservableObject {
                 let roads = metas.map { $0.points }
                 self.cachedNearbyRoads = roads
                 let signs = self.resolveRoadSigns(at: self.frameState.currentPos)
+                let nextSign = self.resolveNextSpeedLimit(at: self.frameState.currentPos, currentLimit: signs.0, route: self.activeRoute)
                 var cur = self.frameState
                 cur.nearbyRoads = roads
                 cur.speedLimitKmh = signs.0
                 cur.inResidentialZone = signs.1
+                cur.nextSpeedLimitKmh = nextSign.0
+                cur.nextSpeedLimitDistanceMeters = nextSign.1
                 self.renderAndOptionallySend(frame: cur, shouldSend: self.ble.isConnected, fullRefresh: false, reason: "Đã tải \(roads.count) đường bản đồ")
             } else {
                 self.lastRoadsFetchRadius = 0
@@ -543,6 +546,37 @@ final class NavigationController: NSObject, ObservableObject {
             }
         }
         return (bestMeta?.maxSpeedKmh, bestMeta?.inResidentialZone ?? false)
+    }
+
+    private func resolveNextSpeedLimit(at pos: LatLng, currentLimit: Int?, route: NavRoute?) -> (Int?, Int?) {
+        guard let poly = route?.polyline, poly.count >= 2, !cachedRoadMetas.isEmpty else { return (nil, nil) }
+        var startIdx = 0
+        var bestD = Double.greatestFiniteMagnitude
+        for i in 0..<poly.count {
+            let d = GeoMath.distanceMeters(pos, poly[i])
+            if d < bestD {
+                bestD = d
+                startIdx = i
+            }
+        }
+        var aheadMeters = 0.0
+        var lastSampleMeters = -60.0
+        var prev = pos
+        if startIdx + 1 < poly.count {
+            for i in (startIdx + 1)..<poly.count {
+                let pt = poly[i]
+                aheadMeters += GeoMath.distanceMeters(prev, pt)
+                prev = pt
+                if aheadMeters > 3000.0 { break }
+                if aheadMeters < 35.0 || (aheadMeters - lastSampleMeters) < 55.0 { continue }
+                lastSampleMeters = aheadMeters
+                let cand = resolveRoadSigns(at: pt).0
+                if let candLim = cand, candLim != currentLimit {
+                    return (candLim, Int(aheadMeters))
+                }
+            }
+        }
+        return (nil, nil)
     }
 
     private func processPositionUpdate(pos: LatLng, bearingDeg: Double, speedKmh: Int) {
@@ -620,6 +654,7 @@ final class NavigationController: NSObject, ObservableObject {
             frozenMapDist = distToTurn
         }
         let signs = resolveRoadSigns(at: pos)
+        let nextSign = resolveNextSpeedLimit(at: pos, currentLimit: signs.0, route: route)
 
         let frame = NavFrameState(
             stepIndex: currentStepIdx,
@@ -643,7 +678,9 @@ final class NavigationController: NSObject, ObservableObject {
             batteryPercent: readBatteryPercent(),
             offRoute: isOffRoute,
             speedLimitKmh: signs.0,
-            inResidentialZone: signs.1
+            inResidentialZone: signs.1,
+            nextSpeedLimitKmh: nextSign.0,
+            nextSpeedLimitDistanceMeters: nextSign.1
         )
 
         let progress = max(0.0, min(1.0, (totalRoute - Double(remainingTotal)) / totalRoute))

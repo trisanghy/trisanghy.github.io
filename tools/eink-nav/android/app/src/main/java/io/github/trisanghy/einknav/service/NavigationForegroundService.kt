@@ -1129,6 +1129,7 @@ class NavigationForegroundService : Service() {
         }
 
         val (roadSpeedLimit, roadInResidential) = resolveRoadSigns(pos)
+        val (nextSpeedLimit, nextSpeedDist) = resolveNextSpeedLimit(pos, roadSpeedLimit, route)
 
         val frame = NavFrameState(
             stepIndex = currentStepIdx,
@@ -1152,7 +1153,9 @@ class NavigationForegroundService : Service() {
             batteryPercent = readBatteryPercent(),
             offRoute = isOffRoute,
             speedLimitKmh = roadSpeedLimit,
-            inResidentialZone = roadInResidential
+            inResidentialZone = roadInResidential,
+            nextSpeedLimitKmh = nextSpeedLimit,
+            nextSpeedLimitDistanceMeters = nextSpeedDist
         )
 
         val distCompact = GeoMath.formatDistanceCompact(distToTurn)
@@ -1222,6 +1225,36 @@ class NavigationForegroundService : Service() {
         return Pair(limit, inRes)
     }
 
+    private fun resolveNextSpeedLimit(pos: LatLng, currentLimit: Int?, route: NavRoute?): Pair<Int?, Int?> {
+        val poly = route?.polyline ?: return Pair(null, null)
+        if (poly.size < 2 || cachedRoadMetas.isEmpty()) return Pair(null, null)
+        var startIdx = 0
+        var bestD = Double.MAX_VALUE
+        for (i in poly.indices) {
+            val d = GeoMath.distanceMeters(pos, poly[i])
+            if (d < bestD) {
+                bestD = d
+                startIdx = i
+            }
+        }
+        var aheadMeters = 0.0
+        var lastSampleMeters = -60.0
+        var prev = pos
+        for (i in (startIdx + 1) until poly.size) {
+            val pt = poly[i]
+            aheadMeters += GeoMath.distanceMeters(prev, pt)
+            prev = pt
+            if (aheadMeters > 3000.0) break
+            if (aheadMeters < 35.0 || (aheadMeters - lastSampleMeters) < 55.0) continue
+            lastSampleMeters = aheadMeters
+            val (candLimit, _) = resolveRoadSigns(pt)
+            if (candLimit != null && candLimit != currentLimit) {
+                return Pair(candLimit, aheadMeters.toInt())
+            }
+        }
+        return Pair(null, null)
+    }
+
     private fun ensureNearbyRoadsAround(pos: LatLng, route: NavRoute, force: Boolean) {
         val nowMs = System.currentTimeMillis()
         val rad = currentSettings.minimapRadiusMeters.coerceIn(150, 5500)
@@ -1250,11 +1283,14 @@ class NavigationForegroundService : Service() {
                     cachedNearbyRoads = roads
                     val cur = _state.value.frameState
                     val (limit, resZone) = resolveRoadSigns(cur.currentPos)
+                    val (nextLim, nextDist) = resolveNextSpeedLimit(cur.currentPos, limit, activeRoute)
                     renderAndOptionallySend(
                         frame = cur.copy(
                             nearbyRoads = roads,
                             speedLimitKmh = limit,
-                            inResidentialZone = resZone
+                            inResidentialZone = resZone,
+                            nextSpeedLimitKmh = nextLim,
+                            nextSpeedLimitDistanceMeters = nextDist
                         ),
                         forceSend = _state.value.isNavigating || bleManager.state.value.isConnected,
                         forceFull = false,

@@ -224,23 +224,25 @@ enum CpuMapRenderer {
 
     private static func drawRoadSignBadgesBw(ctx: CGContext, state: NavFrameState) {
         let lim = state.speedLimitKmh
+        let nextLim = state.nextSpeedLimitKmh
+        let nextDist = state.nextSpeedLimitDistanceMeters
         let inRes = state.inResidentialZone
-        if lim == nil && !inRes { return }
+        if lim == nil && nextLim == nil && !inRes { return }
 
-        // Top-left of right HUD panel (left of turn arrow): Speed limit circle with thin ring & large bold digits
+        // Top-left column of right HUD panel: current speed limit, next speed limit below, distance below that
+        let cx = CGFloat(splitX) + 17.0 // 143.0
         if let lim = lim {
-            let cx = CGFloat(splitX) + 20.0 // 146.0
-            let cy: CGFloat = 20.0
+            let cy: CGFloat = 18.0
             let overspeed = state.speedKmh > lim
             ctx.setFillColor(UIColor.white.cgColor)
-            ctx.fillEllipse(in: CGRect(x: cx - 14.0, y: cy - 14.0, width: 28.0, height: 28.0))
+            ctx.fillEllipse(in: CGRect(x: cx - 13.5, y: cy - 13.5, width: 27.0, height: 27.0))
             if overspeed {
                 ctx.setFillColor(UIColor.black.cgColor)
-                ctx.fillEllipse(in: CGRect(x: cx - 13.0, y: cy - 13.0, width: 26.0, height: 26.0))
+                ctx.fillEllipse(in: CGRect(x: cx - 12.5, y: cy - 12.5, width: 25.0, height: 25.0))
             } else {
                 ctx.setStrokeColor(UIColor.black.cgColor)
                 ctx.setLineWidth(1.4)
-                ctx.strokeEllipse(in: CGRect(x: cx - 12.5, y: cy - 12.5, width: 25.0, height: 25.0))
+                ctx.strokeEllipse(in: CGRect(x: cx - 12.2, y: cy - 12.2, width: 24.4, height: 24.4))
             }
             let txt = "\(lim)"
             let fontSize: CGFloat = txt.count >= 3 ? 11.5 : 15.0
@@ -253,6 +255,26 @@ enum CpuMapRenderer {
             UIGraphicsPushContext(ctx)
             (txt as NSString).draw(at: CGPoint(x: cx - sz.width / 2.0, y: cy - sz.height / 2.0), withAttributes: attrs)
             UIGraphicsPopContext()
+        }
+
+        if let nextLim = nextLim, let nextDist = nextDist, nextDist > 0 {
+            let nCy: CGFloat = (lim != nil) ? 41.0 : 18.0
+            ctx.setFillColor(UIColor.white.cgColor)
+            ctx.fillEllipse(in: CGRect(x: cx - 9.5, y: nCy - 9.5, width: 19.0, height: 19.0))
+            ctx.setStrokeColor(UIColor.black.cgColor)
+            ctx.setLineWidth(1.2)
+            ctx.strokeEllipse(in: CGRect(x: cx - 8.5, y: nCy - 8.5, width: 17.0, height: 17.0))
+
+            let nTxt = "\(nextLim)"
+            let nFont = UIFont.systemFont(ofSize: nTxt.count >= 3 ? 8.0 : 10.0, weight: .bold)
+            let nAttrs: [NSAttributedString.Key: Any] = [.font: nFont, .foregroundColor: UIColor.black]
+            let nSz = (nTxt as NSString).size(withAttributes: nAttrs)
+            UIGraphicsPushContext(ctx)
+            (nTxt as NSString).draw(at: CGPoint(x: cx - nSz.width / 2.0, y: nCy - nSz.height / 2.0), withAttributes: nAttrs)
+            UIGraphicsPopContext()
+
+            let distStr = GeoMath.formatDistanceCompact(nextDist)
+            drawText(ctx: ctx, text: distStr, x: cx, y: nCy + 10.0, size: 8.5, weight: .bold, align: .center)
         }
 
         // Top-right of right HUD panel (right of turn arrow): R.420 residential zone sign

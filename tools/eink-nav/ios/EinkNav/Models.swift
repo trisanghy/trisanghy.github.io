@@ -134,6 +134,8 @@ struct NavFrameState {
     var offRoute: Bool = false
     var speedLimitKmh: Int? = nil
     var inResidentialZone: Bool = false
+    var nextSpeedLimitKmh: Int? = nil
+    var nextSpeedLimitDistanceMeters: Int? = nil
 }
 
 struct AppSettings: Codable {
