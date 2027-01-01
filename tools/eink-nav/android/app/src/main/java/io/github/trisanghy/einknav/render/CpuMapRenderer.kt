@@ -1,5 +1,6 @@
 package io.github.trisanghy.einknav.render
 
+import kotlin.math.roundToInt
 import android.graphics.*
 import io.github.trisanghy.einknav.model.NavFrameState
 import io.github.trisanghy.einknav.nav.GeoMath
@@ -443,6 +444,61 @@ object CpuMapRenderer {
     }
 
 
+    // Open-aperture 8x14 pixel digits for 2-digit speed limits (unmistakable 5 vs 8 on 1-bit E-Ink)
+    private val speedDigits8x14: Map<Char, IntArray> = mapOf(
+        '0' to intArrayOf(0x3C,0x7E,0xE7,0xC3,0xC3,0xC3,0xC3,0xC3,0xC3,0xC3,0xC3,0xE7,0x7E,0x3C),
+        '1' to intArrayOf(0x18,0x38,0x78,0xF8,0x18,0x18,0x18,0x18,0x18,0x18,0x18,0x18,0x7E,0x7E),
+        '2' to intArrayOf(0x7E,0xFF,0xC3,0x03,0x03,0x06,0x1C,0x38,0x70,0xE0,0xC0,0xC0,0xFF,0xFF),
+        '3' to intArrayOf(0x7E,0xFF,0x03,0x03,0x03,0x06,0x3C,0x3C,0x06,0x03,0x03,0x03,0xFF,0x7E),
+        '4' to intArrayOf(0x0E,0x1E,0x36,0x66,0xC6,0xC6,0xC6,0xFF,0xFF,0x06,0x06,0x06,0x06,0x06),
+        '5' to intArrayOf(0xFF,0xFF,0xC0,0xC0,0xC0,0xFE,0xFF,0x03,0x03,0x03,0x03,0x03,0xFF,0xFE),
+        '6' to intArrayOf(0x3E,0x7E,0xC0,0xC0,0xC0,0xFE,0xFF,0xC3,0xC3,0xC3,0xC3,0xC3,0xFF,0x7E),
+        '7' to intArrayOf(0xFF,0xFF,0x03,0x06,0x06,0x0C,0x0C,0x18,0x18,0x30,0x30,0x30,0x30,0x30),
+        '8' to intArrayOf(0x7E,0xFF,0xC3,0xC3,0xC3,0xE7,0x7E,0x7E,0xE7,0xC3,0xC3,0xC3,0xFF,0x7E),
+        '9' to intArrayOf(0x7E,0xFF,0xC3,0xC3,0xC3,0xC3,0xFF,0x7F,0x03,0x03,0x03,0x03,0xFE,0x7C)
+    )
+
+    // Crisp 5x11 pixel digits for 3-digit speed limits (100..120)
+    private val speedDigits5x11: Map<Char, IntArray> = mapOf(
+        '0' to intArrayOf(0x0E,0x1F,0x11,0x11,0x11,0x11,0x11,0x11,0x11,0x1F,0x0E),
+        '1' to intArrayOf(0x04,0x0C,0x1C,0x04,0x04,0x04,0x04,0x04,0x04,0x1F,0x1F),
+        '2' to intArrayOf(0x1E,0x1F,0x01,0x01,0x02,0x0E,0x18,0x10,0x10,0x1F,0x1F),
+        '3' to intArrayOf(0x1E,0x1F,0x01,0x01,0x0E,0x0E,0x01,0x01,0x01,0x1F,0x1E),
+        '4' to intArrayOf(0x03,0x07,0x0B,0x13,0x13,0x1F,0x1F,0x03,0x03,0x03,0x03),
+        '5' to intArrayOf(0x1F,0x1F,0x10,0x10,0x1E,0x1F,0x01,0x01,0x01,0x1F,0x1E),
+        '6' to intArrayOf(0x0F,0x1F,0x10,0x10,0x1E,0x1F,0x11,0x11,0x11,0x1F,0x0E),
+        '7' to intArrayOf(0x1F,0x1F,0x01,0x02,0x02,0x04,0x04,0x08,0x08,0x08,0x08),
+        '8' to intArrayOf(0x0E,0x1F,0x11,0x11,0x0E,0x0E,0x11,0x11,0x11,0x1F,0x0E),
+        '9' to intArrayOf(0x0E,0x1F,0x11,0x11,0x1F,0x0F,0x01,0x01,0x01,0x1E,0x1C)
+    )
+
+    private fun drawSpeedLimitDigits(canvas: Canvas, text: String, cx: Float, cy: Float, paint: Paint) {
+        val isThree = text.length >= 3
+        val w = if (isThree) 5 else 8
+        val h = if (isThree) 11 else 14
+        val gap = if (isThree) 1 else 2
+        val totalW = text.length * w + (text.length - 1).coerceAtLeast(0) * gap
+        val startX = (cx - totalW / 2f).roundToInt()
+        val startY = (cy - h / 2f).roundToInt()
+        val topBit = w - 1
+        for (idx in text.indices) {
+            val ch = text[idx]
+            val rows = if (isThree) speedDigits5x11[ch] else speedDigits8x14[ch]
+            if (rows == null) continue
+            val ox = startX + idx * (w + gap)
+            for (ry in rows.indices) {
+                val bits = rows[ry]
+                for (col in 0 until w) {
+                    if ((bits and (1 shl (topBit - col))) != 0) {
+                        val px = (ox + col).toFloat()
+                        val py = (startY + ry).toFloat()
+                        canvas.drawRect(px, py, px + 1f, py + 1f, paint)
+                    }
+                }
+            }
+        }
+    }
+
     private fun drawRoadSignBadgesBw(canvas: Canvas, state: NavFrameState) {
         val lim = state.speedLimitKmh
         val nextLim = state.nextSpeedLimitKmh
@@ -452,37 +508,28 @@ object CpuMapRenderer {
 
         val whiteFill = Paint().apply { color = Color.WHITE; style = Paint.Style.FILL; isAntiAlias = false }
         val blackFill = Paint().apply { color = Color.BLACK; style = Paint.Style.FILL; isAntiAlias = false }
-        val blackRing = Paint().apply { color = Color.BLACK; style = Paint.Style.STROKE; strokeWidth = 1.4f; isAntiAlias = false }
+        val blackRing = Paint().apply { color = Color.BLACK; style = Paint.Style.STROKE; strokeWidth = 1.0f; isAntiAlias = false }
         val blackBorder = Paint().apply { color = Color.BLACK; style = Paint.Style.STROKE; strokeWidth = 1.3f; isAntiAlias = false }
 
-        // Left column of right HUD: Current speed limit (top) + R.420 residential sign (below)
-        val leftCx = (SPLIT_X + 17).toFloat() // 143f
+        // Left column of right HUD: Current speed limit (thin 1px ring + crisp open-aperture pixel digits) + R.420 (below)
+        val leftCx = SPLIT_X + 16.5f // 142.5f
         if (lim != null) {
             val cy = 18f
             val overspeed = state.speedKmh > lim
-            canvas.drawCircle(leftCx, cy, 13.5f, whiteFill)
+            canvas.drawCircle(leftCx, cy, 14.5f, whiteFill)
             if (overspeed) {
-                canvas.drawCircle(leftCx, cy, 12.5f, blackFill)
+                canvas.drawCircle(leftCx, cy, 13.5f, blackFill)
             } else {
-                canvas.drawCircle(leftCx, cy, 12.2f, blackRing)
+                canvas.drawCircle(leftCx, cy, 13.5f, blackRing)
             }
-            val txt = lim.toString()
-            val tp = Paint().apply {
-                color = if (overspeed) Color.WHITE else Color.BLACK
-                textSize = if (txt.length >= 3) 11.5f else 15.0f
-                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-                textAlign = Paint.Align.CENTER
-                isAntiAlias = false
-            }
-            val fm = tp.fontMetrics
-            canvas.drawText(txt, leftCx, cy - (fm.ascent + fm.descent) / 2f, tp)
+            drawSpeedLimitDigits(canvas, lim.toString(), leftCx, cy, if (overspeed) whiteFill else blackFill)
         }
 
         if (inRes) {
             val w = 22f
             val h = 18f
-            val left = leftCx - w / 2f // 132f
-            val top = if (lim != null) 34f else 10f
+            val left = leftCx - w / 2f
+            val top = if (lim != null) 35f else 10f
             canvas.drawRoundRect(left - 1.5f, top - 1.5f, left + w + 1.5f, top + h + 1.5f, 3f, 3f, whiteFill)
             canvas.drawRoundRect(left, top, left + w, top + h, 2.5f, 2.5f, blackBorder)
             val roof = Path().apply {
@@ -500,22 +547,13 @@ object CpuMapRenderer {
             canvas.drawRect(left + 16.4f, top + 10.0f, left + 18.0f, top + 11.6f, whiteFill)
         }
 
-        // Right column of right HUD: Next speed limit (SAME size as left) + larger distance below
+        // Right column of right HUD: Next speed limit (thin 1px ring + crisp pixel digits) + distance below
         if (nextLim != null && nextDist != null && nextDist > 0) {
-            val rightCx = (WIDTH - 17).toFloat() // 233f
+            val rightCx = WIDTH - 16.5f // 233.5f
             val cy = 18f
-            canvas.drawCircle(rightCx, cy, 13.5f, whiteFill)
-            canvas.drawCircle(rightCx, cy, 12.2f, blackRing)
-            val nTxt = nextLim.toString()
-            val nTp = Paint().apply {
-                color = Color.BLACK
-                textSize = if (nTxt.length >= 3) 11.5f else 15.0f
-                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-                textAlign = Paint.Align.CENTER
-                isAntiAlias = false
-            }
-            val nFm = nTp.fontMetrics
-            canvas.drawText(nTxt, rightCx, cy - (nFm.ascent + nFm.descent) / 2f, nTp)
+            canvas.drawCircle(rightCx, cy, 14.5f, whiteFill)
+            canvas.drawCircle(rightCx, cy, 13.5f, blackRing)
+            drawSpeedLimitDigits(canvas, nextLim.toString(), rightCx, cy, blackFill)
 
             val distStr = GeoMath.formatDistanceCompact(nextDist)
             val dTp = Paint().apply {
@@ -525,7 +563,7 @@ object CpuMapRenderer {
                 textAlign = Paint.Align.CENTER
                 isAntiAlias = false
             }
-            canvas.drawText(distStr, rightCx, 43f, dTp)
+            canvas.drawText(distStr, rightCx, 44f, dTp)
         }
     }
 

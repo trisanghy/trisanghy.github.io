@@ -11,6 +11,18 @@ struct ContentView: View {
     @State private var showBleSheet = false
     @State private var showMapLayers = false
     @State private var showAddressBook = false
+    @State private var abMultiSelect = false
+    @State private var abSelectedIds: Set<String> = []
+    @State private var showAddressEditor = false
+    @State private var editingPlace: SavedPlace?
+    @State private var editorName = ""
+    @State private var editorAddress = ""
+    @State private var editorCategory = "saved"
+    @State private var editorLat: Double = 21.0285
+    @State private var editorLng: Double = 105.8542
+    @State private var editorSearchQuery = ""
+    @State private var editorSearchResults: [PlaceResult] = []
+    @State private var editorSearching = false
     @State private var pipExpanded = false
     @State private var pinMode = false
     @State private var pinCoords = LatLng(lat: 21.0285, lng: 105.8542)
@@ -659,36 +671,117 @@ struct ContentView: View {
         .buttonStyle(.plain)
     }
 
+    private func openAddressEditor(existing: SavedPlace?, defaultCategory: String = "saved") {
+        editingPlace = existing
+        if let ex = existing {
+            editorName = ex.name
+            editorAddress = ex.address
+            editorCategory = ex.category
+            editorLat = ex.lat
+            editorLng = ex.lng
+        } else {
+            let pos = nav.frameState.currentPos
+            editorName = defaultCategory == "home" ? "Nhà riêng" : (defaultCategory == "work" ? "Nơi làm việc" : "")
+            editorAddress = String(format: "%.5f, %.5f", pos.lat, pos.lng)
+            editorCategory = defaultCategory
+            editorLat = pos.lat
+            editorLng = pos.lng
+        }
+        editorSearchQuery = ""
+        editorSearchResults = []
+        showAddressEditor = true
+    }
+
     private var addressBookSheet: some View {
-        NavigationStack {
+        let saved = nav.savedPlaces.filter { $0.category == "saved" }
+        return NavigationStack {
             List {
                 Section("Địa chỉ cố định") {
                     quickFixedRow(category: "home", title: "Nhà riêng", icon: "house.fill")
                     quickFixedRow(category: "work", title: "Nơi làm việc", icon: "briefcase.fill")
                 }
 
-                let saved = nav.savedPlaces.filter { $0.category == "saved" }
-                Section("Địa điểm đã lưu (\(saved.count))") {
+                Section {
                     if saved.isEmpty {
-                        Text("Chưa có địa điểm đã lưu — bấm biểu tượng đánh dấu ở kết quả tìm kiếm để lưu.")
+                        Text("Chưa có địa điểm đã lưu — bấm + Thêm ở góc trên để lưu nhiều địa chỉ.")
                             .font(.caption).foregroundStyle(.secondary)
                     } else {
                         ForEach(saved) { item in
-                            Button {
-                                showAddressBook = false
-                                nav.previewRoute(to: PlaceResult(name: item.name, address: item.address, lat: item.lat, lng: item.lng, placeId: item.id))
-                            } label: {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(item.name).font(.subheadline.bold()).foregroundStyle(.primary)
-                                    if !item.address.isEmpty {
-                                        Text(item.address).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            HStack(spacing: 10) {
+                                if abMultiSelect {
+                                    Image(systemName: abSelectedIds.contains(item.id) ? "checkmark.circle.fill" : "circle")
+                                        .foregroundStyle(abSelectedIds.contains(item.id) ? .red : .secondary)
+                                        .font(.title3)
+                                }
+                                Button {
+                                    if abMultiSelect {
+                                        if abSelectedIds.contains(item.id) { abSelectedIds.remove(item.id) } else { abSelectedIds.insert(item.id) }
+                                    } else {
+                                        showAddressBook = false
+                                        nav.previewRoute(to: PlaceResult(name: item.name, address: item.address, lat: item.lat, lng: item.lng, placeId: item.id))
                                     }
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(item.name).font(.subheadline.bold()).foregroundStyle(.primary)
+                                        if !item.address.isEmpty {
+                                            Text(item.address).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                        }
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                                .buttonStyle(.plain)
+
+                                if !abMultiSelect {
+                                    Button {
+                                        openAddressEditor(existing: item, defaultCategory: "saved")
+                                    } label: {
+                                        Image(systemName: "pencil").font(.subheadline).foregroundStyle(.blue)
+                                    }
+                                    .buttonStyle(.borderless)
+                                    Button(role: .destructive) {
+                                        nav.removeSavedPlace(id: item.id)
+                                    } label: {
+                                        Image(systemName: "trash").font(.subheadline).foregroundStyle(.red)
+                                    }
+                                    .buttonStyle(.borderless)
                                 }
                             }
-                            .swipeActions {
+                            .swipeActions(edge: .trailing) {
                                 Button(role: .destructive) { nav.removeSavedPlace(id: item.id) } label: {
                                     Label("Xóa", systemImage: "trash")
                                 }
+                                Button { openAddressEditor(existing: item, defaultCategory: "saved") } label: {
+                                    Label("Sửa", systemImage: "pencil")
+                                }.tint(.blue)
+                            }
+                        }
+                    }
+                } header: {
+                    HStack {
+                        Text("Địa điểm đã lưu (\(saved.count))")
+                        Spacer()
+                        if !saved.isEmpty {
+                            Button(abMultiSelect ? "Xong" : "Chọn xóa") {
+                                abMultiSelect.toggle()
+                                if !abMultiSelect { abSelectedIds.removeAll() }
+                            }
+                            .font(.caption.bold())
+                        }
+                    }
+                }
+
+                if abMultiSelect && !abSelectedIds.isEmpty {
+                    Section {
+                        Button(role: .destructive) {
+                            nav.removeSavedPlaces(ids: abSelectedIds)
+                            abSelectedIds.removeAll()
+                            abMultiSelect = false
+                        } label: {
+                            HStack {
+                                Spacer()
+                                Label("Xóa \(abSelectedIds.count) địa điểm đã chọn", systemImage: "trash.fill")
+                                    .font(.subheadline.bold())
+                                Spacer()
                             }
                         }
                     }
@@ -728,20 +821,140 @@ struct ContentView: View {
             }
             .navigationTitle("Sổ địa chỉ")
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Đóng") { showAddressBook = false }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button {
+                        openAddressEditor(existing: nil, defaultCategory: "saved")
+                    } label: {
+                        Label("Thêm", systemImage: "plus")
+                    }
                 }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Đóng") {
+                        abMultiSelect = false
+                        abSelectedIds.removeAll()
+                        showAddressBook = false
+                    }
+                }
+            }
+            .sheet(isPresented: $showAddressEditor) {
+                addressEditorSheet
+            }
+        }
+    }
+
+    private var addressEditorSheet: some View {
+        NavigationStack {
+            Form {
+                Section("Thông tin địa điểm") {
+                    TextField("Tên địa điểm (VD: Quán ăn, Bố mẹ...)", text: $editorName)
+                    Picker("Loại", selection: $editorCategory) {
+                        Text("Địa điểm đã lưu").tag("saved")
+                        Text("Nhà riêng").tag("home")
+                        Text("Nơi làm việc").tag("work")
+                    }
+                }
+
+                Section("Chọn nhanh tọa độ") {
+                    Button {
+                        let pos = nav.frameState.currentPos
+                        editorLat = pos.lat
+                        editorLng = pos.lng
+                        editorAddress = String(format: "%.5f, %.5f", pos.lat, pos.lng)
+                    } label: {
+                        Label("Lấy vị trí GPS hiện tại", systemImage: "location.fill")
+                    }
+                    if let route = nav.activeRoute, let dest = route.polyline.last {
+                        Button {
+                            editorLat = dest.lat
+                            editorLng = dest.lng
+                            if editorName.trimmingCharacters(in: .whitespaces).isEmpty {
+                                editorName = route.destinationName
+                            }
+                            editorAddress = route.destinationName
+                        } label: {
+                            Label("Lấy điểm đích tuyến đang chọn (\(route.destinationName))", systemImage: "flag.fill")
+                        }
+                    }
+                    Text(String(format: "Tọa độ: %.5f, %.5f", editorLat, editorLng))
+                        .font(.caption).foregroundStyle(.secondary)
+                    if !editorAddress.isEmpty {
+                        Text(editorAddress).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+
+                Section("Tìm kiếm địa chỉ hoặc dán tọa độ (lat, lng)") {
+                    HStack {
+                        TextField("Nhập tên đường, địa điểm hoặc 21.028, 105.854", text: $editorSearchQuery)
+                            .submitLabel(.search)
+                            .onSubmit { runEditorSearch() }
+                        Button("Tìm") { runEditorSearch() }
+                            .buttonStyle(.borderedProminent)
+                            .disabled(editorSearching)
+                    }
+                    if editorSearching {
+                        ProgressView("Đang tìm...")
+                    }
+                    ForEach(editorSearchResults) { res in
+                        Button {
+                            editorLat = res.lat
+                            editorLng = res.lng
+                            if editorName.trimmingCharacters(in: .whitespaces).isEmpty {
+                                editorName = res.name
+                            }
+                            editorAddress = res.address.isEmpty ? res.name : res.address
+                            editorSearchResults = []
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(res.name).font(.subheadline.bold()).foregroundStyle(.primary)
+                                if !res.address.isEmpty {
+                                    Text(res.address).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle(editingPlace == nil ? "Thêm địa chỉ" : "Sửa địa chỉ")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Hủy") { showAddressEditor = false }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Lưu") {
+                        if let ex = editingPlace {
+                            nav.updateSavedPlace(id: ex.id, name: editorName, address: editorAddress, lat: editorLat, lng: editorLng, category: editorCategory)
+                        } else {
+                            nav.addCustomSavedPlace(name: editorName, address: editorAddress, lat: editorLat, lng: editorLng, category: editorCategory)
+                        }
+                        showAddressEditor = false
+                    }
+                    .bold()
+                }
+            }
+        }
+    }
+
+    private func runEditorSearch() {
+        let q = editorSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return }
+        editorSearching = true
+        Task {
+            let res = await nav.searchPlacesForAddressBook(query: q)
+            await MainActor.run {
+                editorSearchResults = res
+                editorSearching = false
             }
         }
     }
 
     private func quickFixedRow(category: String, title: String, icon: String) -> some View {
         let existing = nav.savedPlaces.first { $0.category == category }
-        return HStack(spacing: 10) {
+        return HStack(spacing: 8) {
             Image(systemName: icon).foregroundStyle(.blue).frame(width: 24)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.subheadline.bold())
-                Text(existing?.name ?? "Chưa thiết lập (lưu từ vị trí hiện tại)")
+                Text(existing?.address.isEmpty == false ? (existing?.address ?? "") : (existing?.name ?? "Chưa thiết lập"))
                     .font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer()
@@ -752,13 +965,31 @@ struct ContentView: View {
                 }
                 .font(.caption.bold())
                 .buttonStyle(.borderedProminent)
+                Button {
+                    openAddressEditor(existing: item, defaultCategory: category)
+                } label: {
+                    Image(systemName: "pencil").font(.subheadline).foregroundStyle(.blue)
+                }
+                .buttonStyle(.borderless)
+                Button(role: .destructive) {
+                    nav.removeSavedPlace(id: item.id)
+                } label: {
+                    Image(systemName: "trash").font(.subheadline).foregroundStyle(.red)
+                }
+                .buttonStyle(.borderless)
             } else {
-                Button("Lưu vị trí này") {
+                Button("Lưu GPS") {
                     let pos = nav.frameState.currentPos
                     nav.savePlace(PlaceResult(name: title, address: String(format: "%.5f, %.5f", pos.lat, pos.lng), lat: pos.lat, lng: pos.lng, placeId: category), category: category, label: title)
                 }
                 .font(.caption.bold())
                 .buttonStyle(.bordered)
+                Button {
+                    openAddressEditor(existing: nil, defaultCategory: category)
+                } label: {
+                    Image(systemName: "plus.circle").font(.subheadline).foregroundStyle(.blue)
+                }
+                .buttonStyle(.borderless)
             }
         }
     }

@@ -9,6 +9,10 @@ import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.location.Location
 import android.location.LocationListener
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.location.LocationManager
 import com.google.android.gms.location.FusedLocationProviderClient
 import com.google.android.gms.location.Granularity
@@ -99,6 +103,62 @@ class NavigationForegroundService : Service() {
     private var lastKnownLocation: LatLng = LatLng(21.0285, 105.8542)
     private var bestLocation: Location? = null
     private var lastValidBearingDeg: Double = 0.0
+    private var hasValidBearing: Boolean = false
+    private var sensorManager: SensorManager? = null
+    @Volatile private var compassHeadingDeg: Double? = null
+    @Volatile private var compassHeadingMs: Long = 0L
+    @Volatile private var lastSpeedMs: Float = 0f
+    private var lastCompassUiPushMs: Long = 0L
+    private val headingTrail = ArrayList<Pair<LatLng, Long>>()
+    private var isWrongWay: Boolean = false
+    private var wrongWayStreak: Int = 0
+    private var wrongWayStartPos: LatLng? = null
+    private var wrongWayStartMs: Long = 0L
+    private var lastWrongWayRerouteMs: Long = 0L
+    private val rotMatrix = FloatArray(9)
+    private val orientAngles = FloatArray(3)
+
+    private val compassListener = object : SensorEventListener {
+        override fun onSensorChanged(event: SensorEvent) {
+            if (event.sensor.type == Sensor.TYPE_ROTATION_VECTOR || event.sensor.type == Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR) {
+                SensorManager.getRotationMatrixFromVector(rotMatrix, event.values)
+                SensorManager.getOrientation(rotMatrix, orientAngles)
+                val rawDeg = normalizeDeg(Math.toDegrees(orientAngles[0].toDouble()))
+                val nowMs = System.currentTimeMillis()
+                val prev = compassHeadingDeg
+                val smoothed = if (prev != null) circularLerp(prev, rawDeg, 0.25) else rawDeg
+                compassHeadingDeg = smoothed
+                compassHeadingMs = nowMs
+                if (!_state.value.isMockMode && lastSpeedMs < 1.2f) {
+                    val diff = kotlin.math.abs(shortestAngleDiff(lastValidBearingDeg, smoothed))
+                    if ((!hasValidBearing || diff >= 6.0) && (nowMs - lastCompassUiPushMs) >= 250L) {
+                        lastCompassUiPushMs = nowMs
+                        lastValidBearingDeg = smoothed
+                        hasValidBearing = true
+                        _state.value = _state.value.copy(
+                            frameState = _state.value.frameState.copy(bearingDeg = smoothed)
+                        )
+                    }
+                }
+            }
+        }
+        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+    }
+
+    private fun normalizeDeg(deg: Double): Double {
+        val m = deg % 360.0
+        return if (m < 0.0) m + 360.0 else m
+    }
+
+    private fun shortestAngleDiff(from: Double, to: Double): Double {
+        var d = (to - from) % 360.0
+        if (d > 180.0) d -= 360.0
+        if (d < -180.0) d += 360.0
+        return d
+    }
+
+    private fun circularLerp(from: Double, to: Double, alpha: Double): Double =
+        normalizeDeg(from + shortestAngleDiff(from, to) * alpha)
     @get:JvmName("readMockSpeedKmh") @set:JvmName("assignMockSpeedKmh") @Volatile var mockSpeedKmh: Int = 40
     fun getMockSpeedKmh(): Int = mockSpeedKmh
     fun getLastKnownLocation(): LatLng = lastKnownLocation
@@ -150,23 +210,103 @@ class NavigationForegroundService : Service() {
         return false
     }
 
-    private fun resolveSmoothBearing(location: Location, pos: LatLng, prev: Location?): Double {
-        if (location.hasBearing() && location.speed >= 1.5f) {
-            lastValidBearingDeg = location.bearing.toDouble()
-            return lastValidBearingDeg
+    private fun computeMovementHistoryBearing(pos: LatLng, accuracy: Float, nowMs: Long): Pair<Double?, Double> {
+        if (accuracy in 0.1f..35f) {
+            val last = headingTrail.lastOrNull()
+            if (last == null || GeoMath.distanceMeters(last.first, pos) >= 1.5 || (nowMs - last.second) >= 1500L) {
+                headingTrail.add(Pair(pos, nowMs))
+            }
+            headingTrail.removeAll { nowMs - it.second > 18_000L }
+            while (headingTrail.size > 10) headingTrail.removeAt(0)
         }
-        if (prev != null && location.accuracy <= 30f) {
-            val prevPos = LatLng(prev.latitude, prev.longitude)
-            if (GeoMath.distanceMeters(prevPos, pos) >= 4.0) {
-                lastValidBearingDeg = GeoMath.bearingDegrees(prevPos, pos)
-                return lastValidBearingDeg
+        if (headingTrail.size < 2) return Pair(null, 0.0)
+        var bestAnchor: LatLng? = null
+        var bestDist = 0.0
+        for (i in headingTrail.size - 2 downTo 0) {
+            val pt = headingTrail[i].first
+            val d = GeoMath.distanceMeters(pt, pos)
+            if (d >= 5.0) {
+                bestAnchor = pt
+                bestDist = d
+                if (d >= 10.0) break
             }
         }
-        return if (_state.value.isNavigating && lastValidBearingDeg == 0.0) {
-            computeRouteBearing(pos)
-        } else {
-            lastValidBearingDeg
+        return if (bestAnchor != null) Pair(GeoMath.bearingDegrees(bestAnchor, pos), bestDist) else Pair(null, 0.0)
+    }
+
+    private fun resolveSmoothBearing(location: Location, pos: LatLng, prev: Location?): Double {
+        val nowMs = System.currentTimeMillis()
+        val speedMs = if (location.hasSpeed()) location.speed.coerceAtLeast(0f) else 0f
+        lastSpeedMs = speedMs
+        val (trailB, trailDisp) = computeMovementHistoryBearing(pos, location.accuracy, nowMs)
+        val hasCourse = location.hasBearing() && speedMs >= 1.3f
+        val rawCourse = location.bearing.toDouble()
+        val hasTrail = trailB != null && trailDisp >= 5.0
+        val cb = compassHeadingDeg
+        val hasCompass = cb != null && (nowMs - compassHeadingMs) <= 6_000L
+
+        val target: Double? = when {
+            speedMs >= 3.3f -> {
+                if (hasCourse && hasTrail && trailB != null) circularLerp(trailB, rawCourse, 0.65)
+                else if (hasCourse) rawCourse
+                else trailB
+            }
+            speedMs >= 1.0f || hasTrail -> {
+                val moveB = if (hasCourse && hasTrail && trailB != null) circularLerp(trailB, rawCourse, 0.5)
+                    else trailB ?: if (hasCourse) rawCourse else null
+                if (moveB != null && cb != null && hasCompass) {
+                    val conflict = kotlin.math.abs(shortestAngleDiff(moveB, cb))
+                    if (conflict > 85.0 && trailDisp >= 6.0) moveB else circularLerp(cb, moveB, 0.65)
+                } else moveB ?: if (hasCompass) cb else null
+            }
+            else -> {
+                if (hasCompass && cb != null) cb
+                else if (hasValidBearing) lastValidBearingDeg
+                else if (_state.value.isNavigating) computeRouteBearing(pos)
+                else null
+            }
         }
+
+        if (target != null) {
+            if (hasValidBearing) {
+                val alpha = if (speedMs >= 3.3f) 0.50 else 0.35
+                lastValidBearingDeg = circularLerp(lastValidBearingDeg, target, alpha)
+            } else {
+                lastValidBearingDeg = normalizeDeg(target)
+                hasValidBearing = true
+            }
+        }
+        return lastValidBearingDeg
+    }
+
+    private fun routeTangentBearingAhead(pos: LatLng, poly: List<LatLng>): Pair<Double, Double>? {
+        if (poly.size < 2) return null
+        var bestSeg = 0
+        var bestD = Double.MAX_VALUE
+        for (i in 0 until poly.size - 1) {
+            val a = poly[i]
+            val b = poly[i + 1]
+            val dx = b.lng - a.lng
+            val dy = b.lat - a.lat
+            val len2 = dx * dx + dy * dy
+            val t = if (len2 > 1e-12) (((pos.lng - a.lng) * dx + (pos.lat - a.lat) * dy) / len2).coerceIn(0.0, 1.0) else 0.0
+            val proj = LatLng(a.lat + t * dy, a.lng + t * dx)
+            val d = GeoMath.distanceMeters(pos, proj)
+            if (d < bestD) {
+                bestD = d
+                bestSeg = i
+            }
+        }
+        var aheadIdx = (bestSeg + 1).coerceAtMost(poly.lastIndex)
+        var acc = 0.0
+        while (aheadIdx < poly.lastIndex && acc < 20.0) {
+            acc += GeoMath.distanceMeters(poly[aheadIdx], poly[aheadIdx + 1])
+            aheadIdx++
+        }
+        val fromPt = poly[bestSeg]
+        val toPt = poly[aheadIdx]
+        if (GeoMath.distanceMeters(fromPt, toPt) < 1.5) return null
+        return Pair(GeoMath.bearingDegrees(fromPt, toPt), bestD)
     }
 
     private val initialLocationListener = object : LocationListener {
@@ -251,6 +391,12 @@ class NavigationForegroundService : Service() {
         super.onCreate()
         bleManager = EpdBleManager(this)
         locationManager = getSystemService(Context.LOCATION_SERVICE) as LocationManager
+        sensorManager = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+        val rotSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+            ?: sensorManager?.getDefaultSensor(Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR)
+        if (rotSensor != null) {
+            sensorManager?.registerListener(compassListener, rotSensor, SensorManager.SENSOR_DELAY_UI)
+        }
         fusedLocationClient = LocationServices.getFusedLocationProviderClient(this)
         apiClient = ProxyApiClient { currentSettings }
         instance = this
@@ -1316,7 +1462,59 @@ class NavigationForegroundService : Service() {
             arrowLeftFrame = (carX < 20.0 || carX > 108.0 || carY < 22.0 || carY > 114.0)
         }
 
-        val stepChanged = currentStepIdx != prevStepIdx
+        // Wrong-way detection: if heading opposes route tangent by >=125 deg -> prompt U-turn ("Quay đầu")
+        val prevWrongWay = isWrongWay
+        if (!_state.value.isMockMode && !isArrived && route.polyline.size >= 2) {
+            val tan = routeTangentBearingAhead(pos, route.polyline)
+            if (tan != null && tan.second <= 85.0) {
+                val diff = kotlin.math.abs(shortestAngleDiff(bearingDeg, tan.first))
+                val hasCompassFresh = compassHeadingDeg != null && (nowMs - compassHeadingMs) <= 5_000L
+                val oppositeMove = diff >= 125.0 && speedKmh >= 4
+                val oppositeCompass = diff >= 135.0 && hasCompassFresh
+                if (oppositeMove || oppositeCompass) {
+                    wrongWayStreak++
+                    if (wrongWayStreak >= 2 && !isWrongWay) {
+                        isWrongWay = true
+                        wrongWayStartPos = pos
+                        wrongWayStartMs = nowMs
+                    }
+                } else if (diff <= 85.0) {
+                    wrongWayStreak = 0
+                    isWrongWay = false
+                    wrongWayStartPos = null
+                }
+            } else {
+                wrongWayStreak = 0
+                isWrongWay = false
+                wrongWayStartPos = null
+            }
+            val noUturnHere = isWrongWay && isNoUturnRoad(pos)
+            val wwStart = wrongWayStartPos
+            if (isWrongWay && wwStart != null) {
+                val minMs = if (noUturnHere) 3_500L else 12_000L
+                val minCooldownMs = if (noUturnHere) 12_000L else 22_000L
+                val minDisp = if (noUturnHere) 12.0 else 35.0
+                if ((nowMs - wrongWayStartMs) >= minMs &&
+                    (nowMs - lastWrongWayRerouteMs) >= minCooldownMs &&
+                    GeoMath.distanceMeters(wwStart, pos) >= minDisp) {
+                    lastWrongWayRerouteMs = nowMs
+                    triggerReroute(pos, route)
+                }
+            }
+        } else {
+            wrongWayStreak = 0
+            isWrongWay = false
+        }
+        val wrongWayChanged = isWrongWay != prevWrongWay
+        val noUturnRoad = isWrongWay && isNoUturnRoad(pos)
+
+        // Never suggest U-turn on one-way roads or expressways/highways; instead keep going & reroute!
+        val displayManeuver = if (isWrongWay) (if (noUturnRoad) "STRAIGHT" else "UTURN_LEFT") else step.maneuver
+        val displayShortLabel = if (isWrongWay) (if (noUturnRoad) "Tìm lại đường" else "Quay đầu") else step.shortLabel
+        val displayDistToTurn = if (isWrongWay) (if (noUturnRoad) distToTurn else 0) else distToTurn
+        val displayStreetName = if (isWrongWay) step.currentRoadName.ifBlank { route.destinationName } else step.streetName
+
+        val stepChanged = currentStepIdx != prevStepIdx || wrongWayChanged
         // Force-push newly rotated minimap immediately after passing a turn, when heading shifts, or arrow hits edge
         if (stepChanged || frozenMapPos == null || decision.updateMap || arrowLeftFrame) {
             frozenMapPos = pos
@@ -1329,11 +1527,11 @@ class NavigationForegroundService : Service() {
 
         val frame = NavFrameState(
             stepIndex = currentStepIdx,
-            maneuver = step.maneuver,
-            shortLabel = step.shortLabel,
-            streetName = step.streetName,
+            maneuver = displayManeuver,
+            shortLabel = displayShortLabel,
+            streetName = displayStreetName,
             currentRoadName = step.currentRoadName,
-            distanceToTurnMeters = distToTurn,
+            distanceToTurnMeters = displayDistToTurn,
             remainingTotalMeters = remainingTotal,
             speedKmh = speedKmh,
             bearingDeg = bearingDeg,
@@ -1360,14 +1558,14 @@ class NavigationForegroundService : Service() {
             tripEndTimeText = tripEndTimeText
         )
 
-        val distCompact = GeoMath.formatDistanceCompact(distToTurn)
+        val distCompact = if (isWrongWay && !noUturnRoad) "NGAY" else GeoMath.formatDistanceCompact(displayDistToTurn)
         val remCompact = GeoMath.formatDistanceCompact(remainingTotal)
-        val arrowGlyph = maneuverGlyph(step.maneuver)
-        val islandTitle = if (isArrived) "Bạn đã đến nơi" else "$distCompact · ${step.shortLabel}"
+        val arrowGlyph = maneuverGlyph(displayManeuver)
+        val islandTitle = if (isArrived) "Bạn đã đến nơi" else "$distCompact · $displayShortLabel"
         val islandSub = if (isArrived) {
             route.destinationName
         } else {
-            val road = step.streetName.ifBlank { route.destinationName }
+            val road = displayStreetName.ifBlank { route.destinationName }
             if (etaText.isNotBlank()) "$road · Còn $remCompact ($etaText)" else "$road · Còn $remCompact"
         }
         val islandPill = if (isArrived) "Đã đến" else "$arrowGlyph $distCompact"
@@ -1384,7 +1582,7 @@ class NavigationForegroundService : Service() {
             frame = frame,
             forceSend = decision.shouldSend || arrowLeftFrame || stepChanged,
             forceFull = decision.fullRefresh,
-            reason = if (stepChanged) "Qua lối rẽ → Bản đồ mới" else decision.reason
+            reason = if (wrongWayChanged) (if (isWrongWay) (if (noUturnRoad) "Đường 1 chiều/Cao tốc → Tìm lại đường" else "Đi ngược chiều → Quay đầu") else "Đã quay đúng hướng") else if (stepChanged) "Qua lối rẽ → Bản đồ mới" else decision.reason
         )
 
         val stoppedAtDestination = isArrived || (currentStepIdx >= activeSteps.lastIndex && distToTurn <= 30 && speedKmh <= 3)
@@ -1415,6 +1613,27 @@ class NavigationForegroundService : Service() {
             arrivedCleanJob?.cancel()
             arrivedCleanJob = null
         }
+    }
+
+    private fun isNoUturnRoad(pos: LatLng): Boolean {
+        val metas = cachedRoadMetas
+        if (metas.isEmpty()) return false
+        var bestDist = 38.0
+        var bestMeta: RoadSegmentMeta? = null
+        for (meta in metas) {
+            if (meta.points.size < 2) continue
+            val d = GeoMath.minDistanceToPolylineMeters(pos, meta.points)
+            if (d < bestDist) {
+                bestDist = d
+                bestMeta = meta
+            }
+        }
+        val m = bestMeta ?: return false
+        if (m.isOneWay) return true
+        val rc = m.roadClass.lowercase(Locale.ROOT)
+        if (rc == "motorway" || rc == "motorway_link" || rc == "trunk" || rc == "trunk_link") return true
+        if ((m.maxSpeedKmh ?: 0) >= 80) return true
+        return false
     }
 
     private fun resolveRoadSigns(pos: LatLng): Pair<Int?, Boolean> {
@@ -1822,6 +2041,7 @@ class NavigationForegroundService : Service() {
     }
 
     override fun onDestroy() {
+        try { sensorManager?.unregisterListener(compassListener) } catch (_: Exception) {}
         stopNavigation()
         bleManager.close()
         scope.cancel()

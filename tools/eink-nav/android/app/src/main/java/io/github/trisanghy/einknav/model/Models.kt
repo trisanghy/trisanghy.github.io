@@ -24,7 +24,8 @@ data class RoadSegmentMeta(
     val points: List<LatLng>,
     val maxSpeedKmh: Int? = null,
     val inResidentialZone: Boolean = false,
-    val roadClass: String = ""
+    val roadClass: String = "",
+    val isOneWay: Boolean = false
 )
 
 data class RouteStep(

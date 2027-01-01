@@ -222,6 +222,58 @@ enum CpuMapRenderer {
     }
 
 
+    // Open-aperture 8x14 pixel digits for 2-digit speed limits (unmistakable 5 vs 8 on 1-bit E-Ink)
+    private static let speedDigits8x14: [Character: [UInt8]] = [
+        "0": [0x3C,0x7E,0xE7,0xC3,0xC3,0xC3,0xC3,0xC3,0xC3,0xC3,0xC3,0xE7,0x7E,0x3C],
+        "1": [0x18,0x38,0x78,0xF8,0x18,0x18,0x18,0x18,0x18,0x18,0x18,0x18,0x7E,0x7E],
+        "2": [0x7E,0xFF,0xC3,0x03,0x03,0x06,0x1C,0x38,0x70,0xE0,0xC0,0xC0,0xFF,0xFF],
+        "3": [0x7E,0xFF,0x03,0x03,0x03,0x06,0x3C,0x3C,0x06,0x03,0x03,0x03,0xFF,0x7E],
+        "4": [0x0E,0x1E,0x36,0x66,0xC6,0xC6,0xC6,0xFF,0xFF,0x06,0x06,0x06,0x06,0x06],
+        "5": [0xFF,0xFF,0xC0,0xC0,0xC0,0xFE,0xFF,0x03,0x03,0x03,0x03,0x03,0xFF,0xFE],
+        "6": [0x3E,0x7E,0xC0,0xC0,0xC0,0xFE,0xFF,0xC3,0xC3,0xC3,0xC3,0xC3,0xFF,0x7E],
+        "7": [0xFF,0xFF,0x03,0x06,0x06,0x0C,0x0C,0x18,0x18,0x30,0x30,0x30,0x30,0x30],
+        "8": [0x7E,0xFF,0xC3,0xC3,0xC3,0xE7,0x7E,0x7E,0xE7,0xC3,0xC3,0xC3,0xFF,0x7E],
+        "9": [0x7E,0xFF,0xC3,0xC3,0xC3,0xC3,0xFF,0x7F,0x03,0x03,0x03,0x03,0xFE,0x7C],
+    ]
+
+    // Crisp 5x11 pixel digits for 3-digit speed limits (100..120)
+    private static let speedDigits5x11: [Character: [UInt8]] = [
+        "0": [0x0E,0x1F,0x11,0x11,0x11,0x11,0x11,0x11,0x11,0x1F,0x0E],
+        "1": [0x04,0x0C,0x1C,0x04,0x04,0x04,0x04,0x04,0x04,0x1F,0x1F],
+        "2": [0x1E,0x1F,0x01,0x01,0x02,0x0E,0x18,0x10,0x10,0x1F,0x1F],
+        "3": [0x1E,0x1F,0x01,0x01,0x0E,0x0E,0x01,0x01,0x01,0x1F,0x1E],
+        "4": [0x03,0x07,0x0B,0x13,0x13,0x1F,0x1F,0x03,0x03,0x03,0x03],
+        "5": [0x1F,0x1F,0x10,0x10,0x1E,0x1F,0x01,0x01,0x01,0x1F,0x1E],
+        "6": [0x0F,0x1F,0x10,0x10,0x1E,0x1F,0x11,0x11,0x11,0x1F,0x0E],
+        "7": [0x1F,0x1F,0x01,0x02,0x02,0x04,0x04,0x08,0x08,0x08,0x08],
+        "8": [0x0E,0x1F,0x11,0x11,0x0E,0x0E,0x11,0x11,0x11,0x1F,0x0E],
+        "9": [0x0E,0x1F,0x11,0x11,0x1F,0x0F,0x01,0x01,0x01,0x1E,0x1C],
+    ]
+
+    private static func drawSpeedLimitDigits(ctx: CGContext, text: String, cx: CGFloat, cy: CGFloat, white: Bool) {
+        let chars = Array(text)
+        let isThree = chars.count >= 3
+        let w = isThree ? 5 : 8
+        let h = isThree ? 11 : 14
+        let gap = isThree ? 1 : 2
+        let totalW = chars.count * w + max(0, chars.count - 1) * gap
+        let startX = Int((cx - CGFloat(totalW) / 2.0).rounded())
+        let startY = Int((cy - CGFloat(h) / 2.0).rounded())
+        ctx.setFillColor(white ? UIColor.white.cgColor : UIColor.black.cgColor)
+        for (idx, ch) in chars.enumerated() {
+            let rows = isThree ? (speedDigits5x11[ch] ?? []) : (speedDigits8x14[ch] ?? [])
+            let ox = startX + idx * (w + gap)
+            let topBit = w - 1
+            for (ry, bits) in rows.enumerated() {
+                for col in 0..<w {
+                    if (bits & (1 << (topBit - col))) != 0 {
+                        ctx.fill(CGRect(x: ox + col, y: startY + ry, width: 1, height: 1))
+                    }
+                }
+            }
+        }
+    }
+
     private static func drawRoadSignBadgesBw(ctx: CGContext, state: NavFrameState) {
         let lim = state.speedLimitKmh
         let nextLim = state.nextSpeedLimitKmh
@@ -229,39 +281,32 @@ enum CpuMapRenderer {
         let inRes = state.inResidentialZone
         if lim == nil && nextLim == nil && !inRes { return }
 
-        // Left column of right HUD: Current speed limit (top) + R.420 residential sign (below)
-        let leftCx = CGFloat(splitX) + 17.0 // 143.0
+        // Left column of right HUD: Current speed limit (thin 1px ring + crisp open-aperture pixel digits) + R.420 (below)
+        let leftCx = CGFloat(splitX) + 16.5 // 142.5
         if let lim = lim {
             let cy: CGFloat = 18.0
             let overspeed = state.speedKmh > lim
+            ctx.saveGState()
+            ctx.setShouldAntialias(false)
             ctx.setFillColor(UIColor.white.cgColor)
-            ctx.fillEllipse(in: CGRect(x: leftCx - 13.5, y: cy - 13.5, width: 27.0, height: 27.0))
+            ctx.fillEllipse(in: CGRect(x: leftCx - 14.5, y: cy - 14.5, width: 29.0, height: 29.0))
             if overspeed {
                 ctx.setFillColor(UIColor.black.cgColor)
-                ctx.fillEllipse(in: CGRect(x: leftCx - 12.5, y: cy - 12.5, width: 25.0, height: 25.0))
+                ctx.fillEllipse(in: CGRect(x: leftCx - 13.5, y: cy - 13.5, width: 27.0, height: 27.0))
             } else {
                 ctx.setStrokeColor(UIColor.black.cgColor)
-                ctx.setLineWidth(1.4)
-                ctx.strokeEllipse(in: CGRect(x: leftCx - 12.2, y: cy - 12.2, width: 24.4, height: 24.4))
+                ctx.setLineWidth(0.9)
+                ctx.strokeEllipse(in: CGRect(x: leftCx - 13.5, y: cy - 13.5, width: 27.0, height: 27.0))
             }
-            let txt = "\(lim)"
-            let fontSize: CGFloat = txt.count >= 3 ? 11.5 : 15.0
-            let font = UIFont.systemFont(ofSize: fontSize, weight: .bold)
-            let attrs: [NSAttributedString.Key: Any] = [
-                .font: font,
-                .foregroundColor: overspeed ? UIColor.white : UIColor.black
-            ]
-            let sz = (txt as NSString).size(withAttributes: attrs)
-            UIGraphicsPushContext(ctx)
-            (txt as NSString).draw(at: CGPoint(x: leftCx - sz.width / 2.0, y: cy - sz.height / 2.0), withAttributes: attrs)
-            UIGraphicsPopContext()
+            drawSpeedLimitDigits(ctx: ctx, text: "\(lim)", cx: leftCx, cy: cy, white: overspeed)
+            ctx.restoreGState()
         }
 
         if inRes {
             let w: CGFloat = 22.0
             let h: CGFloat = 18.0
-            let left = leftCx - w / 2.0 // 132.0
-            let top: CGFloat = (lim != nil) ? 34.0 : 10.0
+            let left = leftCx - w / 2.0
+            let top: CGFloat = (lim != nil) ? 35.0 : 10.0
             ctx.setFillColor(UIColor.white.cgColor)
             ctx.fill(CGRect(x: left - 1.5, y: top - 1.5, width: w + 3.0, height: h + 3.0))
             ctx.setStrokeColor(UIColor.black.cgColor)
@@ -284,26 +329,22 @@ enum CpuMapRenderer {
             ctx.fill(CGRect(x: left + 16.4, y: top + 10.0, width: 1.6, height: 1.6))
         }
 
-        // Right column of right HUD: Next speed limit (SAME size as left) + larger distance below
+        // Right column of right HUD: Next speed limit (thin 1px ring + crisp pixel digits) + distance below
         if let nextLim = nextLim, let nextDist = nextDist, nextDist > 0 {
-            let rightCx = CGFloat(width) - 17.0 // 233.0
+            let rightCx = CGFloat(width) - 16.5 // 233.5
             let cy: CGFloat = 18.0
+            ctx.saveGState()
+            ctx.setShouldAntialias(false)
             ctx.setFillColor(UIColor.white.cgColor)
-            ctx.fillEllipse(in: CGRect(x: rightCx - 13.5, y: cy - 13.5, width: 27.0, height: 27.0))
+            ctx.fillEllipse(in: CGRect(x: rightCx - 14.5, y: cy - 14.5, width: 29.0, height: 29.0))
             ctx.setStrokeColor(UIColor.black.cgColor)
-            ctx.setLineWidth(1.4)
-            ctx.strokeEllipse(in: CGRect(x: rightCx - 12.2, y: cy - 12.2, width: 24.4, height: 24.4))
-
-            let nTxt = "\(nextLim)"
-            let nFont = UIFont.systemFont(ofSize: nTxt.count >= 3 ? 11.5 : 15.0, weight: .bold)
-            let nAttrs: [NSAttributedString.Key: Any] = [.font: nFont, .foregroundColor: UIColor.black]
-            let nSz = (nTxt as NSString).size(withAttributes: nAttrs)
-            UIGraphicsPushContext(ctx)
-            (nTxt as NSString).draw(at: CGPoint(x: rightCx - nSz.width / 2.0, y: cy - nSz.height / 2.0), withAttributes: nAttrs)
-            UIGraphicsPopContext()
+            ctx.setLineWidth(0.9)
+            ctx.strokeEllipse(in: CGRect(x: rightCx - 13.5, y: cy - 13.5, width: 27.0, height: 27.0))
+            drawSpeedLimitDigits(ctx: ctx, text: "\(nextLim)", cx: rightCx, cy: cy, white: false)
+            ctx.restoreGState()
 
             let distStr = GeoMath.formatDistanceCompact(nextDist)
-            drawText(ctx: ctx, text: distStr, x: rightCx, y: 33.0, size: 10.5, weight: .bold, align: .center)
+            drawText(ctx: ctx, text: distStr, x: rightCx, y: 34.0, size: 10.5, weight: .bold, align: .center)
         }
     }
 

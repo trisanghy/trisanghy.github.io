@@ -63,6 +63,20 @@ final class NavigationController: NSObject, ObservableObject {
     private var tripMaxSpeedKmh: Int = 0
     private var lastPreviewPlace: PlaceResult?
 
+    // Compass + Movement History heading fusion & wrong-way U-turn detection
+    private var headingTrail: [(pos: LatLng, time: TimeInterval)] = []
+    private var compassHeadingDeg: Double?
+    private var compassHeadingTime: TimeInterval = 0
+    private var lastValidBearingDeg: Double = 0
+    private var hasValidBearing: Bool = false
+    private var lastSpeedMs: Double = 0
+    private var lastCompassUiPushTime: TimeInterval = 0
+    private var isWrongWay: Bool = false
+    private var wrongWayStreak: Int = 0
+    private var wrongWayStartPos: LatLng?
+    private var wrongWayStartTime: TimeInterval = 0
+    private var lastWrongWayRerouteTime: TimeInterval = 0
+
     private static let settingsKey = "eink_nav_settings_v2"
     private static let savedPlacesKey = "eink_nav_saved_places_v1"
     private static let recentPlacesKey = "eink_nav_recent_places_v1"
@@ -92,6 +106,7 @@ final class NavigationController: NSObject, ObservableObject {
         locationManager.distanceFilter = kCLDistanceFilterNone
         locationManager.allowsBackgroundLocationUpdates = true
         locationManager.pausesLocationUpdatesAutomatically = false
+        locationManager.headingFilter = 3.0
 
         applySchedulerSettings()
 
@@ -105,6 +120,9 @@ final class NavigationController: NSObject, ObservableObject {
     func requestLocationPermission() {
         locationManager.requestAlwaysAuthorization()
         locationManager.startUpdatingLocation()
+        if CLLocationManager.headingAvailable() {
+            locationManager.startUpdatingHeading()
+        }
     }
 
     func applySchedulerSettings() {
@@ -170,6 +188,71 @@ final class NavigationController: NSObject, ObservableObject {
     func removeSavedPlace(id: String) {
         savedPlaces.removeAll { $0.id == id }
         persistAddressBook()
+    }
+
+    func removeSavedPlaces(ids: Set<String>) {
+        guard !ids.isEmpty else { return }
+        savedPlaces.removeAll { ids.contains($0.id) }
+        persistAddressBook()
+    }
+
+    func addCustomSavedPlace(name: String, address: String, lat: Double, lng: Double, category: String = "saved") {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let finalName = trimmed.isEmpty ? (category == "home" ? "Nhà riêng" : (category == "work" ? "Nơi làm việc" : "Địa điểm đã lưu")) : trimmed
+        let finalAddr = address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? String(format: "%.5f, %.5f", lat, lng)
+            : address.trimmingCharacters(in: .whitespacesAndNewlines)
+        if category == "home" || category == "work" {
+            savedPlaces.removeAll { $0.category == category }
+        }
+        let item = SavedPlace(
+            id: UUID().uuidString,
+            label: category == "home" ? "Nhà riêng" : (category == "work" ? "Nơi làm việc" : finalName),
+            name: finalName,
+            address: finalAddr,
+            lat: lat,
+            lng: lng,
+            category: category
+        )
+        savedPlaces.insert(item, at: 0)
+        persistAddressBook()
+    }
+
+    func updateSavedPlace(id: String, name: String, address: String, lat: Double, lng: Double, category: String? = nil) {
+        guard let idx = savedPlaces.firstIndex(where: { $0.id == id }) else { return }
+        let old = savedPlaces[idx]
+        let newCat = category ?? old.category
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let finalName = trimmed.isEmpty ? old.name : trimmed
+        let finalAddr = address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? String(format: "%.5f, %.5f", lat, lng)
+            : address.trimmingCharacters(in: .whitespacesAndNewlines)
+        if (newCat == "home" || newCat == "work") && newCat != old.category {
+            savedPlaces.removeAll { $0.category == newCat && $0.id != id }
+        }
+        if let curIdx = savedPlaces.firstIndex(where: { $0.id == id }) {
+            savedPlaces[curIdx] = SavedPlace(
+                id: old.id,
+                label: newCat == "home" ? "Nhà riêng" : (newCat == "work" ? "Nơi làm việc" : finalName),
+                name: finalName,
+                address: finalAddr,
+                lat: lat,
+                lng: lng,
+                category: newCat
+            )
+        }
+        persistAddressBook()
+    }
+
+    func searchPlacesForAddressBook(query: String) async -> [PlaceResult] {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return [] }
+        // Direct lat,lng paste support
+        let parts = q.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+        if parts.count == 2, let lat = Double(parts[0]), let lng = Double(parts[1]), abs(lat) <= 90, abs(lng) <= 180 {
+            return [PlaceResult(name: String(format: "%.5f, %.5f", lat, lng), address: String(format: "%.5f, %.5f", lat, lng), lat: lat, lng: lng, placeId: "")]
+        }
+        return (try? await api.searchPlaces(query: q, bias: lastKnownLocation, settings: settings)) ?? []
     }
 
     func isPlaceSaved(_ place: PlaceResult) -> Bool {
@@ -454,6 +537,10 @@ final class NavigationController: NSObject, ObservableObject {
         let steps = route.steps
         currentStepIdx = 0
         currentPolyIdx = 0
+        isWrongWay = false
+        wrongWayStreak = 0
+        wrongWayStartPos = nil
+        wrongWayStartTime = 0
         guard poly.count >= 2 else {
             routeCumDist = []
             stepEndPolyIdx = []
@@ -734,6 +821,29 @@ final class NavigationController: NSObject, ObservableObject {
         }
     }
 
+    private func isNoUturnRoad(at pos: LatLng) -> Bool {
+        var bestDist = 38.0
+        var bestMeta: RoadSegmentMeta? = nil
+        for meta in cachedRoadMetas {
+            guard meta.points.count >= 2 else { continue }
+            let d = GeoMath.minDistanceToPolylineMeters(pos, polyline: meta.points)
+            if d < bestDist {
+                bestDist = d
+                bestMeta = meta
+            }
+        }
+        guard let m = bestMeta else { return false }
+        if m.isOneWay { return true }
+        let rc = m.roadClass.lowercased()
+        if rc == "motorway" || rc == "motorway_link" || rc == "trunk" || rc == "trunk_link" {
+            return true
+        }
+        if let lim = m.maxSpeedKmh, lim >= 80 {
+            return true
+        }
+        return false
+    }
+
     private func resolveRoadSigns(at pos: LatLng) -> (Int?, Bool) {
         var bestDist = 38.0
         var bestMeta: RoadSegmentMeta? = nil
@@ -785,6 +895,136 @@ final class NavigationController: NSObject, ObservableObject {
             }
         }
         return (nil, nil)
+    }
+
+    private func normalizeDeg(_ deg: Double) -> Double {
+        let m = deg.truncatingRemainder(dividingBy: 360.0)
+        return m < 0 ? m + 360.0 : m
+    }
+
+    private func shortestAngleDiff(_ from: Double, _ to: Double) -> Double {
+        var d = (to - from).truncatingRemainder(dividingBy: 360.0)
+        if d > 180.0 { d -= 360.0 }
+        if d < -180.0 { d += 360.0 }
+        return d
+    }
+
+    private func circularLerp(_ from: Double, _ to: Double, alpha: Double) -> Double {
+        return normalizeDeg(from + shortestAngleDiff(from, to) * alpha)
+    }
+
+    private func computeMovementHistoryBearing(pos: LatLng, accuracy: Double, now: TimeInterval) -> (bearing: Double?, dispMeters: Double) {
+        if accuracy > 0 && accuracy <= 35.0 {
+            if let last = headingTrail.last {
+                if GeoMath.distanceMeters(last.pos, pos) >= 1.5 || (now - last.time) >= 1.5 {
+                    headingTrail.append((pos, now))
+                }
+            } else {
+                headingTrail.append((pos, now))
+            }
+            headingTrail.removeAll { now - $0.time > 18.0 }
+            if headingTrail.count > 10 {
+                headingTrail.removeFirst(headingTrail.count - 10)
+            }
+        }
+        guard headingTrail.count >= 2 else { return (nil, 0) }
+        // Pick an anchor point 6..45m behind current pos for stable track vector
+        var bestAnchor: LatLng?
+        var bestDist: Double = 0
+        for pt in headingTrail.reversed().dropFirst() {
+            let d = GeoMath.distanceMeters(pt.pos, pos)
+            if d >= 5.0 {
+                bestAnchor = pt.pos
+                bestDist = d
+                if d >= 10.0 { break }
+            }
+        }
+        guard let anchor = bestAnchor else { return (nil, 0) }
+        return (GeoMath.bearingDegrees(from: anchor, to: pos), bestDist)
+    }
+
+    private func resolveFusedBearing(pos: LatLng, rawCourse: Double, speedMs: Double, accuracy: Double, now: TimeInterval) -> Double {
+        let trail = computeMovementHistoryBearing(pos: pos, accuracy: accuracy, now: now)
+        let hasCourse = rawCourse >= 0 && rawCourse <= 360 && speedMs >= 1.3
+        let hasTrail = trail.bearing != nil && trail.dispMeters >= 5.0
+        let hasCompass = compassHeadingDeg != nil && (now - compassHeadingTime) <= 6.0
+
+        var target: Double?
+        if speedMs >= 3.3 {
+            // Fast movement (>= 12 km/h): movement history + GPS course (immune to magnetic interference)
+            if hasCourse && hasTrail, let tb = trail.bearing {
+                target = circularLerp(tb, rawCourse, alpha: 0.65)
+            } else if hasCourse {
+                target = rawCourse
+            } else if let tb = trail.bearing {
+                target = tb
+            }
+        } else if speedMs >= 1.0 || hasTrail {
+            // Slow/medium movement (4..11 km/h): fuse movement history + phone compass
+            let moveB: Double? = (hasCourse && hasTrail) ? circularLerp(trail.bearing!, rawCourse, alpha: 0.5) : (trail.bearing ?? (hasCourse ? rawCourse : nil))
+            if let mb = moveB, let cb = compassHeadingDeg, hasCompass {
+                let conflict = abs(shortestAngleDiff(mb, cb))
+                if conflict > 85.0 && trail.dispMeters >= 6.0 {
+                    // Phone mounted sideways or magnetic interference -> trust actual displacement
+                    target = mb
+                } else {
+                    target = circularLerp(cb, mb, alpha: 0.65)
+                }
+            } else if let mb = moveB {
+                target = mb
+            } else if hasCompass {
+                target = compassHeadingDeg
+            }
+        } else {
+            // Stationary (< 4 km/h): use phone compass if fresh; otherwise keep last valid heading
+            if hasCompass {
+                target = compassHeadingDeg
+            } else if hasValidBearing {
+                target = lastValidBearingDeg
+            } else if let route = activeRoute, route.polyline.count >= 2 {
+                target = GeoMath.bearingDegrees(from: route.polyline[0], to: route.polyline[1])
+            }
+        }
+
+        if let t = target {
+            if hasValidBearing {
+                let alpha = speedMs >= 3.3 ? 0.50 : 0.35
+                lastValidBearingDeg = circularLerp(lastValidBearingDeg, t, alpha: alpha)
+            } else {
+                lastValidBearingDeg = normalizeDeg(t)
+                hasValidBearing = true
+            }
+        }
+        return lastValidBearingDeg
+    }
+
+    private func routeTangentBearingAhead(pos: LatLng, poly: [LatLng]) -> (bearing: Double, distToRoute: Double)? {
+        guard poly.count >= 2 else { return nil }
+        var bestSeg = 0
+        var bestD = Double.greatestFiniteMagnitude
+        for i in 0..<(poly.count - 1) {
+            let a = poly[i], b = poly[i + 1]
+            let dx = b.lng - a.lng, dy = b.lat - a.lat
+            let len2 = dx * dx + dy * dy
+            let t = len2 > 1e-12 ? max(0.0, min(1.0, ((pos.lng - a.lng) * dx + (pos.lat - a.lat) * dy) / len2)) : 0.0
+            let proj = LatLng(lat: a.lat + t * dy, lng: a.lng + t * dx)
+            let d = GeoMath.distanceMeters(pos, proj)
+            if d < bestD {
+                bestD = d
+                bestSeg = i
+            }
+        }
+        // Look ahead ~20m along polyline for stable road tangent
+        var aheadIdx = min(bestSeg + 1, poly.count - 1)
+        var acc = 0.0
+        while aheadIdx < poly.count - 1 && acc < 20.0 {
+            acc += GeoMath.distanceMeters(poly[aheadIdx], poly[aheadIdx + 1])
+            aheadIdx += 1
+        }
+        let fromPt = poly[bestSeg]
+        let toPt = poly[aheadIdx]
+        if GeoMath.distanceMeters(fromPt, toPt) < 1.5 { return nil }
+        return (GeoMath.bearingDegrees(from: fromPt, to: toPt), bestD)
     }
 
     private func processPositionUpdate(pos: LatLng, bearingDeg: Double, speedKmh: Int) {
@@ -862,10 +1102,62 @@ final class NavigationController: NSObject, ObservableObject {
             }
         }
 
-        let stepChanged = currentStepIdx != prevStepIdx
+        // Wrong-way detection: if heading opposes route tangent by >=125 deg -> prompt U-turn ("Quay đầu")
+        let prevWrongWay = isWrongWay
+        if !isMockMode && !isArrived && route.polyline.count >= 2 {
+            if let tan = routeTangentBearingAhead(pos: pos, poly: route.polyline), tan.distToRoute <= 85.0 {
+                let diff = abs(shortestAngleDiff(bearingDeg, tan.bearing))
+                let hasCompassFresh = compassHeadingDeg != nil && (now - compassHeadingTime) <= 5.0
+                let oppositeMove = diff >= 125.0 && speedKmh >= 4
+                let oppositeCompass = diff >= 135.0 && hasCompassFresh
+                if oppositeMove || oppositeCompass {
+                    wrongWayStreak += 1
+                    if wrongWayStreak >= 2 {
+                        if !isWrongWay {
+                            isWrongWay = true
+                            wrongWayStartPos = pos
+                            wrongWayStartTime = now
+                        }
+                    }
+                } else if diff <= 85.0 {
+                    wrongWayStreak = 0
+                    isWrongWay = false
+                    wrongWayStartPos = nil
+                }
+            } else {
+                wrongWayStreak = 0
+                isWrongWay = false
+                wrongWayStartPos = nil
+            }
+            let noUturnHere = isWrongWay && isNoUturnRoad(at: pos)
+            if isWrongWay, let wwStart = wrongWayStartPos {
+                let minSec = noUturnHere ? 3.5 : 12.0
+                let minCooldown = noUturnHere ? 12.0 : 22.0
+                let minDisp = noUturnHere ? 12.0 : 35.0
+                if (now - wrongWayStartTime) >= minSec &&
+                   (now - lastWrongWayRerouteTime) >= minCooldown &&
+                   GeoMath.distanceMeters(wwStart, pos) >= minDisp {
+                    lastWrongWayRerouteTime = now
+                    triggerReroute(from: pos, oldRoute: route)
+                }
+            }
+        } else {
+            wrongWayStreak = 0
+            isWrongWay = false
+        }
+        let wrongWayChanged = isWrongWay != prevWrongWay
+        let noUturnRoad = isWrongWay && isNoUturnRoad(at: pos)
+
+        // Never suggest U-turn on one-way roads or expressways/highways; instead keep going & reroute!
+        let displayManeuver = isWrongWay ? (noUturnRoad ? "STRAIGHT" : "UTURN_LEFT") : step.maneuver
+        let displayShortLabel = isWrongWay ? (noUturnRoad ? "Tìm lại đường" : "Quay đầu") : step.shortLabel
+        let displayDistToTurn = isWrongWay ? (noUturnRoad ? distToTurn : 0) : distToTurn
+        let displayStreetName = isWrongWay ? (step.currentRoadName.isEmpty ? route.destinationName : step.currentRoadName) : step.streetName
+
+        let stepChanged = currentStepIdx != prevStepIdx || wrongWayChanged
         let decision = scheduler.evaluate(
             stepIndex: currentStepIdx,
-            distanceMeters: distToTurn,
+            distanceMeters: displayDistToTurn,
             speedKmh: speedKmh,
             offRoute: isOffRoute,
             now: now,
@@ -894,11 +1186,11 @@ final class NavigationController: NSObject, ObservableObject {
 
         let frame = NavFrameState(
             stepIndex: currentStepIdx,
-            maneuver: step.maneuver,
-            shortLabel: step.shortLabel,
-            streetName: step.streetName,
+            maneuver: displayManeuver,
+            shortLabel: displayShortLabel,
+            streetName: displayStreetName,
             currentRoadName: step.currentRoadName,
-            distanceToTurnMeters: distToTurn,
+            distanceToTurnMeters: displayDistToTurn,
             remainingTotalMeters: remainingTotal,
             speedKmh: speedKmh,
             bearingDeg: bearingDeg,
@@ -928,16 +1220,16 @@ final class NavigationController: NSObject, ObservableObject {
         let progress = max(0.0, min(1.0, (totalRoute - Double(remainingTotal)) / totalRoute))
         EinkNavLiveActivityManager.shared.startOrUpdate(
             destinationName: route.destinationName,
-            maneuver: step.maneuver,
-            distanceText: isArrived ? "Đã đến" : GeoMath.formatDistanceCompact(distToTurn),
-            shortLabel: isArrived ? "Bạn đã đến nơi" : step.shortLabel,
-            streetName: step.streetName,
+            maneuver: displayManeuver,
+            distanceText: isArrived ? "Đã đến" : ((isWrongWay && !noUturnRoad) ? "NGAY" : GeoMath.formatDistanceCompact(displayDistToTurn)),
+            shortLabel: isArrived ? "Bạn đã đến nơi" : displayShortLabel,
+            streetName: displayStreetName,
             remainingText: GeoMath.formatDistanceCompact(remainingTotal),
             etaText: etaStr,
             progress: progress
         )
 
-        renderAndOptionallySend(frame: frame, shouldSend: decision.shouldSend || stepChanged, fullRefresh: decision.fullRefresh, reason: stepChanged ? "Vừa qua lối rẽ" : decision.reason)
+        renderAndOptionallySend(frame: frame, shouldSend: decision.shouldSend || stepChanged, fullRefresh: decision.fullRefresh, reason: wrongWayChanged ? (isWrongWay ? (noUturnRoad ? "Đường 1 chiều/Cao tốc → Tìm lại đường" : "Đi ngược chiều → Quay đầu") : "Đã quay đúng hướng") : (stepChanged ? "Vừa qua lối rẽ" : decision.reason))
 
         let stoppedAtDest = isArrived || (currentStepIdx >= activeSteps.count - 1 && distToTurn <= 30 && speedKmh <= 3)
         if stoppedAtDest {
@@ -1017,15 +1309,45 @@ extension NavigationController: CLLocationManagerDelegate {
         let valid = locations.filter { $0.horizontalAccuracy >= 0 && $0.horizontalAccuracy <= 65 }
         guard let loc = valid.last ?? locations.last(where: { $0.horizontalAccuracy >= 0 && $0.horizontalAccuracy <= 150 }) else { return }
         let pos = LatLng(lat: loc.coordinate.latitude, lng: loc.coordinate.longitude)
-        let bearing = loc.course >= 0 ? loc.course : 0
-        let speedKmh = max(0, Int(loc.speed * 3.6))
+        let rawCourse = loc.course
+        let speedMs = max(0.0, loc.speed)
+        let acc = loc.horizontalAccuracy
+        let speedKmh = max(0, Int((speedMs * 3.6).rounded()))
+        let now = Date().timeIntervalSince1970
         Task { @MainActor in
             self.lastKnownLocation = pos
+            self.lastSpeedMs = speedMs
+            let bearing = self.resolveFusedBearing(pos: pos, rawCourse: rawCourse, speedMs: speedMs, accuracy: acc, now: now)
             if self.isNavigating && !self.isMockMode {
                 self.processPositionUpdate(pos: pos, bearingDeg: bearing, speedKmh: speedKmh)
             } else if !self.isNavigating {
                 self.frameState.currentPos = pos
                 self.frameState.bearingDeg = bearing
+            }
+        }
+    }
+
+    nonisolated func locationManager(_ manager: CLLocationManager, didUpdateHeading newHeading: CLHeading) {
+        guard newHeading.headingAccuracy >= 0 && newHeading.headingAccuracy <= 65 else { return }
+        let raw = newHeading.trueHeading >= 0 ? newHeading.trueHeading : newHeading.magneticHeading
+        guard raw >= 0 && raw <= 360 else { return }
+        let now = Date().timeIntervalSince1970
+        Task { @MainActor in
+            if let prev = self.compassHeadingDeg {
+                self.compassHeadingDeg = self.circularLerp(prev, raw, alpha: 0.30)
+            } else {
+                self.compassHeadingDeg = self.normalizeDeg(raw)
+            }
+            self.compassHeadingTime = now
+            // Smoothly rotate arrow at standstill / slow speed using compass
+            if !self.isMockMode && self.lastSpeedMs < 1.2, let cb = self.compassHeadingDeg {
+                let diff = abs(self.shortestAngleDiff(self.lastValidBearingDeg, cb))
+                if (!self.hasValidBearing || diff >= 6.0) && (now - self.lastCompassUiPushTime) >= 0.25 {
+                    self.lastCompassUiPushTime = now
+                    self.lastValidBearingDeg = cb
+                    self.hasValidBearing = true
+                    self.frameState.bearingDeg = cb
+                }
             }
         }
     }

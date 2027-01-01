@@ -37,6 +37,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import io.github.trisanghy.einknav.BuildConfig
 import io.github.trisanghy.einknav.model.PlaceResult
+import io.github.trisanghy.einknav.model.SavedPlace
 import io.github.trisanghy.einknav.nav.GeoMath
 import io.github.trisanghy.einknav.service.GmapsNotificationData
 import io.github.trisanghy.einknav.service.GoogleMapsNotificationListener
@@ -2792,27 +2793,31 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun openAddressBookDialog() {
+    private fun openAddressBookDialog(multiSelectInitial: Boolean = false) {
         val dark = currentIsDark
         val cBg = Color.parseColor(if (dark) "#1F2227" else "#FFFFFF")
         val cText = Color.parseColor(if (dark) "#E8EAED" else "#1F1F1F")
         val cSub = Color.parseColor(if (dark) "#9AA0A6" else "#5F6368")
         val cAccent = Color.parseColor(if (dark) "#8AB4F8" else "#1A73E8")
+        val cDanger = Color.parseColor(if (dark) "#F28B82" else "#D93025")
+
+        var multiSelect = multiSelectInitial
+        val selectedIds = LinkedHashSet<String>()
 
         val dialog = Dialog(this, if (dark) android.R.style.Theme_Material_Dialog_NoActionBar else android.R.style.Theme_Material_Light_Dialog_NoActionBar)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(cBg)
-            setPadding(dp(18), dp(16), dp(18), dp(16))
+            setPadding(dp(16), dp(14), dp(16), dp(14))
         }
 
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, dp(10))
+            setPadding(0, 0, 0, dp(8))
         }
         header.addView(TextView(this).apply {
-            text = "Sổ địa chỉ & Đã lưu"
+            text = "Sổ địa chỉ"
             textSize = 18f
             setTypeface(null, Typeface.BOLD)
             setTextColor(cText)
@@ -2826,70 +2831,124 @@ class MainActivity : AppCompatActivity() {
         })
         root.addView(header)
 
-        // Quick save current GPS as Home / Work / Bookmark
-        val saveRow = makeButtonRow()
+        // Action row: + Thêm địa chỉ | Chọn xóa nhiều
+        val actionRow = makeButtonRow()
+        val btnAdd = makeSettingsButton("+ Thêm địa chỉ", primary = true) {
+            dialog.dismiss()
+            openAddressEditorDialog(existing = null, defaultCategory = "saved")
+        }
+        val btnMulti = makeSettingsButton(if (multiSelect) "Xong chọn" else "Chọn xóa nhiều") {
+            dialog.dismiss()
+            openAddressBookDialog(multiSelectInitial = !multiSelect)
+        }
+        actionRow.addView(btnAdd)
+        actionRow.addView(btnMulti)
+        root.addView(actionRow)
+
+        val batchDeleteBtn = makeSettingsButton("Xóa mục đã chọn", primary = true) {
+            if (selectedIds.isNotEmpty()) {
+                val cnt = selectedIds.size
+                addressBook.deleteByIds(selectedIds)
+                showFloatingNotice("Đã xóa $cnt địa điểm")
+                dialog.dismiss()
+                openAddressBookDialog(multiSelectInitial = false)
+            }
+        }.apply {
+            visibility = View.GONE
+            (layoutParams as? LinearLayout.LayoutParams)?.topMargin = dp(8)
+        }
+        root.addView(batchDeleteBtn)
+
+        val scroll = ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(360)).apply {
+                topMargin = dp(8)
+            }
+        }
+        val listCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
         fun currentGpsPlace(defaultLabel: String): PlaceResult {
             val pos = NavigationForegroundService.instance?.getLastKnownLocation()
                 ?: io.github.trisanghy.einknav.model.LatLng(21.0285, 105.8542)
             return PlaceResult(defaultLabel, "%.5f, %.5f".format(pos.lat, pos.lng), pos.lat, pos.lng)
         }
-        saveRow.addView(makeSettingsButton("Lưu Nhà riêng", primary = true) {
-            addressBook.setSpecial("home", "Nhà riêng", currentGpsPlace("Nhà riêng"))
-            showFloatingNotice("Đã lưu vị trí hiện tại làm Nhà riêng")
-            dialog.dismiss()
-            openAddressBookDialog()
-        })
-        saveRow.addView(makeSettingsButton("Lưu Nơi làm việc") {
-            addressBook.setSpecial("work", "Nơi làm việc", currentGpsPlace("Nơi làm việc"))
-            showFloatingNotice("Đã lưu vị trí hiện tại làm Nơi làm việc")
-            dialog.dismiss()
-            openAddressBookDialog()
-        })
-        root.addView(saveRow)
 
-        val scroll = ScrollView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(340)).apply {
-                topMargin = dp(10)
-            }
-        }
-        val listCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-
-        fun addSavedEntry(iconName: String, title: String, subtitle: String, place: PlaceResult, deleteId: String? = null) {
+        fun addSavedEntry(
+            iconName: String,
+            title: String,
+            subtitle: String,
+            place: PlaceResult,
+            savedObj: SavedPlace? = null,
+            allowMulti: Boolean = false
+        ) {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 background = pillDrawable(if (dark) "#2B2F36" else "#F8F9FA", if (dark) "#3C414B" else "#E8EAED", 12)
-                setPadding(dp(10), dp(10), dp(8), dp(10))
+                setPadding(dp(10), dp(9), dp(6), dp(9))
                 val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
                 lp.topMargin = dp(6)
                 layoutParams = lp
-                setOnClickListener {
-                    dialog.dismiss()
-                    startNavToPlace(place)
-                }
             }
-            row.addView(ImageView(this).apply {
-                setImageDrawable(UiIcons.icon(this@MainActivity, iconName, 18, cAccent))
-                layoutParams = LinearLayout.LayoutParams(dp(24), dp(24)).apply { marginEnd = dp(8) }
-            })
+
+            if (multiSelect && allowMulti && savedObj != null) {
+                val cb = CheckBox(this).apply {
+                    isChecked = selectedIds.contains(savedObj.id)
+                    setOnCheckedChangeListener { _, checked ->
+                        if (checked) selectedIds.add(savedObj.id) else selectedIds.remove(savedObj.id)
+                        batchDeleteBtn.visibility = if (selectedIds.isNotEmpty()) View.VISIBLE else View.GONE
+                        batchDeleteBtn.text = "Xóa ${selectedIds.size} địa điểm đã chọn"
+                    }
+                }
+                row.addView(cb)
+            } else {
+                row.addView(ImageView(this).apply {
+                    setImageDrawable(UiIcons.icon(this@MainActivity, iconName, 18, cAccent))
+                    layoutParams = LinearLayout.LayoutParams(dp(24), dp(24)).apply { marginEnd = dp(8) }
+                })
+            }
+
             val col = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                setOnClickListener {
+                    if (multiSelect && allowMulti && savedObj != null) {
+                        if (selectedIds.contains(savedObj.id)) selectedIds.remove(savedObj.id) else selectedIds.add(savedObj.id)
+                        dialog.dismiss()
+                        openAddressBookDialog(multiSelectInitial = true)
+                    } else {
+                        dialog.dismiss()
+                        startNavToPlace(place)
+                    }
+                }
             }
             col.addView(TextView(this).apply { text = title; textSize = 14f; setTypeface(null, Typeface.BOLD); setTextColor(cText) })
             if (subtitle.isNotBlank()) {
-                col.addView(TextView(this).apply { text = subtitle; textSize = 12f; setTextColor(cSub) })
+                col.addView(TextView(this).apply { text = subtitle; textSize = 12f; setTextColor(cSub); maxLines = 1 })
             }
             row.addView(col)
-            if (deleteId != null) {
-                row.addView(ImageView(this).apply {
-                    setImageDrawable(UiIcons.icon(this@MainActivity, "close", 16, cSub))
-                    scaleType = ImageView.ScaleType.CENTER
-                    layoutParams = LinearLayout.LayoutParams(dp(30), dp(30))
+
+            if (!multiSelect && savedObj != null) {
+                row.addView(TextView(this).apply {
+                    text = "Sửa"
+                    textSize = 12f
+                    setTypeface(null, Typeface.BOLD)
+                    setTextColor(cAccent)
+                    setPadding(dp(8), dp(6), dp(8), dp(6))
                     setOnClickListener {
-                        addressBook.deleteById(deleteId)
                         dialog.dismiss()
-                        openAddressBookDialog()
+                        openAddressEditorDialog(existing = savedObj, defaultCategory = savedObj.category)
+                    }
+                })
+                row.addView(TextView(this).apply {
+                    text = "Xóa"
+                    textSize = 12f
+                    setTypeface(null, Typeface.BOLD)
+                    setTextColor(cDanger)
+                    setPadding(dp(6), dp(6), dp(6), dp(6))
+                    setOnClickListener {
+                        addressBook.deleteById(savedObj.id)
+                        dialog.dismiss()
+                        openAddressBookDialog(multiSelectInitial = false)
                     }
                 })
             }
@@ -2901,28 +2960,238 @@ class MainActivity : AppCompatActivity() {
         val saved = addressBook.getByCategory("saved")
         val recents = addressBook.getByCategory("recent")
 
-        if (home != null) addSavedEntry("home", "Nhà riêng", home.address, PlaceResult(home.name, home.address, home.lat, home.lng), home.id)
-        if (work != null) addSavedEntry("work", "Nơi làm việc", work.address, PlaceResult(work.name, work.address, work.lat, work.lng), work.id)
-        if (saved.isNotEmpty()) {
-            listCol.addView(makeLabel("Địa điểm đã lưu"))
+        listCol.addView(makeLabel("Địa chỉ cố định"))
+        if (home != null) {
+            addSavedEntry("home", "Nhà riêng (${home.name})", home.address, PlaceResult(home.name, home.address, home.lat, home.lng), home, allowMulti = false)
+        } else {
+            val row = makeButtonRow().apply { (layoutParams as? LinearLayout.LayoutParams)?.topMargin = dp(4) }
+            row.addView(makeSettingsButton("Lưu GPS làm Nhà riêng") {
+                addressBook.setSpecial("home", "Nhà riêng", currentGpsPlace("Nhà riêng"))
+                showFloatingNotice("Đã lưu Nhà riêng")
+                dialog.dismiss()
+                openAddressBookDialog()
+            })
+            listCol.addView(row)
+        }
+        if (work != null) {
+            addSavedEntry("work", "Nơi làm việc (${work.name})", work.address, PlaceResult(work.name, work.address, work.lat, work.lng), work, allowMulti = false)
+        } else {
+            val row = makeButtonRow().apply { (layoutParams as? LinearLayout.LayoutParams)?.topMargin = dp(4) }
+            row.addView(makeSettingsButton("Lưu GPS làm Nơi làm việc") {
+                addressBook.setSpecial("work", "Nơi làm việc", currentGpsPlace("Nơi làm việc"))
+                showFloatingNotice("Đã lưu Nơi làm việc")
+                dialog.dismiss()
+                openAddressBookDialog()
+            })
+            listCol.addView(row)
+        }
+
+        listCol.addView(makeLabel("Địa điểm đã lưu (${saved.size})"))
+        if (saved.isEmpty()) {
+            listCol.addView(TextView(this).apply {
+                text = "Chưa có địa điểm nào — bấm "+ Thêm địa chỉ" để lưu nhiều địa điểm."
+                textSize = 12.5f
+                setTextColor(cSub)
+                setPadding(dp(4), dp(6), dp(4), dp(6))
+            })
+        } else {
             saved.forEach { sp ->
-                addSavedEntry("bookmark_filled", sp.name, sp.address, PlaceResult(sp.name, sp.address, sp.lat, sp.lng), sp.id)
+                addSavedEntry("bookmark_filled", sp.name, sp.address, PlaceResult(sp.name, sp.address, sp.lat, sp.lng), sp, allowMulti = true)
             }
         }
+
         if (recents.isNotEmpty()) {
             listCol.addView(makeLabel("Tìm kiếm gần đây"))
             recents.forEach { rp ->
-                addSavedEntry("history", rp.name, rp.address, PlaceResult(rp.name, rp.address, rp.lat, rp.lng), rp.id)
+                addSavedEntry("history", rp.name, rp.address, PlaceResult(rp.name, rp.address, rp.lat, rp.lng), rp, allowMulti = false)
             }
-        }
-        if (home == null && work == null && saved.isEmpty() && recents.isEmpty()) {
-            listCol.addView(makeLabel("Chưa có địa điểm đã lưu. Bấm biểu tượng đánh dấu ở kết quả tìm kiếm hoặc lưu Nhà riêng / Nơi làm việc ở trên."))
         }
 
         scroll.addView(listCol)
         root.addView(scroll)
+
         dialog.setContentView(root)
-        dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.92).toInt(), LinearLayout.LayoutParams.WRAP_CONTENT)
+        dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.94).toInt(), LinearLayout.LayoutParams.WRAP_CONTENT)
+        dialog.show()
+    }
+
+    private fun openAddressEditorDialog(existing: SavedPlace?, defaultCategory: String = "saved") {
+        val dark = currentIsDark
+        val cBg = Color.parseColor(if (dark) "#1F2227" else "#FFFFFF")
+        val cText = Color.parseColor(if (dark) "#E8EAED" else "#1F1F1F")
+        val cSub = Color.parseColor(if (dark) "#9AA0A6" else "#5F6368")
+        val cAccent = Color.parseColor(if (dark) "#8AB4F8" else "#1A73E8")
+
+        val curGps = NavigationForegroundService.instance?.getLastKnownLocation()
+            ?: io.github.trisanghy.einknav.model.LatLng(21.0285, 105.8542)
+        var selLat = existing?.lat ?: curGps.lat
+        var selLng = existing?.lng ?: curGps.lng
+        var selAddr = existing?.address ?: "%.5f, %.5f".format(selLat, selLng)
+        var selCat = existing?.category ?: defaultCategory
+
+        val dialog = Dialog(this, if (dark) android.R.style.Theme_Material_Dialog_NoActionBar else android.R.style.Theme_Material_Light_Dialog_NoActionBar)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(cBg)
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+        }
+
+        root.addView(TextView(this).apply {
+            text = if (existing == null) "Thêm địa chỉ mới" else "Sửa địa chỉ"
+            textSize = 18f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(cText)
+            setPadding(0, 0, 0, dp(10))
+        })
+
+        val etName = EditText(this).apply {
+            hint = "Tên địa điểm (VD: Nhà ngoại, Quán ăn...)"
+            setText(existing?.name ?: when (selCat) { "home" -> "Nhà riêng"; "work" -> "Nơi làm việc"; else -> "" })
+            setTextColor(cText)
+            setHintTextColor(cSub)
+        }
+        root.addView(etName)
+
+        // Category pills
+        val catRow = makeButtonRow().apply { (layoutParams as? LinearLayout.LayoutParams)?.topMargin = dp(6) }
+        val catBtns = mutableMapOf<String, Button>()
+        fun refreshCatStyles() {
+            catBtns.forEach { (cat, b) ->
+                val active = cat == selCat
+                b.background = pillDrawable(if (active) "#1A73E8" else (if (dark) "#2B2F36" else "#F1F3F4"), if (active) "#1A73E8" else (if (dark) "#3C414B" else "#DADCE0"), 14)
+                b.setTextColor(if (active) Color.WHITE else cText)
+            }
+        }
+        listOf("saved" to "Đã lưu", "home" to "Nhà riêng", "work" to "Nơi làm việc").forEach { (cat, label) ->
+            val b = Button(this).apply {
+                text = label
+                isAllCaps = false
+                textSize = 12f
+                layoutParams = LinearLayout.LayoutParams(0, dp(36), 1f).apply { marginEnd = dp(4) }
+                setOnClickListener { selCat = cat; refreshCatStyles() }
+            }
+            catBtns[cat] = b
+            catRow.addView(b)
+        }
+        refreshCatStyles()
+        root.addView(catRow)
+
+        val tvCoord = TextView(this).apply {
+            text = "Tọa độ: %.5f, %.5f\n%s".format(selLat, selLng, selAddr)
+            textSize = 12f
+            setTextColor(cSub)
+            setPadding(0, dp(8), 0, dp(6))
+        }
+        root.addView(tvCoord)
+
+        // Quick fill GPS or Active Route destination
+        val quickRow = makeButtonRow()
+        quickRow.addView(makeSettingsButton("Lấy GPS hiện tại") {
+            val pos = NavigationForegroundService.instance?.getLastKnownLocation() ?: curGps
+            selLat = pos.lat
+            selLng = pos.lng
+            selAddr = "%.5f, %.5f".format(selLat, selLng)
+            tvCoord.text = "Tọa độ: %.5f, %.5f\n%s".format(selLat, selLng, selAddr)
+        })
+        val curRoute = NavigationForegroundService.state.value.activeRoute
+        val routeDest = curRoute?.polyline?.lastOrNull()
+        if (curRoute != null && routeDest != null) {
+            quickRow.addView(makeSettingsButton("Điểm đích hiện tại") {
+                selLat = routeDest.lat
+                selLng = routeDest.lng
+                selAddr = curRoute.destinationName
+                if (etName.text.toString().isBlank()) etName.setText(curRoute.destinationName)
+                tvCoord.text = "Tọa độ: %.5f, %.5f\n%s".format(selLat, selLng, selAddr)
+            })
+        }
+        root.addView(quickRow)
+
+        // Search or paste lat,lng
+        val searchRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(8), 0, dp(4))
+        }
+        val etSearch = EditText(this).apply {
+            hint = "Tìm địa điểm hoặc dán 21.028, 105.854"
+            setTextColor(cText)
+            setHintTextColor(cSub)
+            textSize = 13f
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val resCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val btnFind = makeSettingsButton("Tìm", primary = true) {
+            val q = etSearch.text.toString().trim()
+            if (q.isEmpty()) return@makeSettingsButton
+            val parts = q.split(",").map { it.trim() }
+            if (parts.size == 2) {
+                val pLat = parts[0].toDoubleOrNull()
+                val pLng = parts[1].toDoubleOrNull()
+                if (pLat != null && pLng != null && kotlin.math.abs(pLat) <= 90 && kotlin.math.abs(pLng) <= 180) {
+                    selLat = pLat
+                    selLng = pLng
+                    selAddr = "%.5f, %.5f".format(pLat, pLng)
+                    tvCoord.text = "Tọa độ: %.5f, %.5f\n%s".format(selLat, selLng, selAddr)
+                    resCol.removeAllViews()
+                    return@makeSettingsButton
+                }
+            }
+            resCol.removeAllViews()
+            resCol.addView(TextView(this@MainActivity).apply { text = "Đang tìm..."; textSize = 12f; setTextColor(cSub) })
+            lifecycleScope.launch {
+                val res = NavigationForegroundService.instance?.searchPlaces(q) ?: emptyList()
+                resCol.removeAllViews()
+                if (res.isEmpty()) {
+                    resCol.addView(TextView(this@MainActivity).apply { text = "Không tìm thấy kết quả."; textSize = 12f; setTextColor(cSub) })
+                } else {
+                    res.take(4).forEach { r ->
+                        val item = TextView(this@MainActivity).apply {
+                            text = "${r.name}\n${r.address}"
+                            textSize = 12.5f
+                            setTextColor(cText)
+                            background = pillDrawable(if (dark) "#2B2F36" else "#F1F3F4", if (dark) "#3C414B" else "#DADCE0", 10)
+                            setPadding(dp(10), dp(7), dp(10), dp(7))
+                            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) }
+                            setOnClickListener {
+                                selLat = r.lat
+                                selLng = r.lng
+                                selAddr = r.address.ifBlank { r.name }
+                                if (etName.text.toString().isBlank()) etName.setText(r.name)
+                                tvCoord.text = "Tọa độ: %.5f, %.5f\n%s".format(selLat, selLng, selAddr)
+                                resCol.removeAllViews()
+                            }
+                        }
+                        resCol.addView(item)
+                    }
+                }
+            }
+        }
+        searchRow.addView(etSearch)
+        searchRow.addView(btnFind)
+        root.addView(searchRow)
+        root.addView(resCol)
+
+        val footer = makeButtonRow().apply { (layoutParams as? LinearLayout.LayoutParams)?.topMargin = dp(12) }
+        footer.addView(makeSettingsButton("Hủy") {
+            dialog.dismiss()
+            openAddressBookDialog()
+        })
+        footer.addView(makeSettingsButton("Lưu địa chỉ", primary = true) {
+            val name = etName.text.toString().trim()
+            if (existing != null) {
+                addressBook.updateById(existing.id, name, selAddr, selLat, selLng, selCat)
+                showFloatingNotice("Đã cập nhật địa chỉ")
+            } else {
+                addressBook.addSavedPlace(name, selAddr, selLat, selLng, selCat)
+                showFloatingNotice("Đã thêm địa chỉ mới")
+            }
+            dialog.dismiss()
+            openAddressBookDialog()
+        })
+        root.addView(footer)
+
+        dialog.setContentView(root)
+        dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.94).toInt(), LinearLayout.LayoutParams.WRAP_CONTENT)
         dialog.show()
     }
 

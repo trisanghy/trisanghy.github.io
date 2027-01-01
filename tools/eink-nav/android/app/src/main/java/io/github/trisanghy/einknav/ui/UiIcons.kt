@@ -687,6 +687,71 @@ class AddressBookStore(context: Context) {
         saveAll(all)
     }
 
+    fun deleteByIds(ids: Set<String>) {
+        if (ids.isEmpty()) return
+        val all = loadAll().filterNot { ids.contains(it.id) }
+        saveAll(all)
+    }
+
+    fun addSavedPlace(name: String, address: String, lat: Double, lng: Double, category: String = "saved") {
+        val finalName = name.trim().ifBlank {
+            when (category) {
+                "home" -> "Nhà riêng"
+                "work" -> "Nơi làm việc"
+                else -> "Địa điểm đã lưu"
+            }
+        }
+        val finalAddr = address.trim().ifBlank { "%.5f, %.5f".format(lat, lng) }
+        val all = loadAll()
+        if (category == "home" || category == "work") {
+            all.removeAll { it.category == category }
+        }
+        all.add(
+            0,
+            SavedPlace(
+                id = "${category}_${System.currentTimeMillis()}_${(100..999).random()}",
+                label = when (category) {
+                    "home" -> "Nhà riêng"
+                    "work" -> "Nơi làm việc"
+                    else -> finalName
+                },
+                name = finalName,
+                address = finalAddr,
+                lat = lat,
+                lng = lng,
+                category = category
+            )
+        )
+        saveAll(all)
+    }
+
+    fun updateById(id: String, name: String, address: String, lat: Double, lng: Double, category: String) {
+        val all = loadAll()
+        val old = all.firstOrNull { it.id == id } ?: return
+        val finalName = name.trim().ifBlank { old.name }
+        val finalAddr = address.trim().ifBlank { "%.5f, %.5f".format(lat, lng) }
+        if ((category == "home" || category == "work") && category != old.category) {
+            all.removeAll { it.category == category && it.id != id }
+        }
+        val idx = all.indexOfFirst { it.id == id }
+        if (idx >= 0) {
+            all[idx] = SavedPlace(
+                id = old.id,
+                label = when (category) {
+                    "home" -> "Nhà riêng"
+                    "work" -> "Nơi làm việc"
+                    else -> finalName
+                },
+                name = finalName,
+                address = finalAddr,
+                lat = lat,
+                lng = lng,
+                category = category
+            )
+            saveAll(all)
+        }
+    }
+
     fun recordRecent(place: PlaceResult) {
         val all = loadAll()
         val nonRecent = all.filterNot { it.category == "recent" }

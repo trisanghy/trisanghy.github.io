@@ -590,7 +590,9 @@ class ProxyApiClient(
         val srcMax = tags.optString("source:maxspeed", "").lowercase(Locale.ROOT)
         val trafficSign = tags.optString("traffic_sign", "").uppercase(Locale.ROOT)
         val rawMax = tags.optString("maxspeed", "").trim()
-        val oneway = tags.optString("oneway", "").equals("yes", ignoreCase = true)
+        val owTag = tags.optString("oneway", "").lowercase(Locale.ROOT)
+        val juncTag = tags.optString("junction", "").lowercase(Locale.ROOT)
+        val oneway = owTag == "yes" || owTag == "1" || owTag == "-1" || juncTag == "roundabout" || hw == "motorway" || hw == "motorway_link" || hw == "trunk_link"
         val dualCarriage = tags.optString("dual_carriageway", "").equals("yes", ignoreCase = true)
         val lanes = tags.optString("lanes", "").toIntOrNull() ?: 0
 
@@ -617,7 +619,8 @@ class ProxyApiClient(
             points = pts,
             maxSpeedKmh = maxSpeed,
             inResidentialZone = inResidential,
-            roadClass = hw
+            roadClass = hw,
+            isOneWay = oneway
         )
     }
 

@@ -523,7 +523,10 @@ final class ProxyApiClient {
                             spd = 50
                         }
                     }
-                    out.append(RoadSegmentMeta(points: pts, maxSpeedKmh: spd, inResidentialZone: isRes, roadClass: highway))
+                    let owTag = (tags["oneway"] as? String ?? "").lowercased()
+                    let juncTag = (tags["junction"] as? String ?? "").lowercased()
+                    let isOneWay = (owTag == "yes" || owTag == "1" || owTag == "-1" || juncTag == "roundabout" || highway == "motorway" || highway == "motorway_link" || highway == "trunk_link")
+                    out.append(RoadSegmentMeta(points: pts, maxSpeedKmh: spd, inResidentialZone: isRes, roadClass: highway, isOneWay: isOneWay))
                 }
                 if !out.isEmpty { return out }
             } catch {

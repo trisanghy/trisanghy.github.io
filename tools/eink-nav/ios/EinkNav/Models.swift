@@ -29,6 +29,7 @@ struct RoadSegmentMeta {
     let maxSpeedKmh: Int?
     let inResidentialZone: Bool
     let roadClass: String
+    let isOneWay: Bool
 }
 
 struct RouteStep: Codable {
