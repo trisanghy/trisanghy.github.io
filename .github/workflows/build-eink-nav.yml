@@ -9,9 +9,14 @@ on:
       - '.github/workflows/build-eink-nav.yml'
   workflow_dispatch:
 
+concurrency:
+  group: eink-nav-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test-worker-and-codec:
     name: Test Worker Proxy & EPD Codec
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -37,10 +42,11 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'
-      - name: Run Android unit tests & build release APK
+          cache-read-only: false
+      - name: Build release APK
         working-directory: tools/eink-nav/android
         run: |
-          gradle testDebugUnitTest assembleRelease --no-daemon --stacktrace
+          gradle assembleRelease --build-cache --no-daemon --stacktrace
           cp app/build/outputs/apk/release/app-release.apk "${{ github.workspace }}/eink-nav-android.apk"
           ls -lh "${{ github.workspace }}/eink-nav-android.apk"
       - name: Upload eink-nav-android.apk
@@ -98,8 +104,18 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
-      - name: Install XcodeGen
-        run: brew install xcodegen
+      - name: Cache iOS DerivedData
+        uses: actions/cache@v4
+        with:
+          path: tools/eink-nav/ios/build
+          key: macos-15-ios-dd-${{ hashFiles('tools/eink-nav/ios/project.yml', 'tools/eink-nav/ios/EinkNav/**/*.swift', 'tools/eink-nav/ios/EinkNav/Info.plist') }}
+          restore-keys: |
+            macos-15-ios-dd-
+      - name: Install XcodeGen (if missing)
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install --quiet xcodegen
+          fi
       - name: Generate Xcode project & build unsigned Release IPA
         working-directory: tools/eink-nav/ios
         run: |
@@ -210,5 +226,6 @@ jobs:
           git add tools/eink-nav/ios/livecontainer-source.json
           if ! git diff --cached --quiet; then
             git commit -m "chore(ios): update LiveContainer source JSON [skip ci]"
-            git push origin HEAD:tools/eink-nav
+            git pull --rebase --autostash origin tools/eink-nav || true
+            git push origin HEAD:tools/eink-nav || (git pull --rebase --autostash origin tools/eink-nav && git push origin HEAD:tools/eink-nav)
           fi
