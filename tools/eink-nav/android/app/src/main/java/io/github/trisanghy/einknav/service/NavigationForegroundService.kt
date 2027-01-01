@@ -544,7 +544,7 @@ class NavigationForegroundService : Service() {
             showTransit = sp.getBoolean("map_transit", false),
             showBike = sp.getBoolean("map_bike", false),
             autoClockOnArrive = sp.getBoolean("auto_clock_on_arrive", true),
-            smartZoomEnabled = sp.getBoolean("smart_zoom_enabled", true),
+            smartZoomEnabled = sp.getBoolean("smart_zoom_enabled", false),
             voiceAlertsEnabled = sp.getBoolean("voice_alerts_enabled", true),
             smartClockWeatherEnabled = sp.getBoolean("smart_clock_weather_enabled", true)
         )

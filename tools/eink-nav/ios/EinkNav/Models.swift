@@ -166,7 +166,7 @@ struct AppSettings: Codable {
     var showTransit: Bool = false
     var showBike: Bool = false
     var autoClockOnArrive: Bool = true
-    var smartZoomEnabled: Bool = true
+    var smartZoomEnabled: Bool = false
     var voiceAlertsEnabled: Bool = true
     var smartClockWeatherEnabled: Bool = true
 
@@ -199,7 +199,7 @@ struct AppSettings: Codable {
         showTransit = try c.decodeIfPresent(Bool.self, forKey: .showTransit) ?? false
         showBike = try c.decodeIfPresent(Bool.self, forKey: .showBike) ?? false
         autoClockOnArrive = try c.decodeIfPresent(Bool.self, forKey: .autoClockOnArrive) ?? true
-        smartZoomEnabled = try c.decodeIfPresent(Bool.self, forKey: .smartZoomEnabled) ?? true
+        smartZoomEnabled = try c.decodeIfPresent(Bool.self, forKey: .smartZoomEnabled) ?? false
         voiceAlertsEnabled = try c.decodeIfPresent(Bool.self, forKey: .voiceAlertsEnabled) ?? true
         smartClockWeatherEnabled = try c.decodeIfPresent(Bool.self, forKey: .smartClockWeatherEnabled) ?? true
     }

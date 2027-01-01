@@ -101,7 +101,7 @@ data class AppSettings(
     val showTransit: Boolean = false,
     val showBike: Boolean = false,
     val autoClockOnArrive: Boolean = true,
-    val smartZoomEnabled: Boolean = true,
+    val smartZoomEnabled: Boolean = false,
     val voiceAlertsEnabled: Boolean = true,
     val smartClockWeatherEnabled: Boolean = true
 ) {
