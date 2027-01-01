@@ -19,6 +19,7 @@ private struct SearchEnvelope: Decodable {
 }
 
 private struct RouteEnvelope: Decodable {
+    let provider: String?
     let distanceMeters: Int
     let durationSeconds: Int
     let encodedPolyline: String
@@ -488,6 +489,9 @@ final class ProxyApiClient {
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         guard (200...299).contains(code) else { throw ProxyApiError.badStatus(code, "") }
         let env = try JSONDecoder().decode(RouteEnvelope.self, from: data)
+        if let prov = env.provider?.lowercased(), prov.contains("osrm") {
+            throw ProxyApiError.noRoute
+        }
         let poly = env.encodedPolyline.isEmpty ? [origin, destination] : PolylineDecoder.decode(env.encodedPolyline)
         func cleanStreet(_ raw: String) -> String {
             var c = raw.replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression)

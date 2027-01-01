@@ -383,8 +383,12 @@ final class NavigationController: NSObject, ObservableObject {
         let norm = (mode == "DRIVE") ? "DRIVE" : "TWO_WHEELER"
         if settings.travelMode == norm { return }
         settings.travelMode = norm
-        if !isNavigating, let p = lastPreviewPlace, activeRoute != nil {
-            previewRoute(to: p)
+        if !isNavigating, let route = activeRoute {
+            if let p = lastPreviewPlace {
+                previewRoute(to: p)
+            } else if let dest = route.polyline.last {
+                previewRoute(to: PlaceResult(name: route.destinationName, address: "", lat: dest.lat, lng: dest.lng, placeId: "reroute"))
+            }
         }
     }
 

@@ -528,6 +528,10 @@ class ProxyApiClient(
         if (code !in 200..299) throw IllegalStateException("Worker HTTP $code")
 
         val json = JSONObject(body)
+        val provider = json.optString("provider", "").lowercase()
+        if (provider.contains("osrm")) {
+            throw IllegalStateException("Skip OSRM proxy fallback so Valhalla motorcycle/auto runs")
+        }
         val polyStr = json.optString("encodedPolyline", "")
         val fullPoly = if (polyStr.isNotBlank()) PolylineDecoder.decode(polyStr) else listOf(origin, destination)
         val stepsArr = json.optJSONArray("steps") ?: JSONArray()
