@@ -99,8 +99,9 @@ final class NavigationController: NSObject, ObservableObject {
     }
 
     func applySchedulerSettings() {
-        scheduler.preferPartial = settings.fastPartialRefresh && settings.fastRefreshMode != 5
+        scheduler.preferPartial = settings.fastPartialRefresh && settings.fastRefreshMode != 6
         scheduler.fullRefreshEveryN = settings.fullRefreshEveryN
+        scheduler.minPartialIntervalSec = max(0.5, Double(settings.partialIntervalMs) / 1000.0)
         ble.fastRefreshMode = settings.fastRefreshMode
     }
 
@@ -110,20 +111,22 @@ final class NavigationController: NSObject, ObservableObject {
         case 1: return "0.35s"
         case 2: return "0.55s"
         case 3: return "0.9s"
-        case 4: return "5s"
+        case 4: return "3s"
+        case 5: return "5s"
         default: return "Full"
         }
     }
 
     func setFastRefreshMode(_ mode: Int) {
-        let clamped = min(max(mode, 0), 5)
+        let clamped = min(max(mode, 0), 6)
         settings.fastRefreshMode = clamped
-        settings.fastPartialRefresh = (clamped != 5)
+        settings.fastPartialRefresh = (clamped != 6)
+        ble.onRefreshModeChanged()
         applySchedulerSettings()
     }
 
     func cycleFastRefreshMode() {
-        setFastRefreshMode((settings.fastRefreshMode + 1) % 6)
+        setFastRefreshMode((settings.fastRefreshMode + 1) % 7)
     }
 
     private func roadsZoomTier(_ rad: Int) -> Int {
@@ -221,7 +224,13 @@ final class NavigationController: NSObject, ObservableObject {
         let clamped = min(max(meters, 100), 5000)
         settings.minimapRadiusMeters = clamped
         var cur = frameState
+        frozenMapPos = cur.currentPos
+        frozenMapBearing = cur.bearingDeg
+        frozenMapDist = cur.distanceToTurnMeters
         cur.minimapRadiusMeters = clamped
+        cur.mapAnchorPos = cur.currentPos
+        cur.mapAnchorBearing = cur.bearingDeg
+        cur.mapAnchorDistanceMeters = cur.distanceToTurnMeters
         renderAndOptionallySend(frame: cur, shouldSend: ble.isConnected, fullRefresh: false, reason: "Thu phóng \(clamped)m")
         let needRefetch = lastRoadsFetchRadius == 0 ||
             clamped > Int(Double(lastRoadsFetchRadius) * 1.15) ||
@@ -252,7 +261,7 @@ final class NavigationController: NSObject, ObservableObject {
         f.currentPos = f.routePolyline.first ?? lastKnownLocation
         f.timeText = nowHHMM()
         f.batteryPercent = readBatteryPercent()
-        renderAndOptionallySend(frame: f, shouldSend: true, fullRefresh: settings.fastRefreshMode == 5, reason: "Gửi test thủ công")
+        renderAndOptionallySend(frame: f, shouldSend: true, fullRefresh: settings.fastRefreshMode == 6, reason: "Gửi test thủ công")
     }
 
     func search(query: String) {
@@ -592,7 +601,20 @@ final class NavigationController: NSObject, ObservableObject {
             now: now,
             bearingDeg: bearingDeg
         )
-        if frozenMapPos == nil || decision.updateMap || stepChanged {
+        var arrowLeftFrame = false
+        if let anc = frozenMapPos {
+            let ancB = (frozenMapBearing ?? bearingDeg) * .pi / 180.0
+            let cosLat = cos(anc.lat * .pi / 180.0)
+            let eastM = (pos.lng - anc.lng) * 111412.84 * cosLat
+            let northM = (pos.lat - anc.lat) * 111132.92
+            let rx = eastM * cos(ancB) - northM * sin(ancB)
+            let ry = eastM * sin(ancB) + northM * cos(ancB)
+            let scale = 88.0 / Double(min(max(settings.minimapRadiusMeters, 100), 5000))
+            let carX = 64.0 + rx * scale
+            let carY = 98.0 - ry * scale
+            arrowLeftFrame = (carX < 18.0 || carX > 110.0 || carY < 22.0 || carY > 112.0)
+        }
+        if frozenMapPos == nil || decision.updateMap || stepChanged || arrowLeftFrame {
             frozenMapPos = pos
             frozenMapBearing = bearingDeg
             frozenMapDist = distToTurn

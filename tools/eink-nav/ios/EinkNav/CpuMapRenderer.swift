@@ -218,7 +218,72 @@ enum CpuMapRenderer {
             ctx.fill(CGRect(x: bx + 1.8, y: by + 1.8, width: fillW, height: 4.0))
         }
 
+        drawRoadSignBadgesBw(ctx: ctx, state: state)
+
         ctx.restoreGState()
+    }
+
+
+    private static func drawRoadSignBadgesBw(ctx: CGContext, state: NavFrameState) {
+        let lim = state.speedLimitKmh
+        let inRes = state.inResidentialZone
+        if lim == nil && !inRes { return }
+
+        var nextX: CGFloat = 3.0
+        if let lim = lim {
+            let cx = nextX + 11.0
+            let cy: CGFloat = 109.0
+            let overspeed = state.speedKmh > lim
+            ctx.setFillColor(UIColor.white.cgColor)
+            ctx.fillEllipse(in: CGRect(x: cx - 13.0, y: cy - 13.0, width: 26.0, height: 26.0))
+            if overspeed {
+                ctx.setFillColor(UIColor.black.cgColor)
+                ctx.fillEllipse(in: CGRect(x: cx - 11.0, y: cy - 11.0, width: 22.0, height: 22.0))
+            } else {
+                ctx.setStrokeColor(UIColor.black.cgColor)
+                ctx.setLineWidth(2.4)
+                ctx.strokeEllipse(in: CGRect(x: cx - 10.2, y: cy - 10.2, width: 20.4, height: 20.4))
+            }
+            let txt = "\(lim)"
+            let fontSize: CGFloat = txt.count >= 3 ? 8.5 : 10.5
+            let font = UIFont.systemFont(ofSize: fontSize, weight: .bold)
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: font,
+                .foregroundColor: overspeed ? UIColor.white : UIColor.black
+            ]
+            let sz = (txt as NSString).size(withAttributes: attrs)
+            UIGraphicsPushContext(ctx)
+            (txt as NSString).draw(at: CGPoint(x: cx - sz.width / 2.0, y: cy - sz.height / 2.0), withAttributes: attrs)
+            UIGraphicsPopContext()
+            nextX += 25.0
+        }
+
+        if inRes {
+            let left = nextX
+            let top: CGFloat = 100.0
+            let w: CGFloat = 21.0
+            let h: CGFloat = 18.0
+            ctx.setFillColor(UIColor.white.cgColor)
+            ctx.fill(CGRect(x: left - 1.5, y: top - 1.5, width: w + 3.0, height: h + 3.0))
+            ctx.setStrokeColor(UIColor.black.cgColor)
+            ctx.setLineWidth(1.5)
+            ctx.stroke(CGRect(x: left, y: top, width: w, height: h))
+
+            ctx.setFillColor(UIColor.black.cgColor)
+            ctx.beginPath()
+            ctx.move(to: CGPoint(x: left + 2.5, y: top + 10.5))
+            ctx.addLine(to: CGPoint(x: left + 5.5, y: top + 7.0))
+            ctx.addLine(to: CGPoint(x: left + 8.5, y: top + 10.5))
+            ctx.closePath()
+            ctx.fillPath()
+            ctx.fill(CGRect(x: left + 3.2, y: top + 10.5, width: 4.6, height: 5.0))
+            ctx.fill(CGRect(x: left + 8.8, y: top + 4.5, width: 5.0, height: 11.0))
+            ctx.fill(CGRect(x: left + 14.5, y: top + 8.0, width: 4.0, height: 7.5))
+            ctx.setFillColor(UIColor.white.cgColor)
+            ctx.fill(CGRect(x: left + 10.3, y: top + 6.5, width: 2.0, height: 1.8))
+            ctx.fill(CGRect(x: left + 10.3, y: top + 10.0, width: 2.0, height: 1.8))
+            ctx.fill(CGRect(x: left + 15.8, y: top + 10.0, width: 1.4, height: 1.6))
+        }
     }
 
     private static func drawRightTurnHud(ctx: CGContext, state: NavFrameState) {

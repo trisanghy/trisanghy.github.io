@@ -732,10 +732,10 @@ struct ContentView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
 
-                Section("Chế độ làm mới E-Ink (6 mức)") {
+                Section("Chế độ làm mới E-Ink (7 mức)") {
                     let modes = [
                         (0, "Siêu tốc 0.25s"), (1, "Cục bộ 0.35s"), (2, "Rõ nét 0.55s"),
-                        (3, "Đậm 0.9s"), (4, "Khử mờ 5s"), (5, "Full 0x05")
+                        (3, "Đậm 0.9s"), (4, "Khử mờ 3s"), (5, "Khử mờ 5s"), (6, "Full 0x05")
                     ]
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
                         ForEach(modes, id: \.0) { idx, label in

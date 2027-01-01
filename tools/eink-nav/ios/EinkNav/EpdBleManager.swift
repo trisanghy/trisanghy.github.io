@@ -94,6 +94,7 @@ final class EpdBleManager: NSObject, ObservableObject {
         connectedName = nil
         hasInitializedEpdInSession = false
         lastDisplayedBwPlane = nil
+        lastWasHardwareFull = false
     }
 
     func enqueueBwFrame(_ bwPlane: Data, fullRefresh: Bool) {
@@ -138,6 +139,12 @@ final class EpdBleManager: NSObject, ObservableObject {
 
     private var hasInitializedEpdInSession = false
     private var lastDisplayedBwPlane: Data?
+    private var lastWasHardwareFull = false
+
+    func onRefreshModeChanged() {
+        lastDisplayedBwPlane = nil
+        lastWasHardwareFull = false
+    }
 
     // Modes 0..3 (<5s): 1-phase direct drive, ZERO flash, ZERO invert (identical to Android)
     private func buildDirectNoFlashLut(frames: UInt8) -> [UInt8] {
@@ -169,8 +176,28 @@ final class EpdBleManager: NSObject, ObservableObject {
         0x00, 0x00, 0x00, 0x00, 0x00
     ]
 
+    // Mode 4 (3s): lighter & faster B&W anti-ghosting clear (ZERO red)
+    private let hemaClean3s100: [UInt8] = [
+        0x80, 0x40, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x40, 0x80, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x80, 0x40, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x40, 0x80, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x05, 0x00, 0x00, 0x00, 0x01,
+        0x08, 0x00, 0x00, 0x00, 0x01,
+        0x06, 0x00, 0x00, 0x00, 0x01,
+        0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00
+    ]
+
     private func lutForMode(_ mode: Int, forceGentleClean: Bool) -> ([UInt8], UInt64) {
-        if forceGentleClean || mode == 4 { return (hemaCleanBw100, 1_200_000_000) }
+        if mode == 4 { return (hemaClean3s100, 850_000_000) }
+        if forceGentleClean || mode == 5 { return (hemaCleanBw100, 1_200_000_000) }
         switch mode {
         case 0: return (buildDirectNoFlashLut(frames: 0x06), 260_000_000)
         case 1: return (buildDirectNoFlashLut(frames: 0x09), 360_000_000)
@@ -207,9 +234,14 @@ final class EpdBleManager: NSObject, ObservableObject {
         let t0 = Date()
 
         let effectiveMtu = min(mtu, max(20, p.maximumWriteValueLength(for: .withoutResponse)))
-        let effectiveFull = fullRefresh || !hasInitializedEpdInSession || lastDisplayedBwPlane == nil
+        let recoveringFromFull = lastWasHardwareFull && fastRefreshMode != 6
+        let effectiveFull = fullRefresh || !hasInitializedEpdInSession || lastDisplayedBwPlane == nil || recoveringFromFull
 
         if effectiveFull {
+            if recoveringFromFull {
+                _ = await writeAndWait(Data([EpdCodec.cmdSendCmd, 0x12]), to: p, char: ch, withResponse: true)
+                try? await Task.sleep(nanoseconds: 140_000_000)
+            }
             _ = await writeAndWait(Data([EpdCodec.cmdInit]), to: p, char: ch, withResponse: true)
             try? await Task.sleep(nanoseconds: 35_000_000)
             let isFirstInit = !hasInitializedEpdInSession
@@ -242,16 +274,23 @@ final class EpdBleManager: NSObject, ObservableObject {
 
             let waitNs: UInt64
             let tag: String
-            if fastRefreshMode == 5 {
+            if fastRefreshMode == 6 {
                 _ = await writeAndWait(Data([EpdCodec.cmdRefresh]), to: p, char: ch, withResponse: true)
+                lastWasHardwareFull = true
                 waitNs = 3_200_000_000
                 tag = "Full 0x05"
             } else {
-                let useClean = fullRefresh || fastRefreshMode == 4
-                let (lut, dNs) = lutForMode(fastRefreshMode, forceGentleClean: useClean)
-                await triggerHemaLutRefresh(lut: lut, vcom: useClean ? 0x36 : 0x26, mtu: effectiveMtu, to: p, char: ch)
+                let useClean = fullRefresh || fastRefreshMode == 4 || fastRefreshMode == 5
+                let effMode = (recoveringFromFull && fastRefreshMode < 2) ? 2 : fastRefreshMode
+                let (lut, dNs) = lutForMode(effMode, forceGentleClean: useClean)
+                let vcom: UInt8 = useClean ? 0x36 : (recoveringFromFull ? 0x2E : 0x26)
+                await triggerHemaLutRefresh(lut: lut, vcom: vcom, mtu: effectiveMtu, to: p, char: ch)
+                lastWasHardwareFull = false
                 waitNs = dNs
-                tag = useClean ? "Khử mờ nhẹ" : "Khởi tạo nhanh"
+                if fastRefreshMode == 4 { tag = "Khử mờ 3s" }
+                else if useClean { tag = "Khử mờ 5s" }
+                else if recoveringFromFull { tag = "Mở khóa sau Full" }
+                else { tag = "Khởi tạo nhanh" }
             }
 
             lastDisplayedBwPlane = bwPlane
@@ -284,16 +323,20 @@ final class EpdBleManager: NSObject, ObservableObject {
             case 1: modeTag = "0.35s"
             case 2: modeTag = "0.55s"
             case 3: modeTag = "0.9s"
-            case 4: modeTag = "Khử mờ 5s"
+            case 4: modeTag = "Khử mờ 3s"
+            case 5: modeTag = "Khử mờ 5s"
             default: modeTag = "Full 0x05"
             }
 
-            if fastRefreshMode == 5 {
+            if fastRefreshMode == 6 {
                 _ = await writeAndWait(Data([EpdCodec.cmdRefresh]), to: p, char: ch, withResponse: true)
+                lastWasHardwareFull = true
                 waitNs = 3_200_000_000
             } else {
-                let (lut, dNs) = lutForMode(fastRefreshMode, forceGentleClean: fastRefreshMode == 4)
-                await triggerHemaLutRefresh(lut: lut, vcom: fastRefreshMode == 4 ? 0x36 : 0x26, mtu: effectiveMtu, to: p, char: ch)
+                let isCleanMode = (fastRefreshMode == 4 || fastRefreshMode == 5)
+                let (lut, dNs) = lutForMode(fastRefreshMode, forceGentleClean: isCleanMode)
+                await triggerHemaLutRefresh(lut: lut, vcom: isCleanMode ? 0x36 : 0x26, mtu: effectiveMtu, to: p, char: ch)
+                lastWasHardwareFull = false
                 waitNs = dNs
             }
 
@@ -385,6 +428,7 @@ extension EpdBleManager: CBCentralManagerDelegate {
         epdChar = nil
         hasInitializedEpdInSession = false
         lastDisplayedBwPlane = nil
+        lastWasHardwareFull = false
         if let cont = writeContinuation {
             writeContinuation = nil
             cont.resume(returning: false)

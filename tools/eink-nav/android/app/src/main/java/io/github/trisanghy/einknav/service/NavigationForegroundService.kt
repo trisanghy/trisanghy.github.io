@@ -326,7 +326,7 @@ class NavigationForegroundService : Service() {
             .putLong("partial_interval_ms", newSettings.partialIntervalMs)
             .putInt("minimap_radius_m", newSettings.minimapRadiusMeters.coerceIn(100, 5000))
             .putString("theme_mode", newSettings.themeMode)
-            .putInt("fast_refresh_mode", newSettings.fastRefreshMode.coerceIn(0, 5))
+            .putInt("fast_refresh_mode", newSettings.fastRefreshMode.coerceIn(0, 6))
             .putInt("mock_speed_kmh", newSettings.mockSpeedKmh.coerceIn(10, 250))
             .putString("map_type", newSettings.mapType)
             .putBoolean("map_traffic", newSettings.showTraffic)
@@ -366,7 +366,7 @@ class NavigationForegroundService : Service() {
             partialIntervalMs = sp.getLong("partial_interval_ms", 2000L).coerceIn(500L, 10000L),
             minimapRadiusMeters = sp.getInt("minimap_radius_m", 260).coerceIn(100, 5000),
             themeMode = sp.getString("theme_mode", "AUTO") ?: "AUTO",
-            fastRefreshMode = sp.getInt("fast_refresh_mode", 1).coerceIn(0, 5),
+            fastRefreshMode = sp.getInt("fast_refresh_mode", 1).coerceIn(0, 6),
             mockSpeedKmh = sp.getInt("mock_speed_kmh", 40).coerceIn(10, 250),
             mapType = sp.getString("map_type", "m") ?: "m",
             showTraffic = sp.getBoolean("map_traffic", false),
@@ -521,7 +521,8 @@ class NavigationForegroundService : Service() {
             1 -> "Chế độ: Cục bộ 0.35s"
             2 -> "Chế độ: Rõ nét 0.55s"
             3 -> "Chế độ: Đậm 0.9s"
-            4 -> "Chế độ: Khử mờ 5s"
+            4 -> "Chế độ: Khử mờ 3s"
+            5 -> "Chế độ: Khử mờ 5s"
             else -> "Chế độ: Full 0x05"
         }
     }
@@ -537,7 +538,16 @@ class NavigationForegroundService : Service() {
         val clamped = meters.coerceIn(100, 5000)
         currentSettings = currentSettings.copy(minimapRadiusMeters = clamped)
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().putInt("minimap_radius_m", clamped).apply()
-        val updatedFrame = _state.value.frameState.copy(minimapRadiusMeters = clamped)
+        val curFrame = _state.value.frameState
+        frozenMapPos = curFrame.currentPos
+        frozenMapBearing = curFrame.bearingDeg
+        frozenMapDist = curFrame.distanceToTurnMeters
+        val updatedFrame = curFrame.copy(
+            minimapRadiusMeters = clamped,
+            mapAnchorPos = curFrame.currentPos,
+            mapAnchorBearing = curFrame.bearingDeg,
+            mapAnchorDistanceMeters = curFrame.distanceToTurnMeters
+        )
         renderAndOptionallySend(
             frame = updatedFrame,
             forceSend = pushToTag,
@@ -571,14 +581,16 @@ class NavigationForegroundService : Service() {
         1 -> "0.35s"
         2 -> "0.55s"
         3 -> "0.9s"
-        4 -> "5s"
+        4 -> "3s"
+        5 -> "5s"
         else -> "0x05"
     }
 
     fun setFastRefreshMode(mode: Int): String {
-        val clamped = mode.coerceIn(0, 5)
+        val clamped = mode.coerceIn(0, 6)
         if (::bleManager.isInitialized) {
             bleManager.fastRefreshMode = clamped
+            bleManager.onRefreshModeChanged()
         }
         val fastPartial = clamped != 5
         currentSettings = currentSettings.copy(fastRefreshMode = clamped, fastPartialRefresh = fastPartial)

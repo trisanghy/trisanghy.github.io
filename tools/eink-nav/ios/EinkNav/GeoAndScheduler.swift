@@ -143,6 +143,7 @@ struct RefreshDecision {
 final class NavRefreshScheduler {
     var preferPartial: Bool
     var fullRefreshEveryN: Int
+    var minPartialIntervalSec: TimeInterval
     private var lastStepIndex: Int = -1
     private var lastBucket: String?
     private var lastSend: TimeInterval = -9999
@@ -150,10 +151,13 @@ final class NavRefreshScheduler {
     private var lastMapBearing: Double?
     private var enteredCloseUpForStep = false
     private var partialStreak: Int = 0
+    private var postTurnMapPending = false
+    private var stepChangedAt: TimeInterval = -9999
 
-    init(preferPartial: Bool = true, fullRefreshEveryN: Int = 6) {
+    init(preferPartial: Bool = true, fullRefreshEveryN: Int = 6, minPartialIntervalSec: TimeInterval = 2.0) {
         self.preferPartial = preferPartial
         self.fullRefreshEveryN = fullRefreshEveryN
+        self.minPartialIntervalSec = minPartialIntervalSec
     }
 
     func reset() {
@@ -164,13 +168,12 @@ final class NavRefreshScheduler {
         lastMapBearing = nil
         enteredCloseUpForStep = false
         partialStreak = 0
+        postTurnMapPending = false
+        stepChangedAt = -9999
     }
 
     private func distanceBucket(_ meters: Int) -> String {
-        if meters > 500 { return "far_\(meters / 100)" }
-        if meters >= 150 { return "mid_\(meters / 50)" }
-        if meters > 20 { return "near_\(meters / 20)" }
-        return "now"
+        GeoMath.formatDistanceCompact(meters)
     }
 
     private func angleDelta(_ a: Double, _ b: Double?) -> Double {
@@ -185,38 +188,44 @@ final class NavRefreshScheduler {
         let allowFull = fullRefreshEveryN > 0
         if lastStepIndex == -1 {
             enteredCloseUpForStep = distanceMeters < 150
-            return commit(full: !preferPartial, updateMap: true, stepIndex: stepIndex, bucket: bucket, now: now, bearing: bearingDeg, reason: "Khởi tạo bản đồ & số mét")
+            return commit(full: !preferPartial || allowFull, updateMap: true, stepIndex: stepIndex, bucket: bucket, now: now, bearing: bearingDeg, reason: "Khởi tạo bản đồ & số mét")
         }
         if stepIndex != lastStepIndex {
             enteredCloseUpForStep = distanceMeters < 150
-            return commit(full: !preferPartial || allowFull, updateMap: true, stepIndex: stepIndex, bucket: bucket, now: now, bearing: bearingDeg, reason: "Đổi bước rẽ")
+            postTurnMapPending = true
+            stepChangedAt = now
+            let useFull = !preferPartial || allowFull
+            return commit(full: useFull, updateMap: true, stepIndex: stepIndex, bucket: bucket, now: now, bearing: bearingDeg, reason: useFull ? "Đổi bước rẽ → Full Refresh" : "Đổi bước rẽ → Cập nhật nhanh")
         }
         if offRoute && (now - lastSend >= 3.0) {
             return commit(full: !preferPartial || allowFull, updateMap: true, stepIndex: stepIndex, bucket: bucket, now: now, bearing: bearingDeg, reason: "Lệch tuyến → Cập nhật ngay")
         }
 
         let bucketChanged = (bucket != lastBucket)
-        let justEnteredCloseUp = distanceMeters < 150 && !enteredCloseUpForStep
-        let headingShifted = angleDelta(bearingDeg, lastMapBearing) > 28.0 && (now - lastMapUpdate >= 4.5)
-        let closeUpMapTick = distanceMeters < 120 && speedKmh >= 4 && (now - lastMapUpdate >= 5.0)
-        let shouldUpdateMap = justEnteredCloseUp || headingShifted || closeUpMapTick
+        let justEnteredCloseUp = false
+        let headingShifted = angleDelta(bearingDeg, lastMapBearing) > 32.0 && (now - lastMapUpdate >= 2.5)
+        let postTurnMapReady = postTurnMapPending && (now - stepChangedAt >= 5.0)
+        let shouldUpdateMap = headingShifted || postTurnMapReady
 
         if !bucketChanged && !shouldUpdateMap {
             return RefreshDecision(shouldSend: false, fullRefresh: false, updateMap: false, reason: "Giữ khung hình")
         }
-        if now - lastSend < 1.1 {
+        if now - lastSend < minPartialIntervalSec {
             return RefreshDecision(shouldSend: false, fullRefresh: false, updateMap: false, reason: "Chờ chống nghẽn BLE")
         }
 
         let needFull = !preferPartial || (allowFull && partialStreak >= max(fullRefreshEveryN, 2))
         let finalUpdateMap = shouldUpdateMap || needFull
         if justEnteredCloseUp { enteredCloseUpForStep = true }
+        if postTurnMapReady { postTurnMapPending = false }
 
         let reason: String
         if !preferPartial {
             reason = "Full Refresh (cấu hình)"
         } else if needFull {
             reason = "Khử bóng mờ định kỳ (\(fullRefreshEveryN) lần)"
+        } else if postTurnMapReady {
+            reason = "Cập nhật bản đồ sau khúc rẽ (5s)"
         } else if finalUpdateMap {
             reason = "Cập nhật bản đồ gần lối rẽ (\(distanceMeters)m)"
         } else {
