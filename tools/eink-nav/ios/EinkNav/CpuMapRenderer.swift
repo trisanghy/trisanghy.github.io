@@ -279,7 +279,8 @@ enum CpuMapRenderer {
         let nextLim = state.nextSpeedLimitKmh
         let nextDist = state.nextSpeedLimitDistanceMeters
         let inRes = state.inResidentialZone
-        if lim == nil && nextLim == nil && !inRes { return }
+        let camDist = state.nextCameraDistanceMeters
+        if lim == nil && nextLim == nil && !inRes && (camDist ?? 0) <= 0 { return }
 
         // Left column of right HUD: Current speed limit (thin 1px ring + crisp open-aperture pixel digits) + R.420 (below)
         let leftCx = CGFloat(splitX) + 18.0 // 118.0
@@ -330,8 +331,9 @@ enum CpuMapRenderer {
         }
 
         // Right column of right HUD: Next speed limit (thin 1px ring + crisp pixel digits) + distance below
+        let rightCx = CGFloat(width) - 18.0 // 232.0
+        let hasNextLim = (nextLim != nil && (nextDist ?? 0) > 0)
         if let nextLim = nextLim, let nextDist = nextDist, nextDist > 0 {
-            let rightCx = CGFloat(width) - 18.0 // 232.0
             let cy: CGFloat = 18.0
             ctx.saveGState()
             ctx.setShouldAntialias(false)
@@ -345,6 +347,31 @@ enum CpuMapRenderer {
 
             let distStr = GeoMath.formatDistanceCompact(nextDist)
             drawText(ctx: ctx, text: distStr, x: rightCx, y: 34.0, size: 11.0, weight: .bold, align: .center)
+        }
+
+        // Borderless camera icon + distance below (right column)
+        if let camDist = camDist, camDist > 0 {
+            let camTop: CGFloat = hasNextLim ? 50.0 : 8.0
+            let bodyRect = CGRect(x: rightCx - 8.5, y: camTop, width: 13.0, height: 10.5)
+            ctx.saveGState()
+            ctx.setShouldAntialias(false)
+            ctx.setFillColor(UIColor.black.cgColor)
+            let bodyPath = UIBezierPath(roundedRect: bodyRect, cornerRadius: 1.8)
+            ctx.addPath(bodyPath.cgPath)
+            ctx.fillPath()
+            ctx.beginPath()
+            ctx.move(to: CGPoint(x: bodyRect.maxX, y: camTop + 3.2))
+            ctx.addLine(to: CGPoint(x: rightCx + 8.8, y: camTop + 1.0))
+            ctx.addLine(to: CGPoint(x: rightCx + 8.8, y: bodyRect.maxY - 1.0))
+            ctx.addLine(to: CGPoint(x: bodyRect.maxX, y: bodyRect.maxY - 3.2))
+            ctx.closePath()
+            ctx.fillPath()
+            ctx.setFillColor(UIColor.white.cgColor)
+            ctx.fillEllipse(in: CGRect(x: bodyRect.minX + 3.9, y: camTop + 3.1, width: 4.2, height: 4.2))
+            ctx.restoreGState()
+
+            let camStr = GeoMath.formatDistanceCompact(camDist)
+            drawText(ctx: ctx, text: camStr, x: rightCx, y: bodyRect.maxY + 1.0, size: 10.5, weight: .bold, align: .center)
         }
     }
 

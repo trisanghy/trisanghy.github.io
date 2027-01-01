@@ -32,6 +32,12 @@ struct RoadSegmentMeta {
     let isOneWay: Bool
 }
 
+struct TrafficCamera {
+    let pos: LatLng
+    let type: String
+    let maxSpeedKmh: Int?
+}
+
 struct RouteStep: Codable {
     let index: Int
     let maneuver: String
@@ -138,6 +144,9 @@ struct NavFrameState {
     var inResidentialZone: Bool = false
     var nextSpeedLimitKmh: Int? = nil
     var nextSpeedLimitDistanceMeters: Int? = nil
+    var nextCameraDistanceMeters: Int? = nil
+    var nextCameraType: String? = nil
+    var nextCameraSpeedKmh: Int? = nil
     var tripDistanceMeters: Int = 0
     var tripDurationSeconds: Int = 0
     var tripAvgSpeedKmh: Int = 0

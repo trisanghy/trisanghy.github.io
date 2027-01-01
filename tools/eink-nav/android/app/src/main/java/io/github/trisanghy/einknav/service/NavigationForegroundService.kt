@@ -95,6 +95,7 @@ class NavigationForegroundService : Service() {
     private var activeRoute: NavRoute? = null
     @Volatile private var cachedNearbyRoads: List<List<LatLng>> = emptyList()
     @Volatile private var cachedRoadMetas: List<RoadSegmentMeta> = emptyList()
+    @Volatile private var cachedCameras: List<TrafficCamera> = emptyList()
     private var nearbyRoadsJob: Job? = null
     private var zoomRefetchJob: Job? = null
     @Volatile private var lastRoadsFetchPos: LatLng? = null
@@ -1572,6 +1573,7 @@ class NavigationForegroundService : Service() {
 
         val (roadSpeedLimit, roadInResidential) = resolveRoadSigns(pos)
         val (nextSpeedLimit, nextSpeedDist) = resolveNextSpeedLimit(pos, roadSpeedLimit, route)
+        val (camDist, camType, camSpeed) = resolveNextCamera(pos, route)
 
         val frame = NavFrameState(
             stepIndex = currentStepIdx,
@@ -1598,6 +1600,9 @@ class NavigationForegroundService : Service() {
             inResidentialZone = roadInResidential,
             nextSpeedLimitKmh = nextSpeedLimit,
             nextSpeedLimitDistanceMeters = nextSpeedDist,
+            nextCameraDistanceMeters = camDist,
+            nextCameraType = camType,
+            nextCameraSpeedKmh = camSpeed,
             tripDistanceMeters = tripDistMeters,
             tripDurationSeconds = tripDurSec,
             tripAvgSpeedKmh = tripAvgKmh,
@@ -1755,6 +1760,43 @@ class NavigationForegroundService : Service() {
         return Pair(null, null)
     }
 
+    private fun resolveNextCamera(pos: LatLng, route: NavRoute?): Triple<Int?, String?, Int?> {
+        val cams = cachedCameras
+        val poly = route?.polyline ?: return Triple(null, null, null)
+        if (cams.isEmpty() || poly.size < 2) return Triple(null, null, null)
+        var startIdx = 0
+        var bestD = Double.MAX_VALUE
+        for (i in poly.indices) {
+            val d = GeoMath.distanceMeters(pos, poly[i])
+            if (d < bestD) {
+                bestD = d
+                startIdx = i
+            }
+        }
+        var bestCamDist = Double.MAX_VALUE
+        var bestCam: TrafficCamera? = null
+        var segCumDist = 0.0
+        for (i in startIdx until poly.lastIndex) {
+            val p1 = poly[i]
+            val p2 = poly[i + 1]
+            val segLen = GeoMath.distanceMeters(p1, p2)
+            val segList = listOf(p1, p2)
+            for (cam in cams) {
+                val perp = GeoMath.minDistanceToPolylineMeters(cam.pos, segList)
+                if (perp > 35.0) continue
+                val along = segCumDist + GeoMath.distanceMeters(p1, cam.pos)
+                if (along in 1.0..1000.0 && along < bestCamDist) {
+                    bestCamDist = along
+                    bestCam = cam
+                }
+            }
+            segCumDist += segLen
+            if (segCumDist > 1200.0) break
+        }
+        val found = bestCam ?: return Triple(null, null, null)
+        return Triple(bestCamDist.toInt(), found.type, found.maxSpeedKmh)
+    }
+
     private fun ensureNearbyRoadsAround(pos: LatLng, route: NavRoute, force: Boolean) {
         val nowMs = System.currentTimeMillis()
         val rad = currentSettings.minimapRadiusMeters.coerceIn(150, 5500)
@@ -1776,7 +1818,9 @@ class NavigationForegroundService : Service() {
         lastRoadsFetchMs = nowMs
         nearbyRoadsJob = scope.launch {
             val metas = apiClient.fetchNearbyRoadsWithMeta(route.polyline, pos, rad)
+            val cams = try { apiClient.fetchTrafficCameras(pos, rad.coerceIn(1500, 3500)) } catch (_: Exception) { emptyList() }
             if (isActive && activeRoute === route) {
+                if (cams.isNotEmpty()) cachedCameras = cams
                 if (metas.isNotEmpty()) {
                     cachedRoadMetas = metas
                     val roads = metas.map { it.points }
@@ -1784,13 +1828,17 @@ class NavigationForegroundService : Service() {
                     val cur = _state.value.frameState
                     val (limit, resZone) = resolveRoadSigns(cur.currentPos)
                     val (nextLim, nextDist) = resolveNextSpeedLimit(cur.currentPos, limit, activeRoute)
+                    val (camDist, camType, camSpeed) = resolveNextCamera(cur.currentPos, activeRoute)
                     renderAndOptionallySend(
                         frame = cur.copy(
                             nearbyRoads = roads,
                             speedLimitKmh = limit,
                             inResidentialZone = resZone,
                             nextSpeedLimitKmh = nextLim,
-                            nextSpeedLimitDistanceMeters = nextDist
+                            nextSpeedLimitDistanceMeters = nextDist,
+                            nextCameraDistanceMeters = camDist,
+                            nextCameraType = camType,
+                            nextCameraSpeedKmh = camSpeed
                         ),
                         forceSend = _state.value.isNavigating || bleManager.state.value.isConnected,
                         forceFull = false,

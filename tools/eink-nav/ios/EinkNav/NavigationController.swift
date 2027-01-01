@@ -65,6 +65,7 @@ final class NavigationController: NSObject, ObservableObject {
     private var stepEndPolyIdx: [Int] = []
     private var cachedNearbyRoads: [[LatLng]] = []
     private var cachedRoadMetas: [RoadSegmentMeta] = []
+    private var cachedCameras: [TrafficCamera] = []
     private var lastRoadsFetchPos: LatLng?
     private var lastRoadsFetchRadius: Int = 0
     private var roadsFetchTask: Task<Void, Never>?
@@ -848,19 +849,27 @@ final class NavigationController: NSObject, ObservableObject {
         lastRoadsFetchRadius = rad
         roadsFetchTask = Task {
             let metas = await api.fetchNearbyRoadsWithMeta(around: pos, radiusMeters: rad)
+            let cams = await api.fetchTrafficCameras(around: pos, radiusMeters: min(max(rad, 1500), 3500))
             if Task.isCancelled { return }
+            if !cams.isEmpty {
+                self.cachedCameras = cams
+            }
             if !metas.isEmpty {
                 self.cachedRoadMetas = metas
                 let roads = metas.map { $0.points }
                 self.cachedNearbyRoads = roads
                 let signs = self.resolveRoadSigns(at: self.frameState.currentPos)
                 let nextSign = self.resolveNextSpeedLimit(at: self.frameState.currentPos, currentLimit: signs.0, route: self.activeRoute)
+                let nextCam = self.resolveNextCamera(at: self.frameState.currentPos, route: self.activeRoute)
                 var cur = self.frameState
                 cur.nearbyRoads = roads
                 cur.speedLimitKmh = signs.0
                 cur.inResidentialZone = signs.1
                 cur.nextSpeedLimitKmh = nextSign.0
                 cur.nextSpeedLimitDistanceMeters = nextSign.1
+                cur.nextCameraDistanceMeters = nextCam.0
+                cur.nextCameraType = nextCam.1
+                cur.nextCameraSpeedKmh = nextCam.2
                 self.renderAndOptionallySend(frame: cur, shouldSend: self.ble.isConnected, fullRefresh: false, reason: "Đã tải \(roads.count) đường bản đồ")
             } else {
                 self.lastRoadsFetchRadius = 0
@@ -942,6 +951,41 @@ final class NavigationController: NSObject, ObservableObject {
             }
         }
         return (nil, nil)
+    }
+
+    private func resolveNextCamera(at pos: LatLng, route: NavRoute?) -> (Int?, String?, Int?) {
+        guard let poly = route?.polyline, poly.count >= 2, !cachedCameras.isEmpty else { return (nil, nil, nil) }
+        var startIdx = 0
+        var bestD = Double.greatestFiniteMagnitude
+        for i in 0..<poly.count {
+            let d = GeoMath.distanceMeters(pos, poly[i])
+            if d < bestD {
+                bestD = d
+                startIdx = i
+            }
+        }
+        var bestCamDist = Double.greatestFiniteMagnitude
+        var bestCam: TrafficCamera? = nil
+        var segCumDist = 0.0
+        for i in startIdx..<(poly.count - 1) {
+            let p1 = poly[i]
+            let p2 = poly[i + 1]
+            let segLen = GeoMath.distanceMeters(p1, p2)
+            let segList = [p1, p2]
+            for cam in cachedCameras {
+                let perp = GeoMath.minDistanceToPolylineMeters(cam.pos, polyline: segList)
+                if perp > 35.0 { continue }
+                let along = segCumDist + GeoMath.distanceMeters(p1, cam.pos)
+                if along >= 1.0 && along <= 1000.0 && along < bestCamDist {
+                    bestCamDist = along
+                    bestCam = cam
+                }
+            }
+            segCumDist += segLen
+            if segCumDist > 1200.0 { break }
+        }
+        guard let found = bestCam else { return (nil, nil, nil) }
+        return (Int(bestCamDist), found.type, found.maxSpeedKmh)
     }
 
     private func normalizeDeg(_ deg: Double) -> Double {
@@ -1230,6 +1274,7 @@ final class NavigationController: NSObject, ObservableObject {
         }
         let signs = resolveRoadSigns(at: pos)
         let nextSign = resolveNextSpeedLimit(at: pos, currentLimit: signs.0, route: route)
+        let nextCam = resolveNextCamera(at: pos, route: route)
 
         let frame = NavFrameState(
             stepIndex: currentStepIdx,
@@ -1256,6 +1301,9 @@ final class NavigationController: NSObject, ObservableObject {
             inResidentialZone: signs.1,
             nextSpeedLimitKmh: nextSign.0,
             nextSpeedLimitDistanceMeters: nextSign.1,
+            nextCameraDistanceMeters: nextCam.0,
+            nextCameraType: nextCam.1,
+            nextCameraSpeedKmh: nextCam.2,
             tripDistanceMeters: tripDistMeters,
             tripDurationSeconds: tripDurSec,
             tripAvgSpeedKmh: tripAvgKmh,

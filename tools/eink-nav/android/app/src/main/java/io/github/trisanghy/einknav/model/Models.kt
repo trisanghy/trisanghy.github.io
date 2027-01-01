@@ -28,6 +28,12 @@ data class RoadSegmentMeta(
     val isOneWay: Boolean = false
 )
 
+data class TrafficCamera(
+    val pos: LatLng,
+    val type: String = "speed",
+    val maxSpeedKmh: Int? = null
+)
+
 data class RouteStep(
     val index: Int,
     val maneuver: String,
@@ -76,6 +82,9 @@ data class NavFrameState(
     val inResidentialZone: Boolean = false,
     val nextSpeedLimitKmh: Int? = null,
     val nextSpeedLimitDistanceMeters: Int? = null,
+    val nextCameraDistanceMeters: Int? = null,
+    val nextCameraType: String? = null,
+    val nextCameraSpeedKmh: Int? = null,
     val tripDistanceMeters: Int = 0,
     val tripDurationSeconds: Int = 0,
     val tripAvgSpeedKmh: Int = 0,

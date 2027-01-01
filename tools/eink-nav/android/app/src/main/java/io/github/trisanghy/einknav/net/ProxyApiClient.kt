@@ -808,6 +808,60 @@ class ProxyApiClient(
         return if (v in 10..140) v else null
     }
 
+    suspend fun fetchTrafficCameras(
+        center: LatLng,
+        radiusMeters: Int = 2500
+    ): List<io.github.trisanghy.einknav.model.TrafficCamera> = withContext(Dispatchers.IO) {
+        val rad = radiusMeters.coerceIn(1000, 4500)
+        val degHalfLat = rad / 111132.0
+        val cosLat = kotlin.math.cos(Math.toRadians(center.lat)).coerceAtLeast(0.25)
+        val degHalfLng = degHalfLat / cosLat
+        val s = center.lat - degHalfLat
+        val n = center.lat + degHalfLat
+        val w = center.lng - degHalfLng
+        val e = center.lng + degHalfLng
+        val query = "[out:json][timeout:12];(node[\"highway\"=\"speed_camera\"]($s,$w,$n,$e);node[\"enforcement\"~\"^(maxspeed|traffic_signals|red_light)$\"]($s,$w,$n,$e););out tags;"
+        val endpoints = listOf(
+            "https://overpass-api.de/api/interpreter",
+            "https://overpass.kumi.systems/api/interpreter",
+            "https://maps.mail.ru/osm/tools/overpass/api/interpreter"
+        )
+        for (ep in endpoints) {
+            try {
+                val conn = (URL(ep).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 5000
+                    readTimeout = 12000
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
+                    setRequestProperty("User-Agent", "EinkNav/1.0 (Android)")
+                }
+                val payload = "data=" + URLEncoder.encode(query, "UTF-8")
+                conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+                if (conn.responseCode in 200..299) {
+                    val body = conn.inputStream.bufferedReader().use { it.readText() }
+                    val root = JSONObject(body)
+                    val elements = root.optJSONArray("elements") ?: continue
+                    val out = ArrayList<io.github.trisanghy.einknav.model.TrafficCamera>(minOf(elements.length(), 100))
+                    for (i in 0 until elements.length()) {
+                        val el = elements.optJSONObject(i) ?: continue
+                        val lat = el.optDouble("lat", Double.NaN)
+                        val lon = el.optDouble("lon", Double.NaN)
+                        if (lat.isNaN() || lon.isNaN()) continue
+                        val tags = el.optJSONObject("tags")
+                        val enf = tags?.optString("enforcement", "")?.lowercase(Locale.ROOT) ?: ""
+                        val type = if (enf == "traffic_signals" || enf == "red_light") "red_light" else "speed"
+                        val spd = tags?.optString("maxspeed", "")?.let { parseSpeedNumber(it) }
+                        out.add(io.github.trisanghy.einknav.model.TrafficCamera(LatLng(lat, lon), type, spd))
+                    }
+                    return@withContext out
+                }
+            } catch (_: Exception) {
+            }
+        }
+        emptyList()
+    }
+
     suspend fun searchNearbyPoi(
         categoryKey: String,
         center: LatLng,

@@ -514,7 +514,8 @@ object CpuMapRenderer {
         val nextLim = state.nextSpeedLimitKmh
         val nextDist = state.nextSpeedLimitDistanceMeters
         val inRes = state.inResidentialZone
-        if (lim == null && nextLim == null && !inRes) return
+        val camDist = state.nextCameraDistanceMeters
+        if (lim == null && nextLim == null && !inRes && (camDist == null || camDist <= 0)) return
 
         val whiteFill = Paint().apply { color = Color.WHITE; style = Paint.Style.FILL; isAntiAlias = false }
         val blackFill = Paint().apply { color = Color.BLACK; style = Paint.Style.FILL; isAntiAlias = false }
@@ -558,14 +559,15 @@ object CpuMapRenderer {
         }
 
         // Right column of right HUD: Next speed limit (thin 1px ring + crisp pixel digits) + distance below
-        if (nextLim != null && nextDist != null && nextDist > 0) {
-            val rightCx = WIDTH - 18.0f // 232.0f
+        val rightCx = WIDTH - 18.0f // 232.0f
+        val hasNextLim = nextLim != null && nextDist != null && nextDist > 0
+        if (hasNextLim) {
             val cy = 18f
             canvas.drawCircle(rightCx, cy, 14.5f, whiteFill)
             canvas.drawCircle(rightCx, cy, 13.5f, blackRing)
-            drawSpeedLimitDigits(canvas, nextLim.toString(), rightCx, cy, blackFill)
+            drawSpeedLimitDigits(canvas, nextLim!!.toString(), rightCx, cy, blackFill)
 
-            val distStr = GeoMath.formatDistanceCompact(nextDist)
+            val distStr = GeoMath.formatDistanceCompact(nextDist!!)
             val dTp = Paint().apply {
                 color = Color.BLACK
                 textSize = 11.0f
@@ -574,6 +576,33 @@ object CpuMapRenderer {
                 isAntiAlias = false
             }
             canvas.drawText(distStr, rightCx, 44f, dTp)
+        }
+
+        // Borderless camera icon + distance below (right column)
+        if (camDist != null && camDist > 0) {
+            val camTop = if (hasNextLim) 50f else 8f
+            val bodyLeft = rightCx - 8.5f
+            val bodyRight = rightCx + 4.5f
+            val bodyBottom = camTop + 10.5f
+            canvas.drawRoundRect(bodyLeft, camTop, bodyRight, bodyBottom, 1.8f, 1.8f, blackFill)
+            val lensHood = Path().apply {
+                moveTo(bodyRight, camTop + 3.2f)
+                lineTo(rightCx + 8.8f, camTop + 1.0f)
+                lineTo(rightCx + 8.8f, bodyBottom - 1.0f)
+                lineTo(bodyRight, bodyBottom - 3.2f)
+                close()
+            }
+            canvas.drawPath(lensHood, blackFill)
+            canvas.drawCircle(bodyLeft + 6.0f, camTop + 5.2f, 2.1f, whiteFill)
+
+            val cTp = Paint().apply {
+                color = Color.BLACK
+                textSize = 10.5f
+                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                textAlign = Paint.Align.CENTER
+                isAntiAlias = false
+            }
+            canvas.drawText(GeoMath.formatDistanceCompact(camDist), rightCx, bodyBottom + 10.5f, cTp)
         }
     }
 

@@ -709,6 +709,50 @@ final class ProxyApiClient {
         await fetchNearbyRoadsWithMeta(around: center, radiusMeters: radiusMeters).map { $0.points }
     }
 
+    func fetchTrafficCameras(around center: LatLng, radiusMeters: Int = 2500) async -> [TrafficCamera] {
+        let rad = Double(min(max(radiusMeters, 1000), 4500))
+        let degHalfLat = rad / 111132.0
+        let cosLat = max(cos(center.lat * .pi / 180.0), 0.25)
+        let degHalfLng = degHalfLat / cosLat
+        let s = center.lat - degHalfLat
+        let n = center.lat + degHalfLat
+        let w = center.lng - degHalfLng
+        let e = center.lng + degHalfLng
+        let query = "[out:json][timeout:12];(node[\"highway\"=\"speed_camera\"](\(s),\(w),\(n),\(e));node[\"enforcement\"~\"^(maxspeed|traffic_signals|red_light)$\"](\(s),\(w),\(n),\(e)););out tags;"
+        let endpoints = [
+            "https://overpass-api.de/api/interpreter",
+            "https://overpass.kumi.systems/api/interpreter",
+            "https://maps.mail.ru/osm/tools/overpass/api/interpreter"
+        ]
+        for ep in endpoints {
+            guard let url = URL(string: ep) else { continue }
+            var req = URLRequest(url: url, timeoutInterval: 12)
+            req.httpMethod = "POST"
+            req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+            req.httpBody = "data=\(query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")".data(using: .utf8)
+            do {
+                let (data, resp) = try await URLSession.shared.data(for: req)
+                guard (resp as? HTTPURLResponse)?.statusCode == 200,
+                      let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let elems = obj["elements"] as? [[String: Any]] else { continue }
+                var out: [TrafficCamera] = []
+                out.reserveCapacity(min(elems.count, 100))
+                for el in elems {
+                    guard let lat = el["lat"] as? Double, let lon = el["lon"] as? Double else { continue }
+                    let tags = el["tags"] as? [String: Any] ?? [:]
+                    let enf = (tags["enforcement"] as? String ?? "").lowercased()
+                    let camType = (enf == "traffic_signals" || enf == "red_light") ? "red_light" : "speed"
+                    let spd = Self.parseVietnamMaxSpeed(tags["maxspeed"] as? String)
+                    out.append(TrafficCamera(pos: LatLng(lat: lat, lng: lon), type: camType, maxSpeedKmh: spd))
+                }
+                return out
+            } catch {
+                continue
+            }
+        }
+        return []
+    }
+
     func searchNearbyPoi(categoryKey: String, near center: LatLng, settings: AppSettings) async -> [PlaceResult] {
         let radius = 3500
         let filter: String

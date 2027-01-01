@@ -267,6 +267,18 @@ struct ContentView: View {
                                     .background(Color.black.opacity(0.78), in: Capsule())
                                     .shadow(color: .black.opacity(0.25), radius: 4, y: 2)
                                 }
+
+                                if let camDist = nav.frameState.nextCameraDistanceMeters, camDist > 0 {
+                                    VStack(spacing: 1) {
+                                        Image(systemName: "video.fill")
+                                            .font(.system(size: 16, weight: .bold))
+                                            .foregroundStyle(.white)
+                                        Text(GeoMath.formatDistanceCompact(camDist))
+                                            .font(.system(size: 11, weight: .bold))
+                                            .foregroundStyle(.white)
+                                    }
+                                    .shadow(color: .black.opacity(0.85), radius: 2, y: 1)
+                                }
                             }
                         }
                     }

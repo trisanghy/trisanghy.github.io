@@ -136,6 +136,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var nextSpeedBadge: LinearLayout
     private lateinit var ivNextSpeedLimitSign: ImageView
     private lateinit var tvNextSpeedDist: TextView
+    private lateinit var cameraHudBadge: LinearLayout
+    private lateinit var tvCameraDist: TextView
     private var lastShownSpeedLimit: Int? = null
     private var lastShownNextSpeedLimit: Int? = null
 
@@ -1051,10 +1053,64 @@ class MainActivity : AppCompatActivity() {
         }
         nextSpeedBadge.addView(ivNextSpeedLimitSign)
         nextSpeedBadge.addView(tvNextSpeedDist)
+        cameraHudBadge = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = dp(8) }
+        }
+        val ivCameraIcon = ImageView(this).apply {
+            setImageDrawable(object : android.graphics.drawable.Drawable() {
+                private val fill = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.WHITE
+                    style = android.graphics.Paint.Style.FILL
+                    setShadowLayer(4f, 0f, 1.5f, Color.parseColor("#CC000000"))
+                }
+                private val lens = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.parseColor("#FF1F2937")
+                    style = android.graphics.Paint.Style.FILL
+                }
+                override fun draw(canvas: android.graphics.Canvas) {
+                    val b = bounds
+                    val w = b.width().toFloat()
+                    val h = b.height().toFloat()
+                    val body = android.graphics.RectF(w * 0.08f, h * 0.18f, w * 0.68f, h * 0.82f)
+                    canvas.drawRoundRect(body, w * 0.12f, w * 0.12f, fill)
+                    val hood = android.graphics.Path().apply {
+                        moveTo(w * 0.68f, h * 0.36f)
+                        lineTo(w * 0.94f, h * 0.22f)
+                        lineTo(w * 0.94f, h * 0.78f)
+                        lineTo(w * 0.68f, h * 0.64f)
+                        close()
+                    }
+                    canvas.drawPath(hood, fill)
+                    canvas.drawCircle(body.centerX(), body.centerY(), h * 0.14f, lens)
+                }
+                override fun setAlpha(alpha: Int) { fill.alpha = alpha; lens.alpha = alpha }
+                override fun setColorFilter(cf: android.graphics.ColorFilter?) { fill.colorFilter = cf; lens.colorFilter = cf }
+                @Deprecated("Deprecated in Java")
+                override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
+            })
+            setLayerType(View.LAYER_TYPE_SOFTWARE, null)
+            layoutParams = LinearLayout.LayoutParams(dp(24), dp(18))
+        }
+        tvCameraDist = TextView(this).apply {
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setShadowLayer(4f, 0f, 1.5f, Color.parseColor("#EE000000"))
+        }
+        cameraHudBadge.addView(ivCameraIcon)
+        cameraHudBadge.addView(tvCameraDist)
         speedHudRow.addView(speedBadge)
         speedHudRow.addView(ivSpeedLimitSign)
         speedHudRow.addView(ivResidentialSign)
         speedHudRow.addView(nextSpeedBadge)
+        speedHudRow.addView(cameraHudBadge)
         root.addView(speedHudRow)
 
         // LAYER 5: Bottom Sheet Container (Explore Sheet + Google Maps Navigation Bottom Bar)
@@ -2282,6 +2338,13 @@ class MainActivity : AppCompatActivity() {
                         nextSpeedBadge.visibility = View.VISIBLE
                     } else {
                         nextSpeedBadge.visibility = View.GONE
+                    }
+                    val camDist = st.frameState.nextCameraDistanceMeters
+                    if (camDist != null && camDist > 0) {
+                        tvCameraDist.text = GeoMath.formatDistanceCompact(camDist)
+                        cameraHudBadge.visibility = View.VISIBLE
+                    } else {
+                        cameraHudBadge.visibility = View.GONE
                     }
                     val isOverspeed = spdLim != null && spd > spdLim
                     speedBadge.background = GradientDrawable().apply {
