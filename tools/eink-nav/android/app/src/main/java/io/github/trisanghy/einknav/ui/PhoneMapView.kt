@@ -50,6 +50,7 @@ class PhoneMapView(
     private val btnZoomIn: ImageView
     private val btnZoomOut: ImageView
     private val btnPinMode: TextView
+    private val centerTargetDot: View
     private val centerPinOverlay: ImageView
     private val pinConfirmBar: LinearLayout
     private val tvPinCoords: TextView
@@ -157,13 +158,28 @@ class PhoneMapView(
         }
         addView(tvGpsBadge)
 
-        // Fixed center crosshair pin for Pin-Drop mode (crisp vector pin)
+        // Exact ground-contact target dot at dead-center (matches Leaflet map.getCenter())
+        centerTargetDot = View(context).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#EA4335"))
+                setStroke(dp(2), Color.WHITE)
+            }
+            elevation = dp(5).toFloat()
+            visibility = View.GONE
+            layoutParams = LayoutParams(dp(10), dp(10)).apply {
+                gravity = Gravity.CENTER
+            }
+        }
+        addView(centerTargetDot)
+
+        // Fixed center crosshair pin for Pin-Drop mode (tip rests directly on centerTargetDot)
         centerPinOverlay = ImageView(context).apply {
             setImageDrawable(UiIcons.icon(context, "pin_filled", 40, Color.parseColor("#EA4335")))
             visibility = View.GONE
             layoutParams = LayoutParams(dp(40), dp(40)).apply {
                 gravity = Gravity.CENTER
-                bottomMargin = dp(24)
+                bottomMargin = dp(20)
             }
         }
         addView(centerPinOverlay)
@@ -350,6 +366,7 @@ class PhoneMapView(
 
     fun setPinMode(enabled: Boolean) {
         pinModeActive = enabled
+        centerTargetDot.visibility = if (enabled) View.VISIBLE else View.GONE
         centerPinOverlay.visibility = if (enabled) View.VISIBLE else View.GONE
         pinConfirmBar.visibility = if (enabled) View.VISIBLE else View.GONE
         btnPinMode.visibility = View.GONE
@@ -647,8 +664,7 @@ class PhoneMapView(
 
                 window.setRoute = function(pts, destName) {
                   if (routeOutline) { map.removeLayer(routeOutline); routeOutline = null; }
-                  if (routeLine) { map.removeLayer(routeLine); routeLine = null; }
-                  if (destMarker) { map.removeLayer(destMarker); destMarker = null; }
+                  if (routeLine) { map.removeLayer(routeLine); routeLine = null; }\n                  if (destMarker) { map.removeLayer(destMarker); destMarker = null; }
                   if (droppedPin) { map.removeLayer(droppedPin); droppedPin = null; }
                   if (!pts || pts.length < 2) return;
                   routeOutline = L.polyline(pts, { color: '#0B57D0', weight: 8, opacity: 0.9, lineCap: 'round', lineJoin: 'round' }).addTo(map);

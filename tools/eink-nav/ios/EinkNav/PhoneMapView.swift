@@ -57,6 +57,7 @@ struct PhoneNavMapView: UIViewRepresentable {
         private var lastRouteKey = ""
         private var lastDark: Bool? = nil
         private var lastMapLyrs: String? = nil
+        private var lastPinMode: Bool? = nil
         private var lastZoomTrig = 0
         private var lastRecenterTrig = 0
         private var lastFitTrig = 0
@@ -73,6 +74,9 @@ struct PhoneNavMapView: UIViewRepresentable {
             }
             if let l = lastMapLyrs {
                 webView.evaluateJavaScript("window.setMapLayer && window.setMapLayer('\(l)');")
+            }
+            if let p = lastPinMode {
+                webView.evaluateJavaScript("window.setPinMode && window.setPinMode(\(p));")
             }
         }
 
@@ -110,6 +114,10 @@ struct PhoneNavMapView: UIViewRepresentable {
             if lastMapLyrs != mapLyrs {
                 lastMapLyrs = mapLyrs
                 if mapReady { wv.evaluateJavaScript("window.setMapLayer && window.setMapLayer('\(mapLyrs)');") }
+            }
+            if lastPinMode != pinMode {
+                lastPinMode = pinMode
+                if mapReady { wv.evaluateJavaScript("window.setPinMode && window.setPinMode(\(pinMode));") }
             }
             guard mapReady else { return }
 
@@ -179,19 +187,28 @@ struct PhoneNavMapView: UIViewRepresentable {
       window.setDarkMode = function(d) { document.body.classList.toggle('dark', !!d); };
       window.setMapLayer('m');
 
-      let follow = true, lastPos = [21.0285, 105.8542], routeOut = null, routeLine = null, destPin = null;
+      let follow = true, pinMode = false, lastPos = [21.0285, 105.8542], routeOut = null, routeLine = null, destPin = null;
       const vehIcon = L.divIcon({ className:'veh-wrap', html:'<svg class="veh-arrow" viewBox="0 0 36 36"><circle cx="18" cy="18" r="14" fill="#fff" stroke="#1A73E8" stroke-width="2.5"/><path d="M18 6 L25 25 L18 20.5 L11 25 Z" fill="#1A73E8"/></svg>', iconSize:[34,34], iconAnchor:[17,17] });
       const vehMarker = L.marker(lastPos, { icon:vehIcon, zIndexOffset:900 }).addTo(map);
 
-      map.on('dragstart', () => { follow = false; });
-      map.on('move', () => {
+      function notifyCenter() {
         const c = map.getCenter();
         window.webkit?.messageHandlers?.iosMap?.postMessage({ type:'center', lat:c.lat, lng:c.lng });
-      });
+      }
+      map.on('dragstart', () => { follow = false; });
+      map.on('move', notifyCenter);
+      map.on('moveend', notifyCenter);
       map.on('contextmenu', (e) => {
         window.webkit?.messageHandlers?.iosMap?.postMessage({ type:'pick', lat:e.latlng.lat, lng:e.latlng.lng });
       });
 
+      window.setPinMode = function(enabled) {
+        pinMode = !!enabled;
+        if (pinMode) {
+          follow = false;
+          notifyCenter();
+        }
+      };
       window.recenterVehicle = function() { follow = true; map.setView(lastPos, Math.max(map.getZoom(), 16)); };
       window.fitRoute = function() { if (routeLine) { follow = false; map.fitBounds(routeLine.getBounds().pad(0.18)); } };
       window.setRoute = function(coords) {
@@ -210,7 +227,7 @@ struct PhoneNavMapView: UIViewRepresentable {
         vehMarker.setLatLng(lastPos);
         const el = vehMarker.getElement()?.querySelector('.veh-arrow');
         if (el) el.style.transform = 'rotate(' + (bearing || 0) + 'deg)';
-        if (follow) map.setView(lastPos, isNav ? Math.max(map.getZoom(), 17) : map.getZoom(), { animate:true });
+        if (follow && !pinMode) map.setView(lastPos, isNav ? Math.max(map.getZoom(), 17) : map.getZoom(), { animate:true });
       };
     </script></body></html>
     """
