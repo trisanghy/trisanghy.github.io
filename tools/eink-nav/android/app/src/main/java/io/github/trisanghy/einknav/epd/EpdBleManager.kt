@@ -319,6 +319,7 @@ class EpdBleManager(private val context: Context) {
     private var lutLoadedMode: Int = -1
     private var lutLoadedVcom: Int = -1
     private var redBypassConfigured: Boolean = false
+    private var lastHighPriorityMs: Long = 0L
 
     fun onRefreshModeChanged() {
         lastDisplayedBwPlane = null
@@ -399,6 +400,10 @@ class EpdBleManager(private val context: Context) {
         if (!_state.value.isConnected || epdChar == null) return
         _state.value = _state.value.copy(isBusySending = true)
         val t0 = System.currentTimeMillis()
+        if (t0 - lastHighPriorityMs > 10_000L) {
+            lastHighPriorityMs = t0
+            try { gatt?.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH) } catch (_: Exception) {}
+        }
         val mtu = _state.value.mtu
         val rle = _state.value.rleSupport
 
@@ -495,7 +500,7 @@ class EpdBleManager(private val context: Context) {
             writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x4E), false)
             writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x00), false)
             writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x4F), false)
-            writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x00, 0x00), true)
+            writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x00, 0x00), false)
             val batch = EpdCodec.buildWriteImagePackets(bwPlane = bwPlane, mtu = mtu, rleSupport = rle, isBlack = true)
             sendPacketListReliably(batch.packets)
             val sentBytes = batch.wireBytes
@@ -573,14 +578,14 @@ class EpdBleManager(private val context: Context) {
     }
 
     private suspend fun sendPacketListReliably(packets: List<ByteArray>) {
-        // Always ACK packet 0 (BEGIN header) & last packet, and cap no-response burst at 5 (< nRF52 6-slot RX queue)
-        var noReplyLeft = 5
+        // Always ACK packet 0 (BEGIN header) & last packet, cap no-response burst at 6 to avoid stalls
+        var noReplyLeft = 6
         for (i in packets.indices) {
             val isFirst = i == 0
             val isLast = i == packets.lastIndex
             val withResp = isFirst || isLast || noReplyLeft <= 0
             writePacket(packets[i], withResponse = withResp)
-            noReplyLeft = if (withResp) 5 else noReplyLeft - 1
+            noReplyLeft = if (withResp) 6 else noReplyLeft - 1
         }
     }
 
@@ -637,7 +642,7 @@ class EpdBleManager(private val context: Context) {
             writeAck = null
             return false
         }
-        val timeoutMs = if (withResponse) 2500L else 250L
+        val timeoutMs = if (withResponse) 650L else 120L
         return withTimeoutOrNull(timeoutMs) { deferred.await() } ?: false
     }
 
