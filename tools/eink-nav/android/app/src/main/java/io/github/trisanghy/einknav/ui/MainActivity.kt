@@ -2989,7 +2989,7 @@ class MainActivity : AppCompatActivity() {
         listCol.addView(makeLabel("Địa điểm đã lưu (${saved.size})"))
         if (saved.isEmpty()) {
             listCol.addView(TextView(this).apply {
-                text = "Chưa có địa điểm nào — bấm "+ Thêm địa chỉ" để lưu nhiều địa điểm."
+                text = "Chưa có địa điểm nào — bấm '+ Thêm địa chỉ' để lưu nhiều địa điểm."
                 textSize = 12.5f
                 setTextColor(cSub)
                 setPadding(dp(4), dp(6), dp(4), dp(6))
@@ -3139,7 +3139,7 @@ class MainActivity : AppCompatActivity() {
             resCol.removeAllViews()
             resCol.addView(TextView(this@MainActivity).apply { text = "Đang tìm..."; textSize = 12f; setTextColor(cSub) })
             lifecycleScope.launch {
-                val res = NavigationForegroundService.instance?.searchPlaces(q) ?: emptyList()
+                val res: List<PlaceResult> = NavigationForegroundService.instance?.searchPlaces(q)?.getOrNull() ?: emptyList()
                 resCol.removeAllViews()
                 if (res.isEmpty()) {
                     resCol.addView(TextView(this@MainActivity).apply { text = "Không tìm thấy kết quả."; textSize = 12f; setTextColor(cSub) })

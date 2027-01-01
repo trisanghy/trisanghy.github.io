@@ -1589,22 +1589,22 @@ class NavigationForegroundService : Service() {
         if (stoppedAtDestination) {
             if (arrivedCleanJob == null) {
                 arrivedCleanJob = scope.launch {
+                    // Always run a true hardware Full 0x05 refresh 5s after arrival to clear ghosting on Trip Summary
+                    delay(5_000L)
+                    if (!isActive || activeRoute == null) return@launch
+                    renderAndOptionallySend(
+                        frame = frame.copy(timeText = nowHHMM(), batteryPercent = readBatteryPercent()),
+                        forceSend = true,
+                        forceFull = true,
+                        reason = "Đến nơi 5s → Full 0x05 xóa sạch bóng",
+                        hardwareFull = true
+                    )
                     if (currentSettings.autoClockOnArrive) {
-                        delay(20_000L)
+                        delay(15_000L)
                         if (!isActive || activeRoute == null) return@launch
                         bleManager.returnToClockMode()
                         _state.value = _state.value.copy(
                             lastRefreshReason = "Đã đến nơi → Tự chuyển về đồng hồ"
-                        )
-                    } else {
-                        delay(20_000L)
-                        if (!isActive || activeRoute == null) return@launch
-                        renderAndOptionallySend(
-                            frame = frame.copy(timeText = nowHHMM(), batteryPercent = readBatteryPercent()),
-                            forceSend = true,
-                            forceFull = true,
-                            reason = "Đến nơi 20s → Full 0x05 xóa sạch bóng",
-                            hardwareFull = true
                         )
                     }
                 }

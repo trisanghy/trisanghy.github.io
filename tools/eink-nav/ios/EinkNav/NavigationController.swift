@@ -1236,18 +1236,18 @@ final class NavigationController: NSObject, ObservableObject {
             if arrivedActionTask == nil {
                 arrivedActionTask = Task { @MainActor [weak self] in
                     guard let self = self else { return }
+                    // Always run a true hardware Full 0x05 refresh 5s after arrival to clear ghosting on Trip Summary
+                    try? await Task.sleep(nanoseconds: 5_000_000_000)
+                    guard !Task.isCancelled, self.activeRoute != nil else { return }
+                    var cleanFrame = self.frameState
+                    cleanFrame.timeText = self.nowHHMM()
+                    cleanFrame.batteryPercent = self.readBatteryPercent()
+                    self.renderAndOptionallySend(frame: cleanFrame, shouldSend: true, fullRefresh: true, reason: "Đến nơi 5s → Full 0x05 xóa sạch bóng", hardwareFull: true)
                     if self.settings.autoClockOnArrive {
-                        try? await Task.sleep(nanoseconds: 20_000_000_000)
+                        try? await Task.sleep(nanoseconds: 15_000_000_000)
                         guard !Task.isCancelled, self.activeRoute != nil else { return }
                         self.ble.returnToClockMode()
                         self.lastRefreshReason = "Đã đến nơi → Tự chuyển về đồng hồ"
-                    } else {
-                        try? await Task.sleep(nanoseconds: 20_000_000_000)
-                        guard !Task.isCancelled, self.activeRoute != nil else { return }
-                        var cleanFrame = self.frameState
-                        cleanFrame.timeText = self.nowHHMM()
-                        cleanFrame.batteryPercent = self.readBatteryPercent()
-                        self.renderAndOptionallySend(frame: cleanFrame, shouldSend: true, fullRefresh: true, reason: "Đến nơi 20s → Full 0x05 xóa sạch bóng", hardwareFull: true)
                     }
                 }
             }
