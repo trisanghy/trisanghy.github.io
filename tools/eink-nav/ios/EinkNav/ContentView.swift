@@ -195,8 +195,9 @@ struct ContentView: View {
         .onChange(of: nav.isNavigating) { active in
             if active {
                 withAnimation(.spring(response: 0.28)) {
-                    pipExpanded = true
+                    pipExpanded = false
                 }
+                recenterTrigger += 1
             }
         }
         .sheet(isPresented: $showSettings) { settingsSheet }
@@ -479,7 +480,7 @@ struct ContentView: View {
                     }
                     Spacer()
                     if !nav.isMockMode && !isArrived {
-                        Button { nav.startMockNavigation() } label: {
+                        Button { pipExpanded = false; recenterTrigger += 1; nav.startMockNavigation() } label: {
                             Label("Thử", systemImage: "play.fill")
                                 .font(.caption.bold()).padding(.horizontal, 12).padding(.vertical, 9)
                                 .background(Color.blue.opacity(0.16), in: Capsule())
@@ -525,7 +526,8 @@ struct ContentView: View {
                 HStack(spacing: 8) {
                     Button {
                         if nav.activeRoute != nil {
-                            withAnimation(.spring(response: 0.28)) { pipExpanded = true }
+                            withAnimation(.spring(response: 0.28)) { pipExpanded = false }
+                            recenterTrigger += 1
                             nav.startActiveRouteReal()
                         } else if !searchQuery.isEmpty {
                             nav.search(query: searchQuery)
@@ -538,7 +540,8 @@ struct ContentView: View {
                     Button {
                         searchTask?.cancel()
                         nav.searchResults = []
-                        withAnimation(.spring(response: 0.28)) { pipExpanded = true }
+                        withAnimation(.spring(response: 0.28)) { pipExpanded = false }
+                        recenterTrigger += 1
                         nav.startMockNavigation()
                     } label: {
                         Text("Chạy thử").font(.subheadline.bold()).frame(maxWidth: .infinity).padding(.vertical, 11)

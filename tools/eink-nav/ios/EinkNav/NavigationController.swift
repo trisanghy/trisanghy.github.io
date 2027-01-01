@@ -316,7 +316,7 @@ final class NavigationController: NSObject, ObservableObject {
                 f.routePolyline = route.polyline
                 f.currentPos = lastKnownLocation
                 f.remainingTotalMeters = route.distanceMeters
-                if let first = route.steps.first {
+                if let first = (self.activeRoute?.steps ?? route.steps).first {
                     f.maneuver = first.maneuver
                     f.shortLabel = first.shortLabel
                     f.streetName = first.streetName
@@ -478,7 +478,179 @@ final class NavigationController: NSObject, ObservableObject {
             ends[sIdx] = bestIdx
             searchStart = bestIdx
         }
-        stepEndPolyIdx = ends
+        let (enrichedSteps, enrichedEnds) = enrichStepsWithSharpTurns(route: route, cum: cum, existingEnds: ends)
+        if enrichedSteps.count != steps.count || zip(enrichedSteps, steps).contains(where: { $0.maneuver != $1.maneuver }) {
+            activeRoute = NavRoute(
+                destinationName: route.destinationName,
+                distanceMeters: route.distanceMeters,
+                durationSeconds: route.durationSeconds,
+                travelMode: route.travelMode,
+                polyline: route.polyline,
+                steps: enrichedSteps
+            )
+        }
+        stepEndPolyIdx = enrichedEnds
+    }
+
+    private func normalizeSignedAngle(_ deg: Double) -> Double {
+        var a = deg.truncatingRemainder(dividingBy: 360.0)
+        if a > 180.0 { a -= 360.0 }
+        if a <= -180.0 { a += 360.0 }
+        return a
+    }
+
+    private func enrichStepsWithSharpTurns(route: NavRoute, cum: [Double], existingEnds: [Int]) -> ([RouteStep], [Int]) {
+        let poly = route.polyline
+        guard poly.count >= 4, cum.count == poly.count, existingEnds.count == route.steps.count, !route.steps.isEmpty else {
+            return (route.steps, existingEnds)
+        }
+        let totalLen = cum.last ?? 0.0
+        guard totalLen >= 50.0 else { return (route.steps, existingEnds) }
+
+        // 1. Detect sharp bends along polyline using ~20m entry/exit chords
+        var rawCandidates: [(idx: Int, dist: Double, delta: Double)] = []
+        for i in 1..<(poly.count - 1) {
+            let d = cum[i]
+            if d < 20.0 || (totalLen - d) < 20.0 { continue }
+            var bIdx = i - 1
+            while bIdx > 0 && (d - cum[bIdx]) < 20.0 { bIdx -= 1 }
+            var fIdx = i + 1
+            while fIdx < poly.count - 1 && (cum[fIdx] - d) < 20.0 { fIdx += 1 }
+            if GeoMath.distanceMeters(poly[bIdx], poly[i]) < 5.0 || GeoMath.distanceMeters(poly[i], poly[fIdx]) < 5.0 { continue }
+            let inB = GeoMath.bearingDegrees(from: poly[bIdx], to: poly[i])
+            let outB = GeoMath.bearingDegrees(from: poly[i], to: poly[fIdx])
+            let delta = normalizeSignedAngle(outB - inB)
+            if abs(delta) >= 50.0 {
+                rawCandidates.append((idx: i, dist: d, delta: delta))
+            }
+        }
+        if rawCandidates.isEmpty { return (route.steps, existingEnds) }
+
+        // 2. Keep local maxima separated by >= 35m
+        var peaks: [(idx: Int, dist: Double, delta: Double)] = []
+        for c in rawCandidates {
+            if let last = peaks.last, (c.dist - last.dist) < 35.0 {
+                if abs(c.delta) > abs(last.delta) {
+                    peaks[peaks.count - 1] = c
+                }
+            } else {
+                peaks.append(c)
+            }
+        }
+
+        func turnForDelta(_ delta: Double) -> (String, String) {
+            if delta > 125.0 { return ("TURN_SHARP_RIGHT", "Rẽ gấp phải") }
+            if delta > 0.0 { return ("TURN_RIGHT", "Rẽ phải") }
+            if delta < -125.0 { return ("TURN_SHARP_LEFT", "Rẽ gấp trái") }
+            return ("TURN_LEFT", "Rẽ trái")
+        }
+
+        var outSteps = route.steps
+        var outEnds = existingEnds
+
+        for pk in peaks {
+            // Check if an existing step end is already within 30m of this corner
+            var nearIdx: Int? = nil
+            var bestDiff = 30.0
+            for sIdx in outEnds.indices {
+                let diff = abs(cum[outEnds[sIdx]] - pk.dist)
+                if diff <= bestDiff {
+                    bestDiff = diff
+                    nearIdx = sIdx
+                }
+            }
+            if let sIdx = nearIdx {
+                let mUp = outSteps[sIdx].maneuver.uppercased()
+                if mUp.isEmpty || mUp == "STRAIGHT" || mUp == "DEPART" || mUp == "CONTINUE" {
+                    let (mCode, mLabel) = turnForDelta(pk.delta)
+                    let cur = outSteps[sIdx]
+                    outSteps[sIdx] = RouteStep(
+                        index: cur.index,
+                        maneuver: mCode,
+                        instruction: cur.streetName.isEmpty ? mLabel : "\(mLabel) · \(cur.streetName)",
+                        shortLabel: mLabel,
+                        streetName: cur.streetName,
+                        currentRoadName: cur.currentRoadName,
+                        distanceMeters: cur.distanceMeters,
+                        startLat: cur.startLat,
+                        startLng: cur.startLng,
+                        endLat: cur.endLat,
+                        endLng: cur.endLng,
+                        encodedPolyline: cur.encodedPolyline
+                    )
+                }
+                continue
+            }
+
+            // Otherwise split the step that contains pk.idx
+            var containerIdx: Int? = nil
+            for sIdx in outEnds.indices {
+                let prevEnd = sIdx == 0 ? 0 : outEnds[sIdx - 1]
+                if pk.idx > prevEnd && pk.idx < outEnds[sIdx] {
+                    containerIdx = sIdx
+                    break
+                }
+            }
+            guard let cIdx = containerIdx else { continue }
+            let orig = outSteps[cIdx]
+            let prevEnd = cIdx == 0 ? 0 : outEnds[cIdx - 1]
+            let seg1Dist = max(1, Int((cum[pk.idx] - cum[prevEnd]).rounded()))
+            let seg2Dist = max(1, Int((cum[outEnds[cIdx]] - cum[pk.idx]).rounded()))
+            let cornerPt = poly[pk.idx]
+            let (mCode, mLabel) = turnForDelta(pk.delta)
+            let firstHalf = RouteStep(
+                index: cIdx,
+                maneuver: mCode,
+                instruction: orig.streetName.isEmpty ? mLabel : "\(mLabel) · \(orig.streetName)",
+                shortLabel: mLabel,
+                streetName: orig.streetName,
+                currentRoadName: orig.currentRoadName,
+                distanceMeters: seg1Dist,
+                startLat: orig.startLat,
+                startLng: orig.startLng,
+                endLat: cornerPt.lat,
+                endLng: cornerPt.lng,
+                encodedPolyline: ""
+            )
+            let secondHalf = RouteStep(
+                index: cIdx + 1,
+                maneuver: orig.maneuver,
+                instruction: orig.instruction,
+                shortLabel: orig.shortLabel,
+                streetName: orig.streetName,
+                currentRoadName: orig.currentRoadName,
+                distanceMeters: seg2Dist,
+                startLat: cornerPt.lat,
+                startLng: cornerPt.lng,
+                endLat: orig.endLat,
+                endLng: orig.endLng,
+                encodedPolyline: ""
+            )
+            outSteps[cIdx] = firstHalf
+            outSteps.insert(secondHalf, at: cIdx + 1)
+            let origEnd = outEnds[cIdx]
+            outEnds[cIdx] = pk.idx
+            outEnds.insert(origEnd, at: cIdx + 1)
+        }
+
+        // Re-index cleanly
+        let finalSteps = outSteps.enumerated().map { idx, st in
+            RouteStep(
+                index: idx,
+                maneuver: st.maneuver,
+                instruction: st.instruction,
+                shortLabel: st.shortLabel,
+                streetName: st.streetName,
+                currentRoadName: st.currentRoadName,
+                distanceMeters: st.distanceMeters,
+                startLat: st.startLat,
+                startLng: st.startLng,
+                endLat: st.endLat,
+                endLng: st.endLng,
+                encodedPolyline: st.encodedPolyline
+            )
+        }
+        return (finalSteps, outEnds)
     }
 
     private func projectPosition(_ pos: LatLng, poly: [LatLng]) -> Double {
@@ -606,16 +778,20 @@ final class NavigationController: NSObject, ObservableObject {
         if route.polyline.count >= 2 && routeCumDist.count != route.polyline.count {
             prepareRouteGeometry(route)
         }
+        let activeSteps = activeRoute?.steps ?? route.steps
 
         let prevStepIdx = currentStepIdx
         let distToTurn: Int
         let remainingTotal: Int
         let totalRoute = max(1.0, routeCumDist.last ?? Double(route.distanceMeters))
 
-        if route.polyline.count >= 2, routeCumDist.count == route.polyline.count, stepEndPolyIdx.count == route.steps.count {
+        if route.polyline.count >= 2, routeCumDist.count == route.polyline.count, stepEndPolyIdx.count == activeSteps.count {
             let traveled = projectPosition(pos, poly: route.polyline)
-            while currentStepIdx < route.steps.count - 1 {
-                if traveled >= routeCumDist[stepEndPolyIdx[currentStepIdx]] - 12.0 {
+            while currentStepIdx < activeSteps.count - 1 {
+                let stepEndM = routeCumDist[stepEndPolyIdx[currentStepIdx]]
+                let nextEndM = routeCumDist[stepEndPolyIdx[currentStepIdx + 1]]
+                let passBuf = min(5.0, max(0.0, (nextEndM - stepEndM) * 0.25))
+                if traveled >= stepEndM + passBuf {
                     currentStepIdx += 1
                 } else {
                     break
@@ -631,7 +807,7 @@ final class NavigationController: NSObject, ObservableObject {
         }
 
         fetchBranchRoadsIfNeeded(around: pos, force: false)
-        let step = route.steps[currentStepIdx]
+        let step = activeSteps[min(currentStepIdx, activeSteps.count - 1)]
         let isArrived = step.maneuver.uppercased() == "ARRIVE" && distToTurn <= 35 && remainingTotal <= 35
 
         let avgKmh = isMockMode ? Double(min(max(speedKmh, 15), 120)) : (speedKmh >= 12 ? Double(speedKmh) : 32.0)

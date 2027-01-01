@@ -344,6 +344,10 @@ class PhoneMapView(
         }
     }
 
+    fun recenterOnVehicle() {
+        if (mapReady) webView.evaluateJavascript("window.recenterMap && window.recenterMap();", null)
+    }
+
     fun setPinMode(enabled: Boolean) {
         pinModeActive = enabled
         centerPinOverlay.visibility = if (enabled) View.VISIBLE else View.GONE

@@ -1052,6 +1052,8 @@ class MainActivity : AppCompatActivity() {
             val st = NavigationForegroundService.state.value
             when {
                 st.activeRoute != null && !st.isNavigating -> {
+                    setEinkPipExpanded(false)
+                    phoneMapView.recenterOnVehicle()
                     NavigationForegroundService.instance?.startActiveRouteReal()
                 }
                 q.length >= 2 -> performSearch(autoStartIfSingle = true)
@@ -1069,6 +1071,8 @@ class MainActivity : AppCompatActivity() {
             if (NavigationForegroundService.state.value.activeRoute == null) {
                 showFloatingNotice("Đang tải tuyến mẫu ~3km Phố cổ Hà Nội...")
             }
+            setEinkPipExpanded(false)
+            phoneMapView.recenterOnVehicle()
             NavigationForegroundService.instance?.startMockNavigation()
         }
         btnSendTag = ImageView(this).apply {
@@ -1930,8 +1934,9 @@ class MainActivity : AppCompatActivity() {
                     if (st.isNavigating) {
                         hideSearchResults()
                         phoneMapView.setPinMode(false)
-                        // Auto-expand E-Ink live preview card when pressing Bắt đầu / Chạy thử
-                        setEinkPipExpanded(true)
+                        // Keep E-Ink card compact & zoom map in close on vehicle (same as location button)
+                        setEinkPipExpanded(false)
+                        phoneMapView.recenterOnVehicle()
                     }
                     updateOverlayPositions()
                 }

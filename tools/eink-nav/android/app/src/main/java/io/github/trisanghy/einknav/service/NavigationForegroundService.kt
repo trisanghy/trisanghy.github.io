@@ -965,7 +965,138 @@ class NavigationForegroundService : Service() {
             endIndices[sIdx] = bestIdx
             searchStart = bestIdx
         }
-        stepEndPolyIndices = endIndices
+        val (enrichedSteps, enrichedEnds) = enrichStepsWithSharpTurns(route, cum, endIndices)
+        val changed = enrichedSteps.size != steps.size ||
+            enrichedSteps.indices.any { enrichedSteps[it].maneuver != steps[it].maneuver }
+        if (changed) {
+            val updated = route.copy(steps = enrichedSteps)
+            activeRoute = updated
+            _state.value = _state.value.copy(activeRoute = updated)
+        }
+        stepEndPolyIndices = enrichedEnds
+    }
+
+    private fun normalizeSignedAngle(deg: Double): Double {
+        var a = deg % 360.0
+        if (a > 180.0) a -= 360.0
+        if (a <= -180.0) a += 360.0
+        return a
+    }
+
+    private fun enrichStepsWithSharpTurns(
+        route: NavRoute,
+        cum: DoubleArray,
+        existingEnds: IntArray
+    ): Pair<List<RouteStep>, IntArray> {
+        val poly = route.polyline
+        if (poly.size < 4 || cum.size != poly.size || existingEnds.size != route.steps.size || route.steps.isEmpty()) {
+            return route.steps to existingEnds
+        }
+        val totalLen = cum.lastOrNull() ?: 0.0
+        if (totalLen < 50.0) return route.steps to existingEnds
+
+        class Bend(val idx: Int, val dist: Double, val delta: Double)
+        val rawCandidates = ArrayList<Bend>()
+        for (i in 1 until poly.lastIndex) {
+            val d = cum[i]
+            if (d < 20.0 || (totalLen - d) < 20.0) continue
+            var bIdx = i - 1
+            while (bIdx > 0 && (d - cum[bIdx]) < 20.0) bIdx--
+            var fIdx = i + 1
+            while (fIdx < poly.lastIndex && (cum[fIdx] - d) < 20.0) fIdx++
+            if (GeoMath.distanceMeters(poly[bIdx], poly[i]) < 5.0 || GeoMath.distanceMeters(poly[i], poly[fIdx]) < 5.0) continue
+            val inB = GeoMath.bearingDegrees(poly[bIdx], poly[i])
+            val outB = GeoMath.bearingDegrees(poly[i], poly[fIdx])
+            val delta = normalizeSignedAngle(outB - inB)
+            if (kotlin.math.abs(delta) >= 50.0) {
+                rawCandidates.add(Bend(i, d, delta))
+            }
+        }
+        if (rawCandidates.isEmpty()) return route.steps to existingEnds
+
+        val peaks = ArrayList<Bend>()
+        for (c in rawCandidates) {
+            val last = peaks.lastOrNull()
+            if (last != null && (c.dist - last.dist) < 35.0) {
+                if (kotlin.math.abs(c.delta) > kotlin.math.abs(last.delta)) {
+                    peaks[peaks.lastIndex] = c
+                }
+            } else {
+                peaks.add(c)
+            }
+        }
+
+        fun turnForDelta(delta: Double): Pair<String, String> = when {
+            delta > 125.0 -> "TURN_SHARP_RIGHT" to "Rẽ gấp phải"
+            delta > 0.0 -> "TURN_RIGHT" to "Rẽ phải"
+            delta < -125.0 -> "TURN_SHARP_LEFT" to "Rẽ gấp trái"
+            else -> "TURN_LEFT" to "Rẽ trái"
+        }
+
+        val outSteps = route.steps.toMutableList()
+        val outEnds = existingEnds.toMutableList()
+
+        for (pk in peaks) {
+            var nearIdx = -1
+            var bestDiff = 30.0
+            for (sIdx in outEnds.indices) {
+                val diff = kotlin.math.abs(cum[outEnds[sIdx]] - pk.dist)
+                if (diff <= bestDiff) {
+                    bestDiff = diff
+                    nearIdx = sIdx
+                }
+            }
+            if (nearIdx >= 0) {
+                val cur = outSteps[nearIdx]
+                val mUp = cur.maneuver.uppercase()
+                if (mUp.isEmpty() || mUp == "STRAIGHT" || mUp == "DEPART" || mUp == "CONTINUE") {
+                    val (mCode, mLabel) = turnForDelta(pk.delta)
+                    outSteps[nearIdx] = cur.copy(
+                        maneuver = mCode,
+                        shortLabel = mLabel,
+                        instruction = if (cur.streetName.isBlank()) mLabel else "$mLabel · ${cur.streetName}"
+                    )
+                }
+                continue
+            }
+
+            var containerIdx = -1
+            for (sIdx in outEnds.indices) {
+                val prevEnd = if (sIdx == 0) 0 else outEnds[sIdx - 1]
+                if (pk.idx > prevEnd && pk.idx < outEnds[sIdx]) {
+                    containerIdx = sIdx
+                    break
+                }
+            }
+            if (containerIdx < 0) continue
+            val orig = outSteps[containerIdx]
+            val prevEnd = if (containerIdx == 0) 0 else outEnds[containerIdx - 1]
+            val seg1Dist = (cum[pk.idx] - cum[prevEnd]).roundToInt().coerceAtLeast(1)
+            val seg2Dist = (cum[outEnds[containerIdx]] - cum[pk.idx]).roundToInt().coerceAtLeast(1)
+            val cornerPt = poly[pk.idx]
+            val (mCode, mLabel) = turnForDelta(pk.delta)
+            val firstHalf = orig.copy(
+                maneuver = mCode,
+                shortLabel = mLabel,
+                instruction = if (orig.streetName.isBlank()) mLabel else "$mLabel · ${orig.streetName}",
+                distanceMeters = seg1Dist,
+                end = cornerPt,
+                encodedPolyline = ""
+            )
+            val secondHalf = orig.copy(
+                distanceMeters = seg2Dist,
+                start = cornerPt,
+                encodedPolyline = ""
+            )
+            outSteps[containerIdx] = firstHalf
+            outSteps.add(containerIdx + 1, secondHalf)
+            val origEnd = outEnds[containerIdx]
+            outEnds[containerIdx] = pk.idx
+            outEnds.add(containerIdx + 1, origEnd)
+        }
+
+        val finalSteps = outSteps.mapIndexed { idx, st -> st.copy(index = idx) }
+        return finalSteps to outEnds.toIntArray()
     }
 
     private fun projectOntoSegment(p: LatLng, a: LatLng, b: LatLng): Pair<Double, Double> {
@@ -1027,6 +1158,7 @@ class NavigationForegroundService : Service() {
         if (route.polyline.size >= 2 && routeCumDistMeters.size != route.polyline.size) {
             prepareRouteGeometry(route)
         }
+        val activeSteps = activeRoute?.steps ?: steps
 
         val totalRouteMeters = routeCumDistMeters.lastOrNull()?.toInt()?.coerceAtLeast(1) ?: route.distanceMeters.coerceAtLeast(1)
         val prevStepIdx = currentStepIdx
@@ -1034,12 +1166,14 @@ class NavigationForegroundService : Service() {
         val remainingTotal: Int
         val traveledMetersInt: Int
 
-        if (route.polyline.size >= 2 && routeCumDistMeters.size == route.polyline.size && stepEndPolyIndices.size == steps.size) {
+        if (route.polyline.size >= 2 && routeCumDistMeters.size == route.polyline.size && stepEndPolyIndices.size == activeSteps.size) {
             val (_, traveled) = projectPositionOnRoute(pos, route.polyline)
-            // Automatically advance step whenever vehicle reaches within 12m of or passes step's end along the polyline!
-            while (currentStepIdx < steps.lastIndex) {
+            // Keep turn arrow visible right through the intersection; advance only after passing ~5m past the corner
+            while (currentStepIdx < activeSteps.lastIndex) {
                 val stepEndMeters = routeCumDistMeters[stepEndPolyIndices[currentStepIdx]]
-                if (traveled >= stepEndMeters - 12.0) {
+                val nextEndMeters = routeCumDistMeters[stepEndPolyIndices[currentStepIdx + 1]]
+                val passBuf = minOf(5.0, (nextEndMeters - stepEndMeters).coerceAtLeast(0.0) * 0.25)
+                if (traveled >= stepEndMeters + passBuf) {
                     currentStepIdx++
                 } else {
                     break
@@ -1064,7 +1198,7 @@ class NavigationForegroundService : Service() {
             traveledMetersInt = (totalRouteMeters - remainingTotal).coerceIn(0, totalRouteMeters)
         }
 
-        val step = steps[currentStepIdx]
+        val step = activeSteps[currentStepIdx.coerceAtMost(activeSteps.lastIndex)]
         val isArrived = step.maneuver.equals("ARRIVE", ignoreCase = true) && distToTurn <= 35 && remainingTotal <= 35
         val avgKmh = when {
             _state.value.isMockMode -> speedKmh.coerceIn(15, 120)
