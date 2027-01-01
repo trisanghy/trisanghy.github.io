@@ -547,6 +547,7 @@ class PhoneMapView(
               <style>
                 html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; background: #f1f3f4; font-family: -apple-system, Roboto, sans-serif; }
                 body.dark, body.dark #map { background: #181a1f; }
+                body.dark.road-layer .leaflet-tile-pane { filter: invert(0.92) hue-rotate(180deg) saturate(0.28) brightness(0.86) contrast(1.06); }
                 body.dark.terrain-layer .leaflet-tile-pane { filter: brightness(0.72) contrast(1.08) saturate(0.75); }
                 .leaflet-control-attribution { display: none !important; }
                 .veh-wrap { width: 34px; height: 34px; display:flex; align-items:center; justify-content:center; }
@@ -566,18 +567,12 @@ class PhoneMapView(
                   if (tileLayer) map.removeLayer(tileLayer);
                   const isRoad = currentLyrs.startsWith('m');
                   const isTerrain = currentLyrs.startsWith('p');
+                  document.body.classList.toggle('road-layer', isRoad && currentDark);
                   document.body.classList.toggle('terrain-layer', isTerrain && currentDark);
-                  if (currentDark && isRoad) {
-                    tileLayer = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-                      maxZoom: 20,
-                      subdomains: 'abcd'
-                    }).addTo(map);
-                  } else {
-                    tileLayer = L.tileLayer('https://' + 'mt{s}' + '.google.com/' + 'vt?lyrs=' + currentLyrs + '&hl=vi&x={x}&y={y}&z={z}', {
-                      maxZoom: 20,
-                      subdomains: ['0','1','2','3']
-                    }).addTo(map);
-                  }
+                  tileLayer = L.tileLayer('https://' + 'mt{s}' + '.google.com/' + 'vt?lyrs=' + currentLyrs + '&hl=vi&x={x}&y={y}&z={z}', {
+                    maxZoom: 20,
+                    subdomains: ['0','1','2','3']
+                  }).addTo(map);
                 }
                 window.setMapLayer = function(lyrs) {
                   currentLyrs = lyrs || 'm';

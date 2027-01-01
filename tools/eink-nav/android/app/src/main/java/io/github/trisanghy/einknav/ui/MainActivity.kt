@@ -2620,8 +2620,12 @@ class MainActivity : AppCompatActivity() {
         bottomContainer.background = GradientDrawable().apply { setColor(Color.parseColor(surface)); cornerRadii = floatArrayOf(dp(24).toFloat(), dp(24).toFloat(), dp(24).toFloat(), dp(24).toFloat(), 0f, 0f, 0f, 0f) }
         tvNavStatus.setTextColor(textPrimary)
         tvTransferInfo.setTextColor(textSecondary)
-        btnMockNav.background = pillDrawable(if (isDark) "#1B3252" else "#E8F0FE", if (isDark) "#2B4C7E" else "#D2E3FC", 22)
-        btnMockNav.setTextColor(Color.parseColor(if (isDark) "#8AB4F8" else "#1967D2"))
+        if (::btnModeMoto.isInitialized) {
+            (btnModeMoto.parent as? LinearLayout)?.background = pillDrawable(surfaceAlt, border, 20)
+            refreshTravelModePills(NavigationForegroundService.instance?.getSettings()?.travelMode ?: "TWO_WHEELER")
+        }
+        btnMockNav.background = pillDrawable(surfaceAlt, border, 22)
+        btnMockNav.setTextColor(textPrimary)
         btnSendTag.background = pillDrawable(surfaceAlt, border, 22)
         btnSendTag.setImageDrawable(UiIcons.icon(this, "clock", 20, textPrimary))
         btnCancelNav.background = pillDrawable(if (isDark) "#4A1F21" else "#FCE8E6", if (isDark) "#6E2B2F" else "#F6AEA9", 22)
@@ -2630,8 +2634,8 @@ class MainActivity : AppCompatActivity() {
         navExitBtnRef?.setImageDrawable(UiIcons.icon(this, "close", 20, textPrimary))
         tvEtaDuration.setTextColor(Color.parseColor(if (isDark) "#81C995" else "#137333"))
         tvEtaDetail.setTextColor(textSecondary)
-        btnNavMock.background = pillDrawable(if (isDark) "#1B3252" else "#E8F0FE", if (isDark) "#2B4C7E" else "#D2E3FC", 18)
-        btnNavMock.setTextColor(Color.parseColor(if (isDark) "#8AB4F8" else "#1967D2"))
+        btnNavMock.background = pillDrawable(surfaceAlt, border, 18)
+        btnNavMock.setTextColor(textPrimary)
         btnNavSend.background = pillDrawable(surfaceAlt, border, 22)
         btnNavSend.setImageDrawable(UiIcons.icon(this, "clock", 20, textPrimary))
         tvMockSpeed.setTextColor(textSecondary)
