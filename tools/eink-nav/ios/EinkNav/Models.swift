@@ -20,6 +20,7 @@ struct RouteStep: Codable {
     let instruction: String
     let shortLabel: String
     let streetName: String
+    let currentRoadName: String
     let distanceMeters: Int
     let startLat: Double
     let startLng: Double
@@ -29,6 +30,37 @@ struct RouteStep: Codable {
 
     var start: LatLng { LatLng(lat: startLat, lng: startLng) }
     var end: LatLng { LatLng(lat: endLat, lng: endLng) }
+
+    init(index: Int, maneuver: String, instruction: String, shortLabel: String, streetName: String, currentRoadName: String = "", distanceMeters: Int, startLat: Double, startLng: Double, endLat: Double, endLng: Double, encodedPolyline: String) {
+        self.index = index
+        self.maneuver = maneuver
+        self.instruction = instruction
+        self.shortLabel = shortLabel
+        self.streetName = streetName
+        self.currentRoadName = currentRoadName
+        self.distanceMeters = distanceMeters
+        self.startLat = startLat
+        self.startLng = startLng
+        self.endLat = endLat
+        self.endLng = endLng
+        self.encodedPolyline = encodedPolyline
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        index = try c.decodeIfPresent(Int.self, forKey: .index) ?? 0
+        maneuver = try c.decodeIfPresent(String.self, forKey: .maneuver) ?? "STRAIGHT"
+        instruction = try c.decodeIfPresent(String.self, forKey: .instruction) ?? ""
+        shortLabel = try c.decodeIfPresent(String.self, forKey: .shortLabel) ?? "Đi thẳng"
+        streetName = try c.decodeIfPresent(String.self, forKey: .streetName) ?? ""
+        currentRoadName = try c.decodeIfPresent(String.self, forKey: .currentRoadName) ?? ""
+        distanceMeters = try c.decodeIfPresent(Int.self, forKey: .distanceMeters) ?? 0
+        startLat = try c.decodeIfPresent(Double.self, forKey: .startLat) ?? 0
+        startLng = try c.decodeIfPresent(Double.self, forKey: .startLng) ?? 0
+        endLat = try c.decodeIfPresent(Double.self, forKey: .endLat) ?? 0
+        endLng = try c.decodeIfPresent(Double.self, forKey: .endLng) ?? 0
+        encodedPolyline = try c.decodeIfPresent(String.self, forKey: .encodedPolyline) ?? ""
+    }
 }
 
 struct NavRoute {
@@ -45,6 +77,7 @@ struct NavFrameState {
     var maneuver: String = "TURN_RIGHT"
     var shortLabel: String = "Rẽ phải"
     var streetName: String = "Phố Tràng Tiền"
+    var currentRoadName: String = ""
     var distanceToTurnMeters: Int = 150
     var remainingTotalMeters: Int = 1450
     var speedKmh: Int = 0
@@ -112,9 +145,9 @@ enum DemoRoutes {
             LatLng(lat: 21.02850, lng: 105.85480)
         ]
         let steps: [RouteStep] = [
-            RouteStep(index: 0, maneuver: "TURN_RIGHT", instruction: "Đi thẳng rồi rẽ phải vào Phố Tràng Tiền", shortLabel: "Rẽ phải", streetName: "Phố Tràng Tiền", distanceMeters: 610, startLat: pts[0].lat, startLng: pts[0].lng, endLat: pts[4].lat, endLng: pts[4].lng, encodedPolyline: ""),
-            RouteStep(index: 1, maneuver: "ROUNDABOUT_RIGHT", instruction: "Vào vòng xuyến Nhà Hát Lớn lối ra thứ 2", shortLabel: "Vòng xuyến 2", streetName: "Nhà Hát Lớn", distanceMeters: 530, startLat: pts[4].lat, startLng: pts[4].lng, endLat: pts[7].lat, endLng: pts[7].lng, encodedPolyline: ""),
-            RouteStep(index: 2, maneuver: "TURN_LEFT", instruction: "Rẽ trái vào Phố Lý Thái Tổ", shortLabel: "Rẽ trái", streetName: "Lý Thái Tổ", distanceMeters: 450, startLat: pts[7].lat, startLng: pts[7].lng, endLat: pts[10].lat, endLng: pts[10].lng, encodedPolyline: ""),
+            RouteStep(index: 0, maneuver: "TURN_RIGHT", instruction: "Đi thẳng rồi rẽ phải vào Phố Tràng Tiền", shortLabel: "Rẽ phải", streetName: "Phố Tràng Tiền", currentRoadName: "Phố Đinh Tiên Hoàng", distanceMeters: 610, startLat: pts[0].lat, startLng: pts[0].lng, endLat: pts[4].lat, endLng: pts[4].lng, encodedPolyline: ""),
+            RouteStep(index: 1, maneuver: "ROUNDABOUT_RIGHT", instruction: "Vào vòng xuyến Nhà Hát Lớn lối ra thứ 2", shortLabel: "Vòng xuyến 2", streetName: "Nhà Hát Lớn", currentRoadName: "Phố Tràng Tiền", distanceMeters: 530, startLat: pts[4].lat, startLng: pts[4].lng, endLat: pts[7].lat, endLng: pts[7].lng, encodedPolyline: ""),
+            RouteStep(index: 2, maneuver: "TURN_LEFT", instruction: "Rẽ trái vào Phố Lý Thái Tổ", shortLabel: "Rẽ trái", streetName: "Phố Lý Thái Tổ", currentRoadName: "Vòng xuyến Nhà Hát Lớn", distanceMeters: 450, startLat: pts[7].lat, startLng: pts[7].lng, endLat: pts[10].lat, endLng: pts[10].lng, encodedPolyline: ""),
             RouteStep(index: 3, maneuver: "ARRIVE", instruction: "Đích đến ở phía trước", shortLabel: "Đến đích", streetName: "Hồ Hoàn Kiếm", distanceMeters: 340, startLat: pts[10].lat, startLng: pts[10].lng, endLat: pts[12].lat, endLng: pts[12].lng, encodedPolyline: "")
         ]
         return NavRoute(

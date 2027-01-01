@@ -128,7 +128,7 @@ struct ContentView: View {
                         }
                     }
                 }
-                .padding(.horizontal, 12).padding(.bottom, 6)
+                .padding(.horizontal, 12).padding(.bottom, 12)
 
                 bottomSheetView
             }
@@ -227,32 +227,55 @@ struct ContentView: View {
     }
 
     private var navTurnBanner: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        let curRoad = nav.frameState.currentRoadName.isEmpty ? nav.frameState.streetName : nav.frameState.currentRoadName
+        let targetRoad = nav.frameState.streetName
+        let nextStep: RouteStep? = {
+            guard let route = nav.activeRoute, nav.frameState.stepIndex + 1 < route.steps.count else { return nil }
+            return route.steps[nav.frameState.stepIndex + 1]
+        }()
+        let useTarget = !targetRoad.isEmpty && targetRoad.lowercased() != curRoad.lowercased()
+        let cmd2Text: String = {
+            if useTarget { return "\(maneuverArrow(nav.frameState.maneuver)) \(targetRoad)" }
+            if let nxt = nextStep {
+                return nxt.streetName.isEmpty
+                    ? "\(maneuverArrow(nxt.maneuver)) \(nxt.shortLabel)"
+                    : "\(maneuverArrow(nxt.maneuver)) \(nxt.streetName)"
+            }
+            return ""
+        }()
+
+        return VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 12) {
                 Text(maneuverArrow(nav.frameState.maneuver))
-                    .font(.system(size: 32, weight: .bold)).foregroundStyle(.white)
+                    .font(.system(size: 28, weight: .bold)).foregroundStyle(.white)
+                    .frame(width: 42, height: 42)
+                    .background(Color.black.opacity(0.22), in: RoundedRectangle(cornerRadius: 12))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(isArrived ? "Bạn đã đến nơi" : "\(GeoMath.formatDistanceCompact(nav.frameState.distanceToTurnMeters)) · \(nav.frameState.shortLabel)")
-                        .font(.title3.bold()).foregroundStyle(.white)
-                    Text(nav.frameState.streetName.isEmpty ? (nav.activeRoute?.destinationName ?? "") : "về hướng \(nav.frameState.streetName)")
-                        .font(.subheadline).foregroundStyle(.white.opacity(0.88)).lineLimit(1)
+                        .font(.title3.bold()).foregroundStyle(.white).lineLimit(1)
+                    let roadLine = isArrived ? (nav.activeRoute?.destinationName ?? "") : (curRoad.isEmpty ? (nav.activeRoute?.destinationName ?? "") : curRoad)
+                    if !roadLine.isEmpty {
+                        Text(roadLine)
+                            .font(.subheadline.bold()).foregroundStyle(.white.opacity(0.92)).lineLimit(2)
+                    }
                 }
-                Spacer()
+                Spacer(minLength: 4)
                 Button { showSettings = true } label: {
                     Image(systemName: "gearshape.fill").foregroundStyle(.white)
                         .padding(8).background(Color.white.opacity(0.18), in: Circle())
                 }
             }
-            .padding(.horizontal, 16).padding(.vertical, 12)
-            .background(Color(red: 0.0, green: 0.357, blue: 0.31), in: RoundedRectangle(cornerRadius: 18))
+            .padding(.horizontal, 14).padding(.vertical, 11)
+            .background(Color(red: 0.0, green: 0.357, blue: 0.31), in: RoundedRectangle(cornerRadius: 16))
             .shadow(color: .black.opacity(0.22), radius: 8, y: 3)
 
-            if !isArrived, let route = nav.activeRoute, nav.frameState.stepIndex + 1 < route.steps.count {
-                let next = route.steps[nav.frameState.stepIndex + 1]
-                Text("Sau đó \(maneuverArrow(next.maneuver))")
-                    .font(.caption.bold()).foregroundStyle(.white)
-                    .padding(.horizontal, 12).padding(.vertical, 6)
-                    .background(Color(red: 0.0, green: 0.29, blue: 0.25), in: RoundedRectangle(cornerRadius: 12))
+            if !isArrived && !cmd2Text.isEmpty {
+                Text(cmd2Text)
+                    .font(.subheadline.bold()).foregroundStyle(.white).lineLimit(2)
+                    .padding(.horizontal, 14).padding(.vertical, 7)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color(red: 0.0, green: 0.25, blue: 0.215), in: RoundedRectangle(cornerRadius: 14))
+                    .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
             }
         }
         .padding(.horizontal, 12).padding(.top, 4)
@@ -272,7 +295,7 @@ struct ContentView: View {
                 Text(formatRadius(nav.frameState.minimapRadiusMeters))
                     .font(.caption2.bold()).padding(.horizontal, 6).padding(.vertical, 2)
                     .background(Color.blue.opacity(0.15), in: Capsule())
-                Text("2 ngón · chạm mở rộng").font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                Text("Chạm mở rộng").font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                 Spacer()
                 Button(nav.fastRefreshModeShortLabel) {
                     nav.cycleFastRefreshMode()
@@ -365,10 +388,10 @@ struct ContentView: View {
                 }
             }
         }
-        .padding(.horizontal, 16).padding(.vertical, 14)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24))
+        .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 22)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 26))
         .shadow(color: .black.opacity(0.18), radius: 12, y: -2)
-        .padding(.horizontal, 6)
+        .padding(.horizontal, 8).padding(.bottom, 10)
     }
 
     private func mapFab(icon: String, action: @escaping () -> Void) -> some View {

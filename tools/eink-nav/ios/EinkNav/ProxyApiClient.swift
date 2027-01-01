@@ -218,34 +218,55 @@ final class ProxyApiClient {
             let type = (m["type"] as? String) ?? "continue"
             let mod = (m["modifier"] as? String) ?? "straight"
             let exitNum = (m["exit"] as? Int) ?? 0
-            let streetRaw = (s["name"] as? String) ?? ""
-            let street = streetRaw.isEmpty ? "Đường phía trước" : streetRaw
+            let rawName = ((s["name"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let rawRef = ((s["ref"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let curStreet: String = {
+                if !rawName.isEmpty && !rawRef.isEmpty && !rawName.localizedCaseInsensitiveContains(rawRef) { return "\(rawRef) · \(rawName)" }
+                if !rawName.isEmpty { return rawName }
+                return rawRef
+            }()
             let dist = Int((s["distance"] as? Double) ?? 0)
             let loc = (m["location"] as? [Double]) ?? [origin.lng, origin.lat]
             let startPt = loc.count >= 2 ? LatLng(lat: loc[1], lng: loc[0]) : origin
 
+            let nextStepObj = (i + 1 < rawSteps.count) ? rawSteps[i + 1] : nil
             let endPt: LatLng
-            if i + 1 < rawSteps.count,
-               let nextM = rawSteps[i + 1]["maneuver"] as? [String: Any],
+            if let nextM = nextStepObj?["maneuver"] as? [String: Any],
                let nextLoc = nextM["location"] as? [Double], nextLoc.count >= 2 {
                 endPt = LatLng(lat: nextLoc[1], lng: nextLoc[0])
             } else {
                 endPt = destination
             }
 
-            let upcomingM = (i + 1 < rawSteps.count) ? ((rawSteps[i + 1]["maneuver"] as? [String: Any]) ?? m) : m
-            let uType = (upcomingM["type"] as? String) ?? type
-            let uMod = (upcomingM["modifier"] as? String) ?? mod
-            let uExit = (upcomingM["exit"] as? Int) ?? exitNum
-            let (maneuverCode, labelVi) = mapOsrmManeuver(type: uType, modifier: uMod, exit: uExit)
+            let upcomingM = (nextStepObj?["maneuver"] as? [String: Any])
+            let (maneuverCode, labelVi): (String, String)
+            if let um = upcomingM {
+                let uType = (um["type"] as? String) ?? "continue"
+                let uMod = (um["modifier"] as? String) ?? ""
+                let uExit = (um["exit"] as? Int) ?? 0
+                (maneuverCode, labelVi) = mapOsrmManeuver(type: uType, modifier: uMod, exit: uExit)
+            } else {
+                (maneuverCode, labelVi) = ("ARRIVE", "Đến đích")
+            }
+
+            let nextStreet: String = {
+                guard let ns = nextStepObj else { return "" }
+                let nn = ((ns["name"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                let nr = ((ns["ref"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                if !nn.isEmpty && !nr.isEmpty && !nn.localizedCaseInsensitiveContains(nr) { return "\(nr) · \(nn)" }
+                if !nn.isEmpty { return nn }
+                return nr
+            }()
+            let targetStreet = nextStreet.isEmpty ? curStreet : nextStreet
 
             steps.append(
                 RouteStep(
                     index: i,
                     maneuver: maneuverCode,
-                    instruction: "\(labelVi) · \(street)",
+                    instruction: targetStreet.isEmpty ? labelVi : "\(labelVi) · \(targetStreet)",
                     shortLabel: labelVi,
-                    streetName: street,
+                    streetName: targetStreet,
+                    currentRoadName: curStreet,
                     distanceMeters: dist,
                     startLat: startPt.lat,
                     startLng: startPt.lng,
@@ -319,13 +340,66 @@ final class ProxyApiClient {
         guard (200...299).contains(code) else { throw ProxyApiError.badStatus(code, "") }
         let env = try JSONDecoder().decode(RouteEnvelope.self, from: data)
         let poly = env.encodedPolyline.isEmpty ? [origin, destination] : PolylineDecoder.decode(env.encodedPolyline)
+        func cleanStreet(_ raw: String) -> String {
+            let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            let lo = s.lowercased()
+            if s.count < 2 || lo == "đường phía trước" || lo == "vòng xuyến" || lo.hasPrefix("vòng xuyến vào") || lo == "đi" { return "" }
+            return s
+        }
+        let shiftedSteps: [RouteStep]
+        if env.steps.count <= 1 {
+            shiftedSteps = env.steps
+        } else {
+            var arr: [RouteStep] = []
+            for idx in env.steps.indices {
+                let cur = env.steps[idx]
+                if idx + 1 < env.steps.count {
+                    let nxt = env.steps[idx + 1]
+                    let isArr = nxt.maneuver.uppercased() == "ARRIVE" || nxt.shortLabel.localizedCaseInsensitiveContains("Đến đích")
+                    let cleanCur = cleanStreet(cur.streetName)
+                    let cleanNxt = cleanStreet(nxt.streetName)
+                    arr.append(RouteStep(
+                        index: arr.count,
+                        maneuver: isArr ? "ARRIVE" : nxt.maneuver,
+                        instruction: nxt.instruction.isEmpty ? cur.instruction : nxt.instruction,
+                        shortLabel: isArr ? "Đến đích" : nxt.shortLabel,
+                        streetName: cleanNxt.isEmpty ? cleanCur : cleanNxt,
+                        currentRoadName: cleanCur,
+                        distanceMeters: cur.distanceMeters,
+                        startLat: cur.startLat,
+                        startLng: cur.startLng,
+                        endLat: cur.endLat,
+                        endLng: cur.endLng,
+                        encodedPolyline: cur.encodedPolyline
+                    ))
+                    if isArr && idx + 1 == env.steps.count - 1 && nxt.distanceMeters <= 15 { break }
+                } else {
+                    let cleanCur = cleanStreet(cur.streetName)
+                    arr.append(RouteStep(
+                        index: arr.count,
+                        maneuver: "ARRIVE",
+                        instruction: cur.instruction,
+                        shortLabel: "Đến đích",
+                        streetName: cleanCur,
+                        currentRoadName: cleanCur,
+                        distanceMeters: cur.distanceMeters,
+                        startLat: cur.startLat,
+                        startLng: cur.startLng,
+                        endLat: cur.endLat,
+                        endLng: cur.endLng,
+                        encodedPolyline: cur.encodedPolyline
+                    ))
+                }
+            }
+            shiftedSteps = arr
+        }
         return NavRoute(
             destinationName: destinationName,
             distanceMeters: env.distanceMeters,
             durationSeconds: env.durationSeconds,
             travelMode: env.travelMode,
             polyline: poly,
-            steps: env.steps
+            steps: shiftedSteps
         )
     }
 

@@ -275,6 +275,7 @@ class ProxyApiClient(
                     shortLabel = labelVi,
                     streetName = displayStreet,
                     distanceMeters = dist,
+                    currentRoadName = street,
                     start = startPt,
                     end = endPt
                 )
@@ -416,6 +417,7 @@ class ProxyApiClient(
                                 maneuver = if (nextIsArrive) "ARRIVE" else next.maneuver,
                                 shortLabel = if (nextIsArrive) "Đến đích" else next.shortLabel,
                                 streetName = next.streetName.ifBlank { cur.streetName },
+                                currentRoadName = cur.streetName,
                                 instruction = next.instruction.ifBlank { cur.instruction }
                             )
                         )
@@ -446,22 +448,32 @@ class ProxyApiClient(
         )
     }
 
-    private fun extractStreetName(rawStreet: String, instruction: String): String {
-        if (rawStreet.isNotBlank() && !rawStreet.equals("Đường phía trước", ignoreCase = true)) {
-            return rawStreet
+    private fun cleanStreetCandidate(raw: String): String {
+        var c = raw.replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ").trim()
+        c = c.replace(Regex("^(?:vào|ra|theo|trên|tại|qua|về hướng|hướng|lối ra(?:\\s+thứ)?\\s+\\d+\\s+vào)\\s+", RegexOption.IGNORE_CASE), "").trim()
+        c = c.replace(Regex("\\s+(?:về hướng|đi qua|tiếp tục|tại|vào Đi|rồi).*$", RegexOption.IGNORE_CASE), "").trim()
+        if (c.length < 2) return ""
+        val lower = c.lowercase()
+        if (lower == "đường phía trước" || lower == "vòng xuyến" || lower == "bùng binh" ||
+            lower.startsWith("vòng xuyến vào") || lower.startsWith("lối ra") || lower == "đi" || lower == "đi thẳng") {
+            return ""
         }
+        return c
+    }
+
+    private fun extractStreetName(rawStreet: String, instruction: String): String {
+        val direct = cleanStreetCandidate(rawStreet)
+        if (direct.isNotBlank()) return direct
         val clean = instruction.replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ").trim()
         if (clean.isBlank()) return ""
         val patterns = listOf(
-            Regex("(?:vào|trên|theo|tại|qua|về hướng)\\s+([^,.;/]+)", RegexOption.IGNORE_CASE),
+            Regex("(?:lối ra(?:\\s+thứ)?\\s+\\d+\\s+(?:vào|sang|theo|về hướng)|vào|trên|theo|về hướng|qua)\\s+([^,.;/]+)", RegexOption.IGNORE_CASE),
             Regex("(?:onto|on|toward|via)\\s+([^,.;/]+)", RegexOption.IGNORE_CASE)
         )
         for (rx in patterns) {
-            val m = rx.find(clean)
-            if (m != null) {
-                var candidate = m.groupValues[1].trim()
-                candidate = candidate.replace(Regex("\\s+(?:về hướng|đi qua|tiếp tục|tại).*$", RegexOption.IGNORE_CASE), "").trim()
-                if (candidate.length >= 2) return candidate
+            for (m in rx.findAll(clean)) {
+                val candidate = cleanStreetCandidate(m.groupValues[1])
+                if (candidate.isNotBlank()) return candidate
             }
         }
         return ""

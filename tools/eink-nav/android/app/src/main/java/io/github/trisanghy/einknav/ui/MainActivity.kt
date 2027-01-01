@@ -528,10 +528,15 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_VERTICAL
             background = GradientDrawable().apply {
                 setColor(Color.parseColor("#005B4F"))
-                cornerRadius = dp(18).toFloat()
+                cornerRadii = floatArrayOf(
+                    dp(18).toFloat(), dp(18).toFloat(),
+                    dp(18).toFloat(), dp(18).toFloat(),
+                    dp(6).toFloat(), dp(6).toFloat(),
+                    dp(6).toFloat(), dp(6).toFloat()
+                )
             }
             elevation = dp(7).toFloat()
-            setPadding(dp(16), dp(12), dp(14), dp(12))
+            setPadding(dp(14), dp(11), dp(12), dp(11))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -539,10 +544,17 @@ class MainActivity : AppCompatActivity() {
         }
         tvNavBannerArrow = TextView(this).apply {
             text = "↑"
-            textSize = 34f
+            textSize = 30f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.WHITE)
-            setPadding(0, 0, dp(14), 0)
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#33000000"))
+                cornerRadius = dp(12).toFloat()
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(42), dp(42)).apply {
+                marginEnd = dp(12)
+            }
         }
         val turnTextCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -550,16 +562,20 @@ class MainActivity : AppCompatActivity() {
         }
         tvNavBannerDist = TextView(this).apply {
             text = "150m · Rẽ phải"
-            textSize = 19f
+            textSize = 18.5f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.WHITE)
             maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
         }
         tvNavBannerRoad = TextView(this).apply {
-            text = "về hướng Phố Tràng Tiền"
-            textSize = 14f
+            text = "Phố Tràng Tiền"
+            textSize = 13.5f
+            setTypeface(null, Typeface.BOLD)
             setTextColor(Color.parseColor("#D1FAE5"))
-            maxLines = 1
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(0, dp(2), 0, 0)
         }
         turnTextCol.addView(tvNavBannerDist)
         turnTextCol.addView(tvNavBannerRoad)
@@ -573,7 +589,9 @@ class MainActivity : AppCompatActivity() {
                 shape = GradientDrawable.OVAL
                 setColor(Color.parseColor("#33FFFFFF"))
             }
-            layoutParams = LinearLayout.LayoutParams(dp(36), dp(36))
+            layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply {
+                marginStart = dp(8)
+            }
             setOnClickListener { openSettingsDialog() }
         }
         primaryTurnBanner.addView(tvNavBannerArrow)
@@ -582,26 +600,29 @@ class MainActivity : AppCompatActivity() {
         navTopContainer.addView(primaryTurnBanner)
 
         tvThenBadge = TextView(this).apply {
-            text = "Sau đó ↰"
+            text = "↱ Phố Tràng Tiền"
             textSize = 13.5f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.WHITE)
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#00473E"))
+                setColor(Color.parseColor("#004037"))
                 cornerRadii = floatArrayOf(
-                    0f, 0f, 0f, 0f,
-                    dp(14).toFloat(), dp(14).toFloat(),
-                    dp(14).toFloat(), dp(14).toFloat()
+                    dp(6).toFloat(), dp(6).toFloat(),
+                    dp(6).toFloat(), dp(6).toFloat(),
+                    dp(16).toFloat(), dp(16).toFloat(),
+                    dp(16).toFloat(), dp(16).toFloat()
                 )
             }
-            elevation = dp(5).toFloat()
-            setPadding(dp(14), dp(5), dp(14), dp(6))
+            elevation = dp(6).toFloat()
+            setPadding(dp(14), dp(6), dp(14), dp(7))
             visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                marginStart = dp(12)
+                topMargin = dp(2)
             }
         }
         navTopContainer.addView(tvThenBadge)
@@ -705,7 +726,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(6), dp(2), dp(6), dp(2))
         }
         val tvPinchHint = TextView(this).apply {
-            text = " 2 ngón · chạm mở rộng"
+            text = " Chạm mở rộng"
             textSize = 9.5f
             setTextColor(Color.parseColor("#5F6368"))
             maxLines = 1
@@ -845,7 +866,7 @@ class MainActivity : AppCompatActivity() {
                 )
             }
             elevation = dp(12).toFloat()
-            setPadding(dp(16), dp(8), dp(16), dp(14))
+            setPadding(dp(16), dp(10), dp(16), dp(30))
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT
@@ -1035,7 +1056,7 @@ class MainActivity : AppCompatActivity() {
         mockSpeedBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
-            setPadding(0, dp(8), 0, 0)
+            setPadding(0, dp(10), 0, dp(6))
         }
         tvMockSpeed = TextView(this).apply {
             text = "Tốc độ chạy thử: 40 km/h"
@@ -1096,7 +1117,7 @@ class MainActivity : AppCompatActivity() {
             (tvFloatingNotice.layoutParams as FrameLayout.LayoutParams).topMargin = bars.top + dp(6)
             tvFloatingNotice.requestLayout()
 
-            bottomContainer.setPadding(dp(16), dp(8), dp(16), bars.bottom + dp(14))
+            bottomContainer.setPadding(dp(16), dp(10), dp(16), bars.bottom + dp(30))
             updateOverlayPositions()
             insets
         }
@@ -1119,15 +1140,15 @@ class MainActivity : AppCompatActivity() {
             topBarInsetPx + dp(70)
         }
 
-        val sheetH = if (bottomContainer.height > 0) bottomContainer.height else (navBarInsetPx + dp(146))
-        (einkPipCard.layoutParams as FrameLayout.LayoutParams).bottomMargin = sheetH + dp(10)
+        val sheetH = if (bottomContainer.height > 0) bottomContainer.height else (navBarInsetPx + dp(170))
+        (einkPipCard.layoutParams as FrameLayout.LayoutParams).bottomMargin = sheetH + dp(16)
         einkPipCard.requestLayout()
 
         val pipH = if (einkPipCard.height > 0) einkPipCard.height else dp(126)
-        (speedBadge.layoutParams as FrameLayout.LayoutParams).bottomMargin = sheetH + pipH + dp(18)
+        (speedBadge.layoutParams as FrameLayout.LayoutParams).bottomMargin = sheetH + pipH + dp(24)
         speedBadge.requestLayout()
 
-        phoneMapView.setSafeInsets(topBarH, sheetH + dp(10))
+        phoneMapView.setSafeInsets(topBarH, sheetH + dp(16))
     }
 
     private fun toggleEinkPipSize() {
@@ -1765,25 +1786,33 @@ class MainActivity : AppCompatActivity() {
                     tvNavBannerArrow.text = maneuverArrow(st.frameState.maneuver)
                     btnNavMock.visibility = if (st.isMockMode || isArrived) View.GONE else View.VISIBLE
                     btnNavSend.visibility = if (isArrived) View.VISIBLE else View.GONE
+                    val curRoad = st.frameState.currentRoadName.ifBlank { st.frameState.streetName }
+                    val targetRoad = st.frameState.streetName
+                    val nextStep = st.activeRoute?.steps?.getOrNull(st.frameState.stepIndex + 1)
                     if (isArrived) {
                         tvNavBannerDist.text = "Bạn đã đến nơi"
                         tvNavBannerRoad.text = st.activeRoute?.destinationName ?: ""
+                        tvThenBadge.visibility = View.GONE
                     } else {
                         tvNavBannerDist.text = "$dist · ${st.frameState.shortLabel}"
-                        tvNavBannerRoad.text = if (st.frameState.streetName.isNotBlank()) {
-                            "về hướng ${st.frameState.streetName}"
-                        } else {
-                            st.activeRoute?.destinationName ?: "Đang dẫn đường"
-                        }
-                    }
+                        tvNavBannerRoad.text = curRoad.ifBlank { st.activeRoute?.destinationName ?: "" }
+                        tvNavBannerRoad.visibility = if (tvNavBannerRoad.text.isNotBlank()) View.VISIBLE else View.GONE
 
-                    // Next maneuver "Sau đó ↰" badge
-                    val nextStep = st.activeRoute?.steps?.getOrNull(st.frameState.stepIndex + 1)
-                    if (nextStep != null) {
-                        tvThenBadge.text = "Sau đó ${maneuverArrow(nextStep.maneuver)}"
-                        tvThenBadge.visibility = View.VISIBLE
-                    } else {
-                        tvThenBadge.visibility = View.GONE
+                        val useTarget = targetRoad.isNotBlank() && !targetRoad.equals(curRoad, ignoreCase = true)
+                        val cmd2Text = when {
+                            useTarget -> "${maneuverArrow(st.frameState.maneuver)} $targetRoad"
+                            nextStep != null && nextStep.streetName.isNotBlank() ->
+                                "${maneuverArrow(nextStep.maneuver)} ${nextStep.streetName}"
+                            nextStep != null ->
+                                "${maneuverArrow(nextStep.maneuver)} ${nextStep.shortLabel}"
+                            else -> ""
+                        }
+                        if (cmd2Text.isNotBlank()) {
+                            tvThenBadge.text = cmd2Text
+                            tvThenBadge.visibility = View.VISIBLE
+                        } else {
+                            tvThenBadge.visibility = View.GONE
+                        }
                     }
 
                     // Speedometer & ETA bar

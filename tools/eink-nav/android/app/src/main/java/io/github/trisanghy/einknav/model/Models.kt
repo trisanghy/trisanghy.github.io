@@ -17,6 +17,7 @@ data class RouteStep(
     val shortLabel: String,
     val streetName: String,
     val distanceMeters: Int,
+    val currentRoadName: String = "",
     val start: LatLng,
     val end: LatLng,
     val encodedPolyline: String = ""
@@ -36,6 +37,7 @@ data class NavFrameState(
     val maneuver: String = "TURN_RIGHT",
     val shortLabel: String = "Rẽ phải",
     val streetName: String = "Phố Tràng Tiền",
+    val currentRoadName: String = "",
     val distanceToTurnMeters: Int = 150,
     val remainingTotalMeters: Int = 1450,
     val speedKmh: Int = 0,
@@ -99,6 +101,7 @@ object DemoRoutes {
                 shortLabel = "Rẽ phải",
                 streetName = "Phố Tràng Tiền",
                 distanceMeters = 610,
+                currentRoadName = "Phố Đinh Tiên Hoàng",
                 start = pts[0],
                 end = pts[4]
             ),
@@ -109,6 +112,7 @@ object DemoRoutes {
                 shortLabel = "Vòng xuyến 2",
                 streetName = "Nhà Hát Lớn",
                 distanceMeters = 530,
+                currentRoadName = "Phố Tràng Tiền",
                 start = pts[4],
                 end = pts[7]
             ),
@@ -117,8 +121,9 @@ object DemoRoutes {
                 maneuver = "TURN_LEFT",
                 instruction = "Rẽ trái vào Phố Lý Thái Tổ",
                 shortLabel = "Rẽ trái",
-                streetName = "Lý Thái Tổ",
+                streetName = "Phố Lý Thái Tổ",
                 distanceMeters = 450,
+                currentRoadName = "Vòng xuyến Nhà Hát Lớn",
                 start = pts[7],
                 end = pts[10]
             ),

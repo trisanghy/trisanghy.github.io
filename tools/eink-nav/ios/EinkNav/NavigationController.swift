@@ -437,6 +437,7 @@ final class NavigationController: NSObject, ObservableObject {
             maneuver: step.maneuver,
             shortLabel: step.shortLabel,
             streetName: step.streetName,
+            currentRoadName: step.currentRoadName,
             distanceToTurnMeters: distToTurn,
             remainingTotalMeters: remainingTotal,
             speedKmh: speedKmh,
