@@ -1,0 +1,135 @@
+name: Build Android Deep Optimizer (macOS & Windows)
+
+on:
+  push:
+    branches:
+      - tools/android-deep-optimizer
+    paths:
+      - 'tools/android-deep-optimizer/**'
+      - '.github/workflows/build-android-deep-optimizer.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: android-deep-optimizer-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Unit Tests & Syntax Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run Python unit tests
+        run: python3 -m unittest discover -s tools/android-deep-optimizer/tests -v
+      - name: Verify JS syntax
+        run: node --check tools/android-deep-optimizer/src/ui/app.js
+      - name: Verify macOS installer syntax
+        run: bash -n tools/android-deep-optimizer/install/install-macos.sh
+
+  build-macos:
+    name: Build macOS (.app)
+    needs: test
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install build dependencies
+        run: |
+          python3 -m pip install --upgrade pip
+          python3 -m pip install -r tools/android-deep-optimizer/requirements.txt pyinstaller
+      - name: Build macOS .app (zero Terminal window)
+        working-directory: tools/android-deep-optimizer
+        run: |
+          pyinstaller --noconfirm --clean --windowed \
+            --name "Android Deep Optimizer" \
+            --osx-bundle-identifier "io.github.trisanghy.android-deep-optimizer" \
+            --collect-all webview \
+            --add-data "src/ui:ui" \
+            --paths "src" \
+            src/main.py
+          codesign --deep --force -s - "dist/Android Deep Optimizer.app"
+          "dist/Android Deep Optimizer.app/Contents/MacOS/Android Deep Optimizer" --self-test
+          ditto -c -k --sequesterRsrc --keepParent "dist/Android Deep Optimizer.app" "${{ github.workspace }}/AndroidDeepOptimizer-macOS-arm64.zip"
+          ls -lh "${{ github.workspace }}/AndroidDeepOptimizer-macOS-arm64.zip"
+      - name: Upload macOS artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AndroidDeepOptimizer-macOS-arm64.zip
+          path: AndroidDeepOptimizer-macOS-arm64.zip
+          if-no-files-found: error
+
+  build-windows:
+    name: Build Windows (.exe)
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install build dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r tools/android-deep-optimizer/requirements.txt pyinstaller
+      - name: Build Windows .exe (zero CMD window)
+        working-directory: tools/android-deep-optimizer
+        shell: pwsh
+        run: |
+          pyinstaller --noconfirm --clean --onefile --noconsole `
+            --name "AndroidDeepOptimizer-Windows-x64" `
+            --collect-all webview `
+            --add-data "src/ui;ui" `
+            --paths "src" `
+            src/main.py
+          $proc = Start-Process -FilePath "dist\AndroidDeepOptimizer-Windows-x64.exe" -ArgumentList "--self-test" -Wait -PassThru -NoNewWindow
+          if ($proc.ExitCode -ne 0) { throw "Windows self-test failed with exit code $($proc.ExitCode)" }
+          Copy-Item "dist\AndroidDeepOptimizer-Windows-x64.exe" "${{ github.workspace }}\AndroidDeepOptimizer-Windows-x64.exe" -Force
+          Get-Item "${{ github.workspace }}\AndroidDeepOptimizer-Windows-x64.exe" | Format-List Name, Length
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AndroidDeepOptimizer-Windows-x64.exe
+          path: AndroidDeepOptimizer-Windows-x64.exe
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release (macOS + Windows)
+    needs: [build-macos, build-windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download macOS artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: AndroidDeepOptimizer-macOS-arm64.zip
+          path: dist-release
+      - name: Download Windows artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: AndroidDeepOptimizer-Windows-x64.exe
+          path: dist-release
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VER=$(tr -d '[:space:]' < tools/android-deep-optimizer/VERSION)
+          TAG="android-deep-optimizer-v${VER}"
+          ls -lh dist-release/
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist-release/* --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" dist-release/* \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "Android Deep Optimizer v${VER}" \
+              --notes "Bản phát hành đa nền tảng cho macOS (.app) & Windows (.exe) — chạy ẩn hoàn toàn không bật cửa sổ Terminal/CMD."
+          fi

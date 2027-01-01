@@ -1,0 +1,206 @@
+"""Android Deep Optimizer — Cross-platform Desktop App (macOS .app & Windows .exe)."""
+from __future__ import annotations
+
+import json
+import sys
+import threading
+from pathlib import Path
+from typing import Any, Dict, List
+
+# Ensure bundled & source imports work cleanly under PyInstaller and direct Python
+SRC_DIR = Path(__file__).resolve().parent
+if str(SRC_DIR) not in sys.path:
+    sys.path.insert(0, str(SRC_DIR))
+
+from core.adb_runner import ADBRunner
+from core.backup_restore import BackupRestoreManager
+from core.device_inspector import DeviceInspector
+from core.notifier import play_completion_alarm
+from core.optimizer_engine import OptimizerEngine
+from core.profile_engine import ProfileEngine
+from core.safety_guard import SafetyGuard
+from core.vanced_manager import VancedManager
+
+APP_VERSION = "1.0.0"
+
+
+def get_ui_index_path() -> Path:
+    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+        base = Path(sys._MEIPASS) / "ui" / "index.html"
+        if base.is_file():
+            return base
+    return SRC_DIR / "ui" / "index.html"
+
+
+class DesktopAPI:
+    def __init__(self) -> None:
+        self._logs: List[Dict[str, str]] = []
+        self._log_lock = threading.Lock()
+        self._progress: Dict[str, Any] = {"percent": 0, "message": "Sẵn sàng", "busy": False}
+        self.adb = ADBRunner(log_cb=self._append_log)
+        self.inspector = DeviceInspector(self.adb)
+        self.safety_guard = SafetyGuard(self.adb)
+        self.profile_engine = ProfileEngine(self.safety_guard)
+        self.backup_manager = BackupRestoreManager(self.adb)
+        self.optimizer = OptimizerEngine(
+            self.adb,
+            self.inspector,
+            self.safety_guard,
+            self.profile_engine,
+            self.backup_manager,
+        )
+        self.vanced = VancedManager(self.adb)
+
+    def _append_log(self, message: str, level: str = "info") -> None:
+        with self._log_lock:
+            self._logs.append({"level": level, "message": message})
+            if len(self._logs) > 400:
+                self._logs = self._logs[-400:]
+
+    def _set_progress(self, percent: int, message: str, busy: bool = True) -> None:
+        self._progress = {"percent": percent, "message": message, "busy": busy}
+
+    def get_status(self) -> Dict[str, Any]:
+        with self._log_lock:
+            logs_copy = list(self._logs)
+        return {
+            "version": APP_VERSION,
+            "adb_path": self.adb.adb_path or "",
+            "progress": self._progress,
+            "logs": logs_copy,
+        }
+
+    def clear_logs(self) -> Dict[str, Any]:
+        with self._log_lock:
+            self._logs.clear()
+        return {"ok": True}
+
+    def ensure_adb(self) -> Dict[str, Any]:
+        try:
+            path = self.adb.ensure_adb()
+            return {"ok": True, "adb_path": path}
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
+
+    def list_devices(self) -> Dict[str, Any]:
+        return {"devices": self.adb.list_devices(), "adb_path": self.adb.adb_path or ""}
+
+    def inspect_device(self, serial: str) -> Dict[str, Any]:
+        return self.inspector.inspect(serial)
+
+    def sync_uad(self, force: bool = False) -> Dict[str, Any]:
+        self._append_log("Đang đồng bộ cơ sở dữ liệu UAD-NG online...", "info")
+        res = self.profile_engine.sync_uad_online(force=force)
+        if res.get("ok"):
+            self._append_log(f"Đã tải {res.get('count', 0)} gói từ UAD-NG ({res.get('source')}).", "success")
+        else:
+            self._append_log("Không tải được UAD-NG online, dùng hồ sơ hãng tích hợp sẵn.", "warn")
+        return res
+
+    def scan_packages(self, serial: str) -> Dict[str, Any]:
+        info = self.inspector.inspect(serial)
+        all_pkgs, usr_pkgs = self.optimizer.list_packages(serial)
+        roles = self.safety_guard.read_default_roles(serial)
+        protected = self.safety_guard.compute_protected_set(
+            all_pkgs, usr_pkgs, roles, manufacturer=info.get("manufacturer", "")
+        )
+        classified = self.profile_engine.classify_packages(all_pkgs, usr_pkgs, protected)
+        return {
+            "total": len(classified),
+            "user_count": len(usr_pkgs),
+            "packages": classified,
+        }
+
+    def run_deep_optimize(self, serial: str, options: Dict[str, Any]) -> Dict[str, Any]:
+        self._set_progress(1, "Bắt đầu tối ưu sâu...", busy=True)
+        try:
+            res = self.optimizer.run_deep_optimize(
+                serial,
+                options,
+                progress_cb=lambda p, m: self._set_progress(p, m, busy=p < 100),
+            )
+            return res
+        finally:
+            self._progress["busy"] = False
+
+    def fetch_vanced(self, cpu_abi: str = "arm64-v8a", android_version: str = "") -> Dict[str, Any]:
+        return self.vanced.fetch_catalog(cpu_abi=cpu_abi, android_version=android_version)
+
+    def install_vanced(
+        self, serial: str, selected_ids: List[str], cpu_abi: str, force_refresh: bool = False
+    ) -> Dict[str, Any]:
+        self._set_progress(15, "Đang cài bộ YouTube không quảng cáo...", busy=True)
+        try:
+            res = self.vanced.install_selected(serial, selected_ids, cpu_abi, force_refresh=force_refresh)
+            self._set_progress(100, "Hoàn tất cài đặt YouTube không quảng cáo.", busy=False)
+            return res
+        finally:
+            self._progress["busy"] = False
+
+    def scan_processes(self, serial: str) -> Dict[str, Any]:
+        return self.optimizer.scan_processes_and_services(serial)
+
+    def clean_round2(self, serial: str, packages: List[str]) -> Dict[str, Any]:
+        self._set_progress(30, "Đang dọn lượt 2...", busy=True)
+        try:
+            res = self.optimizer.clean_round2(serial, packages)
+            self._set_progress(100, "Hoàn tất quét & dọn lượt 2.", busy=False)
+            return res
+        finally:
+            self._progress["busy"] = False
+
+    def list_backups(self) -> Dict[str, Any]:
+        return {"backups": self.backup_manager.list_backups()}
+
+    def restore_package(self, serial: str, package: str) -> Dict[str, Any]:
+        return self.backup_manager.restore_package(serial, package)
+
+    def restore_backup(self, serial: str, backup_id: str) -> Dict[str, Any]:
+        return self.backup_manager.restore_backup(serial, backup_id)
+
+    def test_alarm(self) -> Dict[str, Any]:
+        ok = play_completion_alarm(duration_sec=3)
+        return {"ok": ok}
+
+
+def run_self_test() -> int:
+    api = DesktopAPI()
+    ui_path = get_ui_index_path()
+    assert ui_path.is_file(), f"Missing UI file: {ui_path}"
+    protected = api.safety_guard.compute_protected_set(
+        ["com.miui.securitycenter", "com.samsung.android.messaging", "com.android.chrome"],
+        ["com.zing.zalo"],
+        {"android.app.role.SMS": {"com.samsung.android.messaging"}},
+        manufacturer="Xiaomi",
+    )
+    assert "com.miui.securitycenter" in protected
+    assert "com.samsung.android.messaging" in protected
+    assert "com.zing.zalo" in protected
+    assert "com.android.chrome" not in protected
+    print(json.dumps({"self_test": "PASS", "version": APP_VERSION, "ui": str(ui_path)}))
+    return 0
+
+
+def main() -> int:
+    if "--self-test" in sys.argv:
+        return run_self_test()
+
+    import webview  # type: ignore
+
+    api = DesktopAPI()
+    ui_url = get_ui_index_path().as_uri()
+    webview.create_window(
+        title="Android Deep Optimizer",
+        url=ui_url,
+        js_api=api,
+        width=1180,
+        height=780,
+        min_size=(960, 640),
+        background_color="#0B0F17",
+    )
+    webview.start(debug=False)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
