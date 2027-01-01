@@ -1370,7 +1370,7 @@ class MainActivity : AppCompatActivity() {
             (tvFloatingNotice.layoutParams as FrameLayout.LayoutParams).topMargin = bars.top + dp(6)
             tvFloatingNotice.requestLayout()
 
-            bottomContainer.setPadding(dp(22), dp(12), dp(22), maxOf(bars.bottom, dp(16)) + dp(34))
+            bottomContainer.setPadding(dp(18), dp(10), dp(18), maxOf(bars.bottom, dp(10)) + dp(4))
             val imeVisible = insets.isVisible(WindowInsetsCompat.Type.ime())
             if (lastImeVisible && !imeVisible && ::etSearch.isInitialized && etSearch.text.toString().trim().isEmpty()) {
                 etSearch.clearFocus()
