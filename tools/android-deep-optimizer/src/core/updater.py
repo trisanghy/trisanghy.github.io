@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from .adb_runner import IS_MACOS, IS_WINDOWS, get_app_data_dir, hidden_subprocess_kwargs
+from .net_utils import urlopen_safe
 
 RELEASES_API_URL = "https://api.github.com/repos/trisanghy/trisanghy.github.io/releases?per_page=15"
 TAG_PREFIX = "android-deep-optimizer-v"

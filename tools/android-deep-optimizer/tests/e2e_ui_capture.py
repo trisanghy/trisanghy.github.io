@@ -228,7 +228,16 @@ class SimulatedDesktopAPI:
         if method == "scan_processes":
             return self.optimizer.scan_processes_and_services(args[0])
         if method == "list_backups":
-            return {"backups": self.backup_manager.list_backups()}
+            return {
+                "backups": self.backup_manager.list_backups(),
+                "groups": self.backup_manager.list_grouped_backups(),
+            }
+        if method == "delete_backup":
+            return self.backup_manager.delete_backup(args[0])
+        if method == "delete_device_backups":
+            return self.backup_manager.delete_device_backups(args[0])
+        if method == "clear_all_backups":
+            return self.backup_manager.clear_all_backups()
         if method == "sync_uad":
             return {"ok": True, "source": "cache", "count": 1248}
         if method == "get_settings":
@@ -320,7 +329,9 @@ def run_e2e(output_dir: Path) -> None:
 
             # 5. Tab Backup & Restore
             page.click("button[data-tab='backup']")
+            page.wait_for_selector(".backup-folder", timeout=10000)
             page.wait_for_selector(".backup-item", timeout=10000)
+            assert page.locator(".backup-folder").count() >= 1
             assert page.locator(".backup-item").count() >= 1
             page.wait_for_timeout(250)
             page.screenshot(path=str(output_dir / "05-backup-restore.png"))
