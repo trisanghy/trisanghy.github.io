@@ -204,16 +204,19 @@ struct ContentView: View {
                     if !pipExpanded {
                         VStack(spacing: 10) {
                             mapFab(icon: "square.3.layers.3d") { showMapLayers = true }
-                            Button { nav.settings.voiceAlertsEnabled.toggle() } label: {
-                                Image(systemName: nav.settings.voiceAlertsEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill")
-                                    .font(.system(size: 15, weight: .semibold))
-                                    .foregroundStyle(nav.settings.voiceAlertsEnabled ? Color.white : Color.primary)
-                                    .frame(width: 40, height: 40)
-                                    .background(nav.settings.voiceAlertsEnabled ? Color(red: 0.145, green: 0.388, blue: 0.922) : surfaceBg, in: Circle())
-                                    .overlay(Circle().stroke(nav.settings.voiceAlertsEnabled ? Color.blue.opacity(0.6) : surfaceBorder, lineWidth: 0.7))
-                                    .shadow(color: .black.opacity(effectiveDark ? 0.35 : 0.12), radius: 6, y: 2)
-                            }
-                            .buttonStyle(.plain)
+                            Image(systemName: nav.settings.voiceAlertsEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(nav.settings.voiceAlertsEnabled ? Color.white : Color.primary)
+                                .frame(width: 40, height: 40)
+                                .background(nav.settings.voiceAlertsEnabled ? Color(red: 0.145, green: 0.388, blue: 0.922) : surfaceBg, in: Circle())
+                                .overlay(Circle().stroke(nav.settings.voiceAlertsEnabled ? Color.blue.opacity(0.6) : surfaceBorder, lineWidth: 0.7))
+                                .shadow(color: .black.opacity(effectiveDark ? 0.35 : 0.12), radius: 6, y: 2)
+                                .contentShape(Circle())
+                                .onTapGesture { nav.settings.voiceAlertsEnabled.toggle() }
+                                .onLongPressGesture(minimumDuration: 0.6) {
+                                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                                    showAudioAlertsSheet = true
+                                }
                         }
                     }
                 }

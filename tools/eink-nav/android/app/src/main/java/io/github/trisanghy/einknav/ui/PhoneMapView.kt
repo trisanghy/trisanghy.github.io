@@ -37,7 +37,8 @@ class PhoneMapView(
     private val onRequestMyLocation: () -> Unit = {},
     private val onOpenMapLayers: () -> Unit = {},
     private val onSelectAlternativeRoute: (Int) -> Unit = {},
-    private val onToggleVoiceAlerts: () -> Unit = {}
+    private val onToggleVoiceAlerts: () -> Unit = {},
+    private val onOpenVoiceSettings: () -> Unit = {}
 ) : FrameLayout(context) {
 
     private val webView: WebView
@@ -219,6 +220,12 @@ class PhoneMapView(
         }
         btnVoiceToggle = makeCircleIconButton("volume_on", iconColor = "#1A73E8", desc = "Bật/tắt âm thanh") {
             onToggleVoiceAlerts()
+        }.apply {
+            setOnLongClickListener {
+                it.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                onOpenVoiceSettings()
+                true
+            }
         }
         btnZoomIn = makeCircleIconButton("plus", desc = "Phóng to") {
             if (mapReady) webView.evaluateJavascript("window.zoomInMap && window.zoomInMap();", null)

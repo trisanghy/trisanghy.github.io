@@ -499,6 +499,9 @@ class MainActivity : AppCompatActivity() {
                     phoneMapView.updateVoiceIcon(next)
                     showFloatingNotice(if (next) "Đã bật âm thanh dẫn đường" else "Đã tắt âm thanh dẫn đường")
                 }
+            },
+            onOpenVoiceSettings = {
+                showAudioAlertsPopup()
             }
         ).apply {
             layoutParams = FrameLayout.LayoutParams(
@@ -2515,37 +2518,7 @@ class MainActivity : AppCompatActivity() {
         col.addView(makeSectionHeader("Cảnh báo & Tích hợp"))
         val alertCard = makeGroupedCard()
         alertCard.addView(makeNavRow("Âm thanh & cảnh báo") {
-            showUnifiedPopup("Âm thanh & cảnh báo") { body, _ ->
-                val cur = NavigationForegroundService.instance?.getSettings() ?: cfg
-                fun addAudioToggle(label: String, checked: Boolean, onToggle: (Boolean) -> Unit) {
-                    body.addView(makePillToggleRow(label, checked, onToggle))
-                }
-                addAudioToggle("Cảnh báo giọng nói (tổng)", cur.voiceAlertsEnabled) { v ->
-                    NavigationForegroundService.instance?.let { s -> s.updateSettings(s.getSettings().copy(voiceAlertsEnabled = v)) }
-                    phoneMapView.updateVoiceIcon(v)
-                }
-                addAudioToggle("Cảnh báo rung", cur.vibrationAlertsEnabled) { v ->
-                    NavigationForegroundService.instance?.let { s -> s.updateSettings(s.getSettings().copy(vibrationAlertsEnabled = v)) }
-                }
-                addAudioToggle("Chỉ dẫn rẽ / đến nơi / tìm lại đường", cur.alertTurnsEnabled) { v ->
-                    NavigationForegroundService.instance?.let { s -> s.updateSettings(s.getSettings().copy(alertTurnsEnabled = v)) }
-                }
-                addAudioToggle("Cảnh báo quá tốc độ", cur.alertOverspeedEnabled) { v ->
-                    NavigationForegroundService.instance?.let { s -> s.updateSettings(s.getSettings().copy(alertOverspeedEnabled = v)) }
-                }
-                addAudioToggle("Đọc biển tốc độ giới hạn hiện tại", cur.alertCurrentSpeedLimitEnabled) { v ->
-                    NavigationForegroundService.instance?.let { s -> s.updateSettings(s.getSettings().copy(alertCurrentSpeedLimitEnabled = v)) }
-                }
-                addAudioToggle("Báo trước tốc độ giới hạn (250m)", cur.alertNextSpeedLimitEnabled) { v ->
-                    NavigationForegroundService.instance?.let { s -> s.updateSettings(s.getSettings().copy(alertNextSpeedLimitEnabled = v)) }
-                }
-                addAudioToggle("Biển khu dân cư (vào / ra)", cur.alertResidentialEnabled) { v ->
-                    NavigationForegroundService.instance?.let { s -> s.updateSettings(s.getSettings().copy(alertResidentialEnabled = v)) }
-                }
-                addAudioToggle("Camera phạt nguội (500m / 250m)", cur.alertTrafficCameraEnabled) { v ->
-                    NavigationForegroundService.instance?.let { s -> s.updateSettings(s.getSettings().copy(alertTrafficCameraEnabled = v)) }
-                }
-            }
+            showAudioAlertsPopup()
         })
         alertCard.addView(makeDivider())
         alertCard.addView(makePillToggleRow("Cầu nối Google Maps gốc", NavigationForegroundService.state.value.gmapsBridgeEnabled) { checked ->
@@ -4301,6 +4274,40 @@ class MainActivity : AppCompatActivity() {
         dialog.setContentView(root)
         dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.94).toInt(), LinearLayout.LayoutParams.WRAP_CONTENT)
         dialog.show()
+    }
+
+    private fun showAudioAlertsPopup() {
+        val cur = NavigationForegroundService.instance?.getSettings() ?: NavigationForegroundService.state.value.settings
+        showUnifiedPopup("Âm thanh & cảnh báo") { body, _ ->
+            fun addAudioToggle(label: String, checked: Boolean, onToggle: (Boolean) -> Unit) {
+                body.addView(makePillToggleRow(label, checked, onToggle))
+            }
+            addAudioToggle("Cảnh báo giọng nói (tổng)", cur.voiceAlertsEnabled) { v ->
+                NavigationForegroundService.instance?.let { s -> s.updateSettings(s.getSettings().copy(voiceAlertsEnabled = v)) }
+                phoneMapView.updateVoiceIcon(v)
+            }
+            addAudioToggle("Cảnh báo rung", cur.vibrationAlertsEnabled) { v ->
+                NavigationForegroundService.instance?.let { s -> s.updateSettings(s.getSettings().copy(vibrationAlertsEnabled = v)) }
+            }
+            addAudioToggle("Chỉ dẫn rẽ / đến nơi / tìm lại đường", cur.alertTurnsEnabled) { v ->
+                NavigationForegroundService.instance?.let { s -> s.updateSettings(s.getSettings().copy(alertTurnsEnabled = v)) }
+            }
+            addAudioToggle("Cảnh báo quá tốc độ", cur.alertOverspeedEnabled) { v ->
+                NavigationForegroundService.instance?.let { s -> s.updateSettings(s.getSettings().copy(alertOverspeedEnabled = v)) }
+            }
+            addAudioToggle("Đọc biển tốc độ giới hạn hiện tại", cur.alertCurrentSpeedLimitEnabled) { v ->
+                NavigationForegroundService.instance?.let { s -> s.updateSettings(s.getSettings().copy(alertCurrentSpeedLimitEnabled = v)) }
+            }
+            addAudioToggle("Báo trước tốc độ giới hạn (250m)", cur.alertNextSpeedLimitEnabled) { v ->
+                NavigationForegroundService.instance?.let { s -> s.updateSettings(s.getSettings().copy(alertNextSpeedLimitEnabled = v)) }
+            }
+            addAudioToggle("Biển khu dân cư (vào / ra)", cur.alertResidentialEnabled) { v ->
+                NavigationForegroundService.instance?.let { s -> s.updateSettings(s.getSettings().copy(alertResidentialEnabled = v)) }
+            }
+            addAudioToggle("Camera phạt nguội (500m / 250m)", cur.alertTrafficCameraEnabled) { v ->
+                NavigationForegroundService.instance?.let { s -> s.updateSettings(s.getSettings().copy(alertTrafficCameraEnabled = v)) }
+            }
+        }
     }
 
     private fun openMapLayersDialog() {
