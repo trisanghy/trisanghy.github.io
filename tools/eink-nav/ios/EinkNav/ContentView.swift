@@ -632,13 +632,32 @@ struct ContentView: View {
                                     nav.addRecentPlace(place)
                                     nav.previewRoute(to: place)
                                 } label: {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(place.name).font(.subheadline.bold()).foregroundStyle(.primary)
-                                        if !place.address.isEmpty {
-                                            Text(place.address).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                    HStack(spacing: 10) {
+                                        VStack(spacing: 2) {
+                                            let isHome = place.placeId.hasPrefix("local_home:")
+                                            let isWork = place.placeId.hasPrefix("local_work:")
+                                            let isSaved = place.placeId.hasPrefix("local_saved:")
+                                            let isRecent = place.placeId.hasPrefix("local_recent:")
+                                            let iconName = isHome ? "house.fill" : (isWork ? "briefcase.fill" : (isSaved ? "bookmark.fill" : (isRecent ? "clock.arrow.circlepath" : "mappin.circle.fill")))
+                                            Image(systemName: iconName)
+                                                .font(.system(size: 16))
+                                                .foregroundStyle((isHome || isWork) ? Color.blue : Color.secondary)
+                                            if let dist = nav.formattedDistanceText(to: place.lat, lng: place.lng) {
+                                                Text(dist)
+                                                    .font(.system(size: 9.5, weight: .medium))
+                                                    .foregroundStyle(.secondary)
+                                                    .lineLimit(1)
+                                            }
                                         }
+                                        .frame(width: 46)
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(place.name).font(.subheadline.bold()).foregroundStyle(.primary).lineLimit(1)
+                                            if !place.address.isEmpty {
+                                                Text(place.address).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                            }
+                                        }
+                                        .frame(maxWidth: .infinity, alignment: .leading)
                                     }
-                                    .frame(maxWidth: .infinity, alignment: .leading)
                                 }
                                 Button {
                                     nav.toggleSavePlace(place)

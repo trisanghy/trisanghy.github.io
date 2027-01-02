@@ -553,6 +553,7 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.parseColor("#1F1F1F"))
             setHintTextColor(Color.parseColor("#70757A"))
             setBackgroundColor(Color.TRANSPARENT)
+            setPadding(dp(4), 0, dp(4), 0)
             isSingleLine = true
             textSize = 15f
             imeOptions = EditorInfo.IME_ACTION_SEARCH
@@ -3209,6 +3210,60 @@ class MainActivity : AppCompatActivity() {
         dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.90).toInt(), LinearLayout.LayoutParams.WRAP_CONTENT)
     }
 
+    private fun foldSearchVi(text: String): String {
+        val nfd = java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFD)
+        return nfd.replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
+            .replace('đ', 'd')
+            .replace('Đ', 'd')
+            .lowercase(java.util.Locale.ROOT)
+    }
+
+    private fun formatSearchDistance(meters: Double): String {
+        return when {
+            meters < 1000.0 -> "${meters.toInt().coerceAtLeast(1)} m"
+            meters < 10000.0 -> String.format(java.util.Locale.US, "%.1f km", meters / 1000.0)
+            else -> "${(meters / 1000.0).toInt()} km"
+        }
+    }
+
+    private fun matchingLocalPlaces(query: String): List<Pair<PlaceResult, String>> {
+        val tokens = foldSearchVi(query)
+            .split(Regex("[\\s,.;/]+"))
+            .filter { it.length >= 2 }
+        if (tokens.isEmpty()) return emptyList()
+        val candidates = mutableListOf<Triple<SavedPlace, String, Int>>()
+        addressBook.getSpecial("home")?.let { candidates.add(Triple(it, "home", 0)) }
+        addressBook.getSpecial("work")?.let { candidates.add(Triple(it, "work", 1)) }
+        listOf("saved", "food", "family", "shopping", "health", "travel", "parking").forEach { cat ->
+            addressBook.getByCategory(cat).forEach { sp ->
+                candidates.add(Triple(sp, "bookmark_filled", 2))
+            }
+        }
+        addressBook.getByCategory("recent").forEach { rp ->
+            candidates.add(Triple(rp, "history", 3))
+        }
+        val seen = HashSet<String>()
+        val matched = mutableListOf<Pair<Int, Pair<PlaceResult, String>>>()
+        for ((sp, icon, priority) in candidates) {
+            val hay = foldSearchVi("${sp.label} ${sp.name} ${sp.address} ${categoryLabel(sp.category)}")
+            if (tokens.all { hay.contains(it) }) {
+                val key = String.format(java.util.Locale.US, "%.4f,%.4f", sp.lat, sp.lng)
+                if (seen.add(key)) {
+                    val displayName = when (sp.category) {
+                        "home" -> "Nhà riêng"
+                        "work" -> "Nơi làm việc"
+                        else -> sp.name.ifBlank { sp.label }
+                    }
+                    val displayAddr = if (sp.category == "home" || sp.category == "work") {
+                        listOf(sp.name, sp.address).filter { it.isNotBlank() && !it.equals(displayName, ignoreCase = true) }.distinct().joinToString(" · ")
+                    } else sp.address
+                    matched.add(priority to (PlaceResult(displayName, displayAddr, sp.lat, sp.lng, sp.id) to icon))
+                }
+            }
+        }
+        return matched.sortedBy { it.first }.take(3).map { it.second }
+    }
+
     private fun performSearch(autoStartIfSingle: Boolean, silent: Boolean = false) {
         val q = etSearch.text.toString().trim()
         if (q.length < 2) {
@@ -3220,9 +3275,11 @@ class MainActivity : AppCompatActivity() {
             hideKeyboard()
         }
         val svc = NavigationForegroundService.instance ?: return
+        val pinnedMatches = matchingLocalPlaces(q)
         if (!silent) {
             resultsCard.visibility = View.VISIBLE
             resultsContainer.removeAllViews()
+            pinnedMatches.forEach { (place, icon) -> addPlaceRow(place, leadingIcon = icon) }
             resultsContainer.addView(makeLabel("Đang tìm \"$q\"..."))
         }
 
@@ -3232,7 +3289,14 @@ class MainActivity : AppCompatActivity() {
             if (silent && etSearch.text.toString().trim() != q) return@launch
             resultsContainer.removeAllViews()
             res.onSuccess { places ->
-                if (places.isEmpty()) {
+                val pinnedKeys = pinnedMatches.map { (p, _) ->
+                    String.format(java.util.Locale.US, "%.4f,%.4f", p.lat, p.lng)
+                }.toSet()
+                val filteredOnline = places.filter { p ->
+                    val k = String.format(java.util.Locale.US, "%.4f,%.4f", p.lat, p.lng)
+                    k !in pinnedKeys
+                }
+                if (pinnedMatches.isEmpty() && filteredOnline.isEmpty()) {
                     if (!silent) {
                         resultsCard.visibility = View.VISIBLE
                         resultsContainer.addView(makeLabel("Không tìm thấy địa điểm. Thử ghi rõ tên huyện/tỉnh hoặc dán link Google Maps."))
@@ -3242,18 +3306,23 @@ class MainActivity : AppCompatActivity() {
                 } else if (NavigationForegroundService.state.value.isNavigating) {
                     hideSearchResults()
                 } else {
-                    if (autoStartIfSingle && places.size == 1) {
+                    if (autoStartIfSingle && pinnedMatches.isEmpty() && filteredOnline.size == 1) {
                         hideSearchResults()
-                        svc.startRealNavigation(places[0]) { msg ->
+                        svc.startRealNavigation(filteredOnline[0]) { msg ->
                             showFloatingNotice(msg, 3000L)
                         }
                     } else {
                         resultsCard.visibility = View.VISIBLE
-                        places.take(5).forEach { place -> addPlaceRow(place) }
+                        pinnedMatches.forEach { (place, icon) -> addPlaceRow(place, leadingIcon = icon) }
+                        val remain = (7 - pinnedMatches.size).coerceAtLeast(3)
+                        filteredOnline.take(remain).forEach { place -> addPlaceRow(place) }
                     }
                 }
             }.onFailure { err ->
-                if (!silent && !NavigationForegroundService.state.value.isNavigating) {
+                if (pinnedMatches.isNotEmpty() && !NavigationForegroundService.state.value.isNavigating) {
+                    resultsCard.visibility = View.VISIBLE
+                    pinnedMatches.forEach { (place, icon) -> addPlaceRow(place, leadingIcon = icon) }
+                } else if (!silent && !NavigationForegroundService.state.value.isNavigating) {
                     resultsCard.visibility = View.VISIBLE
                     resultsContainer.addView(makeLabel("Lỗi mạng tìm kiếm: ${err.message}"))
                 }
@@ -3280,10 +3349,29 @@ class MainActivity : AppCompatActivity() {
             layoutParams = lp
             setOnClickListener { startNavToPlace(place) }
         }
+        val leadCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(dp(46), LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) }
+        }
         val ivLead = ImageView(this).apply {
-            setImageDrawable(UiIcons.icon(this@MainActivity, leadingIcon, 18, cSub))
+            val iconTint = if (leadingIcon == "home" || leadingIcon == "work") cAccent else cSub
+            setImageDrawable(UiIcons.icon(this@MainActivity, leadingIcon, 18, iconTint))
             scaleType = ImageView.ScaleType.CENTER
-            layoutParams = LinearLayout.LayoutParams(dp(28), dp(28)).apply { marginEnd = dp(8) }
+            layoutParams = LinearLayout.LayoutParams(dp(24), dp(24))
+        }
+        leadCol.addView(ivLead)
+        val userPos = NavigationForegroundService.instance?.getLastKnownLocation()
+        if (userPos != null && kotlin.math.abs(place.lat) > 0.001 && kotlin.math.abs(place.lng) > 0.001) {
+            val distM = GeoMath.distanceMeters(userPos, io.github.trisanghy.einknav.model.LatLng(place.lat, place.lng))
+            leadCol.addView(TextView(this).apply {
+                text = formatSearchDistance(distM)
+                textSize = 10f
+                setTextColor(cSub)
+                maxLines = 1
+                gravity = Gravity.CENTER
+                setPadding(0, dp(1), 0, 0)
+            })
         }
         val textCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -3319,7 +3407,7 @@ class MainActivity : AppCompatActivity() {
                 showFloatingNotice(if (saved) "Đã lưu ${place.name}" else "Đã bỏ lưu ${place.name}")
             }
         }
-        row.addView(ivLead)
+        row.addView(leadCol)
         row.addView(textCol)
         row.addView(btnSave)
         resultsContainer.addView(row)

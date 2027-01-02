@@ -54,12 +54,13 @@ final class ProxyApiClient {
             return workerRes
         }
 
-        // 3. Built-in ZERO-CONFIG search: Photon + Nominatim VN fallback
+        // 3. Built-in ZERO-CONFIG search: merge Photon + Nominatim VN, preserve house number, rank by relevance & distance
         let normalized = normalizeVietnameseTypo(cleaned)
-        if let photonRes = try? await searchViaPhoton(query: normalized, bias: bias), !photonRes.isEmpty {
-            return photonRes
-        }
-        return (try? await searchViaNominatim(query: normalized)) ?? []
+        let houseNum = extractLeadingHouseNumber(normalized)
+        let photonRes = (try? await searchViaPhoton(query: normalized, bias: bias)) ?? []
+        let needNom = photonRes.count < 6 || (houseNum != nil && !photonRes.contains(where: { $0.name.localizedCaseInsensitiveContains(houseNum!) }))
+        let nomRes = needNom ? ((try? await searchViaNominatim(query: normalized)) ?? []) : []
+        return mergeAndRankSearchResults(query: normalized, houseNum: houseNum, raw: photonRes + nomRes, bias: bias)
     }
 
     func computeRoute(origin: LatLng, destination: LatLng, destinationName: String, settings: AppSettings) async throws -> NavRoute {
@@ -78,6 +79,64 @@ final class ProxyApiClient {
         out = out.replacingOccurrences(of: #"\bthhpt\b"#, with: "THPT", options: [.regularExpression, .caseInsensitive])
         out = out.replacingOccurrences(of: #"\bthhcs\b"#, with: "THCS", options: [.regularExpression, .caseInsensitive])
         return out.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces)
+    }
+
+    private func extractLeadingHouseNumber(_ q: String) -> String? {
+        let pattern = #"^(\d+[a-zA-Z]?(?:/\d+[a-zA-Z]?)?)\s+"#
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return nil }
+        let ns = q.trimmingCharacters(in: .whitespaces) as NSString
+        guard let m = regex.firstMatch(in: q.trimmingCharacters(in: .whitespaces), range: NSRange(location: 0, length: ns.length)),
+              m.numberOfRanges >= 2 else { return nil }
+        let val = ns.substring(with: m.range(at: 1)).trimmingCharacters(in: .whitespaces)
+        return val.isEmpty ? nil : val
+    }
+
+    private func foldVi(_ s: String) -> String {
+        s.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "vi"))
+            .replacingOccurrences(of: "đ", with: "d")
+            .lowercased()
+    }
+
+    private func mergeAndRankSearchResults(query: String, houseNum: String?, raw: [PlaceResult], bias: LatLng?) -> [PlaceResult] {
+        guard !raw.isEmpty else { return [] }
+        var seen = Set<String>()
+        var deduped: [PlaceResult] = []
+        let hnFold = houseNum.map { foldVi($0) }
+        for item in raw {
+            let key = String(format: "%.4f,%.4f", item.lat, item.lng)
+            guard seen.insert(key).inserted else { continue }
+            var fixedName = item.name
+            if let houseNum = houseNum, let hnFold = hnFold {
+                let fn = foldVi(item.name)
+                let startsWithNum = fn.hasPrefix("\(hnFold) ") || fn.hasPrefix("\(hnFold),")
+                let isStreet = fn.contains("pho ") || fn.contains("duong ") || fn.contains("ngo ") || fn.contains("ngach ") || fn.contains("dai lo ") || fn.contains("quoc lo ")
+                if !startsWithNum && !fn.contains(" \(hnFold)") && isStreet {
+                    fixedName = "\(houseNum) \(item.name)"
+                }
+            }
+            deduped.append(PlaceResult(name: fixedName, address: item.address, lat: item.lat, lng: item.lng, placeId: item.placeId))
+        }
+        let tokens = foldVi(query)
+            .components(separatedBy: CharacterSet(charactersIn: " ,.;/"))
+            .filter { $0.count >= 2 }
+        return deduped.sorted { a, b in
+            if let hnFold = hnFold {
+                let aHit = foldVi(a.name).hasPrefix(hnFold)
+                let bHit = foldVi(b.name).hasPrefix(hnFold)
+                if aHit != bHit { return aHit }
+            }
+            let aHay = foldVi("\(a.name) \(a.address)")
+            let bHay = foldVi("\(b.name) \(b.address)")
+            let aScore = tokens.filter { aHay.contains($0) }.count
+            let bScore = tokens.filter { bHay.contains($0) }.count
+            if aScore != bScore { return aScore > bScore }
+            if let bias = bias {
+                let da = GeoMath.distanceMeters(bias, LatLng(lat: a.lat, lng: a.lng))
+                let db = GeoMath.distanceMeters(bias, LatLng(lat: b.lat, lng: b.lng))
+                return da < db
+            }
+            return false
+        }.prefix(8).map { $0 }
     }
 
     private func resolveGoogleMapsLinkOrCoords(_ input: String) async -> PlaceResult? {
@@ -143,7 +202,7 @@ final class ProxyApiClient {
         let b = bias ?? LatLng(lat: 21.0285, lng: 105.8542)
         comps.queryItems = [
             URLQueryItem(name: "q", value: query),
-            URLQueryItem(name: "limit", value: "6"),
+            URLQueryItem(name: "limit", value: "8"),
             URLQueryItem(name: "lat", value: String(b.lat)),
             URLQueryItem(name: "lon", value: String(b.lng))
         ]
@@ -163,9 +222,23 @@ final class ProxyApiClient {
             }
             let lng = coords[0]
             let lat = coords[1]
-            let name = (props["name"] as? String) ?? (props["street"] as? String) ?? "Địa điểm"
-            let parts = ["street", "district", "city", "state", "country"]
-                .compactMap { props[$0] as? String }
+            let house = ((props["housenumber"] as? String) ?? "").trimmingCharacters(in: .whitespaces)
+            let street = ((props["street"] as? String) ?? "").trimmingCharacters(in: .whitespaces)
+            let rawName = ((props["name"] as? String) ?? "").trimmingCharacters(in: .whitespaces)
+            let name: String
+            if !rawName.isEmpty && !house.isEmpty && !rawName.localizedCaseInsensitiveContains(house) {
+                name = "\(house) \(rawName)"
+            } else if !rawName.isEmpty {
+                name = rawName
+            } else if !house.isEmpty && !street.isEmpty {
+                name = "\(house) \(street)"
+            } else if !street.isEmpty {
+                name = street
+            } else {
+                name = "Địa điểm"
+            }
+            let streetPart = (!house.isEmpty && !street.isEmpty && !rawName.isEmpty) ? "\(house) \(street)" : street
+            let parts = ([streetPart] + ["district", "city", "state", "country"].compactMap { props[$0] as? String })
                 .filter { !$0.isEmpty && $0 != name }
             results.append(PlaceResult(name: name, address: parts.joined(separator: ", "), lat: lat, lng: lng, placeId: "photon:\(idx):\(lat),\(lng)"))
         }
@@ -179,7 +252,7 @@ final class ProxyApiClient {
             URLQueryItem(name: "format", value: "jsonv2"),
             URLQueryItem(name: "countrycodes", value: "vn"),
             URLQueryItem(name: "accept-language", value: "vi"),
-            URLQueryItem(name: "limit", value: "6")
+            URLQueryItem(name: "limit", value: "8")
         ]
         var req = URLRequest(url: comps.url!, timeoutInterval: 10)
         req.setValue("EinkNavApp/1.0 (github.com/trisanghy)", forHTTPHeaderField: "User-Agent")

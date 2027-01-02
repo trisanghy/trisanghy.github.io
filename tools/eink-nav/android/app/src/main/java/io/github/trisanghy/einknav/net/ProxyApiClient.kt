@@ -53,13 +53,15 @@ class ProxyApiClient(
                         ?.let { return@runCatching it }
                 }
 
-                // 3. Built-in ZERO-CONFIG search: Photon (fuzzy Vietnamese POI) + Nominatim VN fallback
+                // 3. Built-in ZERO-CONFIG search: merge Photon + Nominatim VN, preserve house number, rank by relevance & distance
                 val normalizedQuery = normalizeVietnameseTypo(cleaned)
+                val houseNum = extractLeadingHouseNumber(normalizedQuery)
                 val photonResults = runCatching { searchViaPhoton(normalizedQuery, bias) }.getOrDefault(emptyList())
-                if (photonResults.isNotEmpty()) return@runCatching photonResults
-
-                val nomResults = runCatching { searchViaNominatim(normalizedQuery) }.getOrDefault(emptyList())
-                nomResults
+                val shouldQueryNom = photonResults.size < 6 || (houseNum != null && photonResults.none { it.name.contains(houseNum, ignoreCase = true) })
+                val nomResults = if (shouldQueryNom) {
+                    runCatching { searchViaNominatim(normalizedQuery) }.getOrDefault(emptyList())
+                } else emptyList()
+                mergeAndRankSearchResults(normalizedQuery, houseNum, photonResults + nomResults, bias)
             }
         }
 
@@ -91,6 +93,64 @@ class ProxyApiClient(
             .replace(Regex("\\bthhcs\\b", RegexOption.IGNORE_CASE), "THCS")
             .replace(Regex("\\s+"), " ")
             .trim()
+    }
+
+    private fun extractLeadingHouseNumber(q: String): String? {
+        val m = Regex("^(\\d+[a-zA-Z]?(?:/\\d+[a-zA-Z]?)?)\\s+").find(q.trim()) ?: return null
+        return m.groupValues[1].trim().ifBlank { null }
+    }
+
+    private fun foldVi(s: String): String {
+        val nfd = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD)
+        return nfd.replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
+            .replace('đ', 'd')
+            .replace('Đ', 'd')
+            .lowercase(Locale.ROOT)
+    }
+
+    private fun mergeAndRankSearchResults(
+        query: String,
+        houseNum: String?,
+        raw: List<PlaceResult>,
+        bias: LatLng?
+    ): List<PlaceResult> {
+        if (raw.isEmpty()) return emptyList()
+        val seen = HashSet<String>()
+        val deduped = ArrayList<PlaceResult>(raw.size)
+        for (item in raw) {
+            val key = String.format(Locale.US, "%.4f,%.4f", item.lat, item.lng)
+            if (seen.add(key)) {
+                val fixedName = if (houseNum != null) {
+                    val foldedName = foldVi(item.name)
+                    val hnFold = foldVi(houseNum)
+                    val startsWithNum = foldedName.startsWith("$hnFold ") || foldedName.startsWith("$hnFold,")
+                    val isStreet = foldedName.contains("pho ") || foldedName.contains("duong ") ||
+                        foldedName.contains("ngo ") || foldedName.contains("ngach ") ||
+                        foldedName.contains("dai lo ") || foldedName.contains("quoc lo ")
+                    if (!startsWithNum && !foldedName.contains(" $hnFold") && isStreet) {
+                        "$houseNum ${item.name}"
+                    } else item.name
+                } else item.name
+                deduped.add(item.copy(name = fixedName))
+            }
+        }
+        val queryTokens = foldVi(query)
+            .split(Regex("[\\s,.;/]+"))
+            .filter { it.length >= 2 }
+        return deduped.sortedWith(
+            compareBy<PlaceResult>(
+                { p ->
+                    if (houseNum != null && foldVi(p.name).startsWith(foldVi(houseNum))) 0 else 1
+                },
+                { p ->
+                    val hay = foldVi("${p.name} ${p.address}")
+                    -queryTokens.count { hay.contains(it) }
+                },
+                { p ->
+                    if (bias != null) GeoMath.distanceMeters(bias, LatLng(p.lat, p.lng)) else 0.0
+                }
+            )
+        ).take(8)
     }
 
     private fun resolveGoogleMapsLinkOrCoords(input: String): PlaceResult? {
@@ -158,7 +218,7 @@ class ProxyApiClient(
     private fun searchViaPhoton(query: String, bias: LatLng?): List<PlaceResult> {
         val encoded = URLEncoder.encode(query, "UTF-8")
         val biasQuery = if (bias != null) "&lat=${bias.lat}&lon=${bias.lng}" else "&lat=21.0285&lon=105.8542"
-        val url = URL("https://photon.komoot.io/api/?q=$encoded&limit=6$biasQuery")
+        val url = URL("https://photon.komoot.io/api/?q=$encoded&limit=8$biasQuery")
         val body = httpGet(url, mapOf("User-Agent" to "EinkNavApp/1.0"))
         val features = JSONObject(body).optJSONArray("features") ?: return emptyList()
         return buildList {
@@ -169,9 +229,18 @@ class ProxyApiClient(
                 if (coords.length() < 2) continue
                 val lng = coords.getDouble(0)
                 val lat = coords.getDouble(1)
-                val name = props.optString("name").ifBlank { props.optString("street", "Địa điểm") }
+                val house = props.optString("housenumber").trim()
+                val street = props.optString("street").trim()
+                val rawName = props.optString("name").trim()
+                val name = when {
+                    rawName.isNotBlank() && house.isNotBlank() && !rawName.contains(house, ignoreCase = true) -> "$house $rawName"
+                    rawName.isNotBlank() -> rawName
+                    house.isNotBlank() && street.isNotBlank() -> "$house $street"
+                    street.isNotBlank() -> street
+                    else -> "Địa điểm"
+                }
                 val addrParts = listOf(
-                    props.optString("street"),
+                    if (house.isNotBlank() && street.isNotBlank() && rawName.isNotBlank()) "$house $street" else street,
                     props.optString("district"),
                     props.optString("city"),
                     props.optString("state"),
@@ -184,7 +253,7 @@ class ProxyApiClient(
 
     private fun searchViaNominatim(query: String): List<PlaceResult> {
         val encoded = URLEncoder.encode(query, "UTF-8")
-        val url = URL("https://nominatim.openstreetmap.org/search?q=$encoded&format=jsonv2&countrycodes=vn&accept-language=vi&limit=6")
+        val url = URL("https://nominatim.openstreetmap.org/search?q=$encoded&format=jsonv2&countrycodes=vn&accept-language=vi&limit=8")
         val body = httpGet(url, mapOf("User-Agent" to "EinkNavApp/1.0 (github.com/trisanghy)"))
         val arr = JSONArray(body)
         return buildList {

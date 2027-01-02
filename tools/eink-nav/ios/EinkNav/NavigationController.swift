@@ -399,11 +399,64 @@ final class NavigationController: NSObject, ObservableObject {
         renderAndOptionallySend(frame: f, shouldSend: true, fullRefresh: settings.fastRefreshMode == 6, reason: "Gửi test thủ công")
     }
 
+    private func foldSearchVi(_ text: String) -> String {
+        text.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "vi"))
+            .replacingOccurrences(of: "đ", with: "d")
+            .lowercased()
+    }
+
+    func formattedDistanceText(to lat: Double, lng: Double) -> String? {
+        guard abs(lat) > 0.001, abs(lng) > 0.001 else { return nil }
+        let meters = GeoMath.distanceMeters(lastKnownLocation, LatLng(lat: lat, lng: lng))
+        if meters < 1000.0 {
+            return "\(max(1, Int(meters))) m"
+        } else if meters < 10000.0 {
+            return String(format: "%.1f km", meters / 1000.0)
+        } else {
+            return "\(Int(meters / 1000.0)) km"
+        }
+    }
+
+    private func matchingLocalPlaces(for query: String) -> [PlaceResult] {
+        let tokens = foldSearchVi(query)
+            .components(separatedBy: CharacterSet(charactersIn: " ,.;/"))
+            .filter { $0.count >= 2 }
+        guard !tokens.isEmpty else { return [] }
+        let ordered: [(SavedPlace, Int)] =
+            savedPlaces.map { ($0, $0.category == "home" ? 0 : ($0.category == "work" ? 1 : 2)) } +
+            recentPlaces.map { ($0, 3) }
+        var seen = Set<String>()
+        var matched: [(Int, PlaceResult)] = []
+        for (sp, priority) in ordered {
+            let catTitle = sp.category == "home" ? "nha rieng" : (sp.category == "work" ? "noi lam viec co quan" : sp.category)
+            let hay = foldSearchVi("\(sp.label) \(sp.name) \(sp.address) \(catTitle)")
+            if tokens.allSatisfy({ hay.contains($0) }) {
+                let key = String(format: "%.4f,%.4f", sp.lat, sp.lng)
+                guard seen.insert(key).inserted else { continue }
+                let displayName = sp.category == "home" ? "Nhà riêng" : (sp.category == "work" ? "Nơi làm việc" : (sp.name.isEmpty ? sp.label : sp.name))
+                let displayAddr: String
+                if sp.category == "home" || sp.category == "work" {
+                    let parts = [sp.name, sp.address].filter { !$0.isEmpty && $0.caseInsensitiveCompare(displayName) != .orderedSame }
+                    displayAddr = Array(NSOrderedSet(array: parts)).compactMap { $0 as? String }.joined(separator: " · ")
+                } else {
+                    displayAddr = sp.address
+                }
+                let prefix = sp.category == "home" ? "local_home:" : (sp.category == "work" ? "local_work:" : (priority == 2 ? "local_saved:" : "local_recent:"))
+                matched.append((priority, PlaceResult(name: displayName, address: displayAddr, lat: sp.lat, lng: sp.lng, placeId: "\(prefix)\(sp.id)")))
+            }
+        }
+        return matched.sorted { $0.0 < $1.0 }.prefix(3).map { $0.1 }
+    }
+
     func search(query: String) {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
             searchResults = []
             return
+        }
+        let pinned = matchingLocalPlaces(for: trimmed)
+        if !pinned.isEmpty && !isNavigating {
+            searchResults = pinned
         }
         isSearching = true
         Task {
@@ -412,11 +465,18 @@ final class NavigationController: NSObject, ObservableObject {
                 if self.isNavigating {
                     self.searchResults = []
                 } else {
-                    self.searchResults = results
-                    self.statusMessage = results.isEmpty ? "Không tìm thấy địa điểm" : "Tìm thấy \(results.count) kết quả"
+                    let pinnedKeys = Set(pinned.map { String(format: "%.4f,%.4f", $0.lat, $0.lng) })
+                    let online = results.filter { !pinnedKeys.contains(String(format: "%.4f,%.4f", $0.lat, $0.lng)) }
+                    let merged = pinned + online.prefix(max(3, 8 - pinned.count))
+                    self.searchResults = merged
+                    self.statusMessage = merged.isEmpty ? "Không tìm thấy địa điểm" : "Tìm thấy \(merged.count) kết quả"
                 }
             } catch {
-                self.statusMessage = "Lỗi tìm kiếm: \(error.localizedDescription)"
+                if !pinned.isEmpty && !self.isNavigating {
+                    self.searchResults = pinned
+                } else {
+                    self.statusMessage = "Lỗi tìm kiếm: \(error.localizedDescription)"
+                }
             }
             self.isSearching = false
         }
