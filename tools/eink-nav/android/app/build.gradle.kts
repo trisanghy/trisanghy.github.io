@@ -11,8 +11,8 @@ android {
         applicationId = "io.github.trisanghy.einknav"
         minSdk = 26
         targetSdk = 35
-        versionCode = 113
-        versionName = "1.1.21"
+        versionCode = 114
+        versionName = "1.1.22"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

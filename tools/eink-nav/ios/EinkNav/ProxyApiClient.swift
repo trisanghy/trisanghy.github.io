@@ -48,21 +48,17 @@ final class ProxyApiClient {
             return [resolved]
         }
 
-        // 2. Optional Cloudflare Google Proxy if user configured one
-        if hasCustomProxy(settings),
-           let workerRes = try? await searchViaWorker(query: cleaned, bias: bias, settings: settings),
-           !workerRes.isEmpty {
-            return workerRes
-        }
-
-        // 3. Built-in ZERO-CONFIG search: Apple MapKit (free) + Photon + Nominatim VN
+        // 2. Gather from Apple MapKit (free), optional proxy worker, Photon & Nominatim VN
+        //    NEVER short-circuit on proxy alone because default Cloud Run proxy returns OSM Nominatim without house numbers.
         let normalized = normalizeVietnameseTypo(cleaned)
         let houseNum = extractLeadingHouseNumber(normalized)
         let mkRes = await searchViaMapKit(query: normalized, bias: bias)
-        let photonRes = (try? await searchViaPhoton(query: normalized, bias: bias)) ?? []
-        let needNom = (mkRes.count + photonRes.count) < 6 || (houseNum != nil && !(mkRes + photonRes).contains(where: { $0.name.localizedCaseInsensitiveContains(houseNum!) }))
+        let workerRes = hasCustomProxy(settings) ? ((try? await searchViaWorker(query: cleaned, bias: bias, settings: settings)) ?? []) : []
+        let needPhoton = (mkRes.count + workerRes.count) < 6 || (houseNum != nil && !(mkRes + workerRes).contains(where: { $0.name.localizedCaseInsensitiveContains(houseNum!) }))
+        let photonRes = needPhoton ? ((try? await searchViaPhoton(query: normalized, bias: bias)) ?? []) : []
+        let needNom = (mkRes.count + workerRes.count + photonRes.count) < 6 || (houseNum != nil && !(mkRes + workerRes + photonRes).contains(where: { $0.name.localizedCaseInsensitiveContains(houseNum!) }))
         let nomRes = needNom ? ((try? await searchViaNominatim(query: normalized)) ?? []) : []
-        return mergeAndRankSearchResults(query: normalized, houseNum: houseNum, raw: mkRes + photonRes + nomRes, bias: bias)
+        return mergeAndRankSearchResults(query: normalized, houseNum: houseNum, raw: mkRes + workerRes + photonRes + nomRes, bias: bias)
     }
 
     func computeRoute(origin: LatLng, destination: LatLng, destinationName: String, settings: AppSettings) async throws -> NavRoute {

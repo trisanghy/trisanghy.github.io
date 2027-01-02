@@ -47,26 +47,26 @@ class ProxyApiClient(
                 // 1. Direct coordinates or pasted Google Maps link (maps.app.goo.gl / google.com/maps)
                 resolveGoogleMapsLinkOrCoords(cleaned)?.let { return@runCatching listOf(it) }
 
-                // 2. If custom Cloudflare Google Proxy is configured, try it first
+                // 2. Gather results from native OS geocoder (free), optional proxy worker, Photon & Nominatim VN
+                //    NEVER short-circuit on proxy alone because the default Cloud Run proxy returns OSM Nominatim without house numbers.
                 val cfg = settingsProvider()
-                if (hasCustomProxy(cfg)) {
-                    runCatching { searchViaWorker(cleaned, bias, cfg) }
-                        .getOrNull()
-                        ?.takeIf { it.isNotEmpty() }
-                        ?.let { return@runCatching it }
-                }
-
-                // 3. Built-in ZERO-CONFIG search: Android Geocoder (free Play Services) + Photon + Nominatim VN
                 val normalizedQuery = normalizeVietnameseTypo(cleaned)
                 val houseNum = extractLeadingHouseNumber(normalizedQuery)
                 val geoResults = runCatching { searchViaAndroidGeocoder(normalizedQuery) }.getOrDefault(emptyList())
-                val photonResults = runCatching { searchViaPhoton(normalizedQuery, bias) }.getOrDefault(emptyList())
-                val shouldQueryNom = (geoResults.size + photonResults.size) < 6 ||
-                    (houseNum != null && (geoResults + photonResults).none { it.name.contains(houseNum, ignoreCase = true) })
+                val workerResults = if (hasCustomProxy(cfg)) {
+                    runCatching { searchViaWorker(cleaned, bias, cfg) }.getOrDefault(emptyList())
+                } else emptyList()
+                val photonResults = if (geoResults.size + workerResults.size < 6 ||
+                    (houseNum != null && (geoResults + workerResults).none { it.name.contains(houseNum, ignoreCase = true) })
+                ) {
+                    runCatching { searchViaPhoton(normalizedQuery, bias) }.getOrDefault(emptyList())
+                } else emptyList()
+                val shouldQueryNom = (geoResults.size + workerResults.size + photonResults.size) < 6 ||
+                    (houseNum != null && (geoResults + workerResults + photonResults).none { it.name.contains(houseNum, ignoreCase = true) })
                 val nomResults = if (shouldQueryNom) {
                     runCatching { searchViaNominatim(normalizedQuery) }.getOrDefault(emptyList())
                 } else emptyList()
-                mergeAndRankSearchResults(normalizedQuery, houseNum, geoResults + photonResults + nomResults, bias)
+                mergeAndRankSearchResults(normalizedQuery, houseNum, geoResults + workerResults + photonResults + nomResults, bias)
             }
         }
 
