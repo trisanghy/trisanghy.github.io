@@ -3647,7 +3647,7 @@ class MainActivity : AppCompatActivity() {
                 background = GradientDrawable().apply {
                     setColor(Color.parseColor(rowBg))
                     cornerRadius = dp(12).toFloat()
-                    if (isActive) setStroke(dp(1.5f), Color.parseColor(rowActiveStroke))
+                    if (isActive) setStroke(dp(2), Color.parseColor(rowActiveStroke))
                 }
                 setPadding(dp(10), dp(7), dp(6), dp(7))
                 layoutParams = LinearLayout.LayoutParams(
