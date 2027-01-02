@@ -675,36 +675,6 @@ class MainActivity : AppCompatActivity() {
         }
         searchPill.addView(btnClearSearch)
 
-        btnMultiStopToggle = TextView(this).apply {
-            text = "+"
-            textSize = 16f
-            setTypeface(null, Typeface.BOLD)
-            gravity = Gravity.CENTER
-            setTextColor(Color.parseColor("#1A73E8"))
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#E8F0FE"))
-            }
-            contentDescription = "Chọn điểm đầu và nhiều điểm đến"
-            layoutParams = LinearLayout.LayoutParams(dp(32), dp(32)).apply {
-                marginStart = dp(2)
-                marginEnd = dp(4)
-            }
-            attachPressFeedback(this)
-            setOnClickListener {
-                showMultiStopPlanner = !showMultiStopPlanner
-                if (!showMultiStopPlanner) {
-                    editingRouteSlot = null
-                    etSearch.hint = "Bạn muốn đi đâu?"
-                } else if (routeStopPlaces.isEmpty()) {
-                    routeStopPlaces.add(null)
-                }
-                multiStopCard.visibility = if (showMultiStopPlanner) View.VISIBLE else View.GONE
-                rebuildMultiStopUi()
-            }
-        }
-        searchPill.addView(btnMultiStopToggle)
-
         tvBlePill = TextView(this).apply {
             text = "E-Ink"
             textSize = 11.5f
@@ -805,6 +775,7 @@ class MainActivity : AppCompatActivity() {
             editingRouteSlot = null
             etSearch.hint = "Bạn muốn đi đâu?"
             multiStopCard.visibility = View.GONE
+            btnMultiStopToggle.text = "+"
         })
         multiStopCard.addView(msActionRow)
         topOverlayContainer.addView(multiStopCard)
@@ -828,6 +799,47 @@ class MainActivity : AppCompatActivity() {
         nearbyChipsScroll.addView(nearbyChipsRow)
         rebuildNearbyChips()
         topOverlayContainer.addView(nearbyChipsScroll)
+
+        val msToggleRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(8)
+            }
+        }
+        btnMultiStopToggle = TextView(this).apply {
+            text = "+"
+            textSize = 20f
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setTextColor(Color.parseColor("#1A73E8"))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#E8F0FE"))
+                cornerRadius = dp(12).toFloat()
+                setStroke(dp(1), Color.parseColor("#C5D9F8"))
+            }
+            elevation = dp(4).toFloat()
+            contentDescription = "Chọn điểm đầu và nhiều điểm đến"
+            layoutParams = LinearLayout.LayoutParams(dp(42), dp(42))
+            attachPressFeedback(this)
+            setOnClickListener {
+                showMultiStopPlanner = !showMultiStopPlanner
+                if (!showMultiStopPlanner) {
+                    editingRouteSlot = null
+                    etSearch.hint = "Bạn muốn đi đâu?"
+                } else if (routeStopPlaces.isEmpty()) {
+                    routeStopPlaces.add(null)
+                }
+                multiStopCard.visibility = if (showMultiStopPlanner) View.VISIBLE else View.GONE
+                btnMultiStopToggle.text = if (showMultiStopPlanner) "−" else "+"
+                rebuildMultiStopUi()
+            }
+        }
+        msToggleRow.addView(btnMultiStopToggle)
+        topOverlayContainer.addView(msToggleRow)
 
         // 2B. Google Maps Emerald Navigation Banner (shown automatically when navigating)
         navTopContainer = LinearLayout(this).apply {
@@ -3125,11 +3137,17 @@ class MainActivity : AppCompatActivity() {
                     lastIsNavigating = st.isNavigating
                     searchPill.visibility = if (st.isNavigating) View.GONE else View.VISIBLE
                     nearbyChipsScroll.visibility = if (st.isNavigating) View.GONE else View.VISIBLE
+                    btnMultiStopToggle.visibility = if (st.isNavigating) View.GONE else View.VISIBLE
                     navTopContainer.visibility = if (st.isNavigating) View.VISIBLE else View.GONE
                     exploreSheet.visibility = if (st.isNavigating) View.GONE else View.VISIBLE
                     navBottomBar.visibility = if (st.isNavigating) View.VISIBLE else View.GONE
                     speedHudRow.visibility = if (st.isNavigating) View.VISIBLE else View.GONE
                     if (st.isNavigating) {
+                        showMultiStopPlanner = false
+                        editingRouteSlot = null
+                        etSearch.hint = "Bạn muốn đi đâu?"
+                        multiStopCard.visibility = View.GONE
+                        btnMultiStopToggle.text = "+"
                         hideSearchResults()
                         phoneMapView.setPinMode(false)
                         // Keep E-Ink card compact & zoom map in close on vehicle (same as location button)

@@ -695,19 +695,6 @@ struct ContentView: View {
                         .frame(width: 32, height: 32)
                         .background((voice.isListening ? Color.red.opacity(0.16) : Color.gray.opacity(0.14)), in: Circle())
                 }
-                Button {
-                    showMultiStopPlanner.toggle()
-                    if !showMultiStopPlanner {
-                        editingRouteSlot = nil
-                    } else if routeStopPlaces.isEmpty {
-                        routeStopPlaces = [nil]
-                    }
-                } label: {
-                    Image(systemName: showMultiStopPlanner ? "minus.circle.fill" : "plus.circle.fill")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(Color.blue)
-                        .frame(width: 30, height: 30)
-                }
                 Button { nav.ble.startScan(); showBleSheet = true } label: {
                     HStack(spacing: 5) {
                         Circle().fill(nav.ble.isConnected ? Color(red: 0.20, green: 0.78, blue: 0.45) : Color.secondary).frame(width: 6.5, height: 6.5)
@@ -735,6 +722,28 @@ struct ContentView: View {
 
             if showMultiStopPlanner && !nav.isNavigating {
                 multiStopCardView
+            }
+
+            if !nav.isNavigating {
+                HStack {
+                    Spacer()
+                    Button {
+                        showMultiStopPlanner.toggle()
+                        if !showMultiStopPlanner {
+                            editingRouteSlot = nil
+                        } else if routeStopPlaces.isEmpty {
+                            routeStopPlaces = [nil]
+                        }
+                    } label: {
+                        Image(systemName: showMultiStopPlanner ? "minus" : "plus")
+                            .font(.system(size: 18, weight: .bold))
+                            .foregroundStyle(Color.blue)
+                            .frame(width: 40, height: 40)
+                            .background(surfaceBg, in: RoundedRectangle(cornerRadius: 12))
+                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.blue.opacity(0.45), lineWidth: 1))
+                            .shadow(color: .black.opacity(effectiveDark ? 0.35 : 0.14), radius: 5, y: 2)
+                    }
+                }
             }
 
             if updater.availableVersion != nil, updater.remoteIpaURLString != nil {
