@@ -454,6 +454,8 @@ class PhoneMapView(
             pts.put(JSONArray().put(last.lat).put(last.lng))
         }
         val safeName = route.destinationName.replace("\\", "\\\\").replace("'", "\\'")
+        val mainMins = maxOf(1, (route.durationSeconds + 30) / 60)
+        val mainLabel = if (mainMins >= 60) "${mainMins / 60}g${mainMins % 60}p" else "$mainMins phút"
         val altsJson = JSONArray()
         route.alternatives.forEachIndexed { idx, alt ->
             if (alt.polyline.size >= 2) {
@@ -473,7 +475,7 @@ class PhoneMapView(
                 altsJson.put(org.json.JSONObject().put("index", idx).put("label", label).put("pts", aPts))
             }
         }
-        webView.evaluateJavascript("window.setRoute && window.setRoute($pts, '$safeName', $altsJson);", null)
+        webView.evaluateJavascript("window.setRoute && window.setRoute($pts, '$safeName', $altsJson, '$mainLabel');", null)
     }
 
     private fun pushVehicleToJs(pos: LatLng, bearing: Double, accuracy: Float, hasFix: Boolean) {
@@ -580,8 +582,10 @@ class PhoneMapView(
                 .veh-arrow { width: 28px; height: 28px; transition: transform 0.25s linear; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.35)); }
                 .tap-btn { background:#1A73E8; color:#fff; border:none; border-radius:18px; padding:7px 12px; font-weight:600; font-size:12px; cursor:pointer; width:100%; margin-top:6px; }
                 .tap-coord { font-size:11px; color:#5F6368; margin-bottom:2px; }
-                .alt-badge { background:rgba(255,255,255,0.96); color:#3C4043; border:1px solid #DADCE0; border-radius:12px; padding:2px 8px; font-size:11px; font-weight:700; white-space:nowrap; box-shadow:0 2px 6px rgba(0,0,0,0.22); cursor:pointer; }
-                body.dark .alt-badge { background:rgba(31,34,39,0.95); color:#E8EAED; border-color:#454B54; }
+                .alt-badge-wrap { background:transparent; border:none; }
+                .alt-badge { display:inline-flex; align-items:center; justify-content:center; width:max-content; background:rgba(255,255,255,0.97); color:#1F1F1F; border:1.5px solid #9AA0A6; border-radius:14px; padding:4px 10px; font-size:12px; font-weight:700; line-height:1.15; white-space:nowrap; box-shadow:0 2px 8px rgba(0,0,0,0.28); cursor:pointer; transform:translate(-50%,-50%); }
+                body.dark .alt-badge { background:rgba(31,34,39,0.96); color:#F1F3F4; border-color:#5F6368; }
+                .main-badge { display:inline-flex; align-items:center; justify-content:center; width:max-content; background:#1A73E8; color:#FFFFFF; border:1.5px solid #FFFFFF; border-radius:14px; padding:4px 10px; font-size:12px; font-weight:700; line-height:1.15; white-space:nowrap; box-shadow:0 2px 8px rgba(0,0,0,0.32); transform:translate(-50%,-50%); pointer-events:none; }
               </style>
             </head>
             <body>
@@ -728,7 +732,7 @@ class PhoneMapView(
                   }
                 };
 
-                window.setRoute = function(pts, destName, alts) {
+                window.setRoute = function(pts, destName, alts, mainLabel) {
                   if (routeOutline) { map.removeLayer(routeOutline); routeOutline = null; }
                   if (routeLine) { map.removeLayer(routeLine); routeLine = null; }
                   if (destMarker) { map.removeLayer(destMarker); destMarker = null; }
@@ -739,34 +743,51 @@ class PhoneMapView(
                   if (!pts || pts.length < 2) return;
                   const allGroups = [];
                   if (Array.isArray(alts)) {
-                    alts.forEach((alt) => {
+                    alts.forEach((alt, aIdx) => {
                       if (!alt || !alt.pts || alt.pts.length < 2) return;
-                      const altOut = L.polyline(alt.pts, { color: '#5F6368', weight: 7, opacity: 0.45, lineCap: 'round', lineJoin: 'round' }).addTo(map);
-                      const altIn = L.polyline(alt.pts, { color: '#9AA0A6', weight: 4.5, opacity: 0.8, lineCap: 'round', lineJoin: 'round' }).addTo(map);
+                      const altOut = L.polyline(alt.pts, { color: '#5F6368', weight: 7, opacity: 0.48, lineCap: 'round', lineJoin: 'round', interactive: false }).addTo(map);
+                      const altIn = L.polyline(alt.pts, { color: '#9AA0A6', weight: 4.5, opacity: 0.85, lineCap: 'round', lineJoin: 'round', interactive: false }).addTo(map);
+                      const altHit = L.polyline(alt.pts, { color: '#000000', weight: 30, opacity: 0.001, lineCap: 'round', lineJoin: 'round', interactive: true }).addTo(map);
                       altPolylines.push({ out: altOut, inn: altIn });
                       const onPickAlt = () => {
                         if (window.AndroidMap && window.AndroidMap.onSelectAltRoute) {
                           window.AndroidMap.onSelectAltRoute(alt.index);
                         }
                       };
-                      altOut.on('click', onPickAlt);
-                      altIn.on('click', onPickAlt);
-                      const mid = alt.pts[Math.floor(alt.pts.length / 2)];
+                      altHit.on('click', onPickAlt);
+                      const frac = Math.min(0.75, 0.35 + (aIdx % 3) * 0.18);
+                      const mid = alt.pts[Math.floor(alt.pts.length * frac)];
                       const badge = L.marker(mid, {
+                        zIndexOffset: 650,
                         icon: L.divIcon({
-                          className: '',
+                          className: 'alt-badge-wrap',
                           html: '<div class="alt-badge">' + (alt.label || '') + '</div>',
-                          iconAnchor: [28, 12]
+                          iconSize: null,
+                          iconAnchor: [0, 0]
                         })
                       }).addTo(map);
                       badge.on('click', onPickAlt);
-                      altLayers.push(altOut, altIn, badge);
+                      altLayers.push(altOut, altIn, altHit, badge);
                       allGroups.push(altIn);
                     });
                   }
                   routeOutline = L.polyline(pts, { color: '#0B57D0', weight: 8, opacity: 0.9, lineCap: 'round', lineJoin: 'round' }).addTo(map);
                   routeLine = L.polyline(pts, { color: '#4285F4', weight: 5, opacity: 1.0, lineCap: 'round', lineJoin: 'round' }).addTo(map);
                   applyRouteTrafficStyle();
+                  if (mainLabel) {
+                    const mainMid = pts[Math.floor(pts.length * 0.55)];
+                    const mainBadge = L.marker(mainMid, {
+                      interactive: false,
+                      zIndexOffset: 700,
+                      icon: L.divIcon({
+                        className: 'alt-badge-wrap',
+                        html: '<div class="main-badge">' + mainLabel + '</div>',
+                        iconSize: null,
+                        iconAnchor: [0, 0]
+                      })
+                    }).addTo(map);
+                    altLayers.push(mainBadge);
+                  }
                   allGroups.push(routeLine);
                   const endPt = pts[pts.length - 1];
                   destMarker = L.circleMarker(endPt, { radius: 8, color: '#ffffff', weight: 2.5, fillColor: '#EA4335', fillOpacity: 1 }).addTo(map);

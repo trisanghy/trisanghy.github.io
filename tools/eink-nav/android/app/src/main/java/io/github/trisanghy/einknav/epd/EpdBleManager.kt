@@ -515,87 +515,20 @@ class EpdBleManager(private val context: Context) {
             val prev = lastDisplayedBwPlane
             if (prev != null && bwPlane.contentEquals(prev)) return
 
-            // Try SSD1680 delta window write (0x44/0x45/0x4E/0x4F + 0x24 + 0x04) when only a sub-rectangle changed
-            var usedWindow = false
-            var sentBytes = 0
-            var proto = if (rle) "RLE" else "Legacy"
-            val byteW = 16
-            val totalH = 250
-            if (prev != null && prev.size == 4000 && bwPlane.size == 4000) {
-                var minX = byteW
-                var maxX = -1
-                var minY = totalH
-                var maxY = -1
-                for (y in 0 until totalH) {
-                    val rowOff = y * byteW
-                    for (x in 0 until byteW) {
-                        if (bwPlane[rowOff + x] != prev[rowOff + x]) {
-                            if (x < minX) minX = x
-                            if (x > maxX) maxX = x
-                            if (y < minY) minY = y
-                            if (y > maxY) maxY = y
-                        }
-                    }
-                }
-                if (maxX < minX || maxY < minY) return
-                val winW = maxX - minX + 1
-                val winH = maxY - minY + 1
-                val winBytes = winW * winH
-                if (winBytes <= 2400) {
-                    val sub = ByteArray(winBytes)
-                    var dst = 0
-                    for (y in minY..maxY) {
-                        System.arraycopy(bwPlane, y * byteW + minX, sub, dst, winW)
-                        dst += winW
-                    }
-                    // Set SSD1680 RAM X/Y window & cursor
-                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x44), false)
-                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, minX.toByte(), maxX.toByte()), false)
-                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x45), false)
-                    writePacket(
-                        byteArrayOf(
-                            EpdCodec.CMD_SEND_DATA,
-                            (minY and 0xFF).toByte(),
-                            ((minY ushr 8) and 0xFF).toByte(),
-                            (maxY and 0xFF).toByte(),
-                            ((maxY ushr 8) and 0xFF).toByte()
-                        ),
-                        false
-                    )
-                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x4E), false)
-                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, minX.toByte()), false)
-                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x4F), false)
-                    writePacket(
-                        byteArrayOf(
-                            EpdCodec.CMD_SEND_DATA,
-                            (minY and 0xFF).toByte(),
-                            ((minY ushr 8) and 0xFF).toByte()
-                        ),
-                        true
-                    )
-                    writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x24), false)
-                    val winPackets = EpdCodec.buildRawSendDataPackets(sub, mtu)
-                    sendPacketListReliably(winPackets, ackFirst = true)
-                    usedWindow = true
-                    sentBytes = winBytes
-                    proto = "Win"
-                }
-            }
-
-            if (!usedWindow) {
-                // Restore full SSD1680 RAM window & reset cursor (0,0) before full-plane write
-                writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x44), false)
-                writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x00, 0x0F), false)
-                writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x45), false)
-                writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x00, 0x00, 0xF9.toByte(), 0x00), false)
-                writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x4E), false)
-                writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x00), false)
-                writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x4F), false)
-                writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x00, 0x00), true)
-                val batch = EpdCodec.buildWriteImagePackets(bwPlane = bwPlane, mtu = mtu, rleSupport = rle, isBlack = true)
-                sendPacketListReliably(batch.packets)
-                sentBytes = batch.wireBytes
-            }
+            // Always reset full SSD1680 RAM window & cursor (0,0) and send full-plane via CMD_WRITE_IMG (0x30)
+            // — matches iOS exactly and prevents delta-window vertical slicing/wrapping (e.g. "02m" repeating across arrow).
+            writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x44), false)
+            writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x00, 0x0F), false)
+            writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x45), false)
+            writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x00, 0x00, 0xF9.toByte(), 0x00), false)
+            writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x4E), false)
+            writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x00), false)
+            writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x4F), false)
+            writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x00, 0x00), true)
+            val batch = EpdCodec.buildWriteImagePackets(bwPlane = bwPlane, mtu = mtu, rleSupport = rle, isBlack = true)
+            sendPacketListReliably(batch.packets)
+            val sentBytes = batch.wireBytes
+            val proto = if (rle) "RLE" else "Legacy"
             val modeTag = when (fastRefreshMode) {
                 0 -> "0.2s"
                 1 -> "0.5s"

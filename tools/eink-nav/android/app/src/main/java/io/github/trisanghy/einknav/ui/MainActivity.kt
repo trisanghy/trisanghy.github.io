@@ -67,6 +67,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnVoiceSearch: ImageView
     private lateinit var btnClearSearch: ImageView
     private lateinit var tvBlePill: TextView
+    private lateinit var btnVoiceToggleIv: ImageView
+    private lateinit var btnNavVoiceIv: ImageView
     private lateinit var btnGearIv: ImageView
     private lateinit var nearbyChipsScroll: HorizontalScrollView
     private lateinit var nearbyChipsRow: LinearLayout
@@ -612,6 +614,31 @@ class MainActivity : AppCompatActivity() {
         }
         searchPill.addView(tvBlePill)
 
+        btnVoiceToggleIv = ImageView(this).apply {
+            val voiceOn = NavigationForegroundService.instance?.getSettings()?.voiceAlertsEnabled ?: true
+            setImageDrawable(UiIcons.icon(this@MainActivity, if (voiceOn) "volume_on" else "volume_off", 19, Color.parseColor(if (voiceOn) "#1A73E8" else "#5F6368")))
+            scaleType = ImageView.ScaleType.CENTER
+            contentDescription = "Bật/tắt âm thanh"
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#F1F3F4"))
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(4) }
+            setOnClickListener {
+                NavigationForegroundService.instance?.let { s ->
+                    val next = !s.getSettings().voiceAlertsEnabled
+                    s.updateSettings(s.getSettings().copy(voiceAlertsEnabled = next))
+                    val c = Color.parseColor(if (next) "#1A73E8" else (if (currentIsDark) "#9AA0A6" else "#5F6368"))
+                    setImageDrawable(UiIcons.icon(this@MainActivity, if (next) "volume_on" else "volume_off", 19, c))
+                    if (::btnNavVoiceIv.isInitialized) {
+                        btnNavVoiceIv.setImageDrawable(UiIcons.icon(this@MainActivity, if (next) "volume_on" else "volume_off", 19, if (next) Color.WHITE else Color.parseColor("#B3FFFFFF")))
+                    }
+                    showFloatingNotice(if (next) "Đã bật âm thanh dẫn đường" else "Đã tắt âm thanh dẫn đường")
+                }
+            }
+        }
+        searchPill.addView(btnVoiceToggleIv)
+
         btnGearIv = ImageView(this).apply {
             setImageDrawable(UiIcons.icon(this@MainActivity, "gear", 20, Color.parseColor("#3C4043")))
             scaleType = ImageView.ScaleType.CENTER
@@ -712,6 +739,31 @@ class MainActivity : AppCompatActivity() {
         turnTextCol.addView(tvNavBannerDist)
         turnTextCol.addView(tvNavBannerRoad)
 
+        btnNavVoiceIv = ImageView(this).apply {
+            val voiceOn = NavigationForegroundService.instance?.getSettings()?.voiceAlertsEnabled ?: true
+            setImageDrawable(UiIcons.icon(this@MainActivity, if (voiceOn) "volume_on" else "volume_off", 19, if (voiceOn) Color.WHITE else Color.parseColor("#B3FFFFFF")))
+            scaleType = ImageView.ScaleType.CENTER
+            contentDescription = "Bật/tắt âm thanh"
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#33FFFFFF"))
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply {
+                marginStart = dp(8)
+            }
+            setOnClickListener {
+                NavigationForegroundService.instance?.let { s ->
+                    val next = !s.getSettings().voiceAlertsEnabled
+                    s.updateSettings(s.getSettings().copy(voiceAlertsEnabled = next))
+                    setImageDrawable(UiIcons.icon(this@MainActivity, if (next) "volume_on" else "volume_off", 19, if (next) Color.WHITE else Color.parseColor("#B3FFFFFF")))
+                    if (::btnVoiceToggleIv.isInitialized) {
+                        val c = Color.parseColor(if (next) "#1A73E8" else (if (currentIsDark) "#9AA0A6" else "#5F6368"))
+                        btnVoiceToggleIv.setImageDrawable(UiIcons.icon(this@MainActivity, if (next) "volume_on" else "volume_off", 19, c))
+                    }
+                    showFloatingNotice(if (next) "Đã bật âm thanh dẫn đường" else "Đã tắt âm thanh dẫn đường")
+                }
+            }
+        }
         val btnNavGear = ImageView(this).apply {
             setImageDrawable(UiIcons.icon(this@MainActivity, "gear", 20, Color.WHITE))
             scaleType = ImageView.ScaleType.CENTER
@@ -721,12 +773,13 @@ class MainActivity : AppCompatActivity() {
                 setColor(Color.parseColor("#33FFFFFF"))
             }
             layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply {
-                marginStart = dp(8)
+                marginStart = dp(6)
             }
             setOnClickListener { openSettingsDialog() }
         }
         primaryTurnBanner.addView(tvNavBannerArrow)
         primaryTurnBanner.addView(turnTextCol)
+        primaryTurnBanner.addView(btnNavVoiceIv)
         primaryTurnBanner.addView(btnNavGear)
         navTopContainer.addView(primaryTurnBanner)
 
@@ -1841,23 +1894,6 @@ class MainActivity : AppCompatActivity() {
         sbSettingsRadius = sbRad
         mapCard.addView(sbRad)
 
-        val tvInterval = makeLabel("Nhịp cập nhật nhanh: ${String.format("%.1f", cfg.partialIntervalMs / 1000.0)} giây")
-        val sbInterval = SeekBar(this).apply {
-            max = 19
-            progress = ((cfg.partialIntervalMs / 500L) - 1L).toInt().coerceIn(0, 19)
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
-                    val ms = (p + 1) * 500L
-                    tvInterval.text = "Nhịp cập nhật nhanh: ${String.format("%.1f", ms / 1000.0)} giây"
-                    if (fromUser) NavigationForegroundService.instance?.setPartialIntervalMs(ms)
-                }
-                override fun onStartTrackingTouch(s: SeekBar?) {}
-                override fun onStopTrackingTouch(s: SeekBar?) {}
-            })
-        }
-        mapCard.addView(tvInterval)
-        mapCard.addView(sbInterval)
-
         val swFast = Switch(this).apply {
             text = "Làm mới nhanh không chớp (Fast Partial)"
             textSize = 13.5f
@@ -1898,7 +1934,7 @@ class MainActivity : AppCompatActivity() {
         }
         mapCard.addView(swSmartZoom)
         val swVoiceAlerts = Switch(this).apply {
-            text = "Cảnh báo giọng nói & rung"
+            text = "Cảnh báo giọng nói"
             textSize = 13.5f
             setTextColor(cText)
             isChecked = cfg.voiceAlertsEnabled
@@ -1907,9 +1943,29 @@ class MainActivity : AppCompatActivity() {
                 NavigationForegroundService.instance?.let { s ->
                     s.updateSettings(s.getSettings().copy(voiceAlertsEnabled = checked))
                 }
+                if (::btnVoiceToggleIv.isInitialized) {
+                    val c = Color.parseColor(if (checked) "#1A73E8" else (if (currentIsDark) "#9AA0A6" else "#5F6368"))
+                    btnVoiceToggleIv.setImageDrawable(UiIcons.icon(this@MainActivity, if (checked) "volume_on" else "volume_off", 19, c))
+                }
+                if (::btnNavVoiceIv.isInitialized) {
+                    btnNavVoiceIv.setImageDrawable(UiIcons.icon(this@MainActivity, if (checked) "volume_on" else "volume_off", 19, if (checked) Color.WHITE else Color.parseColor("#B3FFFFFF")))
+                }
             }
         }
         mapCard.addView(swVoiceAlerts)
+        val swVibrationAlerts = Switch(this).apply {
+            text = "Cảnh báo rung"
+            textSize = 13.5f
+            setTextColor(cText)
+            isChecked = cfg.vibrationAlertsEnabled
+            setPadding(0, dp(4), 0, dp(4))
+            setOnCheckedChangeListener { _, checked ->
+                NavigationForegroundService.instance?.let { s ->
+                    s.updateSettings(s.getSettings().copy(vibrationAlertsEnabled = checked))
+                }
+            }
+        }
+        mapCard.addView(swVibrationAlerts)
         val swWeatherClock = Switch(this).apply {
             text = "Thời tiết trên mặt đồng hồ chờ"
             textSize = 13.5f
@@ -1949,11 +2005,69 @@ class MainActivity : AppCompatActivity() {
             (layoutParams as? LinearLayout.LayoutParams)?.marginEnd = 0
         })
         mapCard.addView(clockRow)
-        val trips = NavigationForegroundService.instance?.getTripHistory() ?: emptyList()
-        if (trips.isNotEmpty()) {
-            mapCard.addView(makeLabel("Nhật ký chuyến đi (${trips.size} chuyến):"))
+        val swTripHistory = Switch(this).apply {
+            text = "Ghi nhật ký chuyến đi"
+            textSize = 13.5f
+            setTextColor(cText)
+            isChecked = cfg.tripHistoryEnabled
+            setPadding(0, dp(10), 0, dp(4))
+            setOnCheckedChangeListener { _, checked ->
+                NavigationForegroundService.instance?.let { s ->
+                    s.updateSettings(s.getSettings().copy(tripHistoryEnabled = checked))
+                }
+            }
+        }
+        mapCard.addView(swTripHistory)
+        val tripsContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+        mapCard.addView(tripsContainer)
+        fun rebuildTripsList() {
+            tripsContainer.removeAllViews()
+            val trips = NavigationForegroundService.instance?.getTripHistory() ?: emptyList()
+            if (trips.isEmpty()) {
+                tripsContainer.addView(makeLabel("Chưa có chuyến đi nào được lưu."))
+                return
+            }
+            val headerRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(2); bottomMargin = dp(2) }
+            }
+            headerRow.addView(makeLabel("Nhật ký chuyến đi (${trips.size} chuyến):").apply {
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            val btnClearAll = TextView(this).apply {
+                text = "Xoá tất cả"
+                textSize = 12f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(Color.parseColor("#E53935"))
+                setPadding(dp(8), dp(4), dp(4), dp(4))
+                setOnClickListener {
+                    NavigationForegroundService.instance?.clearTripHistory()
+                    showFloatingNotice("Đã xoá toàn bộ nhật ký chuyến đi")
+                    rebuildTripsList()
+                }
+            }
+            headerRow.addView(btnClearAll)
+            tripsContainer.addView(headerRow)
             for (t in trips.take(10)) {
                 val km = String.format(Locale.US, "%.1f", t.distanceMeters / 1000.0)
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { topMargin = dp(6) }
+                }
                 val btn = makeSettingsButton("${t.endLabel} · ${km}km · TB ${t.avgSpeedKmh}km/h") {
                     NavigationForegroundService.instance?.previewRoute(
                         PlaceResult(name = t.endLabel, address = "", lat = t.destLat, lng = t.destLng, placeId = "")
@@ -1962,14 +2076,30 @@ class MainActivity : AppCompatActivity() {
                 }.apply {
                     gravity = Gravity.CENTER_VERTICAL or Gravity.START
                     setPadding(dp(12), dp(10), dp(12), dp(10))
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT
-                    ).apply { topMargin = dp(6) }
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        marginEnd = dp(6)
+                    }
                 }
-                mapCard.addView(btn)
+                val btnDel = TextView(this).apply {
+                    text = "Xoá"
+                    textSize = 12f
+                    setTypeface(null, Typeface.BOLD)
+                    setTextColor(Color.parseColor("#E53935"))
+                    background = pillDrawable(if (currentIsDark) "#3A2326" else "#FCE8E6", if (currentIsDark) "#5C2E33" else "#F6AEA9", 10)
+                    gravity = Gravity.CENTER
+                    setPadding(dp(12), dp(10), dp(12), dp(10))
+                    setOnClickListener {
+                        NavigationForegroundService.instance?.deleteTripRecord(t.id)
+                        showFloatingNotice("Đã xoá chuyến: ${t.endLabel}")
+                        rebuildTripsList()
+                    }
+                }
+                row.addView(btn)
+                row.addView(btnDel)
+                tripsContainer.addView(row)
             }
         }
+        rebuildTripsList()
 
         val spinnerBgHex = if (currentIsDark) "#2B2F37" else "#F1F3F4"
         val spinnerStrokeHex = if (currentIsDark) "#3F4552" else "#DADCE0"
@@ -2779,6 +2909,11 @@ class MainActivity : AppCompatActivity() {
         searchIconIv.setImageDrawable(UiIcons.icon(this, "search", 19, textSecondary))
         btnVoiceSearch.setImageDrawable(UiIcons.icon(this, "mic", 19, textSecondary))
         btnClearSearch.setImageDrawable(UiIcons.icon(this, "close", 17, textSecondary))
+        if (::btnVoiceToggleIv.isInitialized) {
+            val voiceOn = NavigationForegroundService.instance?.getSettings()?.voiceAlertsEnabled ?: true
+            btnVoiceToggleIv.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor(surfaceAlt)) }
+            btnVoiceToggleIv.setImageDrawable(UiIcons.icon(this, if (voiceOn) "volume_on" else "volume_off", 19, if (voiceOn) Color.parseColor("#1A73E8") else textSecondary))
+        }
         btnGearIv.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor(surfaceAlt)) }
         btnGearIv.setImageDrawable(UiIcons.icon(this, "gear", 20, textPrimary))
         rebuildNearbyChips()

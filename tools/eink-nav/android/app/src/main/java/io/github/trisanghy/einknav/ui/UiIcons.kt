@@ -102,6 +102,34 @@ object UiIcons {
                         canvas.drawLine(x1, y1, x2, y2, strokePaint)
                     }
                 }
+                "volume_on" -> {
+                    val body = Path().apply {
+                        moveTo(4f * u, 9.5f * u)
+                        lineTo(8f * u, 9.5f * u)
+                        lineTo(13f * u, 5.5f * u)
+                        lineTo(13f * u, 18.5f * u)
+                        lineTo(8f * u, 14.5f * u)
+                        lineTo(4f * u, 14.5f * u)
+                        close()
+                    }
+                    canvas.drawPath(body, strokePaint)
+                    canvas.drawArc(RectF(13f * u, 8.5f * u, 17.5f * u, 15.5f * u), -55f, 110f, false, strokePaint)
+                    canvas.drawArc(RectF(13.5f * u, 5.5f * u, 21f * u, 18.5f * u), -55f, 110f, false, strokePaint)
+                }
+                "volume_off" -> {
+                    val body = Path().apply {
+                        moveTo(4f * u, 9.5f * u)
+                        lineTo(8f * u, 9.5f * u)
+                        lineTo(13f * u, 5.5f * u)
+                        lineTo(13f * u, 18.5f * u)
+                        lineTo(8f * u, 14.5f * u)
+                        lineTo(4f * u, 14.5f * u)
+                        close()
+                    }
+                    canvas.drawPath(body, strokePaint)
+                    canvas.drawLine(16f * u, 9f * u, 21f * u, 15f * u, strokePaint)
+                    canvas.drawLine(21f * u, 9f * u, 16f * u, 15f * u, strokePaint)
+                }
                 "pin" -> {
                     val p = Path().apply {
                         moveTo(12f * u, 21.5f * u)

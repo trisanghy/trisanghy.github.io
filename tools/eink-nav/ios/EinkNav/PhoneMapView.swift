@@ -156,10 +156,12 @@ struct PhoneNavMapView: UIViewRepresentable {
                         let lbl = mins >= 60 ? "\(mins / 60)g\(mins % 60)p" : "\(mins) phút"
                         return "{\"index\":\(idx),\"label\":\"\(lbl)\",\"pts\":[\(aCoords)]}"
                     }
+                    let mainMins = max(1, (r.durationSeconds + 30) / 60)
+                    let mainLbl = mainMins >= 60 ? "\(mainMins / 60)g\(mainMins % 60)p" : "\(mainMins) phút"
                     let altsJson = "[\(altItems.joined(separator: ","))]"
-                    wv.evaluateJavaScript("window.setRoute && window.setRoute([\(coords)], \(altsJson));")
+                    wv.evaluateJavaScript("window.setRoute && window.setRoute([\(coords)], \(altsJson), '\(mainLbl)');")
                 } else {
-                    wv.evaluateJavaScript("window.setRoute && window.setRoute([], []);")
+                    wv.evaluateJavaScript("window.setRoute && window.setRoute([], [], '');")
                 }
             }
 
@@ -192,8 +194,12 @@ struct PhoneNavMapView: UIViewRepresentable {
         .leaflet-control-attribution { display:none !important; }
         .veh-wrap { width:34px; height:34px; display:flex; align-items:center; justify-content:center; }
         .veh-arrow { width:28px; height:28px; transition:transform 0.25s linear; filter:drop-shadow(0 2px 4px rgba(0,0,0,0.35)); }
-        .alt-badge { background:rgba(255,255,255,0.96); color:#3C4043; border:1px solid #DADCE0; border-radius:12px; padding:2px 8px; font-size:11px; font-weight:700; white-space:nowrap; box-shadow:0 2px 6px rgba(0,0,0,0.22); cursor:pointer; }
-        body.dark .alt-badge { background:rgba(31,34,39,0.95); color:#E8EAED; border-color:#454B54; }
+        .tap-btn { background:#1A73E8; color:#fff; border:none; border-radius:18px; padding:7px 12px; font-weight:600; font-size:12px; cursor:pointer; width:100%; margin-top:6px; }
+        .tap-coord { font-size:11px; color:#5F6368; margin-bottom:2px; }
+        .alt-badge-wrap { background:transparent; border:none; }
+        .alt-badge { display:inline-flex; align-items:center; justify-content:center; width:max-content; background:rgba(255,255,255,0.97); color:#1F1F1F; border:1.5px solid #9AA0A6; border-radius:14px; padding:4px 10px; font-size:12px; font-weight:700; line-height:1.15; white-space:nowrap; box-shadow:0 2px 8px rgba(0,0,0,0.28); cursor:pointer; transform:translate(-50%,-50%); }
+        body.dark .alt-badge { background:rgba(31,34,39,0.96); color:#F1F3F4; border-color:#5F6368; }
+        .main-badge { display:inline-flex; align-items:center; justify-content:center; width:max-content; background:#1A73E8; color:#FFFFFF; border:1.5px solid #FFFFFF; border-radius:14px; padding:4px 10px; font-size:12px; font-weight:700; line-height:1.15; white-space:nowrap; box-shadow:0 2px 8px rgba(0,0,0,0.32); transform:translate(-50%,-50%); pointer-events:none; }
       </style>
     </head>
     <body><div id="map"></div>
@@ -243,7 +249,7 @@ struct PhoneNavMapView: UIViewRepresentable {
       };
       applyTiles();
 
-      let follow = true, pinMode = false, lastPos = [21.0285, 105.8542], altLayers = [], destPin = null;
+      let follow = true, pinMode = false, lastPos = [21.0285, 105.8542], altLayers = [], destPin = null, droppedPin = null;
       const vehIcon = L.divIcon({ className:'veh-wrap', html:'<svg class="veh-arrow" viewBox="0 0 36 36"><circle cx="18" cy="18" r="14" fill="#fff" stroke="#1A73E8" stroke-width="2.5"/><path d="M18 6 L25 25 L18 20.5 L11 25 Z" fill="#1A73E8"/></svg>', iconSize:[34,34], iconAnchor:[17,17] });
       const vehMarker = L.marker(lastPos, { icon:vehIcon, zIndexOffset:900 }).addTo(map);
 
@@ -251,9 +257,29 @@ struct PhoneNavMapView: UIViewRepresentable {
         const c = map.getCenter();
         window.webkit?.messageHandlers?.iosMap?.postMessage({ type:'center', lat:c.lat, lng:c.lng });
       }
+      function openPinPopup(marker, lat, lng) {
+        const html = '<div class="tap-coord">' + lat.toFixed(5) + ', ' + lng.toFixed(5) + ' (kéo ghim để chỉnh)</div>' +
+          '<button class="tap-btn" onclick="window.pickPoint(' + lat + ',' + lng + ')">Dẫn đường tới điểm này</button>';
+        marker.bindPopup(html).openPopup();
+      }
+      window.pickPoint = function(lat, lng) {
+        map.closePopup();
+        window.webkit?.messageHandlers?.iosMap?.postMessage({ type:'pick', lat:lat, lng:lng });
+      };
       map.on('dragstart', () => { follow = false; });
       map.on('move', notifyCenter);
       map.on('moveend', notifyCenter);
+      map.on('click', (e) => {
+        if (pinMode) return;
+        const lat = e.latlng.lat, lng = e.latlng.lng;
+        if (droppedPin) { map.removeLayer(droppedPin); droppedPin = null; }
+        droppedPin = L.marker([lat, lng], { draggable: true }).addTo(map);
+        openPinPopup(droppedPin, lat, lng);
+        droppedPin.on('dragend', (ev) => {
+          const p = ev.target.getLatLng();
+          openPinPopup(droppedPin, p.lat, p.lng);
+        });
+      });
       map.on('contextmenu', (e) => {
         window.webkit?.messageHandlers?.iosMap?.postMessage({ type:'pick', lat:e.latlng.lat, lng:e.latlng.lng });
       });
@@ -262,41 +288,55 @@ struct PhoneNavMapView: UIViewRepresentable {
         pinMode = !!enabled;
         if (pinMode) {
           follow = false;
+          map.closePopup();
+          if (droppedPin) { map.removeLayer(droppedPin); droppedPin = null; }
           notifyCenter();
         }
       };
       window.recenterVehicle = function() { follow = true; map.setView(lastPos, Math.max(map.getZoom(), 16)); };
       window.fitRoute = function() { if (routeLine) { follow = false; map.fitBounds(routeLine.getBounds().pad(0.18)); } };
-      window.setRoute = function(coords, alts) {
+      window.setRoute = function(coords, alts, mainLabel) {
         if (routeOut) { map.removeLayer(routeOut); routeOut = null; }
         if (routeLine) { map.removeLayer(routeLine); routeLine = null; }
         if (destPin) { map.removeLayer(destPin); destPin = null; }
+        if (droppedPin) { map.removeLayer(droppedPin); droppedPin = null; }
         altLayers.forEach(l => map.removeLayer(l));
         altLayers = [];
         altPolylines = [];
         if (!coords || coords.length < 2) return;
         const groups = [];
         if (Array.isArray(alts)) {
-          alts.forEach((alt) => {
+          alts.forEach((alt, aIdx) => {
             if (!alt || !alt.pts || alt.pts.length < 2) return;
-            const altOut = L.polyline(alt.pts, { color:'#5F6368', weight:7, opacity:0.45 }).addTo(map);
-            const altIn = L.polyline(alt.pts, { color:'#9AA0A6', weight:4.5, opacity:0.8 }).addTo(map);
+            const altOut = L.polyline(alt.pts, { color:'#5F6368', weight:7, opacity:0.48, interactive:false }).addTo(map);
+            const altIn = L.polyline(alt.pts, { color:'#9AA0A6', weight:4.5, opacity:0.85, interactive:false }).addTo(map);
+            const altHit = L.polyline(alt.pts, { color:'#000', weight:30, opacity:0.001, interactive:true }).addTo(map);
             altPolylines.push({ out: altOut, inn: altIn });
             const pick = () => window.webkit?.messageHandlers?.iosMap?.postMessage({ type:'selectAlt', index:alt.index });
-            altOut.on('click', pick);
-            altIn.on('click', pick);
-            const mid = alt.pts[Math.floor(alt.pts.length / 2)];
+            altHit.on('click', pick);
+            const frac = Math.min(0.75, 0.35 + (aIdx % 3) * 0.18);
+            const mid = alt.pts[Math.floor(alt.pts.length * frac)];
             const badge = L.marker(mid, {
-              icon: L.divIcon({ className:'', html:'<div class="alt-badge">' + (alt.label || '') + '</div>', iconAnchor:[28,12] })
+              zIndexOffset: 650,
+              icon: L.divIcon({ className:'alt-badge-wrap', html:'<div class="alt-badge">' + (alt.label || '') + '</div>', iconSize:null, iconAnchor:[0,0] })
             }).addTo(map);
             badge.on('click', pick);
-            altLayers.push(altOut, altIn, badge);
+            altLayers.push(altOut, altIn, altHit, badge);
             groups.push(altIn);
           });
         }
         routeOut = L.polyline(coords, { color:'#174EA6', weight:9, opacity:0.85 }).addTo(map);
         routeLine = L.polyline(coords, { color:'#4285F4', weight:5.5, opacity:1 }).addTo(map);
         applyRouteTrafficStyle();
+        if (mainLabel) {
+          const mainMid = coords[Math.floor(coords.length * 0.55)];
+          const mainBadge = L.marker(mainMid, {
+            interactive: false,
+            zIndexOffset: 700,
+            icon: L.divIcon({ className:'alt-badge-wrap', html:'<div class="main-badge">' + mainLabel + '</div>', iconSize:null, iconAnchor:[0,0] })
+          }).addTo(map);
+          altLayers.push(mainBadge);
+        }
         groups.push(routeLine);
         destPin = L.circleMarker(coords[coords.length - 1], { radius:7, color:'#fff', weight:2.5, fillColor:'#EA4335', fillOpacity:1 }).addTo(map);
         follow = false;

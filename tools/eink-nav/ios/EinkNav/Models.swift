@@ -177,6 +177,8 @@ struct AppSettings: Codable {
     var autoClockOnArrive: Bool = true
     var smartZoomEnabled: Bool = false
     var voiceAlertsEnabled: Bool = true
+    var vibrationAlertsEnabled: Bool = true
+    var tripHistoryEnabled: Bool = true
     var smartClockWeatherEnabled: Bool = true
 
     var composedMapLyrs: String {
@@ -210,6 +212,8 @@ struct AppSettings: Codable {
         autoClockOnArrive = try c.decodeIfPresent(Bool.self, forKey: .autoClockOnArrive) ?? true
         smartZoomEnabled = try c.decodeIfPresent(Bool.self, forKey: .smartZoomEnabled) ?? false
         voiceAlertsEnabled = try c.decodeIfPresent(Bool.self, forKey: .voiceAlertsEnabled) ?? true
+        vibrationAlertsEnabled = try c.decodeIfPresent(Bool.self, forKey: .vibrationAlertsEnabled) ?? true
+        tripHistoryEnabled = try c.decodeIfPresent(Bool.self, forKey: .tripHistoryEnabled) ?? true
         smartClockWeatherEnabled = try c.decodeIfPresent(Bool.self, forKey: .smartClockWeatherEnabled) ?? true
     }
 }

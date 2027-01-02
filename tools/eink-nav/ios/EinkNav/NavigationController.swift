@@ -1499,7 +1499,7 @@ extension NavigationController: CLLocationManagerDelegate {
         isOffRoute: Bool,
         isArrived: Bool
     ) {
-        guard settings.voiceAlertsEnabled else { return }
+        guard settings.voiceAlertsEnabled || settings.vibrationAlertsEnabled else { return }
         let now = Date().timeIntervalSince1970
         if isArrived {
             let key = "arrived-\(activeRoute?.destinationName ?? "")"
@@ -1541,15 +1541,19 @@ extension NavigationController: CLLocationManagerDelegate {
     }
 
     private func speakAndHaptic(_ text: String, haptic: UINotificationFeedbackGenerator.FeedbackType) {
-        let gen = UINotificationFeedbackGenerator()
-        gen.notificationOccurred(haptic)
-        if speechSynthesizer.isSpeaking {
-            speechSynthesizer.stopSpeaking(at: .immediate)
+        if settings.vibrationAlertsEnabled {
+            let gen = UINotificationFeedbackGenerator()
+            gen.notificationOccurred(haptic)
         }
-        let utt = AVSpeechUtterance(string: text)
-        utt.voice = AVSpeechSynthesisVoice(language: "vi-VN")
-        utt.rate = 0.50
-        speechSynthesizer.speak(utt)
+        if settings.voiceAlertsEnabled {
+            if speechSynthesizer.isSpeaking {
+                speechSynthesizer.stopSpeaking(at: .immediate)
+            }
+            let utt = AVSpeechUtterance(string: text)
+            utt.voice = AVSpeechSynthesisVoice(language: "vi-VN")
+            utt.rate = 0.50
+            speechSynthesizer.speak(utt)
+        }
     }
 
     private func observeBleQuickConnect() {
@@ -1620,6 +1624,7 @@ extension NavigationController: CLLocationManagerDelegate {
     }
 
     private func recordTripHistoryIfNeeded(route: NavRoute, distanceMeters: Int, durationSeconds: Int, avgSpeedKmh: Int, maxSpeedKmh: Int) {
+        guard settings.tripHistoryEnabled else { return }
         let key = "\(route.destinationName)-\(tripStartTimeText)"
         guard !key.isEmpty, lastRecordedTripKey != key, distanceMeters >= 50 else { return }
         lastRecordedTripKey = key
@@ -1652,6 +1657,11 @@ extension NavigationController: CLLocationManagerDelegate {
         if let data = try? JSONEncoder().encode(tripHistory) {
             UserDefaults.standard.set(data, forKey: Self.tripHistoryKey)
         }
+    }
+
+    func clearTripHistory() {
+        tripHistory.removeAll()
+        UserDefaults.standard.removeObject(forKey: Self.tripHistoryKey)
     }
 
     func replayTrip(_ trip: TripRecord) {

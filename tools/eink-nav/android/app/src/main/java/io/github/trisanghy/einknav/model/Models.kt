@@ -112,6 +112,8 @@ data class AppSettings(
     val autoClockOnArrive: Boolean = true,
     val smartZoomEnabled: Boolean = false,
     val voiceAlertsEnabled: Boolean = true,
+    val vibrationAlertsEnabled: Boolean = true,
+    val tripHistoryEnabled: Boolean = true,
     val smartClockWeatherEnabled: Boolean = true
 ) {
     fun composeMapLyrs(): String {

@@ -503,6 +503,8 @@ class NavigationForegroundService : Service() {
             .putBoolean("auto_clock_on_arrive", newSettings.autoClockOnArrive)
             .putBoolean("smart_zoom_enabled", newSettings.smartZoomEnabled)
             .putBoolean("voice_alerts_enabled", newSettings.voiceAlertsEnabled)
+            .putBoolean("vibration_alerts_enabled", newSettings.vibrationAlertsEnabled)
+            .putBoolean("trip_history_enabled", newSettings.tripHistoryEnabled)
             .putBoolean("smart_clock_weather_enabled", newSettings.smartClockWeatherEnabled)
             .putInt("schema_ver", 3)
             .apply()
@@ -547,6 +549,8 @@ class NavigationForegroundService : Service() {
             autoClockOnArrive = sp.getBoolean("auto_clock_on_arrive", true),
             smartZoomEnabled = sp.getBoolean("smart_zoom_enabled", false),
             voiceAlertsEnabled = sp.getBoolean("voice_alerts_enabled", true),
+            vibrationAlertsEnabled = sp.getBoolean("vibration_alerts_enabled", true),
+            tripHistoryEnabled = sp.getBoolean("trip_history_enabled", true),
             smartClockWeatherEnabled = sp.getBoolean("smart_clock_weather_enabled", true)
         )
         if (::bleManager.isInitialized) {
@@ -2193,7 +2197,7 @@ class NavigationForegroundService : Service() {
         isOffRoute: Boolean,
         isArrived: Boolean
     ) {
-        if (!currentSettings.voiceAlertsEnabled) return
+        if (!currentSettings.voiceAlertsEnabled && !currentSettings.vibrationAlertsEnabled) return
         val now = System.currentTimeMillis()
         if (isArrived) {
             val key = "arrived-${activeRoute?.destinationName ?: ""}"
@@ -2233,27 +2237,31 @@ class NavigationForegroundService : Service() {
     }
 
     private fun speakAndVibrate(text: String, vibeMs: Long) {
-        try {
-            val vib = getSystemService(VIBRATOR_SERVICE) as? Vibrator
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                vib?.vibrate(VibrationEffect.createOneShot(vibeMs, VibrationEffect.DEFAULT_AMPLITUDE))
-            } else {
-                @Suppress("DEPRECATION")
-                vib?.vibrate(vibeMs)
-            }
-        } catch (_: Throwable) {}
-        try {
-            if (ttsEngine == null) {
-                ttsEngine = TextToSpeech(this) { status ->
-                    if (status == TextToSpeech.SUCCESS) {
-                        ttsEngine?.language = Locale("vi", "VN")
-                        ttsEngine?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "eink_nav_tts")
-                    }
+        if (currentSettings.vibrationAlertsEnabled) {
+            try {
+                val vib = getSystemService(VIBRATOR_SERVICE) as? Vibrator
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    vib?.vibrate(VibrationEffect.createOneShot(vibeMs, VibrationEffect.DEFAULT_AMPLITUDE))
+                } else {
+                    @Suppress("DEPRECATION")
+                    vib?.vibrate(vibeMs)
                 }
-            } else {
-                ttsEngine?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "eink_nav_tts")
-            }
-        } catch (_: Throwable) {}
+            } catch (_: Throwable) {}
+        }
+        if (currentSettings.voiceAlertsEnabled) {
+            try {
+                if (ttsEngine == null) {
+                    ttsEngine = TextToSpeech(this) { status ->
+                        if (status == TextToSpeech.SUCCESS) {
+                            ttsEngine?.language = Locale("vi", "VN")
+                            ttsEngine?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "eink_nav_tts")
+                        }
+                    }
+                } else {
+                    ttsEngine?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "eink_nav_tts")
+                }
+            } catch (_: Throwable) {}
+        }
     }
 
     private fun trackBatteryDrainOnFrameSent(percent: Int) {
@@ -2302,6 +2310,7 @@ class NavigationForegroundService : Service() {
     }
 
     private fun recordTripHistoryIfNeeded(route: NavRoute, distanceMeters: Int, durationSeconds: Int, avgSpeedKmh: Int, maxSpeedKmh: Int) {
+        if (!currentSettings.tripHistoryEnabled) return
         val key = "${route.destinationName}-$tripStartTimeText"
         if (lastRecordedTripKey == key || distanceMeters < 50) return
         lastRecordedTripKey = key
@@ -2359,6 +2368,21 @@ class NavigationForegroundService : Service() {
             }
         } catch (_: Throwable) {}
         return out
+    }
+
+    fun deleteTripRecord(id: String) {
+        val sp = getSharedPreferences(PREFS, MODE_PRIVATE)
+        val arr = try { JSONArray(sp.getString("trip_history_v1", "[]")) } catch (_: Throwable) { JSONArray() }
+        val newArr = JSONArray()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            if (o.optString("id") != id) newArr.put(o)
+        }
+        sp.edit().putString("trip_history_v1", newArr.toString()).apply()
+    }
+
+    fun clearTripHistory() {
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString("trip_history_v1", "[]").apply()
     }
 
     private fun weatherCodeToVi(code: Int): String = when (code) {

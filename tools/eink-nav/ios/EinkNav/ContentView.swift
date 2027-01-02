@@ -450,6 +450,16 @@ struct ContentView: View {
                     .overlay(Capsule().stroke(surfaceBorder, lineWidth: 0.6))
                     .foregroundStyle(Color.primary)
                 }
+                Button {
+                    nav.settings.voiceAlertsEnabled.toggle()
+                } label: {
+                    Image(systemName: nav.settings.voiceAlertsEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(nav.settings.voiceAlertsEnabled ? Color.blue : Color.secondary)
+                        .frame(width: 30, height: 30)
+                        .background(secondaryPillBg, in: Circle())
+                        .overlay(Circle().stroke(surfaceBorder, lineWidth: 0.6))
+                }
                 Button { showSettings = true } label: {
                     Image(systemName: "gearshape")
                         .font(.system(size: 15, weight: .medium))
@@ -613,6 +623,13 @@ struct ContentView: View {
                     }
                 }
                 Spacer(minLength: 4)
+                Button {
+                    nav.settings.voiceAlertsEnabled.toggle()
+                } label: {
+                    Image(systemName: nav.settings.voiceAlertsEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill")
+                        .foregroundStyle(nav.settings.voiceAlertsEnabled ? .white : .white.opacity(0.65))
+                        .padding(8).background(Color.white.opacity(0.18), in: Circle())
+                }
                 Button { showSettings = true } label: {
                     Image(systemName: "gearshape.fill").foregroundStyle(.white)
                         .padding(8).background(Color.white.opacity(0.18), in: Circle())
@@ -1413,7 +1430,8 @@ struct ContentView: View {
                         Text("180°").tag(180)
                     }
                     Toggle("Smart Zoom minimap", isOn: $nav.settings.smartZoomEnabled)
-                    Toggle("Cảnh báo giọng nói & rung", isOn: $nav.settings.voiceAlertsEnabled)
+                    Toggle("Cảnh báo giọng nói", isOn: $nav.settings.voiceAlertsEnabled)
+                    Toggle("Cảnh báo rung", isOn: $nav.settings.vibrationAlertsEnabled)
                     Toggle("Thời tiết trên mặt đồng hồ chờ", isOn: $nav.settings.smartClockWeatherEnabled)
                     Toggle("Hiện màn hình mini E-Ink (nổi)", isOn: $showMiniPip)
                     Toggle("Đến nơi tự chuyển về đồng hồ", isOn: $nav.settings.autoClockOnArrive)
@@ -1424,10 +1442,15 @@ struct ContentView: View {
                 }
 
                 Section("Nhật ký chuyến đi (\(nav.tripHistory.count))") {
+                    Toggle("Ghi nhật ký chuyến đi", isOn: $nav.settings.tripHistoryEnabled)
                     if nav.tripHistory.isEmpty {
                         Text("Chưa có chuyến đi nào được lưu.")
                             .font(.caption).foregroundStyle(.secondary)
                     } else {
+                        Button("Xoá tất cả lịch sử", role: .destructive) {
+                            nav.clearTripHistory()
+                        }
+                        .font(.caption.bold())
                         ForEach(Array(nav.tripHistory.prefix(15))) { trip in
                             HStack(spacing: 8) {
                                 VStack(alignment: .leading, spacing: 2) {
