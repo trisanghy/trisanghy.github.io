@@ -750,46 +750,94 @@ enum CpuMapRenderer {
         UIGraphicsPopContext()
     }
 
+    private static func drawDropOutline(ctx: CGContext, cx: CGFloat, topY: CGFloat) {
+        ctx.beginPath()
+        ctx.move(to: CGPoint(x: cx, y: topY))
+        ctx.addLine(to: CGPoint(x: cx - 3.6, y: topY + 5.6))
+        ctx.addLine(to: CGPoint(x: cx - 2.6, y: topY + 8.6))
+        ctx.addLine(to: CGPoint(x: cx, y: topY + 9.6))
+        ctx.addLine(to: CGPoint(x: cx + 2.6, y: topY + 8.6))
+        ctx.addLine(to: CGPoint(x: cx + 3.6, y: topY + 5.6))
+        ctx.closePath()
+        ctx.setFillColor(UIColor.white.cgColor)
+        ctx.fillPath()
+        ctx.beginPath()
+        ctx.move(to: CGPoint(x: cx, y: topY))
+        ctx.addLine(to: CGPoint(x: cx - 3.6, y: topY + 5.6))
+        ctx.addLine(to: CGPoint(x: cx - 2.6, y: topY + 8.6))
+        ctx.addLine(to: CGPoint(x: cx, y: topY + 9.6))
+        ctx.addLine(to: CGPoint(x: cx + 2.6, y: topY + 8.6))
+        ctx.addLine(to: CGPoint(x: cx + 3.6, y: topY + 5.6))
+        ctx.closePath()
+        ctx.setStrokeColor(UIColor.black.cgColor)
+        ctx.setLineWidth(1.1)
+        ctx.strokePath()
+    }
+
+    private static func drawWindOutline(ctx: CGContext, x: CGFloat, y: CGFloat) {
+        ctx.setStrokeColor(UIColor.black.cgColor)
+        ctx.setLineWidth(1.1)
+        ctx.setLineCap(.round)
+        ctx.move(to: CGPoint(x: x, y: y + 2.0)); ctx.addLine(to: CGPoint(x: x + 8.5, y: y + 2.0))
+        ctx.move(to: CGPoint(x: x, y: y + 5.0)); ctx.addLine(to: CGPoint(x: x + 11.5, y: y + 5.0))
+        ctx.move(to: CGPoint(x: x + 1.0, y: y + 8.0)); ctx.addLine(to: CGPoint(x: x + 7.5, y: y + 8.0))
+        ctx.strokePath()
+    }
+
     private static func drawWeatherIconMini(ctx: CGContext, code: Int, cx: CGFloat, cy: CGFloat, scale s: CGFloat, red: UIColor) {
         if code == 0 {
-            ctx.setFillColor(red.cgColor)
-            ctx.fillEllipse(in: CGRect(x: cx - 4.2*s, y: cy - 4.2*s, width: 8.4*s, height: 8.4*s))
+            let r = 4.6 * s
+            ctx.setFillColor(UIColor.white.cgColor)
+            ctx.fillEllipse(in: CGRect(x: cx - r, y: cy - r, width: r * 2.0, height: r * 2.0))
             ctx.setStrokeColor(red.cgColor)
-            ctx.setLineWidth(1.3*s)
+            ctx.setLineWidth(1.25 * s)
+            ctx.strokeEllipse(in: CGRect(x: cx - r, y: cy - r, width: r * 2.0, height: r * 2.0))
             for deg in stride(from: 0, to: 360, by: 45) {
                 let rad = Double(deg) * Double.pi / 180.0
-                ctx.move(to: CGPoint(x: cx + CGFloat(cos(rad)) * 5.8*s, y: cy + CGFloat(sin(rad)) * 5.8*s))
-                ctx.addLine(to: CGPoint(x: cx + CGFloat(cos(rad)) * 8.0*s, y: cy + CGFloat(sin(rad)) * 8.0*s))
+                ctx.move(to: CGPoint(x: cx + CGFloat(cos(rad)) * (r + 1.8 * s), y: cy + CGFloat(sin(rad)) * (r + 1.8 * s)))
+                ctx.addLine(to: CGPoint(x: cx + CGFloat(cos(rad)) * (r + 4.2 * s), y: cy + CGFloat(sin(rad)) * (r + 4.2 * s)))
             }
             ctx.strokePath()
             return
         }
         if code == 1 || code == 2 {
-            ctx.setFillColor(red.cgColor)
-            ctx.fillEllipse(in: CGRect(x: cx + 0.0*s, y: cy - 6.0*s, width: 6.4*s, height: 6.4*s))
+            let sx = cx + 4.2 * s
+            let sy = cy - 4.0 * s
+            let sr = 3.2 * s
+            ctx.setFillColor(UIColor.white.cgColor)
+            ctx.fillEllipse(in: CGRect(x: sx - sr, y: sy - sr, width: sr * 2.0, height: sr * 2.0))
+            ctx.setStrokeColor(red.cgColor)
+            ctx.setLineWidth(1.15 * s)
+            ctx.strokeEllipse(in: CGRect(x: sx - sr, y: sy - sr, width: sr * 2.0, height: sr * 2.0))
+            ctx.move(to: CGPoint(x: sx, y: sy - sr - 1.2 * s)); ctx.addLine(to: CGPoint(x: sx, y: sy - sr - 2.6 * s))
+            ctx.move(to: CGPoint(x: sx + sr + 1.2 * s, y: sy)); ctx.addLine(to: CGPoint(x: sx + sr + 2.6 * s, y: sy))
+            ctx.strokePath()
         }
-        let cloudY = cy + 0.5*s
+        let cloudY = cy + 1.0 * s
+        let rL = 3.6 * s
+        let rM = 4.6 * s
+        let rR = 3.7 * s
+        let baseBot = cloudY + 4.4 * s
+        let inset = 1.25 * s
+        ctx.setFillColor(UIColor.black.cgColor)
+        ctx.fillEllipse(in: CGRect(x: cx - 4.6 * s - rL, y: cloudY + 0.8 * s - rL, width: rL * 2.0, height: rL * 2.0))
+        ctx.fillEllipse(in: CGRect(x: cx - 0.6 * s - rM, y: cloudY - 2.0 * s - rM, width: rM * 2.0, height: rM * 2.0))
+        ctx.fillEllipse(in: CGRect(x: cx + 4.3 * s - rR, y: cloudY + 0.7 * s - rR, width: rR * 2.0, height: rR * 2.0))
+        ctx.fill(CGRect(x: cx - 4.6 * s, y: cloudY + 0.6 * s, width: 8.9 * s, height: baseBot - (cloudY + 0.6 * s)))
         ctx.setFillColor(UIColor.white.cgColor)
-        ctx.fillEllipse(in: CGRect(x: cx - 7.0*s, y: cloudY - 1.8*s, width: 6.0*s, height: 6.0*s))
-        ctx.fillEllipse(in: CGRect(x: cx - 4.6*s, y: cloudY - 5.2*s, width: 7.6*s, height: 7.6*s))
-        ctx.fillEllipse(in: CGRect(x: cx + 0.3*s, y: cloudY - 2.0*s, width: 6.0*s, height: 6.0*s))
-        ctx.fill(CGRect(x: cx - 4.0*s, y: cloudY + 0.4*s, width: 7.4*s, height: 3.8*s))
-        ctx.setStrokeColor(UIColor.black.cgColor)
-        ctx.setLineWidth(1.3*s)
-        ctx.strokeEllipse(in: CGRect(x: cx - 7.0*s, y: cloudY - 1.8*s, width: 6.0*s, height: 6.0*s))
-        ctx.strokeEllipse(in: CGRect(x: cx - 4.6*s, y: cloudY - 5.2*s, width: 7.6*s, height: 7.6*s))
-        ctx.strokeEllipse(in: CGRect(x: cx + 0.3*s, y: cloudY - 2.0*s, width: 6.0*s, height: 6.0*s))
-        ctx.move(to: CGPoint(x: cx - 4.0*s, y: cloudY + 4.2*s))
-        ctx.addLine(to: CGPoint(x: cx + 3.4*s, y: cloudY + 4.2*s))
-        ctx.strokePath()
+        let iL = max(1.0, rL - inset), iM = max(1.0, rM - inset), iR = max(1.0, rR - inset)
+        ctx.fillEllipse(in: CGRect(x: cx - 4.6 * s - iL, y: cloudY + 0.8 * s - iL, width: iL * 2.0, height: iL * 2.0))
+        ctx.fillEllipse(in: CGRect(x: cx - 0.6 * s - iM, y: cloudY - 2.0 * s - iM, width: iM * 2.0, height: iM * 2.0))
+        ctx.fillEllipse(in: CGRect(x: cx + 4.3 * s - iR, y: cloudY + 0.7 * s - iR, width: iR * 2.0, height: iR * 2.0))
+        ctx.fill(CGRect(x: cx - 4.6 * s, y: cloudY + 0.4 * s, width: 8.9 * s, height: (baseBot - inset) - (cloudY + 0.4 * s)))
         let isRain = (51...67).contains(code) || (80...82).contains(code)
         let isStorm = (95...99).contains(code)
         if isRain || isStorm {
             ctx.setStrokeColor((isStorm ? red : UIColor.black).cgColor)
-            ctx.setLineWidth(1.3*s)
-            for dx in [-3.2, 0.2, 3.5] {
-                ctx.move(to: CGPoint(x: cx + CGFloat(dx)*s, y: cloudY + 5.8*s))
-                ctx.addLine(to: CGPoint(x: cx + CGFloat(dx - 1.0)*s, y: cloudY + 8.6*s))
+            ctx.setLineWidth(1.2 * s)
+            for dx in [-3.8, 0.2, 4.2] {
+                ctx.move(to: CGPoint(x: cx + CGFloat(dx) * s, y: baseBot + 1.4 * s))
+                ctx.addLine(to: CGPoint(x: cx + CGFloat(dx - 1.2) * s, y: baseBot + 4.8 * s))
             }
             ctx.strokePath()
         }
@@ -800,12 +848,12 @@ enum CpuMapRenderer {
         let font = UIFont.systemFont(ofSize: size, weight: .bold)
         let tw = (pctText as NSString).size(withAttributes: [.font: font]).width
         drawTextColor(ctx: ctx, text: pctText, x: rightX, y: topY, size: size, weight: .bold, align: .right, color: .black)
-        let bw: CGFloat = 13.0
-        let bh: CGFloat = 7.0
+        let bw: CGFloat = 15.0
+        let bh: CGFloat = 8.0
         let bx = rightX - tw - bw - 5.0
         let by = topY + (size - bh) / 2.0 + 1.0
         ctx.setStrokeColor(UIColor.black.cgColor)
-        ctx.setLineWidth(1.0)
+        ctx.setLineWidth(1.1)
         ctx.stroke(CGRect(x: bx, y: by, width: bw, height: bh))
         ctx.setFillColor(UIColor.black.cgColor)
         ctx.fill(CGRect(x: bx + bw, y: by + 2.0, width: 2.0, height: bh - 4.0))
@@ -815,16 +863,19 @@ enum CpuMapRenderer {
     }
 
     private static func drawPinIcon(ctx: CGContext, cx: CGFloat, cy: CGFloat, r: CGFloat, red: UIColor) {
-        ctx.setFillColor(red.cgColor)
-        ctx.fillEllipse(in: CGRect(x: cx - r, y: cy - r*1.35, width: r*2.0, height: r*2.0))
-        ctx.beginPath()
-        ctx.move(to: CGPoint(x: cx - r*0.72, y: cy - r*0.05))
-        ctx.addLine(to: CGPoint(x: cx + r*0.72, y: cy - r*0.05))
-        ctx.addLine(to: CGPoint(x: cx, y: cy + r*1.15))
-        ctx.closePath()
-        ctx.fillPath()
         ctx.setFillColor(UIColor.white.cgColor)
-        ctx.fillEllipse(in: CGRect(x: cx - r*0.42, y: cy - r*0.77, width: r*0.84, height: r*0.84))
+        ctx.fillEllipse(in: CGRect(x: cx - r, y: cy - r * 1.35, width: r * 2.0, height: r * 2.0))
+        ctx.setStrokeColor(red.cgColor)
+        ctx.setLineWidth(1.15)
+        ctx.strokeEllipse(in: CGRect(x: cx - r, y: cy - r * 1.35, width: r * 2.0, height: r * 2.0))
+        ctx.beginPath()
+        ctx.move(to: CGPoint(x: cx - r * 0.72, y: cy - r * 0.05))
+        ctx.addLine(to: CGPoint(x: cx, y: cy + r * 1.25))
+        ctx.addLine(to: CGPoint(x: cx + r * 0.72, y: cy - r * 0.05))
+        ctx.strokePath()
+        ctx.setFillColor(red.cgColor)
+        let dotR = max(1.0, r * 0.34)
+        ctx.fillEllipse(in: CGRect(x: cx - dotR, y: cy - r * 0.35 - dotR, width: dotR * 2.0, height: dotR * 2.0))
     }
 
     private static func drawSymmetricClock(ctx: CGContext, timeText: String, cx: CGFloat, topY: CGFloat, size: CGFloat, red: UIColor) {
@@ -914,43 +965,43 @@ enum CpuMapRenderer {
                 let dtW = (dateText as NSString).size(withAttributes: [.font: wdFont]).width
                 drawTextColor(ctx: ctx, text: wdLabel, x: padX, y: 4, size: 12.0, weight: .bold, align: .left, color: isWeekend ? red : .black)
                 drawTextColor(ctx: ctx, text: dateText, x: padX + wdW + 4, y: 4, size: 12.0, weight: .bold, align: .left, color: .black)
-                drawTextColor(ctx: ctx, text: "ÂL:\(lunarStr)", x: padX + wdW + dtW + 9, y: 5.5, size: 10.0, weight: .regular, align: .left, color: .black)
+                drawTextColor(ctx: ctx, text: "ÂL:\(lunarStr)", x: padX + wdW + dtW + 9, y: 5, size: 10.5, weight: .bold, align: .left, color: .black)
                 drawBatteryRight(ctx: ctx, percent: batteryPercent, rightX: rightX, topY: 5, size: 10.5, red: red)
+                ctx.setFillColor(UIColor.black.cgColor)
+                ctx.fill(CGRect(x: padX, y: 22.0, width: rightX - padX, height: 1.0))
                 drawSymmetricClock(ctx: ctx, timeText: timeText, cx: CGFloat(width)/2.0, topY: 22, size: 46.0, red: red)
                 if !locShort.isEmpty {
-                    let locFont = UIFont.systemFont(ofSize: 10.5, weight: .bold)
+                    let locFont = UIFont.systemFont(ofSize: 11.5, weight: .bold)
                     let lw = (locShort as NSString).size(withAttributes: [.font: locFont]).width
-                    let sx = CGFloat(width)/2.0 - (lw + 9.0)/2.0
-                    drawPinIcon(ctx: ctx, cx: sx + 3.0, cy: 78.5, r: 2.9, red: red)
-                    drawTextColor(ctx: ctx, text: locShort, x: sx + 9.0, y: 73, size: 10.5, weight: .bold, align: .left, color: .black)
+                    let sx = CGFloat(width)/2.0 - (lw + 13.0)/2.0
+                    drawPinIcon(ctx: ctx, cx: sx + 4.0, cy: 79.0, r: 3.6, red: .black)
+                    drawTextColor(ctx: ctx, text: locShort, x: sx + 13.0, y: 73, size: 11.5, weight: .bold, align: .left, color: .black)
                 }
                 ctx.setFillColor(UIColor.black.cgColor)
                 ctx.fill(CGRect(x: padX, y: 91.0, width: rightX - padX, height: 1.2))
-                drawWeatherIconMini(ctx: ctx, code: weather?.weatherCode ?? 3, cx: padX + 12.0, cy: 109.0, scale: 1.0, red: red)
-                let tFont = UIFont.systemFont(ofSize: 16.5, weight: .bold)
+                drawWeatherIconMini(ctx: ctx, code: weather?.weatherCode ?? 3, cx: padX + 15.0, cy: 109.0, scale: 1.25, red: red)
+                let tFont = UIFont.systemFont(ofSize: 18.5, weight: .bold)
                 let tw = (tempDisplay as NSString).size(withAttributes: [.font: tFont]).width
-                drawTextColor(ctx: ctx, text: tempDisplay, x: padX + 27.0, y: 99, size: 16.5, weight: .bold, align: .left, color: red)
-                drawTextColor(ctx: ctx, text: String(labelDisplay.prefix(12)), x: padX + 31.0 + tw, y: 102.5, size: 10.5, weight: .bold, align: .left, color: .black)
+                drawTextColor(ctx: ctx, text: tempDisplay, x: padX + 34.0, y: 98, size: 18.5, weight: .bold, align: .left, color: red)
+                drawTextColor(ctx: ctx, text: String(labelDisplay.prefix(10)), x: padX + 41.0 + tw, y: 102.5, size: 11.0, weight: .bold, align: .left, color: .black)
+                ctx.setFillColor(UIColor.black.cgColor)
+                ctx.fill(CGRect(x: 171.0, y: 95.0, width: 1.0, height: 29.0))
                 if let w = weather {
-                    drawTextColor(ctx: ctx, text: "\(w.humidityPercent)%", x: rightX, y: 96, size: 9.5, weight: .bold, align: .right, color: .black)
-                    drawTextColor(ctx: ctx, text: "\(w.windKmh)km/h", x: rightX, y: 109, size: 9.5, weight: .bold, align: .right, color: .black)
+                    drawDropOutline(ctx: ctx, cx: 181.0, topY: 96.0)
+                    drawTextColor(ctx: ctx, text: "\(w.humidityPercent)%", x: 190.0, y: 95, size: 11.0, weight: .bold, align: .left, color: .black)
+                    drawWindOutline(ctx: ctx, x: 176.0, y: 111.0)
+                    drawTextColor(ctx: ctx, text: "\(w.windKmh)km/h", x: 191.0, y: 110, size: 11.0, weight: .bold, align: .left, color: .black)
                 }
 
             case 2:
-                let wdFont = UIFont.systemFont(ofSize: 11.5, weight: .bold)
-                let wdW = (wdLabel as NSString).size(withAttributes: [.font: wdFont]).width
-                drawTextColor(ctx: ctx, text: wdLabel, x: padX, y: 1, size: 11.5, weight: .bold, align: .left, color: isWeekend ? red : .black)
-                drawTextColor(ctx: ctx, text: dateText, x: padX + wdW + 3, y: 1, size: 11.5, weight: .bold, align: .left, color: .black)
-                drawTextColor(ctx: ctx, text: "ÂL:\(lunarStr)", x: padX, y: 13.5, size: 9.5, weight: .regular, align: .left, color: .black)
-                drawSymmetricClock(ctx: ctx, timeText: timeText, cx: CGFloat(width)/2.0, topY: 2.0, size: 18.5, red: red)
-                drawBatteryRight(ctx: ctx, percent: batteryPercent, rightX: rightX, topY: 2.0, size: 9.5, red: red)
+                drawSymmetricClock(ctx: ctx, timeText: timeText, cx: 38.0, topY: 3.0, size: 19.5, red: red)
                 if !locShort.isEmpty {
-                    let sLoc = String(locShort.prefix(12))
-                    let lf = UIFont.systemFont(ofSize: 9.0, weight: .bold)
-                    let lw = (sLoc as NSString).size(withAttributes: [.font: lf]).width
-                    drawTextColor(ctx: ctx, text: sLoc, x: rightX, y: 14.0, size: 9.0, weight: .bold, align: .right, color: .black)
-                    drawPinIcon(ctx: ctx, cx: rightX - lw - 4.5, cy: 19.0, r: 2.2, red: red)
+                    drawPinIcon(ctx: ctx, cx: 84.0, cy: 14.5, r: 3.6, red: .black)
+                    drawTextColor(ctx: ctx, text: String(locShort.prefix(13)), x: 93.0, y: 8.5, size: 11.5, weight: .bold, align: .left, color: .black)
+                } else {
+                    drawTextColor(ctx: ctx, text: "\(wdLabel) \(dateText) · ÂL:\(lunarStr)", x: 78.0, y: 9.0, size: 10.5, weight: .bold, align: .left, color: .black)
                 }
+                drawBatteryRight(ctx: ctx, percent: batteryPercent, rightX: rightX, topY: 7.0, size: 10.5, red: red)
                 ctx.setFillColor(UIColor.black.cgColor)
                 ctx.fill(CGRect(x: padX, y: 27.0, width: rightX - padX, height: 1.0))
                 let hourly = Array((weather?.hourly ?? []).prefix(6))
@@ -962,46 +1013,44 @@ enum CpuMapRenderer {
                     var pts: [CGPoint] = []
                     for (i, h) in hourly.enumerated() {
                         let cx = padX + cellW * CGFloat(i) + cellW / 2.0
-                        drawWeatherIconMini(ctx: ctx, code: h.weatherCode, cx: cx, cy: 40.0, scale: 0.85, red: red)
-                        let py = 81.0 - ((CGFloat(h.tempC) - tMin) / tSpan) * 14.0
+                        drawWeatherIconMini(ctx: ctx, code: h.weatherCode, cx: cx, cy: 42.0, scale: 1.1, red: red)
+                        let py = 89.0 - ((CGFloat(h.tempC) - tMin) / tSpan) * 12.0
                         pts.append(CGPoint(x: cx, y: py))
                     }
                     ctx.setStrokeColor(UIColor.black.cgColor)
-                    ctx.setLineWidth(1.5)
+                    ctx.setLineWidth(1.8)
                     for i in 0..<(pts.count - 1) {
                         ctx.move(to: pts[i]); ctx.addLine(to: pts[i + 1])
                     }
                     ctx.strokePath()
                     for (i, h) in hourly.enumerated() {
                         let isPeak = CGFloat(h.tempC) == tMax
-                        ctx.setFillColor((isPeak ? red : UIColor.black).cgColor)
-                        let rr: CGFloat = isPeak ? 2.5 : 2.0
-                        ctx.fillEllipse(in: CGRect(x: pts[i].x - rr, y: pts[i].y - rr, width: rr*2, height: rr*2))
-                        drawTextColor(ctx: ctx, text: "\(h.tempC)°", x: pts[i].x, y: pts[i].y - 17.5, size: 12.0, weight: .bold, align: .center, color: isPeak ? red : .black)
-                        drawTextColor(ctx: ctx, text: h.hourLabel, x: pts[i].x, y: 97.0, size: 10.5, weight: .bold, align: .center, color: .black)
-                        drawTextColor(ctx: ctx, text: "\(h.precipProb)%", x: pts[i].x, y: 111.0, size: 9.5, weight: .bold, align: .center, color: h.precipProb >= 50 ? red : .black)
+                        ctx.setFillColor(UIColor.white.cgColor)
+                        ctx.fillEllipse(in: CGRect(x: pts[i].x - 2.8, y: pts[i].y - 2.8, width: 5.6, height: 5.6))
+                        ctx.setStrokeColor((isPeak ? red : UIColor.black).cgColor)
+                        ctx.setLineWidth(1.4)
+                        ctx.strokeEllipse(in: CGRect(x: pts[i].x - 2.8, y: pts[i].y - 2.8, width: 5.6, height: 5.6))
+                        drawTextColor(ctx: ctx, text: "\(h.tempC)°", x: pts[i].x, y: 57.0, size: 13.5, weight: .bold, align: .center, color: isPeak ? red : .black)
+                        let bx = 26.0 + CGFloat(i) * 37.5
+                        drawTextColor(ctx: ctx, text: h.hourLabel, x: bx, y: 97.5, size: 11.0, weight: .bold, align: .center, color: .black)
+                        drawTextColor(ctx: ctx, text: "\(h.precipProb)%", x: bx, y: 111.5, size: 11.0, weight: .bold, align: .center, color: h.precipProb >= 50 ? red : .black)
                     }
                     ctx.setFillColor(UIColor.black.cgColor)
-                    ctx.fill(CGRect(x: padX, y: 94.0, width: rightX - padX, height: 1.0))
+                    ctx.fill(CGRect(x: padX, y: 95.0, width: rightX - padX, height: 1.0))
+                    drawDropOutline(ctx: ctx, cx: 10.0, topY: 112.0)
                 } else {
                     drawTextColor(ctx: ctx, text: "Đang tải dự báo theo giờ...", x: CGFloat(width)/2.0, y: 70.0, size: 12.0, weight: .bold, align: .center, color: .black)
                 }
 
             default:
-                let wdFont = UIFont.systemFont(ofSize: 11.5, weight: .bold)
-                let wdW = (wdLabel as NSString).size(withAttributes: [.font: wdFont]).width
-                drawTextColor(ctx: ctx, text: wdLabel, x: padX, y: 1, size: 11.5, weight: .bold, align: .left, color: isWeekend ? red : .black)
-                drawTextColor(ctx: ctx, text: dateText, x: padX + wdW + 3, y: 1, size: 11.5, weight: .bold, align: .left, color: .black)
-                drawTextColor(ctx: ctx, text: "ÂL:\(lunarStr)", x: padX, y: 13.5, size: 9.5, weight: .regular, align: .left, color: .black)
-                drawSymmetricClock(ctx: ctx, timeText: timeText, cx: CGFloat(width)/2.0, topY: 2.0, size: 18.5, red: red)
-                drawBatteryRight(ctx: ctx, percent: batteryPercent, rightX: rightX, topY: 2.0, size: 9.5, red: red)
+                drawSymmetricClock(ctx: ctx, timeText: timeText, cx: 38.0, topY: 3.0, size: 19.5, red: red)
                 if !locShort.isEmpty {
-                    let sLoc = String(locShort.prefix(12))
-                    let lf = UIFont.systemFont(ofSize: 9.0, weight: .bold)
-                    let lw = (sLoc as NSString).size(withAttributes: [.font: lf]).width
-                    drawTextColor(ctx: ctx, text: sLoc, x: rightX, y: 14.0, size: 9.0, weight: .bold, align: .right, color: .black)
-                    drawPinIcon(ctx: ctx, cx: rightX - lw - 4.5, cy: 19.0, r: 2.2, red: red)
+                    drawPinIcon(ctx: ctx, cx: 84.0, cy: 14.5, r: 3.6, red: .black)
+                    drawTextColor(ctx: ctx, text: String(locShort.prefix(13)), x: 93.0, y: 8.5, size: 11.5, weight: .bold, align: .left, color: .black)
+                } else {
+                    drawTextColor(ctx: ctx, text: "\(wdLabel) \(dateText) · ÂL:\(lunarStr)", x: 78.0, y: 9.0, size: 10.5, weight: .bold, align: .left, color: .black)
                 }
+                drawBatteryRight(ctx: ctx, percent: batteryPercent, rightX: rightX, topY: 7.0, size: 10.5, red: red)
                 ctx.setFillColor(UIColor.black.cgColor)
                 ctx.fill(CGRect(x: padX, y: 27.0, width: rightX - padX, height: 1.0))
                 let daily = Array((weather?.daily ?? []).prefix(7))
@@ -1011,11 +1060,21 @@ enum CpuMapRenderer {
                     for (i, d) in daily.enumerated() {
                         let cx = padX + cellW * CGFloat(i) + cellW / 2.0
                         let col = d.isWeekend ? red : UIColor.black
-                        drawTextColor(ctx: ctx, text: d.dayLabel, x: cx, y: 33.0, size: 10.5, weight: .bold, align: .center, color: col)
-                        drawTextColor(ctx: ctx, text: d.dateLabel, x: cx, y: 45.5, size: 8.0, weight: .regular, align: .center, color: col)
-                        drawWeatherIconMini(ctx: ctx, code: d.weatherCode, cx: cx, cy: 71.0, scale: 0.85, red: red)
-                        drawTextColor(ctx: ctx, text: "\(d.highC)°", x: cx, y: 88.0, size: 12.5, weight: .bold, align: .center, color: d.highC == maxAll ? red : .black)
-                        drawTextColor(ctx: ctx, text: "\(d.lowC)°", x: cx, y: 104.0, size: 10.0, weight: .regular, align: .center, color: .black)
+                        drawTextColor(ctx: ctx, text: d.dayLabel, x: cx, y: 31.0, size: 11.5, weight: .bold, align: .center, color: col)
+                        let dayOnly = String(d.dateLabel.split(separator: "/").first ?? Substring(d.dateLabel))
+                        drawTextColor(ctx: ctx, text: dayOnly, x: cx, y: 44.0, size: 12.5, weight: .bold, align: .center, color: col)
+                        drawWeatherIconMini(ctx: ctx, code: d.weatherCode, cx: cx, cy: 72.0, scale: 1.08, red: red)
+                        drawTextColor(ctx: ctx, text: "\(d.highC)°", x: cx, y: 89.0, size: 14.0, weight: .bold, align: .center, color: d.highC == maxAll ? red : .black)
+                        drawTextColor(ctx: ctx, text: "\(d.lowC)°", x: cx, y: 106.0, size: 11.5, weight: .bold, align: .center, color: .black)
+                        if i < daily.count - 1 {
+                            let sepX = padX + cellW * CGFloat(i + 1)
+                            ctx.setFillColor(UIColor.black.cgColor)
+                            var dy: CGFloat = 34.0
+                            while dy < 120.0 {
+                                ctx.fill(CGRect(x: sepX, y: dy, width: 1.0, height: 2.0))
+                                dy += 5.0
+                            }
+                        }
                     }
                 } else {
                     drawTextColor(ctx: ctx, text: "Đang tải dự báo 7 ngày...", x: CGFloat(width)/2.0, y: 70.0, size: 12.0, weight: .bold, align: .center, color: .black)
