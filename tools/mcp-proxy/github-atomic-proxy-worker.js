@@ -1051,7 +1051,7 @@ const TOOL_HANDLERS = {
   github_create_pr: coreCreatePr,
 };
 
-async function handleMcpRpc(env, rpc) {
+async function handleMcpRpc(env, rpc, serverName = "trisanghy-github-mcp") {
   if (!rpc || rpc.jsonrpc !== "2.0" || !rpc.method) {
     return { jsonrpc: "2.0", id: rpc?.id ?? null, error: { code: -32600, message: "Invalid Request" } };
   }
@@ -1069,7 +1069,7 @@ async function handleMcpRpc(env, rpc) {
         result: {
           protocolVersion,
           capabilities: { tools: {} },
-          serverInfo: { name: "trisanghy-github-mcp", version: "2.3.0" },
+          serverInfo: { name: serverName, version: "2.3.0" },
         },
       };
     }
@@ -1172,8 +1172,9 @@ export default {
 
     if (request.method === "GET" && path === "/upload") return htmlResp(UPLOAD_HTML);
 
-    if (path === "/mcp") {
-      if (request.method === "GET") return jsonResp({ ok: false, error: "Use POST /mcp" }, 405);
+    if (path === "/mcp" || path === "/g") {
+      const serverName = path === "/g" ? "g" : "trisanghy-github-mcp";
+      if (request.method === "GET") return jsonResp({ ok: false, error: `Use POST ${path}` }, 405);
       if (request.method === "DELETE") return new Response(null, { status: 204, headers: CORS_HEADERS });
       if (request.method !== "POST") return jsonResp({ ok: false, error: "Method not allowed" }, 405);
       if (!env.GITHUB_PAT || !env.PROXY_SECRET) return jsonResp({ ok: false, error: "Worker secrets not configured" }, 500);
@@ -1189,12 +1190,12 @@ export default {
       if (Array.isArray(payload)) {
         const responses = [];
         for (const msg of payload) {
-          const r = await handleMcpRpc(env, msg);
+          const r = await handleMcpRpc(env, msg, serverName);
           if (r !== null) responses.push(r);
         }
         return responses.length === 0 ? new Response(null, { status: 202, headers: CORS_HEADERS }) : jsonResp(responses, 200);
       }
-      const response = await handleMcpRpc(env, payload);
+      const response = await handleMcpRpc(env, payload, serverName);
       return response === null ? new Response(null, { status: 202, headers: CORS_HEADERS }) : jsonResp(response, 200);
     }
 
