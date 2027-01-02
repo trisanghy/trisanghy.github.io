@@ -3234,8 +3234,22 @@ class MainActivity : AppCompatActivity() {
                 val isArrivedNow = st.frameState.maneuver.equals("ARRIVE", ignoreCase = true) &&
                     st.frameState.distanceToTurnMeters <= 35 &&
                     st.frameState.remainingTotalMeters <= 35
-                if (isArrivedNow) showMockSpeedDrawer = false
-                mockSpeedBox.visibility = if (st.isMockMode && showMockSpeedDrawer && !isArrivedNow) View.VISIBLE else View.GONE
+                if (isArrivedNow) {
+                    showMockSpeedDrawer = false
+                    mockSpeedBox.visibility = View.GONE
+                    navBottomBar.visibility = View.GONE
+                    exploreSheet.visibility = View.VISIBLE
+                    if (exploreSheet.childCount >= 3) {
+                        exploreSheet.getChildAt(1).visibility = View.GONE
+                        exploreSheet.getChildAt(2).visibility = View.GONE
+                    }
+                } else {
+                    if (st.isNavigating) {
+                        navBottomBar.visibility = View.VISIBLE
+                        exploreSheet.visibility = View.GONE
+                    }
+                    mockSpeedBox.visibility = if (st.isMockMode && showMockSpeedDrawer) View.VISIBLE else View.GONE
+                }
             }
         }
     }

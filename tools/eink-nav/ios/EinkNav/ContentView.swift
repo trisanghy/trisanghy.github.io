@@ -1054,7 +1054,7 @@ struct ContentView: View {
 
     private var bottomSheetView: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if nav.isNavigating {
+            if nav.isNavigating && !isArrived {
                 HStack(spacing: 10) {
                     Button {
                         showMockSpeedDrawer = false
@@ -1141,7 +1141,7 @@ struct ContentView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.bottom, 4)
 
-                if nav.activeRoute != nil {
+                if nav.activeRoute != nil && !isArrived {
                     // Header row shown only when previewing a route
                     HStack(alignment: .center, spacing: 8) {
                         VStack(alignment: .leading, spacing: 2) {
