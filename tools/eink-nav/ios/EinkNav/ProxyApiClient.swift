@@ -65,7 +65,7 @@ final class ProxyApiClient {
     }
 
     func computeRoute(origin: LatLng, destination: LatLng, destinationName: String, settings: AppSettings, waypoints: [LatLng] = []) async throws -> NavRoute {
-        if waypoints.isEmpty(),
+        if waypoints.isEmpty,
            hasCustomProxy(settings),
            let workerRoute = try? await routeViaWorker(origin: origin, destination: destination, destinationName: destinationName, settings: settings) {
             return workerRoute
@@ -472,7 +472,7 @@ final class ProxyApiClient {
             "costing_options": [costing: opt],
             "directions_options": ["units": "kilometers", "language": "vi-VN"]
         ]
-        if waypoints.isEmpty() {
+        if waypoints.isEmpty {
             bodyObj["alternates"] = 2
         }
         var req = URLRequest(url: URL(string: "https://valhalla1.openstreetmap.de/route")!, timeoutInterval: 12)
