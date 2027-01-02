@@ -546,7 +546,7 @@ class MainActivity : AppCompatActivity() {
         searchPill.addView(searchIconIv)
 
         etSearch = EditText(this).apply {
-            hint = "Tìm kiếm ở đây..."
+            hint = "Bạn muốn đi đâu?"
             setTextColor(Color.parseColor("#1F1F1F"))
             setHintTextColor(Color.parseColor("#70757A"))
             setBackgroundColor(Color.TRANSPARENT)
@@ -630,6 +630,7 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.parseColor("#5F6368"))
             background = pillDrawable("#F1F3F4", "#DADCE0", 16)
             setPadding(dp(9), dp(5), dp(9), dp(5))
+            visibility = View.GONE
             val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
             lp.marginStart = dp(4)
             lp.marginEnd = dp(4)
@@ -926,7 +927,7 @@ class MainActivity : AppCompatActivity() {
             background = pillDrawable("#FAFFFFFF", "#DADCE0", 14)
             elevation = dp(8).toFloat()
             setPadding(dp(6), dp(6), dp(6), dp(5))
-            layoutParams = FrameLayout.LayoutParams(dp(186), FrameLayout.LayoutParams.WRAP_CONTENT).apply {
+            layoutParams = FrameLayout.LayoutParams(dp(212), FrameLayout.LayoutParams.WRAP_CONTENT).apply {
                 gravity = Gravity.BOTTOM or Gravity.START
                 setMargins(dp(12), 0, dp(12), dp(156))
             }
@@ -1259,14 +1260,24 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // 5A. Explore Mode Sheet
+        // 5A. Explore Mode Sheet (matches approved commercial demo 1000332603.jpg)
         exploreSheet = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
         }
-        // Header row: status on left, Clock & Cancel neatly aligned on top-right
+        val grabHandle = View(this).apply {
+            background = pillDrawable(if (currentIsDark) "#4B5563" else "#CBD5E1", "#00000000", 3)
+            layoutParams = LinearLayout.LayoutParams(dp(38), dp(4)).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                topMargin = dp(2)
+                bottomMargin = dp(10)
+            }
+        }
+        exploreSheet.addView(grabHandle)
+        // Header row: shown only when a route is previewed before starting navigation
         val sheetHeader = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -1322,10 +1333,11 @@ class MainActivity : AppCompatActivity() {
         sheetHeader.addView(btnCancelNav)
         exploreSheet.addView(sheetHeader)
 
-        // Unified Segmented Control: Xe máy | Ô tô
+        // Unified Segmented Control: Xe máy | Ô tô (shown when a route is previewed)
         val modeRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            visibility = View.GONE
             background = pillDrawable("#EBEFF4", "#DADCE0", 20)
             setPadding(dp(3), dp(3), dp(3), dp(3))
             layoutParams = LinearLayout.LayoutParams(
@@ -1360,7 +1372,7 @@ class MainActivity : AppCompatActivity() {
         exploreSheet.addView(modeRow)
         refreshTravelModePills(NavigationForegroundService.instance?.getSettings()?.travelMode ?: "TWO_WHEELER")
 
-        // Symmetrical 50/50 Primary Action Row
+        // Approved Demo Action Row: big blue primary CTA + compact "Đồng hồ" pill
         val actionRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -1369,7 +1381,7 @@ class MainActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.WRAP_CONTENT
             )
         }
-        btnPrimaryStart = makeActionPill("Bắt đầu", "#0F7B6C", "#FFFFFF", weight = 1f, iconName = "play") {
+        btnPrimaryStart = makeActionPill("Bắt đầu dẫn đường", "#2563EB", "#FFFFFF", weight = 1f, iconName = "play") {
             val q = etSearch.text.toString().trim()
             val st = NavigationForegroundService.state.value
             when {
@@ -1385,18 +1397,18 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
-        btnMockNav = makeActionPill("Chạy thử", if (currentIsDark) "#2A2D32" else "#F1F3F4", if (currentIsDark) "#E8EAED" else "#1F1F1F", weight = 1f) {
-            liveSearchJob?.cancel()
-            hideSearchResults()
-            hideKeyboard()
-            etSearch.clearFocus()
-            if (NavigationForegroundService.state.value.activeRoute == null) {
-                showFloatingNotice("Đang tải tuyến mẫu ~3km Phố cổ Hà Nội...")
-            }
-            setEinkPipExpanded(false)
-            phoneMapView.recenterOnVehicle()
-            NavigationForegroundService.instance?.startMockNavigation()
+        btnPrimaryStart.layoutParams = LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginEnd = dp(8) }
+        btnPrimaryStart.textSize = 14.5f
+        btnPrimaryStart.background = pillDrawable("#2563EB", "#3B82F6", 14)
+
+        btnMockNav = makeActionPill("Đồng hồ", if (currentIsDark) "#1F2227" else "#F1F3F4", if (currentIsDark) "#E8EAED" else "#1F1F1F", weight = 0f) {
+            NavigationForegroundService.instance?.returnTagToClock()
+            showFloatingNotice("Đã chuyển thẻ E-Ink về Đồng hồ chờ")
         }
+        btnMockNav.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(46))
+        btnMockNav.textSize = 14f
+        btnMockNav.setPadding(dp(18), 0, dp(18), 0)
+        btnMockNav.background = pillDrawable(if (currentIsDark) "#1F2227" else "#F1F3F4", if (currentIsDark) "#353942" else "#DADCE0", 14)
         actionRow.addView(btnPrimaryStart)
         actionRow.addView(btnMockNav)
         exploreSheet.addView(actionRow)
@@ -2818,6 +2830,12 @@ class MainActivity : AppCompatActivity() {
                     updateOverlayPositions()
                 }
 
+                if (!st.isNavigating && exploreSheet.childCount >= 3) {
+                    val hasPreview = st.activeRoute != null
+                    exploreSheet.getChildAt(1).visibility = if (hasPreview) View.VISIBLE else View.GONE
+                    exploreSheet.getChildAt(2).visibility = if (hasPreview) View.VISIBLE else View.GONE
+                }
+
                 if (st.isNavigating) {
                     val isArrived = st.frameState.maneuver.equals("ARRIVE", ignoreCase = true) &&
                         st.frameState.distanceToTurnMeters <= 35 &&
@@ -3527,17 +3545,33 @@ class MainActivity : AppCompatActivity() {
         val fg = Color.parseColor(if (currentIsDark) "#E8EAED" else "#1F1F1F")
         val accent = Color.parseColor(if (currentIsDark) "#8AB4F8" else "#1A73E8")
 
-        val chips = listOf(
-            Triple("pin", "Chọn điểm đến", "pin"),
-            Triple("home", "Nhà riêng", "home"),
-            Triple("bookmark", "Đã lưu", "saved"),
-            Triple("ev_charge", "Trạm sạc", "charging"),
-            Triple("gas", "Trạm xăng", "fuel"),
-            Triple("food", "Quán ăn", "food"),
-            Triple("market", "Chợ", "market"),
-            Triple("school", "Trường học", "school")
+        val primaryChips = listOf(
+            "Nhà riêng" to "home",
+            "Cơ quan" to "work",
+            "Đã lưu" to "saved"
         )
-        // Quick BLE tag + battery pill matching approved home demo (1000332603.jpg)
+        primaryChips.forEach { (label, actionKey) ->
+            val chip = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = pillDrawable(bg, stroke, 20)
+                elevation = dp(4).toFloat()
+                setPadding(dp(12), dp(7), dp(12), dp(7))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = dp(7) }
+                setOnClickListener { handleChipClick(actionKey, label) }
+            }
+            chip.addView(TextView(this).apply {
+                text = label
+                textSize = 12.5f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(fg)
+            })
+            nearbyChipsRow.addView(chip)
+        }
+        // Quick BLE tag + battery pill at the end of primary row (exact demo 1000332603.jpg)
         val curBle = NavigationForegroundService.state.value.ble
         val curBat = NavigationForegroundService.instance?.readBatteryPercent() ?: NavigationForegroundService.state.value.frameState.batteryPercent
         val tagChip = LinearLayout(this).apply {
@@ -3569,6 +3603,15 @@ class MainActivity : AppCompatActivity() {
             setTextColor(fg)
         })
         nearbyChipsRow.addView(tagChip)
+
+        val chips = listOf(
+            Triple("pin", "Chọn điểm đến", "pin"),
+            Triple("ev_charge", "Trạm sạc", "charging"),
+            Triple("gas", "Trạm xăng", "fuel"),
+            Triple("food", "Quán ăn", "food"),
+            Triple("market", "Chợ", "market"),
+            Triple("school", "Trường học", "school")
+        )
 
         chips.forEach { (iconName, label, actionKey) ->
             val chip = LinearLayout(this).apply {
@@ -3616,6 +3659,15 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     openAddressBookDialog()
                     showFloatingNotice("Chưa lưu Nhà riêng — bấm lưu ngay")
+                }
+            }
+            "work" -> {
+                val work = addressBook.getSpecial("work")
+                if (work != null) {
+                    startNavToPlace(PlaceResult(work.name, work.address, work.lat, work.lng))
+                } else {
+                    openAddressBookDialog()
+                    showFloatingNotice("Chưa lưu Cơ quan — bấm lưu ngay")
                 }
             }
             "saved" -> openAddressBookDialog()

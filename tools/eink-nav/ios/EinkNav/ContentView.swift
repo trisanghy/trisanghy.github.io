@@ -204,9 +204,16 @@ struct ContentView: View {
                     if !pipExpanded {
                         VStack(spacing: 10) {
                             mapFab(icon: "square.3.layers.3d") { showMapLayers = true }
-                            mapFab(icon: nav.settings.voiceAlertsEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill") {
-                                nav.settings.voiceAlertsEnabled.toggle()
+                            Button { nav.settings.voiceAlertsEnabled.toggle() } label: {
+                                Image(systemName: nav.settings.voiceAlertsEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill")
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(nav.settings.voiceAlertsEnabled ? Color.white : Color.primary)
+                                    .frame(width: 40, height: 40)
+                                    .background(nav.settings.voiceAlertsEnabled ? Color(red: 0.145, green: 0.388, blue: 0.922) : surfaceBg, in: Circle())
+                                    .overlay(Circle().stroke(nav.settings.voiceAlertsEnabled ? Color.blue.opacity(0.6) : surfaceBorder, lineWidth: 0.7))
+                                    .shadow(color: .black.opacity(effectiveDark ? 0.35 : 0.12), radius: 6, y: 2)
                             }
+                            .buttonStyle(.plain)
                         }
                     }
                 }
@@ -399,6 +406,42 @@ struct ContentView: View {
     private var nearbyChipsBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
+                Button {
+                    if let home = nav.savedPlaces.first(where: { $0.category == "home" }) {
+                        nav.previewRoute(to: PlaceResult(name: home.name, address: home.address, lat: home.lat, lng: home.lng, placeId: home.id))
+                    } else {
+                        showAddressBook = true
+                    }
+                } label: {
+                    Text("Nhà riêng").font(.system(size: 12, weight: .semibold))
+                        .padding(.horizontal, 12).frame(height: 30)
+                        .background(surfaceBg, in: Capsule())
+                        .overlay(Capsule().stroke(surfaceBorder, lineWidth: 0.7))
+                        .foregroundStyle(Color.primary)
+                }
+                .buttonStyle(.plain)
+                Button {
+                    if let work = nav.savedPlaces.first(where: { $0.category == "work" }) {
+                        nav.previewRoute(to: PlaceResult(name: work.name, address: work.address, lat: work.lat, lng: work.lng, placeId: work.id))
+                    } else {
+                        showAddressBook = true
+                    }
+                } label: {
+                    Text("Cơ quan").font(.system(size: 12, weight: .semibold))
+                        .padding(.horizontal, 12).frame(height: 30)
+                        .background(surfaceBg, in: Capsule())
+                        .overlay(Capsule().stroke(surfaceBorder, lineWidth: 0.7))
+                        .foregroundStyle(Color.primary)
+                }
+                .buttonStyle(.plain)
+                Button { showAddressBook = true } label: {
+                    Text("Đã lưu").font(.system(size: 12, weight: .semibold))
+                        .padding(.horizontal, 12).frame(height: 30)
+                        .background(surfaceBg, in: Capsule())
+                        .overlay(Capsule().stroke(surfaceBorder, lineWidth: 0.7))
+                        .foregroundStyle(Color.primary)
+                }
+                .buttonStyle(.plain)
                 Button { nav.ble.startScan(); showBleSheet = true } label: {
                     HStack(spacing: 4) {
                         Circle()
@@ -418,16 +461,6 @@ struct ContentView: View {
                 .foregroundStyle(Color.primary)
                 chipButton(label: pinMode ? "Đang chọn" : "Chọn điểm đến", icon: "mappin.and.ellipse", active: pinMode) {
                     pinMode.toggle()
-                }
-                chipButton(label: "Nhà riêng", icon: "house.fill", active: false) {
-                    if let home = nav.savedPlaces.first(where: { $0.category == "home" }) {
-                        nav.previewRoute(to: PlaceResult(name: home.name, address: home.address, lat: home.lat, lng: home.lng, placeId: home.id))
-                    } else {
-                        showAddressBook = true
-                    }
-                }
-                chipButton(label: "Đã lưu", icon: "bookmark.fill", active: false) {
-                    showAddressBook = true
                 }
                 chipButton(label: "Trạm sạc", icon: "bolt.car.fill", active: false) {
                     nav.searchNearbyPoi(categoryKey: "ev_charge", label: "trạm sạc")
@@ -467,7 +500,7 @@ struct ContentView: View {
         VStack(spacing: 6) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Tìm kiếm trên bản đồ...", text: $searchQuery)
+                TextField("Bạn muốn đi đâu?", text: $searchQuery)
                     .focused($isSearchFocused)
                     .submitLabel(.search)
                     .onSubmit {
@@ -501,17 +534,6 @@ struct ContentView: View {
                         .foregroundStyle(voice.isListening ? Color.red : Color.primary)
                         .frame(width: 32, height: 32)
                         .background((voice.isListening ? Color.red.opacity(0.16) : Color.gray.opacity(0.14)), in: Circle())
-                }
-                Button { nav.ble.startScan(); showBleSheet = true } label: {
-                    HStack(spacing: 5) {
-                        Circle().fill(nav.ble.isConnected ? Color(red: 0.20, green: 0.78, blue: 0.45) : Color.secondary).frame(width: 6.5, height: 6.5)
-                        Text("E-Ink").font(.system(size: 11.5, weight: .semibold))
-                    }
-                    .frame(height: 30)
-                    .padding(.horizontal, 9)
-                    .background(secondaryPillBg, in: Capsule())
-                    .overlay(Capsule().stroke(surfaceBorder, lineWidth: 0.6))
-                    .foregroundStyle(Color.primary)
                 }
                 Button { showSettings = true } label: {
                     Image(systemName: "gearshape")
@@ -864,58 +886,59 @@ struct ContentView: View {
                     }
                 }
             } else {
-                // Header row: status on left, Clock & Cancel neatly aligned on top-right
-                HStack(alignment: .center, spacing: 8) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 6) {
-                            if nav.isRouting {
-                                ProgressView().scaleEffect(0.75)
+                Capsule()
+                    .fill(Color.gray.opacity(0.45))
+                    .frame(width: 38, height: 4)
+                    .frame(maxWidth: .infinity)
+                    .padding(.bottom, 4)
+
+                if nav.activeRoute != nil {
+                    // Header row shown only when previewing a route
+                    HStack(alignment: .center, spacing: 8) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 6) {
+                                if nav.isRouting {
+                                    ProgressView().scaleEffect(0.75)
+                                }
+                                Text(nav.statusMessage).font(.headline).lineLimit(1)
                             }
-                            Text(nav.statusMessage).font(.headline).lineLimit(1)
+                            Text("\(nav.ble.lastTransferInfo) · \(nav.lastRefreshReason)")
+                                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                         }
-                        Text("\(nav.ble.lastTransferInfo) · \(nav.lastRefreshReason)")
-                            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                    }
-                    Spacer(minLength: 4)
-                    Button { nav.ble.returnToClockMode() } label: {
-                        Image(systemName: "clock").font(.system(size: 15, weight: .semibold))
-                            .frame(width: 36, height: 36).background(Color.gray.opacity(0.16), in: Circle())
-                    }
-                    if nav.activeRoute != nil {
+                        Spacer(minLength: 4)
                         Button { nav.stopNavigation(keepRoute: false) } label: {
                             Image(systemName: "xmark").font(.system(size: 14, weight: .bold)).foregroundStyle(.red)
                                 .frame(width: 36, height: 36).background(Color.red.opacity(0.15), in: Circle())
                         }
                     }
-                }
 
-                // Unified Segmented Control: Xe máy | Ô tô (clean Google Maps neutral thumb)
-                let isMoto = nav.settings.travelMode != "DRIVE"
-                HStack(spacing: 3) {
-                    Button { nav.setTravelMode("TWO_WHEELER") } label: {
-                        HStack(spacing: 6) {
-                            MotorcycleIcon().frame(width: 18, height: 12)
-                            Text("Xe máy")
-                        }
-                        .font(.system(size: 13, weight: .semibold))
-                        .frame(maxWidth: .infinity).frame(height: 32)
-                        .background(isMoto ? (effectiveDark ? Color(red: 0.24, green: 0.26, blue: 0.30) : Color.white) : Color.clear, in: Capsule())
-                        .foregroundStyle(isMoto ? Color.primary : Color.secondary)
-                        .shadow(color: isMoto ? .black.opacity(0.12) : .clear, radius: 2, y: 1)
-                    }
-                    Button { nav.setTravelMode("DRIVE") } label: {
-                        Label("Ô tô", systemImage: "car.fill")
+                    let isMoto = nav.settings.travelMode != "DRIVE"
+                    HStack(spacing: 3) {
+                        Button { nav.setTravelMode("TWO_WHEELER") } label: {
+                            HStack(spacing: 6) {
+                                MotorcycleIcon().frame(width: 18, height: 12)
+                                Text("Xe máy")
+                            }
                             .font(.system(size: 13, weight: .semibold))
                             .frame(maxWidth: .infinity).frame(height: 32)
-                            .background(!isMoto ? (effectiveDark ? Color(red: 0.24, green: 0.26, blue: 0.30) : Color.white) : Color.clear, in: Capsule())
-                            .foregroundStyle(!isMoto ? Color.primary : Color.secondary)
-                            .shadow(color: !isMoto ? .black.opacity(0.12) : .clear, radius: 2, y: 1)
+                            .background(isMoto ? (effectiveDark ? Color(red: 0.24, green: 0.26, blue: 0.30) : Color.white) : Color.clear, in: Capsule())
+                            .foregroundStyle(isMoto ? Color.primary : Color.secondary)
+                            .shadow(color: isMoto ? .black.opacity(0.12) : .clear, radius: 2, y: 1)
+                        }
+                        Button { nav.setTravelMode("DRIVE") } label: {
+                            Label("Ô tô", systemImage: "car.fill")
+                                .font(.system(size: 13, weight: .semibold))
+                                .frame(maxWidth: .infinity).frame(height: 32)
+                                .background(!isMoto ? (effectiveDark ? Color(red: 0.24, green: 0.26, blue: 0.30) : Color.white) : Color.clear, in: Capsule())
+                                .foregroundStyle(!isMoto ? Color.primary : Color.secondary)
+                                .shadow(color: !isMoto ? .black.opacity(0.12) : .clear, radius: 2, y: 1)
+                        }
                     }
+                    .padding(3)
+                    .background(secondaryPillBg, in: Capsule())
                 }
-                .padding(3)
-                .background(secondaryPillBg, in: Capsule())
 
-                // Single accent primary CTA + quiet secondary pill
+                // Exact demo action row: big blue primary CTA + quiet "Đồng hồ" pill
                 HStack(spacing: 10) {
                     Button {
                         if nav.activeRoute != nil {
@@ -924,25 +947,24 @@ struct ContentView: View {
                             nav.startActiveRouteReal()
                         } else if !searchQuery.isEmpty {
                             nav.search(query: searchQuery)
+                        } else {
+                            isSearchFocused = true
                         }
                     } label: {
-                        Label("Bắt đầu", systemImage: "play.fill")
-                            .font(.system(size: 14, weight: .semibold))
-                            .frame(maxWidth: .infinity).frame(height: 44)
-                            .background(accentColor, in: Capsule()).foregroundStyle(.white)
+                        Label("Bắt đầu dẫn đường", systemImage: "paperplane.fill")
+                            .font(.system(size: 14.5, weight: .bold))
+                            .frame(maxWidth: .infinity).frame(height: 46)
+                            .background(Color(red: 0.145, green: 0.388, blue: 0.922), in: RoundedRectangle(cornerRadius: 14))
+                            .foregroundStyle(.white)
                     }
                     Button {
-                        searchTask?.cancel()
-                        nav.searchResults = []
-                        withAnimation(.spring(response: 0.28)) { pipExpanded = false }
-                        recenterTrigger += 1
-                        nav.startMockNavigation()
+                        nav.ble.returnToClockMode()
                     } label: {
-                        Text("Chạy thử")
+                        Text("Đồng hồ")
                             .font(.system(size: 14, weight: .semibold))
-                            .frame(maxWidth: .infinity).frame(height: 44)
-                            .background(secondaryPillBg, in: Capsule())
-                            .overlay(Capsule().stroke(surfaceBorder, lineWidth: 0.8))
+                            .padding(.horizontal, 18).frame(height: 46)
+                            .background(secondaryPillBg, in: RoundedRectangle(cornerRadius: 14))
+                            .overlay(RoundedRectangle(cornerRadius: 14).stroke(surfaceBorder, lineWidth: 0.8))
                             .foregroundStyle(Color.primary)
                     }
                 }

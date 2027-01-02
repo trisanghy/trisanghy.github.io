@@ -78,17 +78,16 @@ class PhoneMapView(
 
     fun updateVoiceIcon(enabled: Boolean) {
         voiceAlertsOnCache = enabled
-        val bgHex = if (darkModeEnabled) "#F01F2227" else "#FAFFFFFF"
-        val strokeHex = if (darkModeEnabled) "#353942" else "#E0E3E7"
-        val blueColor = Color.parseColor(if (darkModeEnabled) "#8AB4F8" else "#1A73E8")
-        val offColor = Color.parseColor(if (darkModeEnabled) "#9AA0A6" else "#5F6368")
+        val bgHex = if (enabled) "#2563EB" else if (darkModeEnabled) "#F01F2227" else "#FAFFFFFF"
+        val strokeHex = if (enabled) "#3B82F6" else if (darkModeEnabled) "#353942" else "#E0E3E7"
+        val iconColor = if (enabled) Color.WHITE else Color.parseColor(if (darkModeEnabled) "#9AA0A6" else "#5F6368")
         btnVoiceToggle.background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             setColor(Color.parseColor(bgHex))
             setStroke(dp(1), Color.parseColor(strokeHex))
         }
         btnVoiceToggle.setImageDrawable(
-            UiIcons.icon(context, if (enabled) "volume_on" else "volume_off", 20, if (enabled) blueColor else offColor)
+            UiIcons.icon(context, if (enabled) "volume_on" else "volume_off", 20, iconColor)
         )
     }
 
@@ -170,6 +169,7 @@ class PhoneMapView(
             setTextColor(Color.parseColor("#3C4043"))
             background = pillBg("#F5FFFFFF", "#DADCE0")
             elevation = dp(4).toFloat()
+            visibility = View.GONE
             setPadding(dp(10), dp(5), dp(10), dp(5))
             layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
                 gravity = Gravity.TOP or Gravity.END
