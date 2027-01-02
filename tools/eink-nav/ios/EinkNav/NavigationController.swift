@@ -54,7 +54,40 @@ final class NavigationController: NSObject, ObservableObject {
     private let locationManager = CLLocationManager()
     private let scheduler = NavRefreshScheduler()
     private let offRouteDetector = OffRouteDetector()
+    private struct PendingVoiceAlert {
+        let priority: Int
+        let typeKey: String
+        let text: String
+        let haptic: UINotificationFeedbackGenerator.FeedbackType
+        let isCriticalTurn: Bool
+        let enqueuedAt: TimeInterval
+    }
+
+    private final class VoiceQueueDelegate: NSObject, AVSpeechSynthesizerDelegate {
+        var onFinished: (() -> Void)?
+        func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+            Task { @MainActor [weak self] in self?.onFinished?() }
+        }
+        func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+            Task { @MainActor [weak self] in self?.onFinished?() }
+        }
+    }
+
     private let speechSynthesizer = AVSpeechSynthesizer()
+    private let speechDelegate = VoiceQueueDelegate()
+    private var speechDelegateBound = false
+    private var voiceActivePriority: Int = Int.max
+    private var voiceActiveTypeKey: String = ""
+    private var voiceActiveCriticalTurn: Bool = false
+    private var voiceActiveStartedAt: TimeInterval = 0
+    private var voiceLastFinishedAt: TimeInterval = 0
+    private var voiceLastFinishedTypeKey: String = ""
+    private var voicePendingAlert: PendingVoiceAlert? = nil
+    private var voiceDrainTask: Task<Void, Never>? = nil
+    private static let voiceGapSeconds: TimeInterval = 1.8
+    private static let voiceSameTypeGapSeconds: TimeInterval = 0.8
+    private static let voiceTtlSeconds: TimeInterval = 3.0
+    private static let voiceMaxSpeakSeconds: TimeInterval = 4.5
     private var bleSub: AnyCancellable?
     private var wasBleConnected = false
     private var pendingFinalDestination: PlaceResult?
@@ -62,8 +95,15 @@ final class NavigationController: NSObject, ObservableObject {
     private var lastSpeedAlertAt: TimeInterval = 0
     private var lastRerouteAlertAt: TimeInterval = 0
     private var lastSpokenSpeedLimit: Int? = nil
+    private var lastSpokenSpeedLimitAt: TimeInterval = 0
+    private var candidateSpeedLimit: Int? = nil
+    private var candidateSpeedLimitSince: TimeInterval = 0
     private var lastSpokenNextSpeedKey = ""
+    private var lastSpokenNextSpeedAt: TimeInterval = 0
     private var lastSpokenResidentialState: Bool? = nil
+    private var lastSpokenResidentialAt: TimeInterval = 0
+    private var candidateResidentialState: Bool? = nil
+    private var candidateResidentialSince: TimeInterval = 0
     private var lastSpokenCameraKey = ""
     private var idleClockTask: Task<Void, Never>?
     private var smartClockTickTask: Task<Void, Never>?
@@ -1699,83 +1739,178 @@ extension NavigationController: CLLocationManagerDelegate {
     ) {
         guard settings.voiceAlertsEnabled || settings.vibrationAlertsEnabled else { return }
         let now = Date().timeIntervalSince1970
+        flushPendingVoiceAlert(now: now)
+
+        // P0: Khẩn cấp (Đến nơi, Tìm lại đường, Quá tốc độ, Camera phạt nguội)
         if isArrived {
-            guard settings.alertTurnsEnabled else { return }
-            let key = "arrived-\(activeRoute?.destinationName ?? "")"
-            if lastSpokenStepKey != key {
-                lastSpokenStepKey = key
-                speakAndHaptic("Bạn đã đến nơi", haptic: .success)
+            if settings.alertTurnsEnabled {
+                let key = "arrived-\(activeRoute?.destinationName ?? "")"
+                if lastSpokenStepKey != key {
+                    lastSpokenStepKey = key
+                    enqueueVoiceAlert(priority: 0, typeKey: "arrived", text: "Đã đến nơi", haptic: .success, isCriticalTurn: false, now: now)
+                }
             }
             return
         }
         if isOffRoute && settings.alertTurnsEnabled && now - lastRerouteAlertAt >= 15 {
             lastRerouteAlertAt = now
-            speakAndHaptic("Đang tìm lại đường", haptic: .warning)
+            enqueueVoiceAlert(priority: 0, typeKey: "reroute", text: "Tìm lại đường", haptic: .warning, isCriticalTurn: false, now: now)
             return
         }
-        if settings.alertOverspeedEnabled, let limit = speedLimit, limit > 0, speedKmh > limit + 3, now - lastSpeedAlertAt >= 30 {
+        if settings.alertOverspeedEnabled, let limit = speedLimit, limit > 0, speedKmh > limit + 3, now - lastSpeedAlertAt >= 12 {
             lastSpeedAlertAt = now
-            speakAndHaptic("Quá tốc độ giới hạn \(limit) ki lô mét trên giờ", haptic: .warning)
-            return
+            enqueueVoiceAlert(priority: 0, typeKey: "overspeed", text: "Quá tốc độ \(limit)", haptic: .warning, isCriticalTurn: false, now: now)
         }
         if settings.alertTrafficCameraEnabled, let cd = camDist, cd >= 1 && cd <= 500 {
             let band = cd <= 250 ? 250 : 500
             let key = "\(camType ?? "cam")-\(camSpeed ?? 0)-\(band)"
             if lastSpokenCameraKey != key {
                 lastSpokenCameraKey = key
-                let spdPart = (camSpeed ?? 0) > 0 ? ", giới hạn \(camSpeed!) ki lô mét trên giờ" : ""
-                speakAndHaptic("Phía trước \(band) mét có camera phạt nguội\(spdPart)", haptic: .warning)
-                return
+                let text = (camSpeed ?? 0) > 0 ? "\(band) mét, camera \(camSpeed!)" : "\(band) mét, camera phạt nguội"
+                enqueueVoiceAlert(priority: 0, typeKey: "camera", text: text, haptic: .warning, isCriticalTurn: false, now: now)
             }
         } else if camDist == nil || (camDist ?? 0) > 600 {
             lastSpokenCameraKey = ""
         }
-        if settings.alertResidentialEnabled {
-            if let prev = lastSpokenResidentialState, prev != inResidential {
-                lastSpokenResidentialState = inResidential
-                speakAndHaptic(inResidential ? "Bắt đầu khu đông dân cư" : "Hết khu đông dân cư", haptic: .warning)
-                return
-            }
-            if lastSpokenResidentialState == nil {
-                lastSpokenResidentialState = inResidential
+
+        // P1: Dẫn đường (không bị P2/P3 nuốt mất)
+        if settings.alertTurnsEnabled {
+            let roadClean = streetName.trimmingCharacters(in: .whitespacesAndNewlines)
+            if distToTurn <= 35 {
+                let key = "now-\(stepIdx)"
+                if lastSpokenStepKey != key {
+                    lastSpokenStepKey = key
+                    let phrase = roadClean.isEmpty ? shortLabel : "\(shortLabel) \(roadClean)"
+                    enqueueVoiceAlert(priority: 1, typeKey: "turn", text: phrase, haptic: .warning, isCriticalTurn: true, now: now)
+                }
+            } else if distToTurn <= 160 && distToTurn >= 80 {
+                let key = "soon-\(stepIdx)"
+                if lastSpokenStepKey != key {
+                    lastSpokenStepKey = key
+                    let rounded = max(50, (distToTurn / 10) * 10)
+                    let phrase = roadClean.isEmpty ? "\(rounded) mét, \(shortLabel)" : "\(rounded) mét, \(shortLabel) vào \(roadClean)"
+                    enqueueVoiceAlert(priority: 1, typeKey: "turn", text: phrase, haptic: .success, isCriticalTurn: distToTurn < 50, now: now)
+                }
             }
         }
+
+        // P2: Biển báo tốc độ (lọc nhiễu >= 2.5s, cooldown 15s)
         if settings.alertNextSpeedLimitEnabled, let nextLim = nextSpeedLimit, nextLim > 0, let nd = nextSpeedDist, nd >= 1 && nd <= 250, nextLim != speedLimit {
             let key = "next-\(nextLim)-\(stepIdx)"
-            if lastSpokenNextSpeedKey != key {
+            if lastSpokenNextSpeedKey != key && now - lastSpokenNextSpeedAt >= 15 {
                 lastSpokenNextSpeedKey = key
-                speakAndHaptic("Phía trước \(nd) mét giới hạn tốc độ \(nextLim) ki lô mét trên giờ", haptic: .warning)
+                lastSpokenNextSpeedAt = now
+                enqueueVoiceAlert(priority: 2, typeKey: "next_speed", text: "Sắp đến \(nextLim)", haptic: .warning, isCriticalTurn: false, now: now)
+            }
+        }
+        if settings.alertCurrentSpeedLimitEnabled, let limit = speedLimit, limit > 0 {
+            if candidateSpeedLimit != limit {
+                candidateSpeedLimit = limit
+                candidateSpeedLimitSince = now
+            } else if now - candidateSpeedLimitSince >= 2.5 {
+                let sameAsLast = (limit == lastSpokenSpeedLimit)
+                if !sameAsLast && now - lastSpokenSpeedLimitAt >= 15 {
+                    lastSpokenSpeedLimit = limit
+                    lastSpokenSpeedLimitAt = now
+                    enqueueVoiceAlert(priority: 2, typeKey: "speed_limit", text: "Giới hạn \(limit)", haptic: .success, isCriticalTurn: false, now: now)
+                }
+            }
+        } else {
+            candidateSpeedLimit = nil
+            candidateSpeedLimitSince = 0
+        }
+
+        // P3: Vùng khu đông dân cư (ổn định >= 5s, cooldown 30s)
+        if settings.alertResidentialEnabled {
+            if lastSpokenResidentialState == nil {
+                lastSpokenResidentialState = inResidential
+                candidateResidentialState = inResidential
+                candidateResidentialSince = now
+            } else if candidateResidentialState != inResidential {
+                candidateResidentialState = inResidential
+                candidateResidentialSince = now
+            } else if lastSpokenResidentialState != inResidential && now - candidateResidentialSince >= 5.0 && now - lastSpokenResidentialAt >= 30 {
+                lastSpokenResidentialState = inResidential
+                lastSpokenResidentialAt = now
+                enqueueVoiceAlert(priority: 3, typeKey: "residential", text: inResidential ? "Khu đông dân cư" : "Hết đông dân cư", haptic: .warning, isCriticalTurn: false, now: now)
+            }
+        }
+    }
+
+    private func enqueueVoiceAlert(priority: Int, typeKey: String, text: String, haptic: UINotificationFeedbackGenerator.FeedbackType, isCriticalTurn: Bool, now: TimeInterval) {
+        let isSpeaking = voiceActiveStartedAt > 0 && (now - voiceActiveStartedAt) < Self.voiceMaxSpeakSeconds
+        if voiceActiveStartedAt > 0 && !isSpeaking {
+            voiceLastFinishedAt = now
+            voiceLastFinishedTypeKey = voiceActiveTypeKey
+            voiceActiveStartedAt = 0
+            voiceActivePriority = Int.max
+            voiceActiveCriticalTurn = false
+        }
+
+        if isSpeaking {
+            let canInterrupt = (priority == 0 && (voiceActivePriority >= 2 || (voiceActivePriority == 1 && !voiceActiveCriticalTurn))) ||
+                (priority == 1 && voiceActivePriority >= 2)
+            if canInterrupt {
+                voicePendingAlert = nil
+                speakNow(priority: priority, typeKey: typeKey, text: text, haptic: haptic, isCriticalTurn: isCriticalTurn, now: now)
                 return
             }
-        }
-        if settings.alertCurrentSpeedLimitEnabled, let limit = speedLimit, limit > 0, limit != lastSpokenSpeedLimit {
-            lastSpokenSpeedLimit = limit
-            speakAndHaptic("Tốc độ giới hạn \(limit) ki lô mét trên giờ", haptic: .success)
+            if priority >= 3 && (voiceActivePriority <= 2 || (voicePendingAlert?.priority ?? 99) <= 2) { return }
+            if priority >= 2 && (voiceActivePriority <= 1 || (voicePendingAlert?.priority ?? 99) <= 1) { return }
+            if voicePendingAlert == nil || priority <= voicePendingAlert!.priority {
+                voicePendingAlert = PendingVoiceAlert(priority: priority, typeKey: typeKey, text: text, haptic: haptic, isCriticalTurn: isCriticalTurn, enqueuedAt: now)
+                scheduleVoiceDrain(delaySeconds: Self.voiceGapSeconds)
+            }
             return
         }
-        if speedLimit == nil || (speedLimit ?? 0) <= 0 {
-            lastSpokenSpeedLimit = nil
-        }
-        guard settings.alertTurnsEnabled else { return }
-        let roadClean = streetName.trimmingCharacters(in: .whitespacesAndNewlines)
-        if distToTurn <= 35 {
-            let key = "now-\(stepIdx)"
-            if lastSpokenStepKey != key {
-                lastSpokenStepKey = key
-                let phrase = roadClean.isEmpty ? shortLabel : "\(shortLabel) \(roadClean)"
-                speakAndHaptic(phrase, haptic: .warning)
+
+        let minGap = (typeKey != voiceLastFinishedTypeKey) ? Self.voiceGapSeconds : Self.voiceSameTypeGapSeconds
+        let elapsed = now - voiceLastFinishedAt
+        if voiceLastFinishedAt > 0 && elapsed < minGap {
+            if voicePendingAlert == nil || priority <= voicePendingAlert!.priority {
+                voicePendingAlert = PendingVoiceAlert(priority: priority, typeKey: typeKey, text: text, haptic: haptic, isCriticalTurn: isCriticalTurn, enqueuedAt: now)
+                scheduleVoiceDrain(delaySeconds: max(0.25, minGap - elapsed))
             }
-        } else if distToTurn <= 160 && distToTurn >= 80 {
-            let key = "soon-\(stepIdx)"
-            if lastSpokenStepKey != key {
-                lastSpokenStepKey = key
-                let rounded = max(50, (distToTurn / 10) * 10)
-                let phrase = roadClean.isEmpty
-                    ? "Còn \(rounded) mét nữa, \(shortLabel)"
-                    : "Còn \(rounded) mét nữa, \(shortLabel) vào \(roadClean)"
-                speakAndHaptic(phrase, haptic: .success)
-            }
+            return
         }
+
+        speakNow(priority: priority, typeKey: typeKey, text: text, haptic: haptic, isCriticalTurn: isCriticalTurn, now: now)
+    }
+
+    private func flushPendingVoiceAlert(now: TimeInterval) {
+        guard let pending = voicePendingAlert else { return }
+        if now - pending.enqueuedAt > Self.voiceTtlSeconds {
+            voicePendingAlert = nil
+            return
+        }
+        let isSpeaking = voiceActiveStartedAt > 0 && (now - voiceActiveStartedAt) < Self.voiceMaxSpeakSeconds
+        if isSpeaking { return }
+        let minGap = (pending.typeKey != voiceLastFinishedTypeKey) ? Self.voiceGapSeconds : Self.voiceSameTypeGapSeconds
+        let elapsed = now - voiceLastFinishedAt
+        if voiceLastFinishedAt > 0 && elapsed < minGap {
+            scheduleVoiceDrain(delaySeconds: max(0.25, minGap - elapsed))
+            return
+        }
+        voicePendingAlert = nil
+        speakNow(priority: pending.priority, typeKey: pending.typeKey, text: pending.text, haptic: pending.haptic, isCriticalTurn: pending.isCriticalTurn, now: now)
+    }
+
+    private func scheduleVoiceDrain(delaySeconds: TimeInterval) {
+        voiceDrainTask?.cancel()
+        let clamped = min(max(delaySeconds, 0.2), Self.voiceTtlSeconds + 0.2)
+        voiceDrainTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(clamped * 1_000_000_000))
+            guard let self = self, !Task.isCancelled else { return }
+            self.flushPendingVoiceAlert(now: Date().timeIntervalSince1970)
+        }
+    }
+
+    private func speakNow(priority: Int, typeKey: String, text: String, haptic: UINotificationFeedbackGenerator.FeedbackType, isCriticalTurn: Bool, now: TimeInterval) {
+        voiceActivePriority = priority
+        voiceActiveTypeKey = typeKey
+        voiceActiveCriticalTurn = isCriticalTurn
+        voiceActiveStartedAt = now
+        speakAndHaptic(text, haptic: haptic)
     }
 
     private func speakAndHaptic(_ text: String, haptic: UINotificationFeedbackGenerator.FeedbackType) {
@@ -1784,6 +1919,22 @@ extension NavigationController: CLLocationManagerDelegate {
             gen.notificationOccurred(haptic)
         }
         if settings.voiceAlertsEnabled {
+            if !speechDelegateBound {
+                speechDelegateBound = true
+                speechDelegate.onFinished = { [weak self] in
+                    guard let self = self else { return }
+                    let now = Date().timeIntervalSince1970
+                    self.voiceLastFinishedAt = now
+                    self.voiceLastFinishedTypeKey = self.voiceActiveTypeKey
+                    self.voiceActiveStartedAt = 0
+                    self.voiceActivePriority = Int.max
+                    self.voiceActiveCriticalTurn = false
+                    if self.voicePendingAlert != nil {
+                        self.scheduleVoiceDrain(delaySeconds: Self.voiceGapSeconds)
+                    }
+                }
+                speechSynthesizer.delegate = speechDelegate
+            }
             if speechSynthesizer.isSpeaking {
                 speechSynthesizer.stopSpeaking(at: .immediate)
             }
@@ -1791,6 +1942,10 @@ extension NavigationController: CLLocationManagerDelegate {
             utt.voice = AVSpeechSynthesisVoice(language: "vi-VN")
             utt.rate = 0.50
             speechSynthesizer.speak(utt)
+        } else {
+            voiceActiveStartedAt = 0
+            voiceActivePriority = Int.max
+            voiceActiveCriticalTurn = false
         }
     }
 

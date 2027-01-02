@@ -43,6 +43,7 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -2289,19 +2290,51 @@ class NavigationForegroundService : Service() {
     override fun onDestroy() {
         try { sensorManager?.unregisterListener(compassListener) } catch (_: Exception) {}
         stopNavigation()
+        try { ttsDrainJob?.cancel() } catch (_: Exception) {}
+        ttsPendingAlert = null
+        try {
+            ttsEngine?.stop()
+            ttsEngine?.shutdown()
+        } catch (_: Exception) {}
+        ttsEngine = null
         bleManager.close()
         scope.cancel()
         instance = null
         super.onDestroy()
     }
 
+    private data class PendingVoiceAlert(
+        val priority: Int,
+        val typeKey: String,
+        val text: String,
+        val vibeMs: Long,
+        val isCriticalTurn: Boolean,
+        val enqueuedAtMs: Long
+    )
+
     private var ttsEngine: TextToSpeech? = null
+    private var ttsReady: Boolean = false
+    private var ttsActivePriority: Int = Int.MAX_VALUE
+    private var ttsActiveTypeKey: String = ""
+    private var ttsActiveCriticalTurn: Boolean = false
+    private var ttsActiveStartedMs: Long = 0L
+    private var ttsLastFinishedMs: Long = 0L
+    private var ttsLastFinishedTypeKey: String = ""
+    private var ttsPendingAlert: PendingVoiceAlert? = null
+    private var ttsDrainJob: kotlinx.coroutines.Job? = null
     private var lastSpokenStepKey: String = ""
     private var lastSpeedAlertMs: Long = 0L
     private var lastRerouteAlertMs: Long = 0L
     private var lastSpokenSpeedLimit: Int? = null
+    private var lastSpokenSpeedLimitAtMs: Long = 0L
+    private var candidateSpeedLimit: Int? = null
+    private var candidateSpeedLimitSinceMs: Long = 0L
     private var lastSpokenNextSpeedKey: String = ""
+    private var lastSpokenNextSpeedAtMs: Long = 0L
     private var lastSpokenResidentialState: Boolean? = null
+    private var lastSpokenResidentialAtMs: Long = 0L
+    private var candidateResidentialState: Boolean? = null
+    private var candidateResidentialSinceMs: Long = 0L
     private var lastSpokenCameraKey: String = ""
     private var idleClockJob: kotlinx.coroutines.Job? = null
     private var smartClockTickJob: kotlinx.coroutines.Job? = null
@@ -2350,84 +2383,196 @@ class NavigationForegroundService : Service() {
     ) {
         if (!currentSettings.voiceAlertsEnabled && !currentSettings.vibrationAlertsEnabled) return
         val now = System.currentTimeMillis()
+        flushPendingVoiceAlert(now)
+
+        // P0: Khẩn cấp (Đến nơi, Tìm lại đường, Quá tốc độ, Camera phạt nguội)
         if (isArrived) {
-            if (!currentSettings.alertTurnsEnabled) return
-            val key = "arrived-${activeRoute?.destinationName ?: ""}"
-            if (lastSpokenStepKey != key) {
-                lastSpokenStepKey = key
-                speakAndVibrate("Bạn đã đến nơi", 180L)
+            if (currentSettings.alertTurnsEnabled) {
+                val key = "arrived-${activeRoute?.destinationName ?: ""}"
+                if (lastSpokenStepKey != key) {
+                    lastSpokenStepKey = key
+                    enqueueVoiceAlert(0, "arrived", "Đã đến nơi", 180L, false, now)
+                }
             }
             return
         }
         if (isOffRoute && currentSettings.alertTurnsEnabled && now - lastRerouteAlertMs >= 15_000L) {
             lastRerouteAlertMs = now
-            speakAndVibrate("Đang tìm lại đường", 150L)
+            enqueueVoiceAlert(0, "reroute", "Tìm lại đường", 150L, false, now)
             return
         }
-        if (currentSettings.alertOverspeedEnabled && speedLimit != null && speedLimit > 0 && speedKmh > speedLimit + 3 && now - lastSpeedAlertMs >= 30_000L) {
+        if (currentSettings.alertOverspeedEnabled && speedLimit != null && speedLimit > 0 && speedKmh > speedLimit + 3 && now - lastSpeedAlertMs >= 12_000L) {
             lastSpeedAlertMs = now
-            speakAndVibrate("Quá tốc độ giới hạn $speedLimit ki lô mét trên giờ", 220L)
-            return
+            enqueueVoiceAlert(0, "overspeed", "Quá tốc độ $speedLimit", 220L, false, now)
         }
         if (currentSettings.alertTrafficCameraEnabled && camDist != null && camDist in 1..500) {
             val band = if (camDist <= 250) 250 else 500
             val camKey = "${camType ?: "cam"}-${camSpeed ?: 0}-$band"
             if (lastSpokenCameraKey != camKey) {
                 lastSpokenCameraKey = camKey
-                val spdPart = if (camSpeed != null && camSpeed > 0) ", giới hạn $camSpeed ki lô mét trên giờ" else ""
-                speakAndVibrate("Phía trước $band mét có camera phạt nguội$spdPart", 140L)
-                return
+                val text = if (camSpeed != null && camSpeed > 0) "$band mét, camera $camSpeed" else "$band mét, camera phạt nguội"
+                enqueueVoiceAlert(0, "camera", text, 140L, false, now)
             }
         } else if (camDist == null || camDist > 600) {
             lastSpokenCameraKey = ""
         }
-        if (currentSettings.alertResidentialEnabled) {
-            if (lastSpokenResidentialState != null && lastSpokenResidentialState != inResidential) {
-                lastSpokenResidentialState = inResidential
-                speakAndVibrate(if (inResidential) "Bắt đầu khu đông dân cư" else "Hết khu đông dân cư", 100L)
-                return
-            }
-            if (lastSpokenResidentialState == null) {
-                lastSpokenResidentialState = inResidential
+
+        // P1: Dẫn đường (ưu tiên không bị P2/P3 nuốt mất)
+        if (currentSettings.alertTurnsEnabled) {
+            val roadClean = streetName.trim()
+            if (distToTurn <= 35) {
+                val key = "now-$stepIdx"
+                if (lastSpokenStepKey != key) {
+                    lastSpokenStepKey = key
+                    val phrase = if (roadClean.isEmpty()) shortLabel else "$shortLabel $roadClean"
+                    enqueueVoiceAlert(1, "turn", phrase, 120L, true, now)
+                }
+            } else if (distToTurn in 80..160) {
+                val key = "soon-$stepIdx"
+                if (lastSpokenStepKey != key) {
+                    lastSpokenStepKey = key
+                    val rounded = ((distToTurn / 10) * 10).coerceAtLeast(50)
+                    val phrase = if (roadClean.isEmpty()) "$rounded mét, $shortLabel" else "$rounded mét, $shortLabel vào $roadClean"
+                    enqueueVoiceAlert(1, "turn", phrase, 60L, distToTurn < 50, now)
+                }
             }
         }
+
+        // P2: Biển báo tốc độ (lọc nhiễu >= 2.5s, cooldown 15s)
         if (currentSettings.alertNextSpeedLimitEnabled && nextSpeedLimit != null && nextSpeedLimit > 0 && nextSpeedDist != null && nextSpeedDist in 1..250 && nextSpeedLimit != speedLimit) {
             val nextKey = "next-$nextSpeedLimit-$stepIdx"
-            if (lastSpokenNextSpeedKey != nextKey) {
+            if (lastSpokenNextSpeedKey != nextKey && now - lastSpokenNextSpeedAtMs >= 15_000L) {
                 lastSpokenNextSpeedKey = nextKey
-                speakAndVibrate("Phía trước $nextSpeedDist mét giới hạn tốc độ $nextSpeedLimit ki lô mét trên giờ", 90L)
-                return
+                lastSpokenNextSpeedAtMs = now
+                enqueueVoiceAlert(2, "next_speed", "Sắp đến $nextSpeedLimit", 90L, false, now)
             }
         }
-        if (currentSettings.alertCurrentSpeedLimitEnabled && speedLimit != null && speedLimit > 0 && speedLimit != lastSpokenSpeedLimit) {
-            lastSpokenSpeedLimit = speedLimit
-            speakAndVibrate("Tốc độ giới hạn $speedLimit ki lô mét trên giờ", 80L)
-            return
-        }
-        if (speedLimit == null || speedLimit <= 0) {
-            lastSpokenSpeedLimit = null
-        }
-        if (!currentSettings.alertTurnsEnabled) return
-        val roadClean = streetName.trim()
-        if (distToTurn <= 35) {
-            val key = "now-$stepIdx"
-            if (lastSpokenStepKey != key) {
-                lastSpokenStepKey = key
-                val phrase = if (roadClean.isEmpty()) shortLabel else "$shortLabel $roadClean"
-                speakAndVibrate(phrase, 120L)
+        if (currentSettings.alertCurrentSpeedLimitEnabled && speedLimit != null && speedLimit > 0) {
+            if (candidateSpeedLimit != speedLimit) {
+                candidateSpeedLimit = speedLimit
+                candidateSpeedLimitSinceMs = now
+            } else if (now - candidateSpeedLimitSinceMs >= 2_500L) {
+                val sameAsLast = speedLimit == lastSpokenSpeedLimit
+                if (!sameAsLast && now - lastSpokenSpeedLimitAtMs >= 15_000L) {
+                    lastSpokenSpeedLimit = speedLimit
+                    lastSpokenSpeedLimitAtMs = now
+                    enqueueVoiceAlert(2, "speed_limit", "Giới hạn $speedLimit", 80L, false, now)
+                }
             }
-        } else if (distToTurn in 80..160) {
-            val key = "soon-$stepIdx"
-            if (lastSpokenStepKey != key) {
-                lastSpokenStepKey = key
-                val rounded = ((distToTurn / 10) * 10).coerceAtLeast(50)
-                val phrase = if (roadClean.isEmpty()) "Còn $rounded mét nữa, $shortLabel" else "Còn $rounded mét nữa, $shortLabel vào $roadClean"
-                speakAndVibrate(phrase, 60L)
+        } else {
+            candidateSpeedLimit = null
+            candidateSpeedLimitSinceMs = 0L
+        }
+
+        // P3: Vùng khu đông dân cư (ổn định >= 5s, cooldown 30s)
+        if (currentSettings.alertResidentialEnabled) {
+            if (lastSpokenResidentialState == null) {
+                lastSpokenResidentialState = inResidential
+                candidateResidentialState = inResidential
+                candidateResidentialSinceMs = now
+            } else if (candidateResidentialState != inResidential) {
+                candidateResidentialState = inResidential
+                candidateResidentialSinceMs = now
+            } else if (lastSpokenResidentialState != inResidential && now - candidateResidentialSinceMs >= 5_000L && now - lastSpokenResidentialAtMs >= 30_000L) {
+                lastSpokenResidentialState = inResidential
+                lastSpokenResidentialAtMs = now
+                enqueueVoiceAlert(3, "residential", if (inResidential) "Khu đông dân cư" else "Hết đông dân cư", 100L, false, now)
             }
         }
     }
 
-    private fun speakAndVibrate(text: String, vibeMs: Long) {
+    private fun enqueueVoiceAlert(
+        priority: Int,
+        typeKey: String,
+        text: String,
+        vibeMs: Long,
+        isCriticalTurn: Boolean,
+        now: Long
+    ) {
+        val isSpeaking = ttsActiveStartedMs > 0L && (now - ttsActiveStartedMs) < VOICE_MAX_SPEAK_MS
+        if (ttsActiveStartedMs > 0L && !isSpeaking) {
+            ttsLastFinishedMs = now
+            ttsLastFinishedTypeKey = ttsActiveTypeKey
+            ttsActiveStartedMs = 0L
+            ttsActivePriority = Int.MAX_VALUE
+            ttsActiveCriticalTurn = false
+        }
+
+        if (isSpeaking) {
+            val canInterrupt = (priority == 0 && (ttsActivePriority >= 2 || (ttsActivePriority == 1 && !ttsActiveCriticalTurn))) ||
+                (priority == 1 && ttsActivePriority >= 2)
+            if (canInterrupt) {
+                ttsPendingAlert = null
+                speakNow(priority, typeKey, text, vibeMs, isCriticalTurn, now, flush = true)
+                return
+            }
+            if (priority >= 3 && (ttsActivePriority <= 2 || (ttsPendingAlert?.priority ?: 99) <= 2)) return
+            if (priority >= 2 && (ttsActivePriority <= 1 || (ttsPendingAlert?.priority ?: 99) <= 1)) return
+            val existing = ttsPendingAlert
+            if (existing == null || priority <= existing.priority) {
+                ttsPendingAlert = PendingVoiceAlert(priority, typeKey, text, vibeMs, isCriticalTurn, now)
+                scheduleVoiceDrain(VOICE_GAP_MS)
+            }
+            return
+        }
+
+        val minGap = if (typeKey != ttsLastFinishedTypeKey) VOICE_GAP_MS else VOICE_SAME_TYPE_GAP_MS
+        val elapsedSinceFinish = now - ttsLastFinishedMs
+        if (ttsLastFinishedMs > 0L && elapsedSinceFinish < minGap) {
+            val existing = ttsPendingAlert
+            if (existing == null || priority <= existing.priority) {
+                ttsPendingAlert = PendingVoiceAlert(priority, typeKey, text, vibeMs, isCriticalTurn, now)
+                scheduleVoiceDrain((minGap - elapsedSinceFinish).coerceAtLeast(250L))
+            }
+            return
+        }
+
+        speakNow(priority, typeKey, text, vibeMs, isCriticalTurn, now, flush = true)
+    }
+
+    private fun flushPendingVoiceAlert(now: Long) {
+        val pending = ttsPendingAlert ?: return
+        if (now - pending.enqueuedAtMs > VOICE_TTL_MS) {
+            ttsPendingAlert = null
+            return
+        }
+        val isSpeaking = ttsActiveStartedMs > 0L && (now - ttsActiveStartedMs) < VOICE_MAX_SPEAK_MS
+        if (isSpeaking) return
+        val minGap = if (pending.typeKey != ttsLastFinishedTypeKey) VOICE_GAP_MS else VOICE_SAME_TYPE_GAP_MS
+        val elapsed = now - ttsLastFinishedMs
+        if (ttsLastFinishedMs > 0L && elapsed < minGap) {
+            scheduleVoiceDrain((minGap - elapsed).coerceAtLeast(250L))
+            return
+        }
+        ttsPendingAlert = null
+        speakNow(pending.priority, pending.typeKey, pending.text, pending.vibeMs, pending.isCriticalTurn, now, flush = true)
+    }
+
+    private fun scheduleVoiceDrain(delayMs: Long) {
+        ttsDrainJob?.cancel()
+        ttsDrainJob = scope.launch {
+            delay(delayMs.coerceIn(200L, VOICE_TTL_MS + 200L))
+            flushPendingVoiceAlert(System.currentTimeMillis())
+        }
+    }
+
+    private fun speakNow(
+        priority: Int,
+        typeKey: String,
+        text: String,
+        vibeMs: Long,
+        isCriticalTurn: Boolean,
+        now: Long,
+        flush: Boolean
+    ) {
+        ttsActivePriority = priority
+        ttsActiveTypeKey = typeKey
+        ttsActiveCriticalTurn = isCriticalTurn
+        ttsActiveStartedMs = now
+        speakAndVibrate(text, vibeMs, flush)
+    }
+
+    private fun speakAndVibrate(text: String, vibeMs: Long, flush: Boolean = true) {
         if (currentSettings.vibrationAlertsEnabled) {
             try {
                 val vib = getSystemService(VIBRATOR_SERVICE) as? Vibrator
@@ -2441,18 +2586,65 @@ class NavigationForegroundService : Service() {
         }
         if (currentSettings.voiceAlertsEnabled) {
             try {
+                val queueMode = if (flush) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+                val uttId = "eink_nav_${System.currentTimeMillis()}"
                 if (ttsEngine == null) {
                     ttsEngine = TextToSpeech(this) { status ->
-                        if (status == TextToSpeech.SUCCESS && currentSettings.voiceAlertsEnabled) {
+                        if (status == TextToSpeech.SUCCESS) {
+                            ttsReady = true
                             ttsEngine?.language = Locale("vi", "VN")
-                            ttsEngine?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "eink_nav_tts")
+                            ttsEngine?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                                override fun onStart(utteranceId: String?) {}
+                                override fun onDone(utteranceId: String?) {
+                                    onTtsUtteranceFinished()
+                                }
+                                @Deprecated("Deprecated in Java")
+                                override fun onError(utteranceId: String?) {
+                                    onTtsUtteranceFinished()
+                                }
+                                override fun onError(utteranceId: String?, errorCode: Int) {
+                                    onTtsUtteranceFinished()
+                                }
+                            })
+                            if (currentSettings.voiceAlertsEnabled) {
+                                ttsEngine?.speak(text, queueMode, null, uttId)
+                            }
+                        } else {
+                            onTtsUtteranceFinished()
                         }
                     }
+                } else if (ttsReady) {
+                    ttsEngine?.speak(text, queueMode, null, uttId)
                 } else {
-                    ttsEngine?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "eink_nav_tts")
+                    onTtsUtteranceFinished()
                 }
-            } catch (_: Throwable) {}
+            } catch (_: Throwable) {
+                onTtsUtteranceFinished()
+            }
+        } else {
+            ttsActiveStartedMs = 0L
+            ttsActivePriority = Int.MAX_VALUE
+            ttsActiveCriticalTurn = false
         }
+    }
+
+    private fun onTtsUtteranceFinished() {
+        val now = System.currentTimeMillis()
+        ttsLastFinishedMs = now
+        ttsLastFinishedTypeKey = ttsActiveTypeKey
+        ttsActiveStartedMs = 0L
+        ttsActivePriority = Int.MAX_VALUE
+        ttsActiveCriticalTurn = false
+        if (ttsPendingAlert != null) {
+            scheduleVoiceDrain(VOICE_GAP_MS)
+        }
+    }
+
+    companion object {
+        private const val VOICE_GAP_MS = 1_800L
+        private const val VOICE_SAME_TYPE_GAP_MS = 800L
+        private const val VOICE_TTL_MS = 3_000L
+        private const val VOICE_MAX_SPEAK_MS = 4_500L
     }
 
     private fun trackBatteryDrainOnFrameSent(percent: Int) {
