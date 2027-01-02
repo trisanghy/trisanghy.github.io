@@ -6,8 +6,13 @@ import io.github.trisanghy.einknav.nav.GeoMath
 
 import io.github.trisanghy.einknav.model.*
 import io.github.trisanghy.einknav.nav.PolylineDecoder
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
