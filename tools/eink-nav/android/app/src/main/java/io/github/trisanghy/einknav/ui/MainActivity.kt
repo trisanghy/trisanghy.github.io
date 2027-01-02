@@ -157,6 +157,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var bottomContainer: LinearLayout
     private lateinit var exploreSheet: LinearLayout
     private lateinit var tvNavStatus: TextView
+    private lateinit var pbRoutingSpinner: ProgressBar
     private lateinit var tvTransferInfo: TextView
     private lateinit var btnModeMoto: TextView
     private lateinit var btnModeCar: TextView
@@ -1347,13 +1348,26 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
+        val statusRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        pbRoutingSpinner = ProgressBar(this).apply {
+            isIndeterminate = true
+            visibility = View.GONE
+            indeterminateTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#1A73E8"))
+            layoutParams = LinearLayout.LayoutParams(dp(18), dp(18)).apply { marginEnd = dp(8) }
+        }
         tvNavStatus = TextView(this).apply {
             text = "Sẵn sàng dẫn đường"
             textSize = 16f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.parseColor("#1F1F1F"))
             maxLines = 1
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
+        statusRow.addView(pbRoutingSpinner)
+        statusRow.addView(tvNavStatus)
         tvTransferInfo = TextView(this).apply {
             text = "Chạm bản đồ hoặc tìm địa điểm để bắt đầu"
             textSize = 12f
@@ -1361,7 +1375,7 @@ class MainActivity : AppCompatActivity() {
             maxLines = 1
             setPadding(0, dp(2), 0, 0)
         }
-        titleCol.addView(tvNavStatus)
+        titleCol.addView(statusRow)
         titleCol.addView(tvTransferInfo)
 
         btnSendTag = ImageView(this).apply {
@@ -1412,6 +1426,9 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply { marginEnd = dp(3) }
             setOnClickListener {
+                it.animate().scaleX(0.92f).scaleY(0.92f).setDuration(80).withEndAction {
+                    it.animate().scaleX(1f).scaleY(1f).setDuration(140).start()
+                }.start()
                 NavigationForegroundService.instance?.setTravelMode("TWO_WHEELER")
                 refreshTravelModePills("TWO_WHEELER")
             }
@@ -1423,6 +1440,9 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
             setOnClickListener {
+                it.animate().scaleX(0.92f).scaleY(0.92f).setDuration(80).withEndAction {
+                    it.animate().scaleX(1f).scaleY(1f).setDuration(140).start()
+                }.start()
                 NavigationForegroundService.instance?.setTravelMode("DRIVE")
                 refreshTravelModePills("DRIVE")
             }
@@ -1817,14 +1837,16 @@ class MainActivity : AppCompatActivity() {
     private fun refreshTravelModePills(travelMode: String) {
         if (!::btnModeMoto.isInitialized || !::btnModeCar.isInitialized) return
         val isMoto = travelMode != "DRIVE"
-        val activeBg = if (currentIsDark) "#30343B" else "#FFFFFF"
-        val activeStroke = if (currentIsDark) "#454B54" else "#DADCE0"
-        val activeFg = if (currentIsDark) "#FFFFFF" else "#1F1F1F"
+        val activeBg = if (currentIsDark) "#1A73E8" else "#1A73E8"
+        val activeStroke = if (currentIsDark) "#4D90FE" else "#1558B0"
+        val activeFg = "#FFFFFF"
         val inactiveFg = if (currentIsDark) "#9AA0A6" else "#5F6368"
         btnModeMoto.background = if (isMoto) pillDrawable(activeBg, activeStroke, 17) else null
         btnModeMoto.setTextColor(Color.parseColor(if (isMoto) activeFg else inactiveFg))
+        btnModeMoto.animate().alpha(if (isMoto) 1f else 0.72f).setDuration(150).start()
         btnModeCar.background = if (!isMoto) pillDrawable(activeBg, activeStroke, 17) else null
         btnModeCar.setTextColor(Color.parseColor(if (!isMoto) activeFg else inactiveFg))
+        btnModeCar.animate().alpha(if (!isMoto) 1f else 0.72f).setDuration(150).start()
     }
 
     private fun toggleEinkPipSize() {
@@ -3069,14 +3091,17 @@ class MainActivity : AppCompatActivity() {
                     val remText = GeoMath.formatDistanceCompact(remMeters)
                     tvEtaDetail.text = "$remText · ${etaTimeFmt.format(Date(arrivalMs))}"
                 } else if (st.isRouting) {
-                    tvNavStatus.text = "⏳ ${st.statusMessage}"
+                    pbRoutingSpinner.visibility = View.VISIBLE
+                    tvNavStatus.text = st.statusMessage
                     tvTransferInfo.text = "Vui lòng đợi trong giây lát..."
                 } else if (st.activeRoute != null) {
+                    pbRoutingSpinner.visibility = View.GONE
                     tvNavStatus.text = st.activeRoute.destinationName
                     val total = GeoMath.formatDistanceCompact(st.activeRoute.distanceMeters)
                     val mins = (st.activeRoute.durationSeconds / 60).coerceAtLeast(1)
                     tvTransferInfo.text = "$mins phút ($total) · ${ble.lastTransferInfo}"
                 } else {
+                    pbRoutingSpinner.visibility = View.GONE
                     tvNavStatus.text = st.statusMessage
                     tvTransferInfo.text = "${ble.lastTransferInfo} · ${st.lastRefreshReason}"
                 }

@@ -275,10 +275,11 @@ struct PhoneNavMapView: UIViewRepresentable {
       }
 
       function getTargetStyleSpec() {
-        if (currentEngine === 'vector') {
+        const lyrs = currentLyrs || 'm';
+        if (currentEngine === 'vector' && lyrs === 'm') {
           return { key: 'vector:' + (currentDark ? 'dark' : 'light'), spec: currentDark ? STYLE_DARK : STYLE_LIGHT };
         }
-        return { key: 'google:' + (currentLyrs || 'm') + ':' + (currentDark ? '1' : '0'), spec: makeGoogleStyle(currentLyrs || 'm', currentDark) };
+        return { key: 'google:' + lyrs + ':' + (currentDark ? '1' : '0'), spec: makeGoogleStyle(lyrs, currentDark) };
       }
 
       const initStyle = getTargetStyleSpec();
@@ -446,7 +447,7 @@ struct PhoneNavMapView: UIViewRepresentable {
 
       window.setMapLayer = function(lyrs) {
         currentLyrs = lyrs || 'm';
-        if (currentEngine === 'google') applyBaseStyle();
+        applyBaseStyle();
       };
       window.setMapEngine = function(engine) {
         const next = engine === 'vector' ? 'vector' : 'google';

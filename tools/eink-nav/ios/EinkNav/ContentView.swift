@@ -962,24 +962,34 @@ struct ContentView: View {
 
                     let isMoto = nav.settings.travelMode != "DRIVE"
                     HStack(spacing: 3) {
-                        Button { nav.setTravelMode("TWO_WHEELER") } label: {
+                        Button {
+                            withAnimation(.spring(response: 0.25, dampingFraction: 0.72)) {
+                                nav.setTravelMode("TWO_WHEELER")
+                            }
+                        } label: {
                             HStack(spacing: 6) {
                                 MotorcycleIcon().frame(width: 18, height: 12)
                                 Text("Xe máy")
                             }
                             .font(.system(size: 13, weight: .semibold))
                             .frame(maxWidth: .infinity).frame(height: 32)
-                            .background(isMoto ? (effectiveDark ? Color(red: 0.24, green: 0.26, blue: 0.30) : Color.white) : Color.clear, in: Capsule())
-                            .foregroundStyle(isMoto ? Color.primary : Color.secondary)
-                            .shadow(color: isMoto ? .black.opacity(0.12) : .clear, radius: 2, y: 1)
+                            .background(isMoto ? Color(red: 0.10, green: 0.45, blue: 0.91) : Color.clear, in: Capsule())
+                            .foregroundStyle(isMoto ? Color.white : Color.secondary)
+                            .scaleEffect(isMoto ? 1.0 : 0.96)
+                            .shadow(color: isMoto ? .black.opacity(0.18) : .clear, radius: 2, y: 1)
                         }
-                        Button { nav.setTravelMode("DRIVE") } label: {
+                        Button {
+                            withAnimation(.spring(response: 0.25, dampingFraction: 0.72)) {
+                                nav.setTravelMode("DRIVE")
+                            }
+                        } label: {
                             Label("Ô tô", systemImage: "car.fill")
                                 .font(.system(size: 13, weight: .semibold))
                                 .frame(maxWidth: .infinity).frame(height: 32)
-                                .background(!isMoto ? (effectiveDark ? Color(red: 0.24, green: 0.26, blue: 0.30) : Color.white) : Color.clear, in: Capsule())
-                                .foregroundStyle(!isMoto ? Color.primary : Color.secondary)
-                                .shadow(color: !isMoto ? .black.opacity(0.12) : .clear, radius: 2, y: 1)
+                                .background(!isMoto ? Color(red: 0.10, green: 0.45, blue: 0.91) : Color.clear, in: Capsule())
+                                .foregroundStyle(!isMoto ? Color.white : Color.secondary)
+                                .scaleEffect(!isMoto ? 1.0 : 0.96)
+                                .shadow(color: !isMoto ? .black.opacity(0.18) : .clear, radius: 2, y: 1)
                         }
                     }
                     .padding(3)
