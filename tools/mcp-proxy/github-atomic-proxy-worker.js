@@ -1,5 +1,5 @@
 /**
- * GitHub Atomic Proxy + Remote MCP Server v2.3.0 for trisanghy/*
+ * GitHub Atomic Proxy + Remote MCP Server v2.4.0 for trisanghy/*
  * ---------------------------------------------------------------------------
  * Deploy on Cloudflare Workers (Free Tier: 100,000 req/day).
  *
@@ -8,13 +8,14 @@
  *   2. PROXY_SECRET  : Custom passphrase (X-Proxy-Key, Authorization: Bearer, or ?key=)
  *
  * Safety Guardrails:
- *   - Owner strictly locked to "trisanghy"
+ *   - All write operations strictly locked to owner "trisanghy"
+ *   - External read-only tools strictly restricted to public repositories
  *   - Zero repo deletion, zero branch deletion, zero force-push (force: false)
  */
 
 const ALLOWED_OWNER = "trisanghy";
 const GH_API = "https://api.github.com";
-const USER_AGENT = "trisanghy-github-atomic-proxy/2.3.0";
+const USER_AGENT = "trisanghy-github-atomic-proxy/2.4.0";
 const MAX_READ_FILES = 40;
 const MAX_PUSH_FILES = 35;
 
@@ -91,6 +92,38 @@ function validateRepo(repo) {
     throw new Error("Invalid repository name (expected bare repo name under trisanghy)");
   }
   return `${ALLOWED_OWNER}/${clean}`;
+}
+
+function validatePublicRepo(repo, ownerArg) {
+  if (typeof repo !== "string") throw new Error("Invalid repository name");
+  let clean = repo
+    .trim()
+    .replace(/^https?:\/\/github\.com\//i, "")
+    .replace(/\.git$/i, "")
+    .replace(/\/+$/, "");
+  let owner = typeof ownerArg === "string" ? ownerArg.trim() : "";
+  let name = clean;
+  if (clean.includes("/")) {
+    const parts = clean.split("/").filter(Boolean);
+    if (parts.length < 2) throw new Error("Invalid public repository (expected owner/repo)");
+    owner = parts[0];
+    name = parts[1];
+  }
+  if (!owner || !/^[A-Za-z0-9-]+$/.test(owner)) {
+    throw new Error("Invalid public repository owner (expected owner/repo)");
+  }
+  if (!name || !/^[A-Za-z0-9._-]+$/.test(name)) {
+    throw new Error("Invalid public repository name (expected owner/repo)");
+  }
+  return { fullRepo: `${owner}/${name}`, owner, repo: name };
+}
+
+async function resolvePublicRepoBranch(env, target, branchArg) {
+  const meta = await ghJson(env, `/repos/${target.fullRepo}`);
+  if (meta.private && target.owner.toLowerCase() !== ALLOWED_OWNER.toLowerCase()) {
+    throw new Error(`Refused: ${target.fullRepo} is not a public repository`);
+  }
+  return branchArg ? validateBranch(branchArg) : validateBranch(meta.default_branch || "main");
 }
 
 function validateBranch(branch) {
@@ -330,6 +363,77 @@ async function coreReadFiles(env, args) {
     })
   );
   return { ok: true, repo: fullRepo, branch, count: Object.keys(results).length, files: results };
+}
+
+async function coreListPublicTree(env, args) {
+  const target = validatePublicRepo(args.repo, args.owner);
+  const branch = await resolvePublicRepoBranch(env, target, args.branch);
+  const prefix = typeof args.prefix === "string" ? args.prefix.trim().replace(/^\/+/, "") : "";
+  const ref = await ghJson(env, `/repos/${target.fullRepo}/git/ref/heads/${encodeBranch(branch)}`);
+  const commit = await ghJson(env, `/repos/${target.fullRepo}/git/commits/${ref.object.sha}`);
+  const tree = await ghJson(env, `/repos/${target.fullRepo}/git/trees/${commit.tree.sha}?recursive=1`);
+  let entries = (tree.tree || [])
+    .filter((item) => item.type === "blob")
+    .map((item) => ({ path: item.path, size: item.size || 0 }));
+  if (prefix) {
+    entries = entries.filter(
+      (e) => e.path === prefix || e.path.startsWith(prefix.endsWith("/") ? prefix : `${prefix}/`) || e.path.startsWith(prefix)
+    );
+  }
+  return {
+    ok: true,
+    read_only_public: true,
+    repo: target.fullRepo,
+    branch,
+    prefix: prefix || null,
+    truncated: Boolean(tree.truncated),
+    count: entries.length,
+    files: entries,
+  };
+}
+
+async function coreReadPublicFiles(env, args) {
+  const target = validatePublicRepo(args.repo, args.owner);
+  const branch = await resolvePublicRepoBranch(env, target, args.branch);
+  let paths = Array.isArray(args.paths) ? args.paths.map((p) => String(p).replace(/^\/+/, "")) : [];
+  if (paths.length === 0 && typeof args.prefix === "string" && args.prefix.trim()) {
+    const listed = await coreListPublicTree(env, { repo: target.fullRepo, branch, prefix: args.prefix });
+    const textExt = /\.(kt|kts|swift|py|js|mjs|cjs|ts|tsx|jsx|json|yml|yaml|md|txt|xml|gradle|plist|toml|cs|xaml|csproj|sh|html|css|svg|c|h|cpp)$/i;
+    paths = listed.files
+      .filter((f) => f.size <= 350000 && (args.include_all || textExt.test(f.path)))
+      .slice(0, MAX_READ_FILES)
+      .map((f) => f.path);
+  }
+  if (paths.length === 0) {
+    return { ok: false, error: "Provide paths[] (1..40) or a prefix matching readable files" };
+  }
+  paths = paths.slice(0, MAX_READ_FILES);
+
+  const results = {};
+  await Promise.all(
+    paths.map(async (cleanPath) => {
+      try {
+        const fileData = await fetchFileBase64(env, target.fullRepo, cleanPath, branch);
+        const text = base64ToUtf8(fileData.base64);
+        results[cleanPath] = {
+          ok: true,
+          sha: fileData.sha,
+          size: fileData.size,
+          ...sliceFileContent(text, args),
+        };
+      } catch (err) {
+        results[cleanPath] = { ok: false, error: err.message };
+      }
+    })
+  );
+  return {
+    ok: true,
+    read_only_public: true,
+    repo: target.fullRepo,
+    branch,
+    count: Object.keys(results).length,
+    files: results,
+  };
 }
 
 async function coreSearchCode(env, args) {
@@ -739,7 +843,7 @@ async function coreCreatePr(env, args) {
 }
 
 // ---------------------------------------------------------------------------
-// MCP Tool Definitions (17 tools)
+// MCP Tool Definitions (19 tools)
 // ---------------------------------------------------------------------------
 
 const READ_ONLY_ANNOTATIONS = {
@@ -823,6 +927,43 @@ const MCP_TOOLS = [
         case_sensitive: { type: "boolean" },
       },
       required: ["repo", "branch"],
+    },
+  },
+  {
+    name: "github_list_public_tree",
+    annotations: READ_ONLY_ANNOTATIONS,
+    description: "List all files recursively in any public GitHub repo (read-only). Pass repo as 'owner/repo' (or GitHub URL); branch defaults to the repo's default_branch.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        repo: { type: "string", description: "Public repo as 'owner/repo' or GitHub URL." },
+        owner: { type: "string", description: "Optional owner if repo is passed as bare name." },
+        branch: { type: "string", description: "Optional branch (defaults to repo default_branch)." },
+        prefix: { type: "string", description: "Optional folder prefix filter." },
+      },
+      required: ["repo"],
+    },
+  },
+  {
+    name: "github_read_public_files",
+    annotations: READ_ONLY_ANNOTATIONS,
+    description: "Read up to 40 files from any public GitHub repo (read-only) by paths[] or prefix. Supports start_line/end_line or search_text+context_lines and >1 MB blob fallback.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        repo: { type: "string", description: "Public repo as 'owner/repo' or GitHub URL." },
+        owner: { type: "string", description: "Optional owner if repo is passed as bare name." },
+        branch: { type: "string", description: "Optional branch (defaults to repo default_branch)." },
+        paths: { type: "array", items: { type: "string" } },
+        prefix: { type: "string" },
+        start_line: { type: "number", description: "Optional 1-based start line for reading a slice of a large file." },
+        end_line: { type: "number", description: "Optional 1-based end line (inclusive)." },
+        search_text: { type: "string", description: "Optional text to locate inside large files and return matching snippets with line numbers." },
+        context_lines: { type: "number", description: "Lines of context around each search_text match (default 12)." },
+        case_sensitive: { type: "boolean" },
+        include_all: { type: "boolean" },
+      },
+      required: ["repo"],
     },
   },
   {
@@ -1037,6 +1178,8 @@ const TOOL_HANDLERS = {
   github_create_branch: coreCreateBranch,
   github_list_tree: coreListTree,
   github_read_files: coreReadFiles,
+  github_list_public_tree: coreListPublicTree,
+  github_read_public_files: coreReadPublicFiles,
   github_search_code: coreSearchCode,
   github_get_commits: coreGetCommits,
   github_compare_refs: coreCompareRefs,
@@ -1069,7 +1212,7 @@ async function handleMcpRpc(env, rpc, serverName = "trisanghy-github-mcp") {
         result: {
           protocolVersion,
           capabilities: { tools: {} },
-          serverInfo: { name: serverName, version: "2.3.0" },
+          serverInfo: { name: serverName, version: "2.4.0" },
         },
       };
     }
@@ -1160,10 +1303,10 @@ export default {
       return jsonResp({
         ok: true,
         service: "github-atomic-proxy",
-        version: "2.3.0",
+        version: "2.4.0",
         mcp: true,
         mcp_tools_count: MCP_TOOLS.length,
-        features: ["server_side_patches", "crlf_safe_patches", "line_slice_read", "branch_code_search", "private_repos", "mcp_annotations"],
+        features: ["server_side_patches", "crlf_safe_patches", "line_slice_read", "branch_code_search", "private_repos", "public_repo_read", "mcp_annotations"],
         mcp_tools: MCP_TOOLS.map((t) => t.name),
         allowed_owner: ALLOWED_OWNER,
         configured: { github_pat: Boolean(env.GITHUB_PAT), proxy_secret: Boolean(env.PROXY_SECRET) },
