@@ -58,6 +58,8 @@ final class NavigationController: NSObject, ObservableObject {
     private var lastSpokenResidentialState: Bool? = nil
     private var lastSpokenCameraKey = ""
     private var idleClockTask: Task<Void, Never>?
+    private var smartClockTickTask: Task<Void, Never>?
+    private var smartClockLastMinute: String = ""
     private var lastBleDisconnectedAt: TimeInterval = 0
     private var lastRecordedTripKey = ""
     private var batteryWarnedLow = false
@@ -1818,9 +1820,6 @@ extension NavigationController: CLLocationManagerDelegate {
         default: return "Thời tiết"
         }
     }
-
-    private var smartClockTickTask: Task<Void, Never>? = nil
-    private var smartClockLastMinute: String = ""
 
     private func scheduleSmartClockMinuteTick() {
         smartClockTickTask?.cancel()
