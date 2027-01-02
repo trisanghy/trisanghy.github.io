@@ -218,7 +218,7 @@ struct PhoneNavMapView: UIViewRepresentable {
         .maplibregl-popup-close-button { font-size:16px; color:#5F6368; width:24px; height:24px; line-height:22px; top:8px; right:8px; border-radius:50%; padding:0; }
         body.dark .maplibregl-popup-content { background:#1f2227 !important; color:#f1f3f4; border-color:rgba(255,255,255,0.12); box-shadow:0 8px 24px rgba(0,0,0,0.45) !important; }
         body.dark .maplibregl-popup-close-button { color:#bdc1c6; }
-        body.dark .maplibregl-popup-tip { border-top-color:#1f2227 !important; border-bottom-color:#1f2227 !important; border-left-color:#1f2227 !important; border-right-color:#1f2227 !important; }
+        .maplibregl-popup-tip { display:none !important; }
         body.dark .tap-coord { color:#bdc1c6; }
         .veh-wrap { width:34px; height:34px; display:flex; align-items:center; justify-content:center; pointer-events:none; }
         .veh-arrow { width:28px; height:28px; filter:drop-shadow(0 2px 4px rgba(0,0,0,0.35)); }
@@ -250,9 +250,25 @@ struct PhoneNavMapView: UIViewRepresentable {
             cv.width = bmp.width;
             cv.height = bmp.height;
             const ctx = cv.getContext('2d');
-            ctx.filter = 'invert(100%) hue-rotate(180deg) brightness(92%) contrast(92%)';
             ctx.drawImage(bmp, 0, 0);
             if (typeof bmp.close === 'function') bmp.close();
+            try {
+              const imgData = ctx.getImageData(0, 0, cv.width, cv.height);
+              const d = imgData.data;
+              for (let i = 0; i < d.length; i += 4) {
+                const r = 255 - d[i], g = 255 - d[i + 1], b = 255 - d[i + 2];
+                let nr = -0.574 * r + 1.430 * g + 0.144 * b;
+                let ng =  0.426 * r + 0.430 * g + 0.144 * b;
+                let nb =  0.426 * r + 1.430 * g - 0.856 * b;
+                nr = (nr * 0.92 - 127.5) * 0.92 + 127.5;
+                ng = (ng * 0.92 - 127.5) * 0.92 + 127.5;
+                nb = (nb * 0.92 - 127.5) * 0.92 + 127.5;
+                d[i] = nr < 0 ? 0 : (nr > 255 ? 255 : nr);
+                d[i + 1] = ng < 0 ? 0 : (ng > 255 ? 255 : ng);
+                d[i + 2] = nb < 0 ? 0 : (nb > 255 ? 255 : nb);
+              }
+              ctx.putImageData(imgData, 0, 0);
+            } catch (_pixErr) {}
             const outBlob = await new Promise(res => cv.toBlob(res, 'image/png'));
             return { data: await outBlob.arrayBuffer() };
           });

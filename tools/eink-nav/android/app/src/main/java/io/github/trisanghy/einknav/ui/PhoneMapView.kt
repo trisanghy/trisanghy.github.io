@@ -645,7 +645,7 @@ class PhoneMapView(
                 .maplibregl-popup-close-button { font-size:16px; color:#5F6368; width:24px; height:24px; line-height:22px; top:8px; right:8px; border-radius:50%; padding:0; }
                 body.dark .maplibregl-popup-content { background:#1f2227 !important; color:#f1f3f4; border-color:rgba(255,255,255,0.12); box-shadow:0 8px 24px rgba(0,0,0,0.45) !important; }
                 body.dark .maplibregl-popup-close-button { color:#bdc1c6; }
-                body.dark .maplibregl-popup-tip { border-top-color:#1f2227 !important; border-bottom-color:#1f2227 !important; border-left-color:#1f2227 !important; border-right-color:#1f2227 !important; }
+                .maplibregl-popup-tip { display: none !important; }
                 body.dark .tap-coord { color:#bdc1c6; }
                 .alt-badge { display:inline-flex; align-items:center; justify-content:center; width:max-content; background:rgba(255,255,255,0.97); color:#1F1F1F; border:1.5px solid #9AA0A6; border-radius:14px; padding:4px 10px; font-size:12px; font-weight:700; line-height:1.15; white-space:nowrap; box-shadow:0 2px 8px rgba(0,0,0,0.28); cursor:pointer; }
                 body.dark .alt-badge { background:rgba(31,34,39,0.96); color:#F1F3F4; border-color:#5F6368; }
