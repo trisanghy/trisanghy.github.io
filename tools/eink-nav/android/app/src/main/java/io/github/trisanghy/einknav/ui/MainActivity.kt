@@ -479,6 +479,8 @@ class MainActivity : AppCompatActivity() {
                 phoneMapView.setMapLayers(cfg.composeMapLyrs())
                 val savedMapEngine = getSharedPreferences("eink_nav_prefs", MODE_PRIVATE).getString("map_engine", "google") ?: "google"
                 phoneMapView.setMapEngine(savedMapEngine)
+                val savedShowSigns = getSharedPreferences("eink_nav_prefs", MODE_PRIVATE).getBoolean("show_road_signs", true)
+                phoneMapView.setShowRoadSigns(savedShowSigns)
                 refreshTheme()
             }
         }
@@ -2569,6 +2571,13 @@ class MainActivity : AppCompatActivity() {
             phoneMapView.setMapEngine(key)
             showFloatingNotice("Đã chọn bản đồ: ${engineLabels[idx]}")
         }.first)
+        mapCard.addView(makeDivider())
+        val savedShowRoadSigns = getSharedPreferences("eink_nav_prefs", MODE_PRIVATE).getBoolean("show_road_signs", true)
+        mapCard.addView(makePillToggleRow("Biển báo & ETC trên bản đồ", savedShowRoadSigns) { checked ->
+            getSharedPreferences("eink_nav_prefs", MODE_PRIVATE).edit().putBoolean("show_road_signs", checked).apply()
+            phoneMapView.setShowRoadSigns(checked)
+            showFloatingNotice(if (checked) "Đã bật biển báo, camera & ETC" else "Đã tắt lớp biển báo trên bản đồ")
+        })
         mapCard.addView(makeDivider())
         val radiusHeader = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL

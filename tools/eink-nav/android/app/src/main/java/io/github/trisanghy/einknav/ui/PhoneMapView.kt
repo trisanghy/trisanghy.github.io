@@ -79,6 +79,7 @@ class PhoneMapView(
     private var darkModeEnabled = false
     private var voiceAlertsOnCache = true
     private var currentMapEngine = "google"
+    private var showRoadSignsEnabled = true
 
     fun updateVoiceIcon(enabled: Boolean) {
         voiceAlertsOnCache = enabled
@@ -111,6 +112,7 @@ class PhoneMapView(
                     webView.evaluateJavascript("window.setDarkMode && window.setDarkMode($darkModeEnabled);", null)
                     webView.evaluateJavascript("window.setMapLayer && window.setMapLayer('$currentMapLyrs');", null)
                     webView.evaluateJavascript("window.setMapEngine && window.setMapEngine('$currentMapEngine');", null)
+                    webView.evaluateJavascript("window.setShowRoadSigns && window.setShowRoadSigns($showRoadSignsEnabled);", null)
                     pendingRoute?.let { pushRouteToJs(it) }
                     pendingPos?.let { pushVehicleToJs(it, pendingBearing, pendingAccuracy, pendingHasFix, pendingIsNav) }
                 }
@@ -410,6 +412,13 @@ class PhoneMapView(
         }
     }
 
+    fun setShowRoadSigns(enabled: Boolean) {
+        showRoadSignsEnabled = enabled
+        if (mapReady) {
+            webView.evaluateJavascript("window.setShowRoadSigns && window.setShowRoadSigns($enabled);", null)
+        }
+    }
+
     fun recenterOnVehicle() {
         if (mapReady) webView.evaluateJavascript("window.recenterMap && window.recenterMap();", null)
     }
@@ -650,6 +659,11 @@ class PhoneMapView(
                 .alt-badge { display:inline-flex; align-items:center; justify-content:center; width:max-content; background:rgba(255,255,255,0.97); color:#1F1F1F; border:1.5px solid #9AA0A6; border-radius:14px; padding:4px 10px; font-size:12px; font-weight:700; line-height:1.15; white-space:nowrap; box-shadow:0 2px 8px rgba(0,0,0,0.28); cursor:pointer; }
                 body.dark .alt-badge { background:rgba(31,34,39,0.96); color:#F1F3F4; border-color:#5F6368; }
                 .main-badge { display:inline-flex; align-items:center; justify-content:center; width:max-content; background:#1A73E8; color:#FFFFFF; border:1.5px solid #FFFFFF; border-radius:14px; padding:4px 10px; font-size:12px; font-weight:700; line-height:1.15; white-space:nowrap; box-shadow:0 2px 8px rgba(0,0,0,0.32); pointer-events:none; }
+                .sign-spd { width:24px; height:24px; border-radius:50%; background:#FFFFFF; border:2.5px solid #D93025; color:#111111; font-size:10px; font-weight:800; display:flex; align-items:center; justify-content:center; box-shadow:0 2px 6px rgba(0,0,0,0.32); pointer-events:none; }
+                .sign-cam { background:#D93025; color:#FFFFFF; border:1.5px solid #FFFFFF; border-radius:8px; padding:2px 5px; font-size:9px; font-weight:700; white-space:nowrap; box-shadow:0 2px 6px rgba(0,0,0,0.35); pointer-events:none; }
+                .sign-etc { background:#1A73E8; color:#FFFFFF; border:1.5px solid #FFFFFF; border-radius:5px; padding:1px 4px; font-size:9px; font-weight:800; letter-spacing:0.3px; box-shadow:0 2px 5px rgba(0,0,0,0.32); pointer-events:none; }
+                .sign-fuel { background:#F59E0B; color:#111111; border:1.5px solid #FFFFFF; border-radius:6px; padding:1px 4px; font-size:9px; font-weight:800; box-shadow:0 2px 5px rgba(0,0,0,0.3); pointer-events:none; }
+                .sign-kdc { background:#1D4ED8; color:#FFFFFF; border:1.5px solid #FFFFFF; border-radius:4px; padding:1px 4px; font-size:8px; font-weight:800; box-shadow:0 2px 5px rgba(0,0,0,0.3); pointer-events:none; }
               </style>
             </head>
             <body>
@@ -931,6 +945,144 @@ class PhoneMapView(
                   document.body.classList.toggle('dark', currentDark);
                   applyBaseStyle();
                 };
+
+                let showRoadSigns = true;
+                let signMarkers = [];
+                let signMemCache = {};
+                let signFetchTimer = null;
+                let signLastCell = '';
+                const SIGN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+                const SIGN_CELL_DEG = 0.025;
+
+                function clearSignMarkers() {
+                  for (let i = 0; i < signMarkers.length; i++) {
+                    try { signMarkers[i].remove(); } catch (_e) {}
+                  }
+                  signMarkers = [];
+                }
+
+                function renderSignsList(items) {
+                  clearSignMarkers();
+                  if (!showRoadSigns || map.getZoom() < 12.2 || !items || !items.length) return;
+                  const seenSpd = {};
+                  let count = 0;
+                  for (let i = 0; i < items.length && count < 70; i++) {
+                    const it = items[i];
+                    if (it.t === 'spd') {
+                      const rk = Math.round(it.la * 400) + '_' + Math.round(it.lo * 400);
+                      if (seenSpd[rk]) continue;
+                      seenSpd[rk] = true;
+                    }
+                    const el = document.createElement('div');
+                    if (it.t === 'cam') { el.className = 'sign-cam'; el.textContent = 'CAM'; }
+                    else if (it.t === 'etc') { el.className = 'sign-etc'; el.textContent = 'ETC'; }
+                    else if (it.t === 'fuel') { el.className = 'sign-fuel'; el.textContent = '⛽'; }
+                    else if (it.t === 'kdc') { el.className = 'sign-kdc'; el.textContent = it.v || 'KDC'; }
+                    else { el.className = 'sign-spd'; el.textContent = String(it.v); }
+                    signMarkers.push(new maplibregl.Marker({ element: el, anchor: 'center' }).setLngLat([it.lo, it.la]).addTo(map));
+                    count++;
+                  }
+                }
+
+                function parseOverpassSigns(elements) {
+                  const out = [];
+                  for (let i = 0; i < elements.length; i++) {
+                    const el = elements[i];
+                    const tags = el.tags || {};
+                    const la = el.lat != null ? el.lat : (el.center ? el.center.lat : null);
+                    const lo = el.lon != null ? el.lon : (el.center ? el.center.lon : null);
+                    if (la == null || lo == null) continue;
+                    if (tags.highway === 'speed_camera' || tags.enforcement) {
+                      out.push({ t: 'cam', la: la, lo: lo, v: '' });
+                    } else if (tags.barrier === 'toll_booth') {
+                      out.push({ t: 'etc', la: la, lo: lo, v: 'ETC' });
+                    } else if (tags.amenity === 'fuel') {
+                      out.push({ t: 'fuel', la: la, lo: lo, v: '' });
+                    } else if (tags.traffic_sign && /R\.?420|CITY_LIMIT/i.test(tags.traffic_sign)) {
+                      out.push({ t: 'kdc', la: la, lo: lo, v: /421/.test(tags.traffic_sign) ? 'H.KDC' : 'KDC' });
+                    } else if (tags.maxspeed) {
+                      const m = String(tags.maxspeed).match(/(\d{2,3})/);
+                      if (m) {
+                        const v = parseInt(m[1], 10);
+                        if (v >= 20 && v <= 120) out.push({ t: 'spd', la: la, lo: lo, v: v });
+                      }
+                    }
+                  }
+                  return out;
+                }
+
+                function fetchSignsForCell(lat, lng) {
+                  if (!showRoadSigns || map.getZoom() < 12.2) { clearSignMarkers(); return; }
+                  const clat = Math.floor(lat / SIGN_CELL_DEG);
+                  const clng = Math.floor(lng / SIGN_CELL_DEG);
+                  const key = clat + '_' + clng;
+                  if (signLastCell === key && signMarkers.length > 0) return;
+                  signLastCell = key;
+                  const now = Date.now();
+                  if (signMemCache[key] && (now - signMemCache[key].ts) < SIGN_TTL_MS) {
+                    renderSignsList(signMemCache[key].items);
+                    return;
+                  }
+                  try {
+                    const raw = localStorage.getItem('eink_signs_v1_' + key);
+                    if (raw) {
+                      const parsed = JSON.parse(raw);
+                      if (parsed && parsed.items && (now - parsed.ts) < SIGN_TTL_MS) {
+                        signMemCache[key] = parsed;
+                        renderSignsList(parsed.items);
+                        return;
+                      }
+                    }
+                  } catch (_e) {}
+                  const s = clat * SIGN_CELL_DEG - 0.006;
+                  const n = (clat + 1) * SIGN_CELL_DEG + 0.006;
+                  const w = clng * SIGN_CELL_DEG - 0.006;
+                  const e = (clng + 1) * SIGN_CELL_DEG + 0.006;
+                  const bbox = s.toFixed(5) + ',' + w.toFixed(5) + ',' + n.toFixed(5) + ',' + e.toFixed(5);
+                  const q = '[out:json][timeout:6];(node["highway"="speed_camera"](' + bbox + ');node["enforcement"~"^(maxspeed|traffic_signals|red_light)$"](' + bbox + ');node["barrier"="toll_booth"](' + bbox + ');node["amenity"="fuel"](' + bbox + ');node["traffic_sign"~"R\\\\.?42[01]|CITY_LIMIT"](' + bbox + ');way["highway"]["maxspeed"](' + bbox + '););out tags center 90;';
+                  const body = 'data=' + encodeURIComponent(q);
+                  const eps = [
+                    'https://overpass-api.de/api/interpreter',
+                    'https://overpass.kumi.systems/api/interpreter',
+                    'https://maps.mail.ru/osm/tools/overpass/api/interpreter'
+                  ];
+                  let settled = false;
+                  eps.forEach(function(ep) {
+                    fetch(ep, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: body })
+                      .then(function(r) { return r.ok ? r.json() : null; })
+                      .then(function(j) {
+                        if (settled || !j || !j.elements) return;
+                        settled = true;
+                        const items = parseOverpassSigns(j.elements);
+                        const rec = { ts: Date.now(), items: items };
+                        signMemCache[key] = rec;
+                        try { localStorage.setItem('eink_signs_v1_' + key, JSON.stringify(rec)); } catch (_e) {}
+                        if (signLastCell === key) renderSignsList(items);
+                      })
+                      .catch(function() {});
+                  });
+                }
+
+                function scheduleSignsRefresh() {
+                  if (signFetchTimer) clearTimeout(signFetchTimer);
+                  if (!showRoadSigns || map.getZoom() < 12.2) { clearSignMarkers(); return; }
+                  signFetchTimer = setTimeout(function() {
+                    const c = map.getCenter();
+                    fetchSignsForCell(c.lat, c.lng);
+                  }, 650);
+                }
+
+                window.setShowRoadSigns = function(enabled) {
+                  showRoadSigns = !!enabled;
+                  if (!showRoadSigns) {
+                    clearSignMarkers();
+                  } else {
+                    signLastCell = '';
+                    scheduleSignsRefresh();
+                  }
+                };
+                map.on('moveend', scheduleSignsRefresh);
+                map.on('zoomend', scheduleSignsRefresh);
 
                 map.on('dragstart', () => {
                   followVehicle = false;

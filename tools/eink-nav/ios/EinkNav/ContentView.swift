@@ -39,6 +39,7 @@ struct ContentView: View {
     @State private var pipExpanded = false
     @AppStorage("showMiniPip") private var showMiniPip = true
     @AppStorage("map_engine") private var mapEngine = "google"
+    @AppStorage("show_road_signs") private var showRoadSigns = true
     @State private var showMiniPipSheet = false
     @AppStorage("pipOffsetX") private var pipOffsetX: Double = 0
     @AppStorage("pipOffsetY") private var pipOffsetY: Double = 0
@@ -120,6 +121,7 @@ struct ContentView: View {
                 isDark: effectiveDark,
                 mapLyrs: nav.settings.composedMapLyrs,
                 mapEngine: mapEngine,
+                showRoadSigns: showRoadSigns,
                 pinMode: pinMode,
                 zoomTrigger: zoomTrigger,
                 zoomDelta: zoomDelta,
@@ -1992,6 +1994,7 @@ struct ContentView: View {
                             nav.settings.showBike = false
                         }
                     }
+                    Toggle("Biển báo & ETC trên bản đồ", isOn: $showRoadSigns)
                     VStack(alignment: .leading) {
                         Text("Bán kính minimap: \(formatRadius(nav.settings.minimapRadiusMeters))")
                         Slider(value: Binding(get: { Double(nav.settings.minimapRadiusMeters) }, set: { nav.setMinimapRadius(Int($0)) }), in: 100...5000, step: 50)
