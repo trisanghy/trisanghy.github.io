@@ -166,6 +166,13 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnMockNav: TextView
     private lateinit var btnSendTag: ImageView
     private lateinit var btnCancelNav: ImageView
+    private var showMultiStopPlanner = false
+    private var routeOriginPlace: PlaceResult? = null
+    private val routeStopPlaces = mutableListOf<PlaceResult?>(null)
+    private var editingRouteSlot: Int? = null
+    private lateinit var multiStopCard: LinearLayout
+    private lateinit var multiStopRowsContainer: LinearLayout
+    private lateinit var btnMultiStopToggle: TextView
 
     private lateinit var navBottomBar: LinearLayout
     private lateinit var tvEtaDuration: TextView
@@ -668,6 +675,36 @@ class MainActivity : AppCompatActivity() {
         }
         searchPill.addView(btnClearSearch)
 
+        btnMultiStopToggle = TextView(this).apply {
+            text = "+"
+            textSize = 16f
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setTextColor(Color.parseColor("#1A73E8"))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#E8F0FE"))
+            }
+            contentDescription = "Chọn điểm đầu và nhiều điểm đến"
+            layoutParams = LinearLayout.LayoutParams(dp(32), dp(32)).apply {
+                marginStart = dp(2)
+                marginEnd = dp(4)
+            }
+            attachPressFeedback(this)
+            setOnClickListener {
+                showMultiStopPlanner = !showMultiStopPlanner
+                if (!showMultiStopPlanner) {
+                    editingRouteSlot = null
+                    etSearch.hint = "Bạn muốn đi đâu?"
+                } else if (routeStopPlaces.isEmpty()) {
+                    routeStopPlaces.add(null)
+                }
+                multiStopCard.visibility = if (showMultiStopPlanner) View.VISIBLE else View.GONE
+                rebuildMultiStopUi()
+            }
+        }
+        searchPill.addView(btnMultiStopToggle)
+
         tvBlePill = TextView(this).apply {
             text = "E-Ink"
             textSize = 11.5f
@@ -699,6 +736,78 @@ class MainActivity : AppCompatActivity() {
         }
         searchPill.addView(btnGearIv)
         topOverlayContainer.addView(searchPill)
+
+        multiStopCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            background = GradientDrawable().apply {
+                setColor(Color.WHITE)
+                cornerRadius = dp(18).toFloat()
+                setStroke(dp(1), Color.parseColor("#DADCE0"))
+            }
+            elevation = dp(6).toFloat()
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(8)
+            }
+        }
+        multiStopRowsContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        multiStopCard.addView(multiStopRowsContainer)
+        val msActionRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(8), 0, 0)
+        }
+        fun makeMsChip(label: String, bg: String, fg: String, onClick: () -> Unit): TextView = TextView(this).apply {
+            text = label
+            textSize = 12f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor(fg))
+            background = pillDrawable(bg, bg, 14)
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                marginEnd = dp(6)
+            }
+            attachPressFeedback(this)
+            setOnClickListener { onClick() }
+        }
+        msActionRow.addView(makeMsChip("+ Điểm đến", "#F1F3F4", "#1F1F1F") {
+            routeStopPlaces.add(null)
+            editingRouteSlot = routeStopPlaces.lastIndex
+            etSearch.hint = "Chọn điểm đến ${routeStopPlaces.size}..."
+            etSearch.setText("")
+            etSearch.requestFocus()
+            rebuildMultiStopUi()
+        })
+        msActionRow.addView(makeMsChip("⇅ Đảo", "#F1F3F4", "#1F1F1F") {
+            if (routeStopPlaces.size >= 2) {
+                routeStopPlaces.reverse()
+            } else if (routeStopPlaces.size == 1) {
+                val oldOrigin = routeOriginPlace
+                routeOriginPlace = routeStopPlaces[0]
+                routeStopPlaces[0] = oldOrigin
+            }
+            rebuildMultiStopUi()
+        })
+        msActionRow.addView(View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
+        })
+        msActionRow.addView(makeMsChip("Tìm đường", "#1A73E8", "#FFFFFF") {
+            runMultiStopRoute()
+        })
+        msActionRow.addView(makeMsChip("Ẩn", "#F1F3F4", "#5F6368") {
+            showMultiStopPlanner = false
+            editingRouteSlot = null
+            etSearch.hint = "Bạn muốn đi đâu?"
+            multiStopCard.visibility = View.GONE
+        })
+        multiStopCard.addView(msActionRow)
+        topOverlayContainer.addView(multiStopCard)
 
         // 2A-2. Horizontal Google Maps Nearby & Quick Chips Bar
         nearbyChipsScroll = HorizontalScrollView(this).apply {
@@ -3518,9 +3627,176 @@ class MainActivity : AppCompatActivity() {
         resultsContainer.addView(row)
     }
 
+    private fun rebuildMultiStopUi() {
+        multiStopRowsContainer.removeAllViews()
+        val isDark = currentIsDark
+        multiStopCard.background = GradientDrawable().apply {
+            setColor(Color.parseColor(if (isDark) "#1F242D" else "#FFFFFF"))
+            cornerRadius = dp(18).toFloat()
+            setStroke(dp(1), Color.parseColor(if (isDark) "#334155" else "#DADCE0"))
+        }
+        val textPrimary = if (isDark) "#F1F5F9" else "#1F1F1F"
+        val textHint = if (isDark) "#94A3B8" else "#70757A"
+        val rowBg = if (isDark) "#2A313C" else "#F1F3F4"
+        val rowActiveStroke = "#1A73E8"
+
+        fun addSlotRow(dot: String, dotColor: String, label: String, hasValue: Boolean, isActive: Boolean, onTap: () -> Unit, extraButtons: List<Pair<String, () -> Unit>>) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor(rowBg))
+                    cornerRadius = dp(12).toFloat()
+                    if (isActive) setStroke(dp(1.5f), Color.parseColor(rowActiveStroke))
+                }
+                setPadding(dp(10), dp(7), dp(6), dp(7))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(5) }
+                setOnClickListener { onTap() }
+            }
+            row.addView(TextView(this).apply {
+                text = dot
+                textSize = 13f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(Color.parseColor(dotColor))
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(dp(22), dp(22)).apply { marginEnd = dp(6) }
+            })
+            row.addView(TextView(this).apply {
+                text = label
+                textSize = 13f
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setTextColor(Color.parseColor(if (hasValue) textPrimary else textHint))
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            extraButtons.forEach { (sym, action) ->
+                row.addView(TextView(this).apply {
+                    text = sym
+                    textSize = 13f
+                    setTypeface(null, Typeface.BOLD)
+                    setTextColor(Color.parseColor(textHint))
+                    gravity = Gravity.CENTER
+                    layoutParams = LinearLayout.LayoutParams(dp(26), dp(26)).apply { marginStart = dp(2) }
+                    setOnClickListener { action() }
+                })
+            }
+            multiStopRowsContainer.addView(row)
+        }
+
+        val originExtras = if (routeOriginPlace != null) {
+            listOf("×" to {
+                routeOriginPlace = null
+                rebuildMultiStopUi()
+            })
+        } else emptyList()
+        addSlotRow(
+            dot = "○",
+            dotColor = "#1A73E8",
+            label = routeOriginPlace?.name ?: "Vị trí hiện tại (GPS)",
+            hasValue = routeOriginPlace != null,
+            isActive = editingRouteSlot == -1,
+            onTap = {
+                editingRouteSlot = -1
+                etSearch.hint = "Chọn điểm xuất phát..."
+                etSearch.setText("")
+                etSearch.requestFocus()
+                rebuildMultiStopUi()
+            },
+            extraButtons = originExtras
+        )
+
+        routeStopPlaces.forEachIndexed { idx, place ->
+            val extras = mutableListOf<Pair<String, () -> Unit>>()
+            if (routeStopPlaces.size > 1 && idx > 0) {
+                extras.add("↑" to {
+                    val tmp = routeStopPlaces[idx - 1]
+                    routeStopPlaces[idx - 1] = routeStopPlaces[idx]
+                    routeStopPlaces[idx] = tmp
+                    rebuildMultiStopUi()
+                })
+            }
+            if (routeStopPlaces.size > 1 && idx < routeStopPlaces.lastIndex) {
+                extras.add("↓" to {
+                    val tmp = routeStopPlaces[idx + 1]
+                    routeStopPlaces[idx + 1] = routeStopPlaces[idx]
+                    routeStopPlaces[idx] = tmp
+                    rebuildMultiStopUi()
+                })
+            }
+            extras.add("×" to {
+                if (routeStopPlaces.size > 1) {
+                    routeStopPlaces.removeAt(idx)
+                } else {
+                    routeStopPlaces[0] = null
+                }
+                if (editingRouteSlot == idx) editingRouteSlot = null
+                rebuildMultiStopUi()
+            })
+            val dotText = if (idx == routeStopPlaces.lastIndex) "●" else "${idx + 1}"
+            addSlotRow(
+                dot = dotText,
+                dotColor = if (idx == routeStopPlaces.lastIndex) "#EA4335" else "#F59E0B",
+                label = place?.name ?: "Chọn điểm đến ${idx + 1}...",
+                hasValue = place != null,
+                isActive = editingRouteSlot == idx,
+                onTap = {
+                    editingRouteSlot = idx
+                    etSearch.hint = "Chọn điểm đến ${idx + 1}..."
+                    etSearch.setText("")
+                    etSearch.requestFocus()
+                    rebuildMultiStopUi()
+                },
+                extraButtons = extras
+            )
+        }
+    }
+
+    private fun runMultiStopRoute() {
+        val validStops = routeStopPlaces.filterNotNull()
+        if (validStops.isEmpty()) {
+            showFloatingNotice("Hãy chọn ít nhất 1 điểm đến", 2200L)
+            return
+        }
+        val dest = validStops.last()
+        val wps = validStops.dropLast(1)
+        val label = if (wps.isEmpty()) dest.name else "${dest.name} (${validStops.size} điểm)"
+        showFloatingNotice("Đang tính đường tới $label...")
+        NavigationForegroundService.instance?.previewRoute(
+            destination = dest,
+            originOverride = routeOriginPlace,
+            waypoints = wps,
+            displayTitle = label
+        ) { msg ->
+            showFloatingNotice(msg, 3000L)
+        }
+    }
+
     private fun startNavToPlace(place: PlaceResult) {
         addressBook.recordRecent(place)
         liveSearchJob?.cancel()
+        val slot = editingRouteSlot
+        if (slot != null) {
+            if (slot == -1) {
+                routeOriginPlace = place
+            } else if (slot in routeStopPlaces.indices) {
+                routeStopPlaces[slot] = place
+            }
+            editingRouteSlot = null
+            suppressLiveSearch = true
+            etSearch.setText("")
+            etSearch.hint = "Bạn muốn đi đâu?"
+            suppressLiveSearch = false
+            hideSearchResults()
+            hideKeyboard()
+            rebuildMultiStopUi()
+            if (routeStopPlaces.any { it != null }) {
+                runMultiStopRoute()
+            }
+            return
+        }
         suppressLiveSearch = true
         etSearch.setText(place.name)
         suppressLiveSearch = false

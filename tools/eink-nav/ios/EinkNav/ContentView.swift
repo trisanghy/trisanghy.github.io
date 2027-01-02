@@ -58,6 +58,10 @@ struct ContentView: View {
     @State private var clockPressActive = false
     @State private var clockHoldStage = 0
     @State private var clockHoldTask: Task<Void, Never>?
+    @State private var showMultiStopPlanner = false
+    @State private var routeOriginPlace: PlaceResult? = nil
+    @State private var routeStopPlaces: [PlaceResult?] = [nil]
+    @State private var editingRouteSlot: Int? = nil
 
     private var effectiveDark: Bool {
         switch nav.settings.themeMode.uppercased() {
@@ -504,6 +508,154 @@ struct ContentView: View {
         .foregroundStyle(active ? accentColor : Color.primary)
     }
 
+    private func pickPlaceForRoute(_ place: PlaceResult) {
+        if let slot = editingRouteSlot {
+            if slot == -1 {
+                routeOriginPlace = place
+            } else if routeStopPlaces.indices.contains(slot) {
+                routeStopPlaces[slot] = place
+            }
+            editingRouteSlot = nil
+            suppressNextSearch = true
+            searchQuery = ""
+            runMultiStopRouteIfReady()
+            return
+        }
+        nav.previewRoute(to: place)
+    }
+
+    private func runMultiStopRouteIfReady() {
+        let validStops = routeStopPlaces.compactMap { $0 }
+        guard let dest = validStops.last else { return }
+        let wps = Array(validStops.dropLast())
+        let title = wps.isEmpty ? dest.name : "\(dest.name) (\(validStops.count) điểm)"
+        nav.previewRoute(to: dest, originOverride: routeOriginPlace, waypoints: wps, displayTitle: title)
+    }
+
+    private var multiStopCardView: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Text("○").font(.subheadline.bold()).foregroundStyle(Color.blue).frame(width: 20)
+                Button {
+                    editingRouteSlot = -1
+                    searchQuery = ""
+                    isSearchFocused = true
+                } label: {
+                    Text(routeOriginPlace?.name ?? "Vị trí hiện tại (GPS)")
+                        .font(.subheadline)
+                        .foregroundStyle(routeOriginPlace == nil ? .secondary : .primary)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                if routeOriginPlace != nil {
+                    Button { routeOriginPlace = nil } label: {
+                        Image(systemName: "xmark").font(.caption.bold()).foregroundStyle(.secondary).padding(4)
+                    }
+                }
+            }
+            .padding(.horizontal, 10).padding(.vertical, 7)
+            .background(secondaryPillBg, in: RoundedRectangle(cornerRadius: 11))
+            .overlay(RoundedRectangle(cornerRadius: 11).stroke(editingRouteSlot == -1 ? Color.blue : Color.clear, lineWidth: 1.4))
+
+            ForEach(Array(routeStopPlaces.enumerated()), id: \.offset) { idx, place in
+                HStack(spacing: 6) {
+                    let isLast = idx == routeStopPlaces.count - 1
+                    Text(isLast ? "●" : "\(idx + 1)")
+                        .font(.caption.bold())
+                        .foregroundStyle(isLast ? Color.red : Color.orange)
+                        .frame(width: 20)
+                    Button {
+                        editingRouteSlot = idx
+                        searchQuery = ""
+                        isSearchFocused = true
+                    } label: {
+                        Text(place?.name ?? "Chọn điểm đến \(idx + 1)...")
+                            .font(.subheadline)
+                            .foregroundStyle(place == nil ? .secondary : .primary)
+                            .lineLimit(1)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    if routeStopPlaces.count > 1 && idx > 0 {
+                        Button { routeStopPlaces.swapAt(idx, idx - 1) } label: {
+                            Image(systemName: "arrow.up").font(.caption2.bold()).foregroundStyle(.secondary).padding(4)
+                        }
+                    }
+                    if routeStopPlaces.count > 1 && idx < routeStopPlaces.count - 1 {
+                        Button { routeStopPlaces.swapAt(idx, idx + 1) } label: {
+                            Image(systemName: "arrow.down").font(.caption2.bold()).foregroundStyle(.secondary).padding(4)
+                        }
+                    }
+                    Button {
+                        if routeStopPlaces.count > 1 {
+                            routeStopPlaces.remove(at: idx)
+                        } else {
+                            routeStopPlaces[0] = nil
+                        }
+                        if editingRouteSlot == idx { editingRouteSlot = nil }
+                    } label: {
+                        Image(systemName: "xmark").font(.caption.bold()).foregroundStyle(.secondary).padding(4)
+                    }
+                }
+                .padding(.horizontal, 10).padding(.vertical, 7)
+                .background(secondaryPillBg, in: RoundedRectangle(cornerRadius: 11))
+                .overlay(RoundedRectangle(cornerRadius: 11).stroke(editingRouteSlot == idx ? Color.blue : Color.clear, lineWidth: 1.4))
+            }
+
+            HStack(spacing: 6) {
+                Button {
+                    routeStopPlaces.append(nil)
+                    editingRouteSlot = routeStopPlaces.count - 1
+                    searchQuery = ""
+                    isSearchFocused = true
+                } label: {
+                    Text("+ Điểm đến")
+                        .font(.caption.bold())
+                        .padding(.horizontal, 10).padding(.vertical, 6)
+                        .background(secondaryPillBg, in: Capsule())
+                        .foregroundStyle(.primary)
+                }
+                Button {
+                    if routeStopPlaces.count >= 2 {
+                        routeStopPlaces.reverse()
+                    } else if routeStopPlaces.count == 1 {
+                        let oldOrigin = routeOriginPlace
+                        routeOriginPlace = routeStopPlaces[0]
+                        routeStopPlaces[0] = oldOrigin
+                    }
+                } label: {
+                    Text("⇅ Đảo")
+                        .font(.caption.bold())
+                        .padding(.horizontal, 10).padding(.vertical, 6)
+                        .background(secondaryPillBg, in: Capsule())
+                        .foregroundStyle(.primary)
+                }
+                Spacer()
+                Button { runMultiStopRouteIfReady() } label: {
+                    Text("Tìm đường")
+                        .font(.caption.bold())
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .background(Color.blue, in: Capsule())
+                        .foregroundStyle(.white)
+                }
+                Button {
+                    showMultiStopPlanner = false
+                    editingRouteSlot = nil
+                } label: {
+                    Text("Ẩn")
+                        .font(.caption.bold())
+                        .padding(.horizontal, 10).padding(.vertical, 6)
+                        .background(secondaryPillBg, in: Capsule())
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(.top, 2)
+        }
+        .padding(10)
+        .background(surfaceBg, in: RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(surfaceBorder, lineWidth: 0.7))
+        .shadow(color: .black.opacity(effectiveDark ? 0.35 : 0.12), radius: 8, y: 2)
+    }
+
     private var exploreTopBar: some View {
         VStack(spacing: 6) {
             HStack(spacing: 8) {
@@ -543,6 +695,19 @@ struct ContentView: View {
                         .frame(width: 32, height: 32)
                         .background((voice.isListening ? Color.red.opacity(0.16) : Color.gray.opacity(0.14)), in: Circle())
                 }
+                Button {
+                    showMultiStopPlanner.toggle()
+                    if !showMultiStopPlanner {
+                        editingRouteSlot = nil
+                    } else if routeStopPlaces.isEmpty {
+                        routeStopPlaces = [nil]
+                    }
+                } label: {
+                    Image(systemName: showMultiStopPlanner ? "minus.circle.fill" : "plus.circle.fill")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(Color.blue)
+                        .frame(width: 30, height: 30)
+                }
                 Button { nav.ble.startScan(); showBleSheet = true } label: {
                     HStack(spacing: 5) {
                         Circle().fill(nav.ble.isConnected ? Color(red: 0.20, green: 0.78, blue: 0.45) : Color.secondary).frame(width: 6.5, height: 6.5)
@@ -567,6 +732,10 @@ struct ContentView: View {
             .background(surfaceBg, in: Capsule())
             .overlay(Capsule().stroke(surfaceBorder, lineWidth: 0.7))
             .shadow(color: .black.opacity(effectiveDark ? 0.35 : 0.12), radius: 8, y: 2)
+
+            if showMultiStopPlanner && !nav.isNavigating {
+                multiStopCardView
+            }
 
             if updater.availableVersion != nil, updater.remoteIpaURLString != nil {
                 HStack(spacing: 8) {
@@ -607,7 +776,7 @@ struct ContentView: View {
                                     nav.searchResults = []
                                     let p = PlaceResult(name: recent.name, address: recent.address, lat: recent.lat, lng: recent.lng, placeId: recent.id)
                                     nav.addRecentPlace(p)
-                                    nav.previewRoute(to: p)
+                                    pickPlaceForRoute(p)
                                 } label: {
                                     HStack(spacing: 8) {
                                         Image(systemName: "clock")
@@ -651,7 +820,7 @@ struct ContentView: View {
                                     searchQuery = place.name
                                     nav.searchResults = []
                                     nav.addRecentPlace(place)
-                                    nav.previewRoute(to: place)
+                                    pickPlaceForRoute(place)
                                 } label: {
                                     HStack(spacing: 10) {
                                         VStack(spacing: 2) {

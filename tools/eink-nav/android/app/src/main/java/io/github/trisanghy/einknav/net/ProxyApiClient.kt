@@ -77,17 +77,18 @@ class ProxyApiClient(
         origin: LatLng,
         destination: LatLng,
         destinationName: String,
-        travelMode: String
+        travelMode: String,
+        waypoints: List<LatLng> = emptyList()
     ): Result<NavRoute> = withContext(Dispatchers.IO) {
         runCatching {
             val cfg = settingsProvider()
-            if (hasCustomProxy(cfg)) {
+            if (waypoints.isEmpty() && hasCustomProxy(cfg)) {
                 runCatching { routeViaWorker(origin, destination, destinationName, travelMode, cfg) }
                     .getOrNull()
                     ?.let { return@runCatching it }
             }
-            // Built-in ZERO-CONFIG Valhalla routing (free, separates motorcycle vs auto cleanly)
-            runCatching { routeViaValhalla(origin, destination, destinationName, travelMode, cfg) }
+            // Built-in ZERO-CONFIG Valhalla routing (free, separates motorcycle vs auto cleanly, supports multi-stop)
+            runCatching { routeViaValhalla(origin, destination, destinationName, travelMode, cfg, waypoints) }
                 .getOrNull()
                 ?.let { return@runCatching it }
             // Fallback: OSRM turn-by-turn routing
@@ -477,7 +478,8 @@ class ProxyApiClient(
         destination: LatLng,
         destinationName: String,
         travelMode: String,
-        cfg: AppSettings
+        cfg: AppSettings,
+        waypoints: List<LatLng> = emptyList()
     ): NavRoute {
         val isDrive = travelMode.equals("DRIVE", ignoreCase = true)
         val costing = if (isDrive) "auto" else "motorcycle"
@@ -486,11 +488,14 @@ class ProxyApiClient(
                 "locations",
                 JSONArray().apply {
                     put(JSONObject().put("lat", origin.lat).put("lon", origin.lng))
+                    waypoints.forEach { wp ->
+                        put(JSONObject().put("lat", wp.lat).put("lon", wp.lng))
+                    }
                     put(JSONObject().put("lat", destination.lat).put("lon", destination.lng))
                 }
             )
             put("costing", costing)
-            put("alternates", 2)
+            if (waypoints.isEmpty()) put("alternates", 2)
             val opt = JSONObject().apply {
                 put("use_highways", if (isDrive && !cfg.avoidHighways) 1.0 else 0.0)
                 put("use_tolls", if (isDrive && !cfg.avoidTolls) 1.0 else 0.0)
@@ -520,10 +525,8 @@ class ProxyApiClient(
         val root = JSONObject(body)
         val trip = root.optJSONObject("trip") ?: throw IllegalStateException("Valhalla missing trip")
         fun parseValhallaTrip(tripObj: JSONObject): NavRoute {
-            val leg = tripObj.optJSONArray("legs")?.optJSONObject(0) ?: throw IllegalStateException("Valhalla missing leg")
-            val shape = leg.optString("shape", "")
-            val fullPoly = if (shape.isNotBlank()) decodePolyline6(shape) else listOf(origin, destination)
-            val rawManeuvers = leg.optJSONArray("maneuvers") ?: JSONArray()
+            val legsArr = tripObj.optJSONArray("legs") ?: throw IllegalStateException("Valhalla missing leg")
+            if (legsArr.length() == 0) throw IllegalStateException("Valhalla missing leg")
 
             fun extractStreet(obj: JSONObject?): String {
                 val arr = obj?.optJSONArray("street_names") ?: return ""
@@ -535,38 +538,54 @@ class ProxyApiClient(
                 return parts.take(2).joinToString(" · ")
             }
 
+            val fullPoly = mutableListOf<LatLng>()
             val steps = mutableListOf<RouteStep>()
-            for (i in 0 until rawManeuvers.length()) {
-                val m = rawManeuvers.getJSONObject(i)
-                val bIdx = m.optInt("begin_shape_index", 0).coerceIn(0, (fullPoly.size - 1).coerceAtLeast(0))
-                val eIdx = m.optInt("end_shape_index", bIdx).coerceIn(bIdx, (fullPoly.size - 1).coerceAtLeast(0))
-                val startPt = fullPoly.getOrElse(bIdx) { origin }
-                val endPt = fullPoly.getOrElse(eIdx) { destination }
-                val curStreet = extractStreet(m)
-                val distMeters = (m.optDouble("length", 0.0) * 1000.0).toInt().coerceAtLeast(0)
-
-                val nextM = if (i + 1 < rawManeuvers.length()) rawManeuvers.getJSONObject(i + 1) else null
-                val (maneuverCode, labelVi) = if (nextM != null) {
-                    mapValhallaManeuver(nextM.optInt("type", 8), nextM.optInt("roundabout_exit_count", 0))
+            for (legIdx in 0 until legsArr.length()) {
+                val leg = legsArr.optJSONObject(legIdx) ?: continue
+                val shape = leg.optString("shape", "")
+                val legPoly = if (shape.isNotBlank()) decodePolyline6(shape) else listOf(origin, destination)
+                val offset = if (fullPoly.isNotEmpty() && legPoly.isNotEmpty()) fullPoly.size - 1 else fullPoly.size
+                if (fullPoly.isNotEmpty() && legPoly.isNotEmpty()) {
+                    fullPoly.addAll(legPoly.drop(1))
                 } else {
-                    "ARRIVE" to "Đến đích"
+                    fullPoly.addAll(legPoly)
                 }
-                val nextStreet = extractStreet(nextM)
-                val displayStreet = nextStreet.ifBlank { curStreet }
+                val rawManeuvers = leg.optJSONArray("maneuvers") ?: JSONArray()
+                val isLastLeg = legIdx == legsArr.length() - 1
+                for (i in 0 until rawManeuvers.length()) {
+                    val m = rawManeuvers.getJSONObject(i)
+                    val bIdx = (offset + m.optInt("begin_shape_index", 0)).coerceIn(0, (fullPoly.size - 1).coerceAtLeast(0))
+                    val eIdx = (offset + m.optInt("end_shape_index", m.optInt("begin_shape_index", 0))).coerceIn(bIdx, (fullPoly.size - 1).coerceAtLeast(0))
+                    val startPt = fullPoly.getOrElse(bIdx) { origin }
+                    val endPt = fullPoly.getOrElse(eIdx) { destination }
+                    val curStreet = extractStreet(m)
+                    val distMeters = (m.optDouble("length", 0.0) * 1000.0).toInt().coerceAtLeast(0)
 
-                steps.add(
-                    RouteStep(
-                        index = i,
-                        maneuver = maneuverCode,
-                        instruction = if (displayStreet.isNotBlank()) "$labelVi · $displayStreet" else labelVi,
-                        shortLabel = labelVi,
-                        streetName = displayStreet,
-                        distanceMeters = distMeters,
-                        currentRoadName = curStreet,
-                        start = startPt,
-                        end = endPt
+                    val nextM = if (i + 1 < rawManeuvers.length()) rawManeuvers.getJSONObject(i + 1) else null
+                    val (maneuverCode, labelVi) = if (nextM != null) {
+                        mapValhallaManeuver(nextM.optInt("type", 8), nextM.optInt("roundabout_exit_count", 0))
+                    } else if (isLastLeg) {
+                        "ARRIVE" to "Đến đích"
+                    } else {
+                        "STRAIGHT" to "Đi tiếp"
+                    }
+                    val nextStreet = extractStreet(nextM)
+                    val displayStreet = nextStreet.ifBlank { curStreet }
+
+                    steps.add(
+                        RouteStep(
+                            index = steps.size,
+                            maneuver = maneuverCode,
+                            instruction = if (displayStreet.isNotBlank()) "$labelVi · $displayStreet" else labelVi,
+                            shortLabel = labelVi,
+                            streetName = displayStreet,
+                            distanceMeters = distMeters,
+                            currentRoadName = curStreet,
+                            start = startPt,
+                            end = endPt
+                        )
                     )
-                )
+                }
             }
             val summary = tripObj.optJSONObject("summary")
             return NavRoute(

@@ -584,27 +584,30 @@ final class NavigationController: NSObject, ObservableObject {
         self.prepareRouteGeometry(chosen)
     }
 
-    func previewRoute(to place: PlaceResult) {
+    func previewRoute(to place: PlaceResult, originOverride: PlaceResult? = nil, waypoints: [PlaceResult] = [], displayTitle: String? = nil) {
         if isRouting { return }
         isRouting = true
         lastPreviewPlace = place
-        statusMessage = "Đang tính đường tới \(place.name)..."
+        let title = displayTitle ?? place.name
+        statusMessage = "Đang tính đường tới \(title)..."
         Task {
             defer { self.isRouting = false }
             do {
+                let origin = originOverride.map { LatLng(lat: $0.lat, lng: $0.lng) } ?? lastKnownLocation
                 let route = try await api.computeRoute(
-                    origin: lastKnownLocation,
+                    origin: origin,
                     destination: LatLng(lat: place.lat, lng: place.lng),
-                    destinationName: place.name,
-                    settings: settings
+                    destinationName: title,
+                    settings: settings,
+                    waypoints: waypoints.map { LatLng(lat: $0.lat, lng: $0.lng) }
                 )
                 self.activeRoute = route
                 self.prepareRouteGeometry(route)
-                self.statusMessage = "\(place.name) · \(GeoMath.formatDistanceCompact(route.distanceMeters))"
+                self.statusMessage = "\(title) · \(GeoMath.formatDistanceCompact(route.distanceMeters))"
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
                 var f = frameState
                 f.routePolyline = route.polyline
-                f.currentPos = lastKnownLocation
+                f.currentPos = origin
                 f.remainingTotalMeters = route.distanceMeters
                 if let first = (self.activeRoute?.steps ?? route.steps).first {
                     f.maneuver = first.maneuver

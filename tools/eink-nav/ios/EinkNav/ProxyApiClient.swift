@@ -64,12 +64,13 @@ final class ProxyApiClient {
         return mergeAndRankSearchResults(query: normalized, houseNum: houseNum, raw: combined + nomRes, bias: bias)
     }
 
-    func computeRoute(origin: LatLng, destination: LatLng, destinationName: String, settings: AppSettings) async throws -> NavRoute {
-        if hasCustomProxy(settings),
+    func computeRoute(origin: LatLng, destination: LatLng, destinationName: String, settings: AppSettings, waypoints: [LatLng] = []) async throws -> NavRoute {
+        if waypoints.isEmpty(),
+           hasCustomProxy(settings),
            let workerRoute = try? await routeViaWorker(origin: origin, destination: destination, destinationName: destinationName, settings: settings) {
             return workerRoute
         }
-        if let valhallaRoute = try? await routeViaValhalla(origin: origin, destination: destination, destinationName: destinationName, travelMode: settings.travelMode, settings: settings) {
+        if let valhallaRoute = try? await routeViaValhalla(origin: origin, destination: destination, destinationName: destinationName, travelMode: settings.travelMode, settings: settings, waypoints: waypoints) {
             return valhallaRoute
         }
         return try await routeViaOsrm(origin: origin, destination: destination, destinationName: destinationName, travelMode: settings.travelMode)
@@ -452,7 +453,7 @@ final class ProxyApiClient {
         }
     }
 
-    private func routeViaValhalla(origin: LatLng, destination: LatLng, destinationName: String, travelMode: String, settings: AppSettings) async throws -> NavRoute {
+    private func routeViaValhalla(origin: LatLng, destination: LatLng, destinationName: String, travelMode: String, settings: AppSettings, waypoints: [LatLng] = []) async throws -> NavRoute {
         let isDrive = travelMode.uppercased() == "DRIVE"
         let costing = isDrive ? "auto" : "motorcycle"
         let opt: [String: Double] = [
@@ -460,16 +461,20 @@ final class ProxyApiClient {
             "use_tolls": (isDrive && !settings.avoidTolls) ? 1.0 : 0.0,
             "use_ferry": settings.avoidFerries ? 0.0 : 0.5
         ]
-        let bodyObj: [String: Any] = [
-            "locations": [
-                ["lat": origin.lat, "lon": origin.lng],
-                ["lat": destination.lat, "lon": destination.lng]
-            ],
+        var locs: [[String: Double]] = [["lat": origin.lat, "lon": origin.lng]]
+        for wp in waypoints {
+            locs.append(["lat": wp.lat, "lon": wp.lng])
+        }
+        locs.append(["lat": destination.lat, "lon": destination.lng])
+        var bodyObj: [String: Any] = [
+            "locations": locs,
             "costing": costing,
-            "alternates": 2,
             "costing_options": [costing: opt],
             "directions_options": ["units": "kilometers", "language": "vi-VN"]
         ]
+        if waypoints.isEmpty() {
+            bodyObj["alternates"] = 2
+        }
         var req = URLRequest(url: URL(string: "https://valhalla1.openstreetmap.de/route")!, timeoutInterval: 12)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -482,11 +487,7 @@ final class ProxyApiClient {
             throw ProxyApiError.badStatus(code, String(data: data, encoding: .utf8) ?? "")
         }
         func parseValhallaTrip(_ tripObj: [String: Any]) -> NavRoute? {
-            guard let legs = tripObj["legs"] as? [[String: Any]],
-                  let leg = legs.first else { return nil }
-            let shape = (leg["shape"] as? String) ?? ""
-            let fullPoly = shape.isEmpty ? [origin, destination] : decodePolyline6(shape)
-            let rawManeuvers = (leg["maneuvers"] as? [[String: Any]]) ?? []
+            guard let legs = tripObj["legs"] as? [[String: Any]], !legs.isEmpty else { return nil }
 
             func extractStreet(_ obj: [String: Any]?) -> String {
                 guard let arr = obj?["street_names"] as? [String] else { return "" }
@@ -498,46 +499,63 @@ final class ProxyApiClient {
                 return unique.prefix(2).joined(separator: " · ")
             }
 
+            var fullPoly: [LatLng] = []
             var steps: [RouteStep] = []
-            let maxIdx = max(0, fullPoly.count - 1)
-            for i in 0..<rawManeuvers.count {
-                let m = rawManeuvers[i]
-                let bIdx = min(maxIdx, max(0, (m["begin_shape_index"] as? Int) ?? 0))
-                let eIdx = min(maxIdx, max(bIdx, (m["end_shape_index"] as? Int) ?? bIdx))
-                let startPt = fullPoly.isEmpty ? origin : fullPoly[bIdx]
-                let endPt = fullPoly.isEmpty ? destination : fullPoly[eIdx]
-                let curStreet = extractStreet(m)
-                let distMeters = max(0, Int(((m["length"] as? Double) ?? 0.0) * 1000.0))
-
-                let nextM = (i + 1 < rawManeuvers.count) ? rawManeuvers[i + 1] : nil
-                let (maneuverCode, labelVi): (String, String)
-                if let nm = nextM {
-                    (maneuverCode, labelVi) = mapValhallaManeuver(
-                        type: (nm["type"] as? Int) ?? 8,
-                        roundaboutExit: (nm["roundabout_exit_count"] as? Int) ?? 0
-                    )
+            for (legIdx, leg) in legs.enumerated() {
+                let shape = (leg["shape"] as? String) ?? ""
+                let legPoly = shape.isEmpty ? [origin, destination] : decodePolyline6(shape)
+                let offset = (!fullPoly.isEmpty && !legPoly.isEmpty) ? fullPoly.count - 1 : fullPoly.count
+                if !fullPoly.isEmpty && !legPoly.isEmpty {
+                    fullPoly.append(contentsOf: legPoly.dropFirst())
                 } else {
-                    (maneuverCode, labelVi) = ("ARRIVE", "Đến đích")
+                    fullPoly.append(contentsOf: legPoly)
                 }
-                let nextStreet = extractStreet(nextM)
-                let targetStreet = nextStreet.isEmpty ? curStreet : nextStreet
+                let rawManeuvers = (leg["maneuvers"] as? [[String: Any]]) ?? []
+                let isLastLeg = legIdx == legs.count - 1
+                let maxIdx = max(0, fullPoly.count - 1)
+                for i in 0..<rawManeuvers.count {
+                    let m = rawManeuvers[i]
+                    let rawBegin = (m["begin_shape_index"] as? Int) ?? 0
+                    let rawEnd = (m["end_shape_index"] as? Int) ?? rawBegin
+                    let bIdx = min(maxIdx, max(0, offset + rawBegin))
+                    let eIdx = min(maxIdx, max(bIdx, offset + rawEnd))
+                    let startPt = fullPoly.isEmpty ? origin : fullPoly[bIdx]
+                    let endPt = fullPoly.isEmpty ? destination : fullPoly[eIdx]
+                    let curStreet = extractStreet(m)
+                    let distMeters = max(0, Int(((m["length"] as? Double) ?? 0.0) * 1000.0))
 
-                steps.append(
-                    RouteStep(
-                        index: i,
-                        maneuver: maneuverCode,
-                        instruction: targetStreet.isEmpty ? labelVi : "\(labelVi) · \(targetStreet)",
-                        shortLabel: labelVi,
-                        streetName: targetStreet,
-                        currentRoadName: curStreet,
-                        distanceMeters: distMeters,
-                        startLat: startPt.lat,
-                        startLng: startPt.lng,
-                        endLat: endPt.lat,
-                        endLng: endPt.lng,
-                        encodedPolyline: ""
+                    let nextM = (i + 1 < rawManeuvers.count) ? rawManeuvers[i + 1] : nil
+                    let (maneuverCode, labelVi): (String, String)
+                    if let nm = nextM {
+                        (maneuverCode, labelVi) = mapValhallaManeuver(
+                            type: (nm["type"] as? Int) ?? 8,
+                            roundaboutExit: (nm["roundabout_exit_count"] as? Int) ?? 0
+                        )
+                    } else if isLastLeg {
+                        (maneuverCode, labelVi) = ("ARRIVE", "Đến đích")
+                    } else {
+                        (maneuverCode, labelVi) = ("STRAIGHT", "Đi tiếp")
+                    }
+                    let nextStreet = extractStreet(nextM)
+                    let targetStreet = nextStreet.isEmpty ? curStreet : nextStreet
+
+                    steps.append(
+                        RouteStep(
+                            index: steps.count,
+                            maneuver: maneuverCode,
+                            instruction: targetStreet.isEmpty ? labelVi : "\(labelVi) · \(targetStreet)",
+                            shortLabel: labelVi,
+                            streetName: targetStreet,
+                            currentRoadName: curStreet,
+                            distanceMeters: distMeters,
+                            startLat: startPt.lat,
+                            startLng: startPt.lng,
+                            endLat: endPt.lat,
+                            endLng: endPt.lng,
+                            encodedPolyline: ""
+                        )
                     )
-                )
+                }
             }
             let summary = tripObj["summary"] as? [String: Any]
             return NavRoute(

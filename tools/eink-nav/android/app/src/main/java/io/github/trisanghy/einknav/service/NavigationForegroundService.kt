@@ -922,19 +922,31 @@ class NavigationForegroundService : Service() {
         return true
     }
 
-    fun previewRoute(destination: PlaceResult, onError: (String) -> Unit) {
+    fun previewRoute(
+        destination: PlaceResult,
+        originOverride: PlaceResult? = null,
+        waypoints: List<PlaceResult> = emptyList(),
+        displayTitle: String? = null,
+        onError: (String) -> Unit
+    ) {
         if (_state.value.isRouting) return
         scope.launch {
+            val title = displayTitle ?: destination.name
             _state.value = _state.value.copy(
                 isRouting = true,
-                statusMessage = "Đang tính tuyến tới ${destination.name}..."
+                statusMessage = "Đang tính tuyến tới $title..."
             )
-            val origin = readLastKnownGps() ?: lastKnownLocation
+            val origin = if (originOverride != null) {
+                LatLng(originOverride.lat, originOverride.lng)
+            } else {
+                readLastKnownGps() ?: lastKnownLocation
+            }
             val res = apiClient.computeRoute(
                 origin = origin,
                 destination = LatLng(destination.lat, destination.lng),
-                destinationName = destination.name,
-                travelMode = currentSettings.travelMode
+                destinationName = title,
+                travelMode = currentSettings.travelMode,
+                waypoints = waypoints.map { LatLng(it.lat, it.lng) }
             )
             res.onSuccess { route ->
                 stopSpeedTest()
