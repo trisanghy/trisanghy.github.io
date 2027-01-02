@@ -241,15 +241,50 @@ struct ContentView: View {
                                 }
 
                                 if nav.frameState.inResidentialZone {
+                                    // Official QCVN 41 R.420 (blue plate, thin white border, solid white 6-building skyline)
                                     ZStack {
-                                        RoundedRectangle(cornerRadius: 7)
+                                        RoundedRectangle(cornerRadius: 6)
+                                            .fill(Color(red: 0.0, green: 0.40, blue: 0.72))
+                                        RoundedRectangle(cornerRadius: 4.5)
+                                            .stroke(Color.white, lineWidth: 1.5)
+                                            .padding(3)
+                                        GeometryReader { geo in
+                                            let w = geo.size.width
+                                            let h = geo.size.height
+                                            let baseY = h * 0.78
+                                            Path { p in
+                                                p.move(to: CGPoint(x: w * 0.12, y: baseY))
+                                                p.addLine(to: CGPoint(x: w * 0.12, y: h * 0.56))
+                                                p.addLine(to: CGPoint(x: w * 0.20, y: h * 0.44))
+                                                p.addLine(to: CGPoint(x: w * 0.28, y: h * 0.56))
+                                                p.addLine(to: CGPoint(x: w * 0.28, y: h * 0.47))
+                                                p.addLine(to: CGPoint(x: w * 0.31, y: h * 0.47))
+                                                p.addLine(to: CGPoint(x: w * 0.31, y: h * 0.31))
+                                                p.addLine(to: CGPoint(x: w * 0.35, y: h * 0.19))
+                                                p.addLine(to: CGPoint(x: w * 0.39, y: h * 0.31))
+                                                p.addLine(to: CGPoint(x: w * 0.39, y: h * 0.56))
+                                                p.addLine(to: CGPoint(x: w * 0.46, y: h * 0.48))
+                                                p.addLine(to: CGPoint(x: w * 0.54, y: h * 0.56))
+                                                p.addLine(to: CGPoint(x: w * 0.54, y: h * 0.30))
+                                                p.addLine(to: CGPoint(x: w * 0.56, y: h * 0.30))
+                                                p.addLine(to: CGPoint(x: w * 0.56, y: h * 0.22))
+                                                p.addLine(to: CGPoint(x: w * 0.65, y: h * 0.22))
+                                                p.addLine(to: CGPoint(x: w * 0.65, y: h * 0.34))
+                                                p.addLine(to: CGPoint(x: w * 0.67, y: h * 0.34))
+                                                p.addLine(to: CGPoint(x: w * 0.67, y: h * 0.58))
+                                                p.addLine(to: CGPoint(x: w * 0.71, y: h * 0.58))
+                                                p.addLine(to: CGPoint(x: w * 0.71, y: h * 0.48))
+                                                p.addLine(to: CGPoint(x: w * 0.79, y: h * 0.37))
+                                                p.addLine(to: CGPoint(x: w * 0.87, y: h * 0.48))
+                                                p.addLine(to: CGPoint(x: w * 0.87, y: h * 0.60))
+                                                p.addLine(to: CGPoint(x: w * 0.88, y: h * 0.60))
+                                                p.addLine(to: CGPoint(x: w * 0.88, y: baseY))
+                                                p.closeSubpath()
+                                            }
                                             .fill(Color.white)
-                                            .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color.black, lineWidth: 2))
-                                        Image(systemName: "building.2.fill")
-                                            .font(.system(size: 18, weight: .bold))
-                                            .foregroundStyle(.black)
+                                        }
                                     }
-                                    .frame(width: 44, height: 34)
+                                    .frame(width: 46, height: 34)
                                     .shadow(color: .black.opacity(0.25), radius: 4, y: 2)
                                 }
 
@@ -752,7 +787,12 @@ struct ContentView: View {
                 // Header row: status on left, Clock & Cancel neatly aligned on top-right
                 HStack(alignment: .center, spacing: 8) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(nav.statusMessage).font(.headline).lineLimit(1)
+                        HStack(spacing: 6) {
+                            if nav.isRouting {
+                                ProgressView().scaleEffect(0.75)
+                            }
+                            Text(nav.statusMessage).font(.headline).lineLimit(1)
+                        }
                         Text("\(nav.ble.lastTransferInfo) · \(nav.lastRefreshReason)")
                             .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
@@ -1442,7 +1482,12 @@ struct ContentView: View {
                     Text("Dừng: chờ theo mức chọn · Đến nơi: giữ tổng kết 5 phút.")
                         .font(.caption2).foregroundStyle(.secondary)
                     Text(nav.batteryStatsSummary()).font(.caption).foregroundStyle(.secondary)
-                    Button("Gửi mặt đồng hồ ngay") { nav.sendSmartStandbyClock() }.disabled(!nav.ble.isConnected)
+                    Picker("Mẫu mặt đồng hồ chờ", selection: $nav.settings.smartClockStyle) {
+                        Text("Cơ bản").tag(0)
+                        Text("Đồng hồ lớn + GPS").tag(1)
+                        Text("Trong ngày").tag(2)
+                        Text("Trong tuần").tag(3)
+                    }
                     Button("Quét thẻ BLE") { showSettings = false; nav.ble.startScan(); showBleSheet = true }
                     Button("Gửi test 1 chạm") { nav.sendTestFrameNow() }.disabled(!nav.ble.isConnected)
                 }

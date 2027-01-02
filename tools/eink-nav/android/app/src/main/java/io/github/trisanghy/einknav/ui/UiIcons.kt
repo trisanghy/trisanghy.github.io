@@ -446,15 +446,16 @@ object UiIcons {
     }
 
     /**
-     * Vietnam QCVN 41 R.420 Residential / Urban Zone sign (white rectangle, blue border, black city/house skyline).
+     * Vietnam QCVN 41 R.420 Residential / Urban Zone sign
+     * (solid blue plate #0067B8, thin white inner border, solid white 6-building skyline silhouette, no windows).
      */
     private class ResidentialZoneSignDrawable(
         private val wPx: Int,
         private val hPx: Int
     ) : Drawable() {
-        private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; style = Paint.Style.FILL }
-        private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#1A73E8"); style = Paint.Style.STROKE }
-        private val cityPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#111827"); style = Paint.Style.FILL }
+        private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#0067B8"); style = Paint.Style.FILL }
+        private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; style = Paint.Style.STROKE }
+        private val cityPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; style = Paint.Style.FILL }
 
         override fun getIntrinsicWidth(): Int = wPx
         override fun getIntrinsicHeight(): Int = hPx
@@ -465,32 +466,51 @@ object UiIcons {
             val h = (if (b.height() > 0) b.height() else hPx).toFloat()
             val left = b.left.toFloat()
             val top = b.top.toFloat()
-            val pad = minOf(w, h) * 0.08f
-            borderPaint.strokeWidth = minOf(w, h) * 0.09f
-            val rect = RectF(left + pad, top + pad, left + w - pad, top + h - pad)
-            val rad = minOf(w, h) * 0.16f
-            canvas.drawRoundRect(rect, rad, rad, bgPaint)
-            canvas.drawRoundRect(rect, rad, rad, borderPaint)
+            val outerRad = minOf(w, h) * 0.14f
+            canvas.drawRoundRect(RectF(left, top, left + w, top + h), outerRad, outerRad, bgPaint)
 
-            // Crisp house + apartment skyline silhouette inside
+            val pad = minOf(w, h) * 0.08f
+            borderPaint.strokeWidth = maxOf(1.2f, minOf(w, h) * 0.055f)
+            val innerRect = RectF(left + pad, top + pad, left + w - pad, top + h - pad)
+            canvas.drawRoundRect(innerRect, outerRad * 0.7f, outerRad * 0.7f, borderPaint)
+
+            // Official QCVN 41 R.420 solid white 6-building skyline (no windows)
             val baseY = top + h * 0.78f
             val p = Path().apply {
-                moveTo(left + w * 0.17f, baseY)
-                lineTo(left + w * 0.17f, top + h * 0.48f)
-                lineTo(left + w * 0.28f, top + h * 0.34f)
-                lineTo(left + w * 0.39f, top + h * 0.48f)
-                lineTo(left + w * 0.39f, baseY)
-                // Tall apartment tower
-                lineTo(left + w * 0.43f, baseY)
-                lineTo(left + w * 0.43f, top + h * 0.27f)
-                lineTo(left + w * 0.62f, top + h * 0.27f)
-                lineTo(left + w * 0.62f, baseY)
-                // Second house
-                lineTo(left + w * 0.66f, baseY)
-                lineTo(left + w * 0.66f, top + h * 0.50f)
-                lineTo(left + w * 0.74f, top + h * 0.38f)
-                lineTo(left + w * 0.83f, top + h * 0.50f)
-                lineTo(left + w * 0.83f, baseY)
+                // 1. Small left peaked house
+                moveTo(left + w * 0.12f, baseY)
+                lineTo(left + w * 0.12f, top + h * 0.56f)
+                lineTo(left + w * 0.20f, top + h * 0.44f)
+                lineTo(left + w * 0.28f, top + h * 0.56f)
+                lineTo(left + w * 0.28f, top + h * 0.47f)
+                // 2. Tall pointed tower/church steeple
+                lineTo(left + w * 0.31f, top + h * 0.47f)
+                lineTo(left + w * 0.31f, top + h * 0.31f)
+                lineTo(left + w * 0.35f, top + h * 0.19f)
+                lineTo(left + w * 0.39f, top + h * 0.31f)
+                lineTo(left + w * 0.39f, top + h * 0.56f)
+                // 3. Medium low gabled house
+                lineTo(left + w * 0.46f, top + h * 0.48f)
+                lineTo(left + w * 0.54f, top + h * 0.56f)
+                lineTo(left + w * 0.54f, top + h * 0.30f)
+                // 4. Tall flat-top stepped high-rise
+                lineTo(left + w * 0.56f, top + h * 0.30f)
+                lineTo(left + w * 0.56f, top + h * 0.22f)
+                lineTo(left + w * 0.65f, top + h * 0.22f)
+                lineTo(left + w * 0.65f, top + h * 0.34f)
+                lineTo(left + w * 0.67f, top + h * 0.34f)
+                lineTo(left + w * 0.67f, top + h * 0.58f)
+                // 5. Right gabled house
+                lineTo(left + w * 0.71f, top + h * 0.58f)
+                lineTo(left + w * 0.71f, top + h * 0.48f)
+                lineTo(left + w * 0.79f, top + h * 0.37f)
+                lineTo(left + w * 0.87f, top + h * 0.48f)
+                lineTo(left + w * 0.87f, top + h * 0.60f)
+                // 6. Small far-right peaked roof
+                lineTo(left + w * 0.88f, top + h * 0.60f)
+                lineTo(left + w * 0.88f, top + h * 0.52f)
+                lineTo(left + w * 0.90f, top + h * 0.52f)
+                lineTo(left + w * 0.90f, baseY)
                 close()
             }
             canvas.drawPath(p, cityPaint)

@@ -187,6 +187,7 @@ struct AppSettings: Codable {
     var alertTrafficCameraEnabled: Bool = true
     var tripHistoryEnabled: Bool = true
     var smartClockWeatherEnabled: Bool = true
+    var smartClockStyle: Int = 1 // 0=Cơ bản, 1=Đồng hồ lớn+GPS, 2=Trong ngày, 3=Trong tuần
 
     var composedMapLyrs: String {
         let base = (mapType == "y" || mapType == "p") ? mapType : "m"
@@ -229,6 +230,7 @@ struct AppSettings: Codable {
         alertTrafficCameraEnabled = try c.decodeIfPresent(Bool.self, forKey: .alertTrafficCameraEnabled) ?? true
         tripHistoryEnabled = try c.decodeIfPresent(Bool.self, forKey: .tripHistoryEnabled) ?? true
         smartClockWeatherEnabled = try c.decodeIfPresent(Bool.self, forKey: .smartClockWeatherEnabled) ?? true
+        smartClockStyle = try c.decodeIfPresent(Int.self, forKey: .smartClockStyle) ?? 1
     }
 }
 
@@ -283,9 +285,30 @@ struct TripRecord: Identifiable, Codable, Equatable {
     var travelMode: String
 }
 
+struct HourlyForecastItem: Codable, Equatable {
+    var hourLabel: String
+    var tempC: Int
+    var weatherCode: Int
+    var precipProb: Int
+}
+
+struct DailyForecastItem: Codable, Equatable {
+    var dayLabel: String
+    var dateLabel: String
+    var isWeekend: Bool
+    var weatherCode: Int
+    var highC: Int
+    var lowC: Int
+}
+
 struct WeatherSnapshot: Codable, Equatable {
     var tempC: Double
     var weatherCode: Int
     var label: String
     var fetchedAt: TimeInterval
+    var humidityPercent: Int = 0
+    var windKmh: Int = 0
+    var locationName: String = ""
+    var hourly: [HourlyForecastItem] = []
+    var daily: [DailyForecastItem] = []
 }

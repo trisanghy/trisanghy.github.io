@@ -121,7 +121,8 @@ data class AppSettings(
     val alertResidentialEnabled: Boolean = true,
     val alertTrafficCameraEnabled: Boolean = true,
     val tripHistoryEnabled: Boolean = true,
-    val smartClockWeatherEnabled: Boolean = true
+    val smartClockWeatherEnabled: Boolean = true,
+    val smartClockStyle: Int = 1 // 0=Cơ bản, 1=Đồng hồ lớn+GPS, 2=Trong ngày, 3=Trong tuần
 ) {
     fun composeMapLyrs(): String {
         val base = when (mapType.lowercase()) {
@@ -233,4 +234,32 @@ data class TripRecord(
     val avgSpeedKmh: Int,
     val maxSpeedKmh: Int,
     val travelMode: String
+)
+
+data class HourlyForecastItem(
+    val hourLabel: String,
+    val tempC: Int,
+    val weatherCode: Int,
+    val precipProb: Int
+)
+
+data class DailyForecastItem(
+    val dayLabel: String,
+    val dateLabel: String,
+    val isWeekend: Boolean,
+    val weatherCode: Int,
+    val highC: Int,
+    val lowC: Int
+)
+
+data class WeatherSnapshot(
+    val tempC: Double = 0.0,
+    val weatherCode: Int = 0,
+    val label: String = "",
+    val humidityPercent: Int = 0,
+    val windKmh: Int = 0,
+    val locationName: String = "",
+    val hourly: List<HourlyForecastItem> = emptyList(),
+    val daily: List<DailyForecastItem> = emptyList(),
+    val fetchedAtMs: Long = 0L
 )

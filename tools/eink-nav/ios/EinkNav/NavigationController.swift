@@ -10,6 +10,7 @@ import AVFoundation
 final class NavigationController: NSObject, ObservableObject {
     @Published var isNavigating = false
     @Published var isMockMode = false
+    @Published var isRouting = false
     @Published var statusMessage = "Sẵn sàng"
     @Published var activeRoute: NavRoute?
     @Published var frameState = NavFrameState()
@@ -36,8 +37,14 @@ final class NavigationController: NSObject, ObservableObject {
     }
     @Published var settings: AppSettings {
         didSet {
+            if !settings.voiceAlertsEnabled && oldValue.voiceAlertsEnabled {
+                speechSynthesizer.stopSpeaking(at: .immediate)
+            }
             saveSettings()
             applySchedulerSettings()
+            if settings.smartClockStyle != oldValue.smartClockStyle && !isNavigating && activeRoute == nil {
+                sendSmartStandbyClock(fullRefresh: false)
+            }
         }
     }
 
@@ -445,9 +452,12 @@ final class NavigationController: NSObject, ObservableObject {
     }
 
     func previewRoute(to place: PlaceResult) {
+        if isRouting { return }
+        isRouting = true
         lastPreviewPlace = place
         statusMessage = "Đang tính đường tới \(place.name)..."
         Task {
+            defer { self.isRouting = false }
             do {
                 let route = try await api.computeRoute(
                     origin: lastKnownLocation,
@@ -458,6 +468,7 @@ final class NavigationController: NSObject, ObservableObject {
                 self.activeRoute = route
                 self.prepareRouteGeometry(route)
                 self.statusMessage = "\(place.name) · \(GeoMath.formatDistanceCompact(route.distanceMeters))"
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
                 var f = frameState
                 f.routePolyline = route.polyline
                 f.currentPos = lastKnownLocation
@@ -472,6 +483,7 @@ final class NavigationController: NSObject, ObservableObject {
                 fetchBranchRoadsIfNeeded(around: route.polyline.first ?? lastKnownLocation, force: true)
             } catch {
                 self.statusMessage = "Lỗi tính đường: \(error.localizedDescription)"
+                UINotificationFeedbackGenerator().notificationOccurred(.error)
             }
         }
     }
@@ -1790,7 +1802,19 @@ extension NavigationController: CLLocationManagerDelegate {
         guard settings.smartClockWeatherEnabled else { return }
         let now = Date().timeIntervalSince1970
         if !force, let cached = weatherSnapshot, now - cached.fetchedAt < 1800 { return }
-        let urlStr = "https://api.open-meteo.com/v1/forecast?latitude=\(pos.lat)&longitude=\(pos.lng)&current=temperature_2m,weather_code&timezone=auto"
+        var locName = weatherSnapshot?.locationName ?? ""
+        if let pm = try? await CLGeocoder().reverseGeocodeLocation(CLLocation(latitude: pos.lat, longitude: pos.lng)).first {
+            let raw = pm.subAdministrativeArea ?? pm.administrativeArea ?? pm.locality ?? ""
+            let clean = raw
+                .replacingOccurrences(of: "Tỉnh ", with: "")
+                .replacingOccurrences(of: "Thành phố ", with: "")
+                .replacingOccurrences(of: "TP. ", with: "")
+                .replacingOccurrences(of: "Quận ", with: "")
+                .replacingOccurrences(of: "Huyện ", with: "")
+                .trimmingCharacters(in: .whitespaces)
+            if !clean.isEmpty { locName = clean }
+        }
+        let urlStr = "https://api.open-meteo.com/v1/forecast?latitude=\(pos.lat)&longitude=\(pos.lng)&current=temperature_2m,relative_humidity_2m,wind_speed_10m,weather_code&hourly=temperature_2m,weather_code,precipitation_probability&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=8"
         guard let url = URL(string: urlStr) else { return }
         do {
             let (data, _) = try await URLSession.shared.data(from: url)
@@ -1798,8 +1822,75 @@ extension NavigationController: CLLocationManagerDelegate {
                let cur = obj["current"] as? [String: Any],
                let temp = cur["temperature_2m"] as? Double {
                 let code = (cur["weather_code"] as? Int) ?? 0
+                let hum = (cur["relative_humidity_2m"] as? Int) ?? Int((cur["relative_humidity_2m"] as? Double ?? 0).rounded())
+                let wind = Int((cur["wind_speed_10m"] as? Double ?? 0).rounded())
                 let label = Self.weatherCodeToVietnamese(code)
-                self.weatherSnapshot = WeatherSnapshot(tempC: temp, weatherCode: code, label: label, fetchedAt: now)
+                var hourlyItems: [HourlyForecastItem] = []
+                if let hObj = obj["hourly"] as? [String: Any],
+                   let times = hObj["time"] as? [String],
+                   let temps = hObj["temperature_2m"] as? [Double],
+                   let codes = hObj["weather_code"] as? [Int],
+                   let probs = hObj["precipitation_probability"] as? [Int] {
+                    var idx = Calendar.current.component(.hour, from: Date()) + 1
+                    while idx < times.count && idx < temps.count && idx < codes.count && idx < probs.count && hourlyItems.count < 6 {
+                        let ts = times[idx]
+                        let hr: String
+                        if ts.count >= 13 {
+                            let sIdx = ts.index(ts.startIndex, offsetBy: 11)
+                            let eIdx = ts.index(ts.startIndex, offsetBy: 13)
+                            hr = String(ts[sIdx..<eIdx]) + "h"
+                        } else {
+                            hr = "\(idx % 24)h"
+                        }
+                        hourlyItems.append(HourlyForecastItem(hourLabel: hr, tempC: Int(temps[idx].rounded()), weatherCode: codes[idx], precipProb: probs[idx]))
+                        idx += 2
+                    }
+                }
+                var dailyItems: [DailyForecastItem] = []
+                if let dObj = obj["daily"] as? [String: Any],
+                   let times = dObj["time"] as? [String],
+                   let codes = dObj["weather_code"] as? [Int],
+                   let maxs = dObj["temperature_2m_max"] as? [Double],
+                   let mins = dObj["temperature_2m_min"] as? [Double] {
+                    let df = DateFormatter()
+                    df.dateFormat = "yyyy-MM-dd"
+                    for i in 0..<min(7, min(times.count, min(codes.count, min(maxs.count, mins.count)))) {
+                        let dateObj = df.date(from: times[i]) ?? Date()
+                        let c = Calendar.current
+                        let wd = c.component(.weekday, from: dateObj)
+                        let dayLbl: String = {
+                            switch wd {
+                            case 2: return "T2"
+                            case 3: return "T3"
+                            case 4: return "T4"
+                            case 5: return "T5"
+                            case 6: return "T6"
+                            case 7: return "T7"
+                            default: return "CN"
+                            }
+                        }()
+                        let dateLbl = String(format: "%02d/%d", c.component(.day, from: dateObj), c.component(.month, from: dateObj))
+                        dailyItems.append(DailyForecastItem(
+                            dayLabel: dayLbl,
+                            dateLabel: dateLbl,
+                            isWeekend: (wd == 1 || wd == 7),
+                            weatherCode: codes[i],
+                            highC: Int(maxs[i].rounded()),
+                            lowC: Int(mins[i].rounded())
+                        ))
+                    }
+                }
+                self.weatherSnapshot = WeatherSnapshot(
+                    tempC: temp,
+                    weatherCode: code,
+                    label: label,
+                    fetchedAt: now,
+                    humidityPercent: hum,
+                    windKmh: wind,
+                    locationName: locName,
+                    hourly: hourlyItems,
+                    daily: dailyItems
+                )
             }
         } catch {
             // Silent weather fallback
@@ -1852,12 +1943,21 @@ extension NavigationController: CLLocationManagerDelegate {
                 dateText: dateStr,
                 batteryPercent: self.readBatteryPercent(),
                 weatherTempText: tempStr,
-                weatherLabel: wLabel
+                weatherLabel: wLabel,
+                style: self.settings.smartClockStyle,
+                locationName: self.weatherSnapshot?.locationName ?? "",
+                weather: self.weatherSnapshot
             )
             self.previewImage = rendered.cgImage
-            self.lastRefreshReason = "Mặt đồng hồ thông minh (\(hhmm) · \(dateStr)\(tempStr.isEmpty ? "" : " · " + tempStr))"
+            self.lastRefreshReason = "Mặt đồng hồ (\(hhmm) · \(dateStr)\(tempStr.isEmpty ? "" : " · " + tempStr))"
             if self.ble.isConnected {
-                let gray = stride(from: 0, to: rendered.rgbaBytes.count, by: 4).map { rendered.rgbaBytes[$0] }
+                let gray: [UInt8] = stride(from: 0, to: rendered.rgbaBytes.count, by: 4).map { idx in
+                    let r = Int(rendered.rgbaBytes[idx])
+                    let g = Int(rendered.rgbaBytes[idx + 1])
+                    let b = Int(rendered.rgbaBytes[idx + 2])
+                    if r > 130 && g < 90 && b < 90 { return 0 }
+                    return UInt8((r * 77 + g * 150 + b * 29) >> 8)
+                }
                 let bwPlane = EpdCodec.packGray8To1BitBw(gray: gray, width: CpuMapRenderer.width, height: CpuMapRenderer.height, rotationDeg: self.settings.rotationDeg)
                 self.ble.enqueueBwFrame(bwPlane, fullRefresh: fullRefresh, renderMs: 12, hardwareFull: false)
                 if !self.isNavigating && self.activeRoute == nil {

@@ -2026,14 +2026,24 @@ class MainActivity : AppCompatActivity() {
         NavigationForegroundService.instance?.let { s ->
             mapCard.addView(makeLabel(s.getBatteryStatsSummary()))
         }
-        val clockRow = makeButtonRow()
-        clockRow.addView(makeSettingsButton("Gửi mặt đồng hồ ngay") {
-            NavigationForegroundService.instance?.sendSmartStandbyClock()
-            showFloatingNotice("Đã gửi mặt đồng hồ thông minh")
-        }.apply {
-            (layoutParams as? LinearLayout.LayoutParams)?.marginEnd = 0
-        })
-        mapCard.addView(clockRow)
+        mapCard.addView(makeLabel("Mẫu mặt đồng hồ chờ"))
+        val clockStyleRow = makeButtonRow()
+        val clockStyles = listOf("Cơ bản" to 0, "Lớn+GPS" to 1, "Theo giờ" to 2, "7 ngày" to 3)
+        clockStyles.forEachIndexed { idx, (lbl, styleVal) ->
+            val active = cfg.smartClockStyle == styleVal
+            val btn = makeSettingsButton(if (active) "● $lbl" else lbl) {
+                NavigationForegroundService.instance?.let { s ->
+                    s.updateSettings(s.getSettings().copy(smartClockStyle = styleVal))
+                    s.sendSmartStandbyClock(fullRefresh = false)
+                }
+                showFloatingNotice("Đã chọn mặt đồng hồ: $lbl")
+            }
+            if (idx == clockStyles.lastIndex) {
+                (btn.layoutParams as? LinearLayout.LayoutParams)?.marginEnd = 0
+            }
+            clockStyleRow.addView(btn)
+        }
+        mapCard.addView(clockStyleRow)
         val swTripHistory = Switch(this).apply {
             text = "Ghi nhật ký chuyến đi"
             textSize = 13.5f
@@ -2526,6 +2536,9 @@ class MainActivity : AppCompatActivity() {
                     val arrivalMs = System.currentTimeMillis() + etaMins * 60_000L
                     val remText = GeoMath.formatDistanceCompact(remMeters)
                     tvEtaDetail.text = "$remText · ${etaTimeFmt.format(Date(arrivalMs))}"
+                } else if (st.isRouting) {
+                    tvNavStatus.text = "⏳ ${st.statusMessage}"
+                    tvTransferInfo.text = "Vui lòng đợi trong giây lát..."
                 } else if (st.activeRoute != null) {
                     tvNavStatus.text = st.activeRoute.destinationName
                     val total = GeoMath.formatDistanceCompact(st.activeRoute.distanceMeters)

@@ -51,7 +51,8 @@ object EpdCodec {
                 val r = (argb ushr 16) and 0xFF
                 val g = (argb ushr 8) and 0xFF
                 val b = argb and 0xFF
-                val lum = (r * 77 + g * 150 + b * 29) ushr 8
+                val isRedInk = r > 130 && g < 90 && b < 90
+                val lum = if (isRedInk) 0 else (r * 77 + g * 150 + b * 29) ushr 8
                 if (lum >= 140) {
                     val nx: Int
                     val ny: Int
