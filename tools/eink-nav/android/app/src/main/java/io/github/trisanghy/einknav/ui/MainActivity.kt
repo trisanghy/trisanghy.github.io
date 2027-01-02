@@ -1518,8 +1518,12 @@ class MainActivity : AppCompatActivity() {
         }
 
         btnMockNav = makeActionPill("Đồng hồ", if (currentIsDark) "#1F2227" else "#F1F3F4", if (currentIsDark) "#E8EAED" else "#1F1F1F", weight = 0f) {
-            NavigationForegroundService.instance?.returnTagToClock()
-            showFloatingNotice("Đã chuyển thẻ E-Ink về Đồng hồ chờ")
+            val sent = NavigationForegroundService.instance?.returnTagToClock() == true
+            if (sent) {
+                showFloatingNotice("Đã gửi Đồng hồ chờ sang thẻ E-Ink")
+            } else {
+                showFloatingNotice("Chưa kết nối thẻ E-Ink · Đang thử kết nối lại...")
+            }
         }
         btnMockNav.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(46))
         btnMockNav.textSize = 14f

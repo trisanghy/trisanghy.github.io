@@ -1320,7 +1320,7 @@ object CpuMapRenderer {
             cal.get(java.util.Calendar.MONTH) + 1,
             cal.get(java.util.Calendar.YEAR)
         )
-        val locShort = locationName.trim().take(26)
+        val locShort = locationName.trim().take(48)
         val tempDisplay = weatherTempText.ifEmpty { if (weather != null && weather.label.isNotEmpty()) "${weather.tempC.roundToInt()}°C" else "Chờ GPS" }
         val labelDisplay = weatherLabel.ifEmpty { weather?.label?.ifEmpty { "E-Ink Nav" } ?: "E-Ink Nav" }
 

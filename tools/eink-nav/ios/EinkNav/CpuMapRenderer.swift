@@ -1019,7 +1019,7 @@ enum CpuMapRenderer {
             month: cal.component(.month, from: nowDate),
             year: cal.component(.year, from: nowDate)
         )
-        let locShort = String(locationName.trimmingCharacters(in: .whitespaces).prefix(26))
+        let locShort = String(locationName.trimmingCharacters(in: .whitespaces).prefix(48))
         let tempDisplay = weatherTempText.isEmpty ? (weather.map { "\(Int($0.tempC.rounded()))°C" } ?? "Chờ GPS") : weatherTempText
         let labelDisplay = weatherLabel.isEmpty ? (weather?.label ?? "E-Ink Nav") : weatherLabel
         let clampedStyle = min(3, max(0, style))

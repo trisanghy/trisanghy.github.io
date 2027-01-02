@@ -720,7 +720,17 @@ class NavigationForegroundService : Service() {
     fun stopBleScan() = bleManager.stopScan()
     fun connectBle(address: String) = bleManager.connect(address)
     fun disconnectBle() = bleManager.disconnect()
-    fun returnTagToClock() = sendSmartStandbyClock()
+    fun returnTagToClock(): Boolean {
+        val connected = bleManager.state.value.isConnected
+        if (!connected) {
+            val savedMac = getSharedPreferences(PREFS, MODE_PRIVATE).getString("last_ble_mac", null)
+            if (!savedMac.isNullOrBlank()) {
+                runCatching { bleManager.connect(savedMac) }
+            }
+        }
+        sendSmartStandbyClock()
+        return connected
+    }
     fun returnTagToClockFullRefresh() = sendSmartStandbyClock(fullRefresh = true, extraFastRefreshes = 2)
     fun readTagBatteryNow() = bleManager.readBatteryManually()
 
@@ -3029,16 +3039,16 @@ class NavigationForegroundService : Service() {
             if (body.isBlank()) return ""
             val addr = JSONObject(body).optJSONObject("address") ?: return ""
             val stripPrefix = Regex("^(Tỉnh|Thành phố|TP\\.|Quận|Huyện|Thị xã|Xã|Phường|Thị trấn)\\s*", RegexOption.IGNORE_CASE)
-            val primaryRaw = listOf("road", "hamlet", "village", "neighbourhood", "quarter", "suburb", "residential")
-                .map { addr.optString(it, "").trim() }
-                .firstOrNull { it.isNotEmpty() && !it.matches(Regex("^\\d+$")) }
-            val secondaryRaw = listOf("town", "city_district", "county", "city", "state")
+            val seen = LinkedHashSet<String>()
+            val parts = mutableListOf<String>()
+            listOf("road", "hamlet", "village", "neighbourhood", "quarter", "suburb", "residential", "town", "city_district", "county", "city", "state")
                 .map { addr.optString(it, "").replace(stripPrefix, "").trim() }
-                .firstOrNull { it.isNotEmpty() && !it.equals(primaryRaw, ignoreCase = true) }
-            listOfNotNull(primaryRaw, secondaryRaw)
-                .filter { it.isNotEmpty() }
-                .distinct()
-                .joinToString(", ")
+                .forEach { v ->
+                    if (v.isNotEmpty() && !v.matches(Regex("^\\d+$")) && seen.add(v.lowercase(Locale("vi", "VN")))) {
+                        parts.add(v)
+                    }
+                }
+            parts.joinToString(", ")
         } catch (_: Throwable) {
             ""
         }
@@ -3046,31 +3056,36 @@ class NavigationForegroundService : Service() {
 
     private fun reverseGeocodeShort(pos: LatLng): String {
         val stripPrefix = Regex("^(Tỉnh|Thành phố|TP\\.|Quận|Huyện|Thị xã|Xã|Phường|Thị trấn)\\s*", RegexOption.IGNORE_CASE)
-        var fallbackAdmin = ""
+        var fallbackJoined = ""
         try {
             val gc = android.location.Geocoder(this, Locale("vi", "VN"))
             @Suppress("DEPRECATION")
             val addrs = gc.getFromLocation(pos.lat, pos.lng, 1)
             val a = addrs?.firstOrNull()
             if (a != null) {
-                val primaryRaw = listOfNotNull(a.thoroughfare, a.subLocality)
+                val hasStreet = listOfNotNull(a.thoroughfare, a.subLocality)
                     .map { it.trim() }
-                    .firstOrNull { it.isNotEmpty() && !it.matches(Regex("^\\d+$")) }
-                val secondaryRaw = listOfNotNull(a.locality, a.subAdminArea, a.adminArea)
+                    .any { it.isNotEmpty() && !it.matches(Regex("^\\d+$")) }
+                val seen = LinkedHashSet<String>()
+                val parts = mutableListOf<String>()
+                listOfNotNull(a.thoroughfare, a.subLocality, a.locality, a.subAdminArea, a.adminArea)
                     .map { it.replace(stripPrefix, "").trim() }
-                    .firstOrNull { it.isNotEmpty() && !it.equals(primaryRaw, ignoreCase = true) }
-                if (!primaryRaw.isNullOrEmpty()) {
-                    return listOfNotNull(primaryRaw, secondaryRaw)
-                        .filter { it.isNotEmpty() }
-                        .distinct()
-                        .joinToString(", ")
+                    .forEach { v ->
+                        if (v.isNotEmpty() && !v.matches(Regex("^\\d+$")) && seen.add(v.lowercase(Locale("vi", "VN")))) {
+                            parts.add(v)
+                        }
+                    }
+                if (hasStreet && parts.size >= 2) {
+                    return parts.joinToString(", ")
                 }
-                fallbackAdmin = secondaryRaw.orEmpty()
+                fallbackJoined = parts.joinToString(", ")
             }
         } catch (_: Throwable) {}
         val nom = reverseGeocodeNominatim(pos)
-        if (nom.isNotEmpty()) return nom
-        return fallbackAdmin.ifEmpty { cachedLocationName }
+        if (nom.isNotEmpty()) {
+            return if (nom.count { it == ',' } >= fallbackJoined.count { it == ',' }) nom else fallbackJoined
+        }
+        return fallbackJoined.ifEmpty { cachedLocationName }
     }
 
     private var cachedWeatherSource: String = ""
@@ -3428,7 +3443,7 @@ class NavigationForegroundService : Service() {
             var locUpdated = false
             withContext(Dispatchers.IO) {
                 val pos = lastKnownLocation
-                if (cachedLocationName.isBlank() || !cachedLocationName.contains(",")) {
+                if (cachedLocationName.count { it == ',' } < 2) {
                     val locNow = runCatching { reverseGeocodeShort(pos) }.getOrDefault("")
                     if (locNow.isNotEmpty() && locNow != cachedLocationName) {
                         cachedLocationName = locNow

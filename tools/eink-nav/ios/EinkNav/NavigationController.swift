@@ -2407,17 +2407,19 @@ extension NavigationController: CLLocationManagerDelegate {
                 .replacingOccurrences(of: "Thị trấn ", with: "")
                 .trimmingCharacters(in: .whitespaces)
         }
-        let primary = ["road", "hamlet", "village", "neighbourhood", "quarter", "suburb", "residential"]
-            .compactMap { (addr[$0] as? String)?.trimmingCharacters(in: .whitespaces) }
-            .first { !$0.isEmpty && Int($0) == nil } ?? ""
-        let secondary = ["town", "city_district", "county", "city", "state"]
-            .map { cleanAdmin(addr[$0] as? String) }
-            .first { !$0.isEmpty && $0.lowercased() != primary.lowercased() } ?? ""
-        return [primary, secondary].filter { !$0.isEmpty }.joined(separator: ", ")
+        var seen = Set<String>()
+        var parts: [String] = []
+        for k in ["road", "hamlet", "village", "neighbourhood", "quarter", "suburb", "residential", "town", "city_district", "county", "city", "state"] {
+            let v = cleanAdmin(addr[k] as? String)
+            if !v.isEmpty && Int(v) == nil && seen.insert(v.lowercased()).inserted {
+                parts.append(v)
+            }
+        }
+        return parts.joined(separator: ", ")
     }
 
     private func reverseGeocodeShort(pos: LatLng, fallback: String) async -> String {
-        var fallbackAdmin = ""
+        var fallbackJoined = ""
         if let pm = try? await CLGeocoder().reverseGeocodeLocation(CLLocation(latitude: pos.lat, longitude: pos.lng)).first {
             let cleanAdmin: (String?) -> String = { raw in
                 guard let s = raw else { return "" }
@@ -2433,20 +2435,29 @@ extension NavigationController: CLLocationManagerDelegate {
                     .replacingOccurrences(of: "Thị trấn ", with: "")
                     .trimmingCharacters(in: .whitespaces)
             }
-            let primary = [pm.thoroughfare, pm.subLocality]
+            let hasStreet = [pm.thoroughfare, pm.subLocality]
                 .compactMap { $0?.trimmingCharacters(in: .whitespaces) }
-                .first { !$0.isEmpty && Int($0) == nil } ?? ""
-            let secondary = [pm.locality, pm.subAdministrativeArea, pm.administrativeArea]
-                .map { cleanAdmin($0) }
-                .first { !$0.isEmpty && $0.lowercased() != primary.lowercased() } ?? ""
-            if !primary.isEmpty {
-                return [primary, secondary].filter { !$0.isEmpty }.joined(separator: ", ")
+                .contains { !$0.isEmpty && Int($0) == nil }
+            var seen = Set<String>()
+            var parts: [String] = []
+            for raw in [pm.thoroughfare, pm.subLocality, pm.locality, pm.subAdministrativeArea, pm.administrativeArea] {
+                let v = cleanAdmin(raw)
+                if !v.isEmpty && Int(v) == nil && seen.insert(v.lowercased()).inserted {
+                    parts.append(v)
+                }
             }
-            fallbackAdmin = secondary
+            if hasStreet && parts.count >= 2 {
+                return parts.joined(separator: ", ")
+            }
+            fallbackJoined = parts.joined(separator: ", ")
         }
         let nom = await reverseGeocodeNominatim(pos: pos)
-        if !nom.isEmpty { return nom }
-        return fallbackAdmin.isEmpty ? fallback : fallbackAdmin
+        if !nom.isEmpty {
+            let nomCommas = nom.filter { $0 == "," }.count
+            let fbCommas = fallbackJoined.filter { $0 == "," }.count
+            return nomCommas >= fbCommas ? nom : fallbackJoined
+        }
+        return fallbackJoined.isEmpty ? fallback : fallbackJoined
     }
 
     func fetchWeatherIfNeeded(at pos: LatLng, force: Bool = false) async {
@@ -2454,7 +2465,7 @@ extension NavigationController: CLLocationManagerDelegate {
         let existingLoc = weatherSnapshot?.locationName ?? ""
         let missingLists = (weatherSnapshot?.hourly.isEmpty ?? true) || (weatherSnapshot?.daily.isEmpty ?? true)
         if !force, !missingLists, let cached = weatherSnapshot, now - cached.fetchedAt < 1800 {
-            if existingLoc.isEmpty || !existingLoc.contains(",") {
+            if existingLoc.filter({ $0 == "," }).count < 2 {
                 let refined = await reverseGeocodeShort(pos: pos, fallback: existingLoc)
                 if !refined.isEmpty && refined != existingLoc {
                     self.weatherSnapshot = WeatherSnapshot(
