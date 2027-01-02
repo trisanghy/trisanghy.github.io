@@ -2686,13 +2686,8 @@ class NavigationForegroundService : Service() {
             if (bleManager.state.value.isConnected) {
                 val pixels = IntArray(CpuMapRenderer.WIDTH * CpuMapRenderer.HEIGHT)
                 bmp.getPixels(pixels, 0, CpuMapRenderer.WIDTH, 0, 0, CpuMapRenderer.WIDTH, CpuMapRenderer.HEIGHT)
-                if (currentSettings.smartClockStyle == 0) {
-                    val bwPlane = EpdCodec.packArgbTo1BitBw(pixels, CpuMapRenderer.WIDTH, CpuMapRenderer.HEIGHT, currentSettings.rotationDeg)
-                    bleManager.enqueueBwFrame(bwPlane, fullRefresh = fullRefresh, renderMs = 12L, hardwareFull = false)
-                } else {
-                    val (bwPlane, redPlane) = EpdCodec.packArgbToBwrPlanes(pixels, CpuMapRenderer.WIDTH, CpuMapRenderer.HEIGHT, currentSettings.rotationDeg)
-                    bleManager.enqueueBwrFrame(bwPlane, redPlane, renderMs = 14L)
-                }
+                val bwPlane = EpdCodec.packArgbTo1BitBw(pixels, CpuMapRenderer.WIDTH, CpuMapRenderer.HEIGHT, currentSettings.rotationDeg)
+                bleManager.enqueueBwFrame(bwPlane, fullRefresh = fullRefresh, renderMs = 12L, hardwareFull = false)
                 if (!_state.value.isNavigating && activeRoute == null) {
                     scheduleSmartClockMinuteTick()
                 }

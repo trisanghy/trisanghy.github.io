@@ -1959,14 +1959,15 @@ extension NavigationController: CLLocationManagerDelegate {
         let suffix = tempStr.isEmpty ? "" : " · \(tempStr)"
         lastRefreshReason = "Mặt đồng hồ (\(hhmm) · \(dateStr)\(suffix))"
         guard ble.isConnected else { return }
-        if styleVal == 0 {
-            let gray = stride(from: 0, to: rendered.rgbaBytes.count, by: 4).map { rendered.rgbaBytes[$0] }
-            let bwPlane = EpdCodec.packGray8To1BitBw(gray: gray, width: CpuMapRenderer.width, height: CpuMapRenderer.height, rotationDeg: settings.rotationDeg)
-            ble.enqueueBwFrame(bwPlane, fullRefresh: fullRefresh, renderMs: 12, hardwareFull: false)
-        } else {
-            let planes = EpdCodec.packRgbaToBwrPlanes(rgba: rendered.rgbaBytes, width: CpuMapRenderer.width, height: CpuMapRenderer.height, rotationDeg: settings.rotationDeg)
-            ble.enqueueBwrFrame(bwPlane: planes.bw, redPlane: planes.red, renderMs: 14)
+        let gray: [UInt8] = stride(from: 0, to: rendered.rgbaBytes.count, by: 4).map { idx in
+            let r = Int(rendered.rgbaBytes[idx])
+            let g = Int(rendered.rgbaBytes[idx + 1])
+            let b = Int(rendered.rgbaBytes[idx + 2])
+            if r > 130 && g < 90 && b < 90 { return 0 }
+            return UInt8((r * 77 + g * 150 + b * 29) >> 8)
         }
+        let bwPlane = EpdCodec.packGray8To1BitBw(gray: gray, width: CpuMapRenderer.width, height: CpuMapRenderer.height, rotationDeg: settings.rotationDeg)
+        ble.enqueueBwFrame(bwPlane, fullRefresh: fullRefresh, renderMs: 12, hardwareFull: false)
         if !isNavigating && activeRoute == nil {
             scheduleSmartClockMinuteTick()
         }
