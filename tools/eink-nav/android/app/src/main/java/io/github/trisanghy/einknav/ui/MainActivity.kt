@@ -736,7 +736,6 @@ class MainActivity : AppCompatActivity() {
         }
         primaryTurnBanner.addView(tvNavBannerArrow)
         primaryTurnBanner.addView(turnTextCol)
-        primaryTurnBanner.addView(btnNavVoiceIv)
         primaryTurnBanner.addView(btnNavGear)
         navTopContainer.addView(primaryTurnBanner)
 
@@ -1578,6 +1577,8 @@ class MainActivity : AppCompatActivity() {
         val cSub = Color.parseColor(if (dark) "#9AA0A6" else "#5F6368")
         val cAccent = Color.parseColor(if (dark) "#8AB4F8" else "#1A73E8")
         val cGreen = Color.parseColor(if (dark) "#81C995" else "#137333")
+        val cSurfaceAlt = if (dark) "#2B2F36" else "#F1F3F4"
+        val cBorder = if (dark) "#3C414B" else "#DADCE0"
 
         val dialog = Dialog(
             this,
