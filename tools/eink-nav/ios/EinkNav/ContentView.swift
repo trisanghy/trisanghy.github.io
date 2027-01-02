@@ -406,6 +406,9 @@ struct ContentView: View {
     private var nearbyChipsBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
+                chipButton(label: pinMode ? "Đang chọn" : "Chọn điểm đến", icon: "mappin.and.ellipse", active: pinMode) {
+                    pinMode.toggle()
+                }
                 Button {
                     if let home = nav.savedPlaces.first(where: { $0.category == "home" }) {
                         nav.previewRoute(to: PlaceResult(name: home.name, address: home.address, lat: home.lat, lng: home.lng, placeId: home.id))
@@ -442,26 +445,6 @@ struct ContentView: View {
                         .foregroundStyle(Color.primary)
                 }
                 .buttonStyle(.plain)
-                Button { nav.ble.startScan(); showBleSheet = true } label: {
-                    HStack(spacing: 4) {
-                        Circle()
-                            .fill(nav.ble.isConnected ? Color.green : Color.gray)
-                            .frame(width: 7, height: 7)
-                        Image(systemName: "battery.75")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(.green)
-                        Text(nav.ble.isConnected ? (nav.ble.batteryPercent.map { "Thẻ \($0)%" } ?? "Thẻ") : "Thẻ")
-                            .font(.system(size: 12, weight: .semibold))
-                    }
-                    .padding(.horizontal, 11).frame(height: 30)
-                    .background(surfaceBg, in: Capsule())
-                    .overlay(Capsule().stroke(surfaceBorder, lineWidth: 0.7))
-                    .shadow(color: .black.opacity(effectiveDark ? 0.25 : 0.08), radius: 4, y: 1.5)
-                }
-                .foregroundStyle(Color.primary)
-                chipButton(label: pinMode ? "Đang chọn" : "Chọn điểm đến", icon: "mappin.and.ellipse", active: pinMode) {
-                    pinMode.toggle()
-                }
                 chipButton(label: "Trạm sạc", icon: "bolt.car.fill", active: false) {
                     nav.searchNearbyPoi(categoryKey: "ev_charge", label: "trạm sạc")
                 }
@@ -535,11 +518,22 @@ struct ContentView: View {
                         .frame(width: 32, height: 32)
                         .background((voice.isListening ? Color.red.opacity(0.16) : Color.gray.opacity(0.14)), in: Circle())
                 }
+                Button { nav.ble.startScan(); showBleSheet = true } label: {
+                    HStack(spacing: 5) {
+                        Circle().fill(nav.ble.isConnected ? Color(red: 0.20, green: 0.78, blue: 0.45) : Color.secondary).frame(width: 6.5, height: 6.5)
+                        Text("E-Ink").font(.system(size: 11.5, weight: .semibold))
+                    }
+                    .frame(height: 30)
+                    .padding(.horizontal, 9)
+                    .background(secondaryPillBg, in: Capsule())
+                    .overlay(Capsule().stroke(surfaceBorder, lineWidth: 0.6))
+                    .foregroundStyle(Color.primary)
+                }
                 Button { showSettings = true } label: {
-                    Image(systemName: "gearshape")
+                    Image(systemName: "gearshape.fill")
                         .font(.system(size: 15, weight: .medium))
                         .foregroundStyle(Color.primary)
-                        .frame(width: 30, height: 30)
+                        .frame(width: 32, height: 32)
                         .background(secondaryPillBg, in: Circle())
                         .overlay(Circle().stroke(surfaceBorder, lineWidth: 0.6))
                 }
@@ -1572,7 +1566,7 @@ struct ContentView: View {
                     let active = nav.settings.smartClockStyle == val
                     Button(lbl) {
                         nav.settings.smartClockStyle = val
-                        nav.sendSmartStandbyClock(fullRefresh: false, extraFastRefreshes: 2)
+                        nav.sendSmartStandbyClock(fullRefresh: true, extraFastRefreshes: 2)
                     }
                     .font(.caption.bold())
                     .lineLimit(1)

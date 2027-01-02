@@ -91,16 +91,34 @@ object UiIcons {
                     canvas.drawLine(8.5f * u, 21f * u, 15.5f * u, 21f * u, strokePaint)
                 }
                 "gear" -> {
-                    canvas.drawCircle(12f * u, 12f * u, 3.2f * u, strokePaint)
-                    canvas.drawCircle(12f * u, 12f * u, 7.2f * u, strokePaint)
-                    for (i in 0 until 8) {
-                        val a = Math.toRadians(i * 45.0)
-                        val x1 = 12f * u + (7.2f * u) * cos(a).toFloat()
-                        val y1 = 12f * u + (7.2f * u) * sin(a).toFloat()
-                        val x2 = 12f * u + (10.0f * u) * cos(a).toFloat()
-                        val y2 = 12f * u + (10.0f * u) * sin(a).toFloat()
-                        canvas.drawLine(x1, y1, x2, y2, strokePaint)
+                    val cx = 12f * u
+                    val cy = 12f * u
+                    val rOuter = 9.6f * u
+                    val rInner = 7.4f * u
+                    val teeth = 8
+                    val gearPath = Path()
+                    val step = (Math.PI * 2.0) / teeth
+                    for (i in 0 until teeth) {
+                        val a0 = i * step - Math.PI / 2.0
+                        val a1 = a0 + step * 0.22
+                        val a2 = a0 + step * 0.34
+                        val a3 = a0 + step * 0.66
+                        val a4 = a0 + step * 0.78
+                        val p0x = cx + rInner * cos(a0).toFloat()
+                        val p0y = cy + rInner * sin(a0).toFloat()
+                        if (i == 0) gearPath.moveTo(p0x, p0y) else gearPath.lineTo(p0x, p0y)
+                        gearPath.lineTo(cx + rInner * cos(a1).toFloat(), cy + rInner * sin(a1).toFloat())
+                        gearPath.lineTo(cx + rOuter * cos(a2).toFloat(), cy + rOuter * sin(a2).toFloat())
+                        gearPath.lineTo(cx + rOuter * cos(a3).toFloat(), cy + rOuter * sin(a3).toFloat())
+                        gearPath.lineTo(cx + rInner * cos(a4).toFloat(), cy + rInner * sin(a4).toFloat())
                     }
+                    gearPath.close()
+                    val prevWidth = strokePaint.strokeWidth
+                    strokePaint.strokeWidth = (1.75f * u).coerceAtLeast(1.4f)
+                    strokePaint.strokeJoin = Paint.Join.ROUND
+                    canvas.drawPath(gearPath, strokePaint)
+                    canvas.drawCircle(cx, cy, 3.1f * u, strokePaint)
+                    strokePaint.strokeWidth = prevWidth
                 }
                 "volume_on" -> {
                     val body = Path().apply {

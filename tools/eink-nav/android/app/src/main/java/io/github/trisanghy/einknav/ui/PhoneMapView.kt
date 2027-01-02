@@ -230,7 +230,7 @@ class PhoneMapView(
             if (mapReady) webView.evaluateJavascript("window.fitRouteBounds && window.fitRouteBounds();", null)
         }.apply { visibility = View.GONE }
 
-        btnMyLocation = makeCircleIconButton("my_location", iconColor = "#1A73E8", sizeDp = 46, iconDp = 22, desc = "Vị trí của tôi") {
+        btnMyLocation = makeCircleIconButton("my_location", iconColor = "#1A73E8", sizeDp = 44, iconDp = 20, desc = "Vị trí của tôi") {
             onRequestMyLocation()
             if (mapReady) webView.evaluateJavascript("window.recenterMap && window.recenterMap();", null)
         }
@@ -529,7 +529,7 @@ class PhoneMapView(
     private fun makeCircleIconButton(
         iconName: String,
         iconColor: String = "#1F1F1F",
-        sizeDp: Int = 42,
+        sizeDp: Int = 44,
         iconDp: Int = 20,
         desc: String = "",
         onClick: () -> Unit
@@ -543,6 +543,13 @@ class PhoneMapView(
             setStroke(dp(1), Color.parseColor("#E0E3E7"))
         }
         elevation = dp(5).toFloat()
+        setOnTouchListener { v, ev ->
+            when (ev.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> v.animate().scaleX(0.90f).scaleY(0.90f).alpha(0.84f).setDuration(80).start()
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> v.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(140).start()
+            }
+            false
+        }
         val size = dp(sizeDp)
         val lp = LinearLayout.LayoutParams(size, size)
         lp.bottomMargin = dp(8)

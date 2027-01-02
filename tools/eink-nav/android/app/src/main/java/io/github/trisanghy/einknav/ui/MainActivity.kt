@@ -630,11 +630,12 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.parseColor("#5F6368"))
             background = pillDrawable("#F1F3F4", "#DADCE0", 16)
             setPadding(dp(9), dp(5), dp(9), dp(5))
-            visibility = View.GONE
+            visibility = View.VISIBLE
             val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
             lp.marginStart = dp(4)
             lp.marginEnd = dp(4)
             layoutParams = lp
+            attachPressFeedback(this)
             setOnClickListener { openBlePickerDialog() }
         }
         searchPill.addView(tvBlePill)
@@ -648,6 +649,7 @@ class MainActivity : AppCompatActivity() {
                 setColor(Color.parseColor("#F1F3F4"))
             }
             layoutParams = LinearLayout.LayoutParams(dp(38), dp(38))
+            attachPressFeedback(this)
             setOnClickListener { openSettingsDialog() }
         }
         searchPill.addView(btnGearIv)
@@ -1393,6 +1395,10 @@ class MainActivity : AppCompatActivity() {
                 q.length >= 2 -> performSearch(autoStartIfSingle = true)
                 else -> {
                     etSearch.requestFocus()
+                    etSearch.postDelayed({
+                        val imm = getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager
+                        imm?.showSoftInput(etSearch, InputMethodManager.SHOW_IMPLICIT)
+                    }, 100L)
                     showFloatingNotice("Nhập điểm đến hoặc chạm trực tiếp lên bản đồ")
                 }
             }
@@ -1400,6 +1406,7 @@ class MainActivity : AppCompatActivity() {
         btnPrimaryStart.layoutParams = LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginEnd = dp(8) }
         btnPrimaryStart.textSize = 14.5f
         btnPrimaryStart.background = pillDrawable("#2563EB", "#3B82F6", 14)
+        attachPressFeedback(btnPrimaryStart)
 
         btnMockNav = makeActionPill("Đồng hồ", if (currentIsDark) "#1F2227" else "#F1F3F4", if (currentIsDark) "#E8EAED" else "#1F1F1F", weight = 0f) {
             NavigationForegroundService.instance?.returnTagToClock()
@@ -1409,6 +1416,7 @@ class MainActivity : AppCompatActivity() {
         btnMockNav.textSize = 14f
         btnMockNav.setPadding(dp(18), 0, dp(18), 0)
         btnMockNav.background = pillDrawable(if (currentIsDark) "#1F2227" else "#F1F3F4", if (currentIsDark) "#353942" else "#DADCE0", 14)
+        attachPressFeedback(btnMockNav)
         actionRow.addView(btnPrimaryStart)
         actionRow.addView(btnMockNav)
         exploreSheet.addView(actionRow)
@@ -2160,10 +2168,10 @@ class MainActivity : AppCompatActivity() {
         displayCard.addView(makeSegmentedControl(clockLabels, cfg.smartClockStyle.coerceIn(0, 3)) { styleVal ->
             NavigationForegroundService.instance?.let { s ->
                 s.updateSettings(s.getSettings().copy(smartClockStyle = styleVal))
-                s.sendSmartStandbyClock(fullRefresh = false, extraFastRefreshes = 2)
+                s.sendSmartStandbyClock(fullRefresh = true, extraFastRefreshes = 2)
             }
             tvSettingsClockLabel?.text = "Đồng hồ: ${clockStyleLabel(styleVal)}"
-            showFloatingNotice("Đã chọn mặt đồng hồ: ${clockLabels[styleVal]} (nháy nhanh 2 lần)")
+            showFloatingNotice("Đã chọn mặt đồng hồ: ${clockLabels[styleVal]} (nháy làm mới)")
         }.first)
 
         displayCard.addView(makeLabel("Tốc độ làm mới").apply { setTextColor(cText); textSize = 14f; setTypeface(null, Typeface.BOLD) })
@@ -3248,6 +3256,16 @@ class MainActivity : AppCompatActivity() {
         resultsCard.visibility = View.GONE
     }
 
+    private fun attachPressFeedback(v: View) {
+        v.setOnTouchListener { view, ev ->
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> view.animate().scaleX(0.93f).scaleY(0.93f).alpha(0.82f).setDuration(75L).start()
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> view.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(140L).start()
+            }
+            false
+        }
+    }
+
     private fun hideKeyboard() {
         val imm = getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager
         imm?.hideSoftInputFromWindow(etSearch.windowToken, 0)
@@ -3548,6 +3566,32 @@ class MainActivity : AppCompatActivity() {
         val fg = Color.parseColor(if (currentIsDark) "#E8EAED" else "#1F1F1F")
         val accent = Color.parseColor(if (currentIsDark) "#8AB4F8" else "#1A73E8")
 
+        // First chip: "Chọn điểm đến" per user preference
+        val pinChip = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = pillDrawable(bg, stroke, 20)
+            elevation = dp(4).toFloat()
+            setPadding(dp(11), dp(7), dp(12), dp(7))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = dp(7) }
+            attachPressFeedback(this)
+            setOnClickListener { handleChipClick("pin", "Chọn điểm đến") }
+        }
+        pinChip.addView(ImageView(this).apply {
+            setImageDrawable(UiIcons.icon(this@MainActivity, "pin", 15, accent))
+            layoutParams = LinearLayout.LayoutParams(dp(15), dp(15)).apply { marginEnd = dp(5) }
+        })
+        pinChip.addView(TextView(this).apply {
+            text = "Chọn điểm đến"
+            textSize = 12.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(fg)
+        })
+        nearbyChipsRow.addView(pinChip)
+
         val primaryChips = listOf(
             "Nhà riêng" to "home",
             "Cơ quan" to "work",
@@ -3564,6 +3608,7 @@ class MainActivity : AppCompatActivity() {
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply { marginEnd = dp(7) }
+                attachPressFeedback(this)
                 setOnClickListener { handleChipClick(actionKey, label) }
             }
             chip.addView(TextView(this).apply {
@@ -3574,42 +3619,8 @@ class MainActivity : AppCompatActivity() {
             })
             nearbyChipsRow.addView(chip)
         }
-        // Quick BLE tag + battery pill at the end of primary row (exact demo 1000332603.jpg)
-        val curBle = NavigationForegroundService.state.value.ble
-        val curBat = curBle.batteryPercent
-        val tagChip = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            background = pillDrawable(bg, stroke, 20)
-            elevation = dp(4).toFloat()
-            setPadding(dp(10), dp(7), dp(11), dp(7))
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { marginEnd = dp(7) }
-            setOnClickListener { openBlePickerDialog() }
-        }
-        tagChip.addView(TextView(this).apply {
-            text = "●"
-            textSize = 10f
-            setTextColor(if (curBle.isConnected) Color.parseColor("#22C55E") else Color.parseColor(if (currentIsDark) "#9AA0A6" else "#5F6368"))
-            setPadding(0, 0, dp(4), 0)
-        })
-        tagChip.addView(ImageView(this).apply {
-            val c = Color.parseColor(if (curBat != null) (if (currentIsDark) "#34D399" else "#059669") else (if (currentIsDark) "#9AA0A6" else "#5F6368"))
-            setImageDrawable(makeBatteryIconDrawable(curBat ?: 0, c))
-            layoutParams = LinearLayout.LayoutParams(dp(17), dp(10)).apply { marginEnd = dp(4) }
-        })
-        tagChip.addView(TextView(this).apply {
-            text = if (curBle.isConnected && curBat != null) "Thẻ $curBat%" else "Thẻ"
-            textSize = 12.5f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(fg)
-        })
-        nearbyChipsRow.addView(tagChip)
 
         val chips = listOf(
-            Triple("pin", "Chọn điểm đến", "pin"),
             Triple("ev_charge", "Trạm sạc", "charging"),
             Triple("gas", "Trạm xăng", "fuel"),
             Triple("food", "Quán ăn", "food"),
