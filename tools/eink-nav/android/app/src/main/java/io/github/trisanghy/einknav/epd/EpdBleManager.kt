@@ -629,16 +629,20 @@ class EpdBleManager(private val context: Context) {
             val redBatch = EpdCodec.buildWriteImagePackets(bwPlane = redPlane, mtu = mtu, rleSupport = rle, isBlack = false)
             sendPacketListReliably(redBatch.packets)
 
-            // 3. Normal BWR display update (disable red bypass)
-            writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x3C), false)
-            writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x05), false)
-            writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x21), false)
+            // 3. Normal BWR display update (disable red bypass) — strict withResponse ordering
+            writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x3C), true)
+            writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x05), true)
+            writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x21), true)
             writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x00, 0x00), true)
 
             // 4. Hardware 3-color BWR refresh (~14s on SSD1680)
             writePacket(byteArrayOf(EpdCodec.CMD_REFRESH), withResponse = true)
             lastWasHardwareFull = true
+            hasInitializedEpdInSession = false
             lastDisplayedBwPlane = null
+            lutLoadedMode = -1
+            lutLoadedVcom = -1
+            redBypassConfigured = false
 
             val bleWriteMs = System.currentTimeMillis() - t0
             val waitMs = 14000L

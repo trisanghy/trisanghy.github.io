@@ -227,14 +227,18 @@ final class EpdBleManager: NSObject, ObservableObject {
         let redBatch = EpdCodec.buildWriteImagePackets(bwPlane: redPlane, mtu: effectiveMtu, rleSupport: rleSupport, isBlack: false)
         await sendPacketListReliably(redBatch.packets, to: p, char: ch)
 
-        _ = await writeAndWait(Data([EpdCodec.cmdSendCmd, 0x3C]), to: p, char: ch, withResponse: false)
-        _ = await writeAndWait(Data([EpdCodec.cmdSendData, 0x05]), to: p, char: ch, withResponse: false)
-        _ = await writeAndWait(Data([EpdCodec.cmdSendCmd, 0x21]), to: p, char: ch, withResponse: false)
+        _ = await writeAndWait(Data([EpdCodec.cmdSendCmd, 0x3C]), to: p, char: ch, withResponse: true)
+        _ = await writeAndWait(Data([EpdCodec.cmdSendData, 0x05]), to: p, char: ch, withResponse: true)
+        _ = await writeAndWait(Data([EpdCodec.cmdSendCmd, 0x21]), to: p, char: ch, withResponse: true)
         _ = await writeAndWait(Data([EpdCodec.cmdSendData, 0x00, 0x00]), to: p, char: ch, withResponse: true)
 
         _ = await writeAndWait(Data([EpdCodec.cmdRefresh]), to: p, char: ch, withResponse: true)
         lastWasHardwareFull = true
+        hasInitializedEpdInSession = false
         lastDisplayedBwPlane = nil
+        lutLoadedMode = -1
+        lutLoadedVcom = 0
+        redBypassConfigured = false
 
         let bleWriteMs = Int(Date().timeIntervalSince(t0) * 1000.0)
         let proto = rleSupport ? "RLE" : "Legacy"

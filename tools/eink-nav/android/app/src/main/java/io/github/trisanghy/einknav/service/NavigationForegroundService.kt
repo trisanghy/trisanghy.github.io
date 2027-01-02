@@ -3326,13 +3326,31 @@ class NavigationForegroundService : Service() {
         )
     }
 
+    private fun pushSmartClockBitmap(bmp: Bitmap, fullRefresh: Boolean) {
+        if (!bleManager.state.value.isConnected) return
+        val pixels = IntArray(CpuMapRenderer.WIDTH * CpuMapRenderer.HEIGHT)
+        bmp.getPixels(pixels, 0, CpuMapRenderer.WIDTH, 0, 0, CpuMapRenderer.WIDTH, CpuMapRenderer.HEIGHT)
+        if (fullRefresh) {
+            val (bwPlane, redPlane) = EpdCodec.packArgbToBwrPlanes(pixels, CpuMapRenderer.WIDTH, CpuMapRenderer.HEIGHT, currentSettings.rotationDeg)
+            // One-shot 3-color BWR refresh; subsequent ticks/switches/nav automatically return to fast B&W
+            bleManager.enqueueBwrFrame(bwPlane, redPlane, renderMs = 12L)
+        } else {
+            // Fast 1-bit B&W: fold red pixels into solid black so colon, weekend dates & peak temps never disappear
+            val fastBwPlane = EpdCodec.packArgbTo1BitBw(pixels, CpuMapRenderer.WIDTH, CpuMapRenderer.HEIGHT, currentSettings.rotationDeg)
+            bleManager.enqueueBwFrame(fastBwPlane, fullRefresh = false, renderMs = 12L)
+        }
+        if (!_state.value.isNavigating && activeRoute == null) {
+            scheduleSmartClockMinuteTick()
+        }
+    }
+
     fun sendSmartStandbyClock(fullRefresh: Boolean = false, extraFastRefreshes: Int = 0) {
         scope.launch {
             val now = System.currentTimeMillis()
             val dateStr = SimpleDateFormat("dd/MM", Locale.getDefault()).format(Date())
             val hhmm = nowHHMM()
             smartClockLastMinute = hhmm
-            // Render & update UI preview immediately so switching clock faces feels instant
+            // Render, update UI preview, AND push to BLE immediately so clock never stalls on weather/geocoding
             val initialBmp = CpuMapRenderer.renderSmartClock(
                 timeText = hhmm,
                 dateText = dateStr,
@@ -3349,15 +3367,25 @@ class NavigationForegroundService : Service() {
                 previewBitmap = initialBmp,
                 lastRefreshReason = "Mặt đồng hồ $initMode ($hhmm · $dateStr${if (cachedWeatherTemp.isEmpty()) "" else " · $cachedWeatherTemp"}$initSrc)"
             )
+            pushSmartClockBitmap(initialBmp, fullRefresh = fullRefresh)
+
             val needWeather = true
             val isStaleOrMissing = cachedWeatherSnapshot == null ||
                 cachedWeatherSnapshot?.hourly.isNullOrEmpty() ||
                 cachedWeatherSnapshot?.daily.isNullOrEmpty() ||
                 (now - cachedWeatherMs > 1_800_000L)
             var fetchedFresh = false
-            if (needWeather && isStaleOrMissing) {
-                withContext(Dispatchers.IO) {
-                    val pos = lastKnownLocation
+            var locUpdated = false
+            withContext(Dispatchers.IO) {
+                val pos = lastKnownLocation
+                if (cachedLocationName.isBlank()) {
+                    val locNow = runCatching { reverseGeocodeShort(pos) }.getOrDefault("")
+                    if (locNow.isNotEmpty() && locNow != cachedLocationName) {
+                        cachedLocationName = locNow
+                        locUpdated = true
+                    }
+                }
+                if (needWeather && isStaleOrMissing) {
                     var snap: WeatherSnapshot? = null
                     var sourceName = ""
                     val providers: List<Pair<String, () -> WeatherSnapshot?>> = listOf(
@@ -3375,7 +3403,10 @@ class NavigationForegroundService : Service() {
                     }
                     if (snap != null) {
                         val loc = runCatching { reverseGeocodeShort(pos) }.getOrDefault("")
-                        if (loc.isNotEmpty()) cachedLocationName = loc
+                        if (loc.isNotEmpty() && loc != cachedLocationName) {
+                            cachedLocationName = loc
+                            locUpdated = true
+                        }
                         cachedWeatherTemp = "${snap.tempC.roundToInt()}°C"
                         cachedWeatherLabel = snap.label
                         cachedWeatherSource = sourceName
@@ -3385,8 +3416,8 @@ class NavigationForegroundService : Service() {
                     }
                 }
             }
-            val bmp = if (fetchedFresh) {
-                CpuMapRenderer.renderSmartClock(
+            if (fetchedFresh || locUpdated) {
+                val freshBmp = CpuMapRenderer.renderSmartClock(
                     timeText = hhmm,
                     dateText = dateStr,
                     batteryPercent = readBatteryPercent(),
@@ -3395,31 +3426,14 @@ class NavigationForegroundService : Service() {
                     style = currentSettings.smartClockStyle,
                     locationName = cachedLocationName,
                     weather = cachedWeatherSnapshot
-                ).also { freshBmp ->
-                    val srcSuffix = if (cachedWeatherSource.isEmpty()) "" else " · $cachedWeatherSource"
-                    _state.value = _state.value.copy(
-                        previewBitmap = freshBmp,
-                        lastRefreshReason = "Mặt đồng hồ $initMode ($hhmm · $dateStr${if (cachedWeatherTemp.isEmpty()) "" else " · $cachedWeatherTemp"}$srcSuffix)"
-                    )
-                }
-            } else {
-                initialBmp
-            }
-            if (bleManager.state.value.isConnected) {
-                val pixels = IntArray(CpuMapRenderer.WIDTH * CpuMapRenderer.HEIGHT)
-                bmp.getPixels(pixels, 0, CpuMapRenderer.WIDTH, 0, 0, CpuMapRenderer.WIDTH, CpuMapRenderer.HEIGHT)
-                val (bwPlane, redPlane) = EpdCodec.packArgbToBwrPlanes(pixels, CpuMapRenderer.WIDTH, CpuMapRenderer.HEIGHT, currentSettings.rotationDeg)
-                if (fullRefresh) {
-                    // One-shot 3-color BWR refresh; subsequent ticks/switches/nav automatically return to fast B&W
-                    bleManager.enqueueBwrFrame(bwPlane, redPlane, renderMs = 12L)
-                } else {
-                    // Fast 1-bit B&W: fold red pixels into solid black so colon, weekend dates & peak temps never disappear
-                    val fastBwPlane = EpdCodec.packArgbTo1BitBw(pixels, CpuMapRenderer.WIDTH, CpuMapRenderer.HEIGHT, currentSettings.rotationDeg)
-                    bleManager.enqueueBwFrame(fastBwPlane, fullRefresh = false, renderMs = 12L)
-                }
-                if (!_state.value.isNavigating && activeRoute == null) {
-                    scheduleSmartClockMinuteTick()
-                }
+                )
+                val srcSuffix = if (cachedWeatherSource.isEmpty()) "" else " · $cachedWeatherSource"
+                _state.value = _state.value.copy(
+                    previewBitmap = freshBmp,
+                    lastRefreshReason = "Mặt đồng hồ $initMode ($hhmm · $dateStr${if (cachedWeatherTemp.isEmpty()) "" else " · $cachedWeatherTemp"}$srcSuffix)"
+                )
+                // Only re-push as fast B&W after fresh weather/location so we never fire two back-to-back 14s BWR refreshes
+                pushSmartClockBitmap(freshBmp, fullRefresh = false)
             }
         }
     }
