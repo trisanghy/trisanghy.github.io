@@ -117,6 +117,7 @@ class EpdBleManager(private val context: Context) {
                 lastWasHardwareFull = false
                 lutLoadedMode = -1
                 lutLoadedVcom = -1
+                mode0Streak = 0
                 redBypassConfigured = false
                 writeAck?.complete(false)
                 _state.value = _state.value.copy(
@@ -332,6 +333,7 @@ class EpdBleManager(private val context: Context) {
     private var lastWasHardwareFull: Boolean = false
     private var lutLoadedMode: Int = -1
     private var lutLoadedVcom: Int = -1
+    private var mode0Streak: Int = 0
     private var redBypassConfigured: Boolean = false
     private var lastHighPriorityMs: Long = 0L
 
@@ -339,6 +341,7 @@ class EpdBleManager(private val context: Context) {
         lastDisplayedBwPlane = null
         lutLoadedMode = -1
         lutLoadedVcom = -1
+        mode0Streak = 0
     }
 
     // Modes 0..3 (<5s): 1-phase direct drive, ZERO flash, ZERO invert!
@@ -403,7 +406,7 @@ class EpdBleManager(private val context: Context) {
         if (mode == 4) return HEMA_CLEAN_BW_100 to 5000L // Mode 4: 5.0s nháy B&W khử bóng mờ (không full 0x05)
         if (forceGentleClean) return HEMA_CLEAN_BW_100 to 1200L
         return when (mode) {
-            0 -> buildDirectNoFlashLut(0x06) to 200L   // 0.2s (0 nháy)
+            0 -> buildDirectNoFlashLut(0x08) to 320L   // 0.2s (8 frames + 320ms chờ SSD1680 hết BUSY, 0 nháy)
             1 -> buildDirectNoFlashLut(0x0E) to 500L   // 0.5s (0 nháy, mặc định)
             2 -> buildDirectNoFlashLut(0x1C) to 1000L  // 1.0s (0 nháy)
             else -> buildDirectNoFlashLut(0x46) to 3000L // Mode 3: 3.0s (0 nháy toàn màn hình)
@@ -489,6 +492,7 @@ class EpdBleManager(private val context: Context) {
                 triggerHemaLutRefresh(lut, vcom = vcom, loadLut = true)
                 lutLoadedMode = cacheKey
                 lutLoadedVcom = vcom
+                mode0Streak = 0
                 lastWasHardwareFull = false
                 waitMs = dMs
                 tag = when {
@@ -567,11 +571,11 @@ class EpdBleManager(private val context: Context) {
                             (minY and 0xFF).toByte(),
                             ((minY ushr 8) and 0xFF).toByte()
                         ),
-                        false
+                        true
                     )
                     writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x24), false)
                     val winPackets = EpdCodec.buildRawSendDataPackets(sub, mtu)
-                    sendPacketListReliably(winPackets, ackFirst = false)
+                    sendPacketListReliably(winPackets, ackFirst = true)
                     usedWindow = true
                     sentBytes = winBytes
                     proto = "Win"
@@ -587,7 +591,7 @@ class EpdBleManager(private val context: Context) {
                 writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x4E), false)
                 writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x00), false)
                 writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x4F), false)
-                writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x00, 0x00), false)
+                writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x00, 0x00), true)
                 val batch = EpdCodec.buildWriteImagePackets(bwPlane = bwPlane, mtu = mtu, rleSupport = rle, isBlack = true)
                 sendPacketListReliably(batch.packets)
                 sentBytes = batch.wireBytes
@@ -611,12 +615,15 @@ class EpdBleManager(private val context: Context) {
 
             val waitMs: Long
             val isCleanMode = (fastRefreshMode == 4)
+            val needMode0Settle = (fastRefreshMode == 0 && mode0Streak >= 12)
+            val effFastMode = if (needMode0Settle) 1 else fastRefreshMode
             val vcom = if (isCleanMode) 0x36 else 0x26
-            val (lut, dMs) = lutForMode(fastRefreshMode, forceGentleClean = isCleanMode)
-            val needLutUpload = (lutLoadedMode != fastRefreshMode || lutLoadedVcom != vcom)
+            val (lut, dMs) = lutForMode(effFastMode, forceGentleClean = isCleanMode)
+            val needLutUpload = (lutLoadedMode != effFastMode || lutLoadedVcom != vcom)
             triggerHemaLutRefresh(lut, vcom = vcom, loadLut = needLutUpload)
-            lutLoadedMode = fastRefreshMode
+            lutLoadedMode = effFastMode
             lutLoadedVcom = vcom
+            mode0Streak = if (fastRefreshMode == 0 && !needMode0Settle) mode0Streak + 1 else 0
             lastWasHardwareFull = false
             waitMs = dMs
 
@@ -685,6 +692,7 @@ class EpdBleManager(private val context: Context) {
                 lastWasHardwareFull = false
                 lutLoadedMode = -1
                 lutLoadedVcom = -1
+                mode0Streak = 0
                 redBypassConfigured = false
             }
         }

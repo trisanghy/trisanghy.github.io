@@ -97,6 +97,7 @@ final class EpdBleManager: NSObject, ObservableObject {
         lastWasHardwareFull = false
         lutLoadedMode = -1
         lutLoadedVcom = 0
+        mode0Streak = 0
         redBypassConfigured = false
     }
 
@@ -132,6 +133,7 @@ final class EpdBleManager: NSObject, ObservableObject {
         lastWasHardwareFull = false
         lutLoadedMode = -1
         lutLoadedVcom = 0
+        mode0Streak = 0
         redBypassConfigured = false
         lastTransferInfo = "Đã gửi lệnh về Đồng hồ"
     }
@@ -153,6 +155,7 @@ final class EpdBleManager: NSObject, ObservableObject {
     private var lastWasHardwareFull = false
     private var lutLoadedMode: Int = -1
     private var lutLoadedVcom: UInt8 = 0
+    private var mode0Streak: Int = 0
     private var redBypassConfigured = false
 
     func onRefreshModeChanged() {
@@ -160,6 +163,7 @@ final class EpdBleManager: NSObject, ObservableObject {
         lastWasHardwareFull = false
         lutLoadedMode = -1
         lutLoadedVcom = 0
+        mode0Streak = 0
     }
 
     // Modes 0..3 (<5s): 1-phase direct drive, ZERO flash, ZERO invert (identical to Android)
@@ -215,7 +219,7 @@ final class EpdBleManager: NSObject, ObservableObject {
         if mode == 4 { return (hemaCleanBw100, 5_000_000_000) }
         if forceGentleClean { return (hemaCleanBw100, 1_200_000_000) }
         switch mode {
-        case 0: return (buildDirectNoFlashLut(frames: 0x06), 200_000_000)
+        case 0: return (buildDirectNoFlashLut(frames: 0x08), 320_000_000)
         case 1: return (buildDirectNoFlashLut(frames: 0x0E), 500_000_000)
         case 2: return (buildDirectNoFlashLut(frames: 0x1C), 1_000_000_000)
         default: return (buildDirectNoFlashLut(frames: 0x46), 3_000_000_000)
@@ -314,6 +318,7 @@ final class EpdBleManager: NSObject, ObservableObject {
                 await triggerHemaLutRefresh(lut: lut, vcom: vcom, mtu: effectiveMtu, loadLut: true, to: p, char: ch)
                 lutLoadedMode = cacheKey
                 lutLoadedVcom = vcom
+                mode0Streak = 0
                 lastWasHardwareFull = false
                 waitNs = dNs
                 if fastRefreshMode == 4 { tag = "5.0s Refresh màn" }
@@ -364,12 +369,15 @@ final class EpdBleManager: NSObject, ObservableObject {
             }
 
             let isCleanMode = (fastRefreshMode == 4)
+            let needMode0Settle = (fastRefreshMode == 0 && mode0Streak >= 12)
+            let effFastMode = needMode0Settle ? 1 : fastRefreshMode
             let vcom: UInt8 = isCleanMode ? 0x36 : 0x26
-            let (lut, dNs) = lutForMode(fastRefreshMode, forceGentleClean: isCleanMode)
-            let needLutUpload = (lutLoadedMode != fastRefreshMode || lutLoadedVcom != vcom)
+            let (lut, dNs) = lutForMode(effFastMode, forceGentleClean: isCleanMode)
+            let needLutUpload = (lutLoadedMode != effFastMode || lutLoadedVcom != vcom)
             await triggerHemaLutRefresh(lut: lut, vcom: vcom, mtu: effectiveMtu, loadLut: needLutUpload, to: p, char: ch)
-            lutLoadedMode = fastRefreshMode
+            lutLoadedMode = effFastMode
             lutLoadedVcom = vcom
+            mode0Streak = (fastRefreshMode == 0 && !needMode0Settle) ? (mode0Streak + 1) : 0
             lastWasHardwareFull = false
             waitNs = dNs
 
@@ -471,6 +479,7 @@ extension EpdBleManager: CBCentralManagerDelegate {
         lastWasHardwareFull = false
         lutLoadedMode = -1
         lutLoadedVcom = 0
+        mode0Streak = 0
         redBypassConfigured = false
         if let cont = writeContinuation {
             writeContinuation = nil
