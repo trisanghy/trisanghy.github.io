@@ -995,10 +995,14 @@ enum CpuMapRenderer {
 
             case 2:
                 drawSymmetricClock(ctx: ctx, timeText: timeText, cx: 38.0, topY: 3.0, size: 19.5, red: red)
-                drawTextColor(ctx: ctx, text: "\(wdLabel) \(dateText) · ÂL:\(lunarStr)", x: 76.0, y: 9.0, size: 10.5, weight: .bold, align: .left, color: .black)
+                drawTextColor(ctx: ctx, text: "\(wdLabel) \(dateText) · ÂL:\(lunarStr)", x: 74.0, y: 2.0, size: 9.0, weight: .bold, align: .left, color: .black)
+                if !locShort.isEmpty {
+                    drawPinIcon(ctx: ctx, cx: 78.0, cy: 19.0, r: 3.0, red: .black)
+                    drawTextColor(ctx: ctx, text: String(locShort.prefix(15)), x: 85.0, y: 13.5, size: 9.5, weight: .bold, align: .left, color: .black)
+                }
                 drawBatteryRight(ctx: ctx, percent: batteryPercent, rightX: rightX, topY: 7.0, size: 10.5, red: red)
                 ctx.setFillColor(UIColor.black.cgColor)
-                ctx.fill(CGRect(x: padX, y: 27.0, width: rightX - padX, height: 1.0))
+                ctx.fill(CGRect(x: padX, y: 27.0, width: rightX - padX, height: 1.2))
                 let hourly = Array((weather?.hourly ?? []).prefix(6))
                 if !hourly.isEmpty {
                     let cellW = (rightX - padX) / CGFloat(hourly.count)
@@ -1039,10 +1043,14 @@ enum CpuMapRenderer {
 
             default:
                 drawSymmetricClock(ctx: ctx, timeText: timeText, cx: 38.0, topY: 3.0, size: 19.5, red: red)
-                drawTextColor(ctx: ctx, text: "\(wdLabel) \(dateText) · ÂL:\(lunarStr)", x: 76.0, y: 9.0, size: 10.5, weight: .bold, align: .left, color: .black)
+                drawTextColor(ctx: ctx, text: "\(wdLabel) \(dateText) · ÂL:\(lunarStr)", x: 74.0, y: 2.0, size: 9.0, weight: .bold, align: .left, color: .black)
+                if !locShort.isEmpty {
+                    drawPinIcon(ctx: ctx, cx: 78.0, cy: 19.0, r: 3.0, red: .black)
+                    drawTextColor(ctx: ctx, text: String(locShort.prefix(15)), x: 85.0, y: 13.5, size: 9.5, weight: .bold, align: .left, color: .black)
+                }
                 drawBatteryRight(ctx: ctx, percent: batteryPercent, rightX: rightX, topY: 7.0, size: 10.5, red: red)
                 ctx.setFillColor(UIColor.black.cgColor)
-                ctx.fill(CGRect(x: padX, y: 27.0, width: rightX - padX, height: 1.0))
+                ctx.fill(CGRect(x: padX, y: 27.0, width: rightX - padX, height: 1.2))
                 let daily = Array((weather?.daily ?? []).prefix(7))
                 if !daily.isEmpty {
                     let cellW = (rightX - padX) / CGFloat(daily.count)
@@ -1078,7 +1086,7 @@ enum CpuMapRenderer {
                 rgba[i] = 210; rgba[i + 1] = 30; rgba[i + 2] = 30; rgba[i + 3] = 255
             } else {
                 let lum = r * 299 + g * 587 + b * 114
-                let v: UInt8 = lum < 165000 ? 0 : 255
+                let v: UInt8 = lum < 195000 ? 0 : 255
                 rgba[i] = v; rgba[i + 1] = v; rgba[i + 2] = v; rgba[i + 3] = 255
             }
         }

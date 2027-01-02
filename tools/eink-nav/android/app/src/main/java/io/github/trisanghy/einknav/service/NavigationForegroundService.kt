@@ -3359,7 +3359,9 @@ class NavigationForegroundService : Service() {
                     // One-shot 3-color BWR refresh; subsequent ticks/switches/nav automatically return to fast B&W
                     bleManager.enqueueBwrFrame(bwPlane, redPlane, renderMs = 12L)
                 } else {
-                    bleManager.enqueueBwFrame(bwPlane, fullRefresh = false, renderMs = 12L)
+                    // Fast 1-bit B&W: fold red pixels into solid black so colon, weekend dates & peak temps never disappear
+                    val fastBwPlane = EpdCodec.packArgbTo1BitBw(pixels, CpuMapRenderer.WIDTH, CpuMapRenderer.HEIGHT, currentSettings.rotationDeg)
+                    bleManager.enqueueBwFrame(fastBwPlane, fullRefresh = false, renderMs = 12L)
                 }
                 if (!_state.value.isNavigating && activeRoute == null) {
                     scheduleSmartClockMinuteTick()
