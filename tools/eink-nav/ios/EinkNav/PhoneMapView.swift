@@ -451,10 +451,11 @@ struct PhoneNavMapView: UIViewRepresentable {
       };
       window.setMapEngine = function(engine) {
         const next = engine === 'vector' ? 'vector' : 'google';
-        if (next !== currentEngine) {
-          currentEngine = next;
-          applyBaseStyle();
+        currentEngine = next;
+        if (next === 'vector') {
+          currentLyrs = 'm';
         }
+        applyBaseStyle();
       };
       window.setDarkMode = function(d) {
         currentDark = !!d;

@@ -2448,6 +2448,9 @@ class MainActivity : AppCompatActivity() {
         mapCard.addView(makeSegmentedControl(engineLabels, curEngineIdx) { idx ->
             val key = engineKeys[idx]
             getSharedPreferences("eink_nav_prefs", MODE_PRIVATE).edit().putString("map_engine", key).apply()
+            if (key == "vector") {
+                NavigationForegroundService.instance?.setMapLayers("m", false, false, false)
+            }
             phoneMapView.setMapEngine(key)
             showFloatingNotice("Đã chọn bản đồ: ${engineLabels[idx]}")
         }.first)

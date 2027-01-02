@@ -920,10 +920,12 @@ class PhoneMapView(
                 };
                 window.setMapEngine = function(engine) {
                   const next = engine === 'vector' ? 'vector' : 'google';
-                  if (next !== currentEngine) {
-                    currentEngine = next;
-                    applyBaseStyle();
+                  currentEngine = next;
+                  if (next === 'vector') {
+                    // Always show OpenFreeMap vector when user explicitly taps OpenMap
+                    currentLyrs = 'm';
                   }
+                  applyBaseStyle();
                 };
                 window.setDarkMode = function(isDark) {
                   currentDark = !!isDark;

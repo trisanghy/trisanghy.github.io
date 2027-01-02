@@ -1728,6 +1728,11 @@ struct ContentView: View {
                         Text("OpenMap").tag("vector")
                     }
                     .pickerStyle(.segmented)
+                    .onChange(of: mapEngine) { next in
+                        if next == "vector" {
+                            nav.setMapLayers(mapType: "m", traffic: false, transit: false, bike: false)
+                        }
+                    }
                     VStack(alignment: .leading) {
                         Text("Bán kính minimap: \(formatRadius(nav.settings.minimapRadiusMeters))")
                         Slider(value: Binding(get: { Double(nav.settings.minimapRadiusMeters) }, set: { nav.setMinimapRadius(Int($0)) }), in: 100...5000, step: 50)
