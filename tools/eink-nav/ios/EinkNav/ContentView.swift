@@ -414,7 +414,7 @@ struct ContentView: View {
                 withAnimation(.spring(response: 0.28)) {
                     pipExpanded = false
                 }
-                recenterTrigger += 1
+                northUpTrigger += 1
             }
         }
         .sheet(isPresented: $showSettings) { settingsSheet.preferredColorScheme(preferredScheme) }
@@ -895,7 +895,7 @@ struct ContentView: View {
                         Button {
                             if !nav.isMockMode {
                                 pipExpanded = false
-                                recenterTrigger += 1
+                                northUpTrigger += 1
                                 showMockSpeedDrawer = true
                                 nav.startMockNavigation()
                             } else {
@@ -995,7 +995,7 @@ struct ContentView: View {
                         .onTapGesture {
                             if nav.activeRoute != nil {
                                 withAnimation(.spring(response: 0.28)) { pipExpanded = false }
-                                recenterTrigger += 1
+                                northUpTrigger += 1
                                 nav.startActiveRouteReal()
                             } else if !searchQuery.isEmpty {
                                 nav.search(query: searchQuery)
@@ -1006,7 +1006,7 @@ struct ContentView: View {
                         .onLongPressGesture(minimumDuration: 3.0) {
                             UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
                             withAnimation(.spring(response: 0.28)) { pipExpanded = false }
-                            recenterTrigger += 1
+                            northUpTrigger += 1
                             nav.startOldQuarterDemo5km()
                         }
                     Text("Đồng hồ")

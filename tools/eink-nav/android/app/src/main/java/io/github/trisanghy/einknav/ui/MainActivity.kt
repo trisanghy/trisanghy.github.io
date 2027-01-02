@@ -1445,7 +1445,7 @@ class MainActivity : AppCompatActivity() {
             when {
                 st.activeRoute != null && !st.isNavigating -> {
                     setEinkPipExpanded(false)
-                    phoneMapView.recenterOnVehicle()
+                    phoneMapView.locateNorthUp()
                     NavigationForegroundService.instance?.startActiveRouteReal()
                 }
                 q.length >= 2 -> performSearch(autoStartIfSingle = true)
@@ -1470,7 +1470,7 @@ class MainActivity : AppCompatActivity() {
                 longPressTriggered = true
                 btnPrimaryStart.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
                 setEinkPipExpanded(false)
-                phoneMapView.recenterOnVehicle()
+                phoneMapView.locateNorthUp()
                 showFloatingNotice("Chạy thử Phố cổ ~5km (3 điểm dừng)")
                 NavigationForegroundService.instance?.startOldQuarterDemo5km()
             }
@@ -2951,7 +2951,7 @@ class MainActivity : AppCompatActivity() {
                         phoneMapView.setPinMode(false)
                         // Keep E-Ink card compact & zoom map in close on vehicle (same as location button)
                         setEinkPipExpanded(false)
-                        phoneMapView.recenterOnVehicle()
+                        phoneMapView.locateNorthUp()
                     }
                     updateOverlayPositions()
                 }

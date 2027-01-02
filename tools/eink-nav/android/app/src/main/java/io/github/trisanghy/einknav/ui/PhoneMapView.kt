@@ -405,6 +405,10 @@ class PhoneMapView(
         if (mapReady) webView.evaluateJavascript("window.recenterMap && window.recenterMap();", null)
     }
 
+    fun locateNorthUp() {
+        if (mapReady) webView.evaluateJavascript("window.locateNorthUp && window.locateNorthUp();", null)
+    }
+
     fun setPinMode(enabled: Boolean) {
         pinModeActive = enabled
         centerTargetDot.visibility = if (enabled) View.VISIBLE else View.GONE
@@ -709,7 +713,7 @@ class PhoneMapView(
                 applyTiles();
 
                 let followVehicle = true;
-                let rotateWithBearing = true;
+                let rotateWithBearing = false;
                 let pinMode = false;
                 let hasAutoCentered = false;
                 let lastPos = [21.0285, 105.8542];
@@ -882,7 +886,12 @@ class PhoneMapView(
                     followVehicle = false;
                     rotateWithBearing = false;
                     setMapRotation(0);
-                    map.fitBounds(routeLine.getBounds(), { padding: [56, 120] });
+                    map.invalidateSize({ animate: false });
+                    map.fitBounds(routeLine.getBounds(), {
+                      paddingTopLeft: [36, 140],
+                      paddingBottomRight: [56, 180],
+                      animate: false
+                    });
                   }
                 };
 

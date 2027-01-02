@@ -313,7 +313,7 @@ struct PhoneNavMapView: UIViewRepresentable {
       };
       applyTiles();
 
-      let follow = true, rotateWithBearing = true, pinMode = false, lastPos = [21.0285, 105.8542], altLayers = [], destPin = null, droppedPin = null;
+      let follow = true, rotateWithBearing = false, pinMode = false, lastPos = [21.0285, 105.8542], altLayers = [], destPin = null, droppedPin = null;
       const vehIcon = L.divIcon({ className:'veh-wrap', html:'<svg class="veh-arrow" viewBox="0 0 36 36"><circle cx="18" cy="18" r="14" fill="#fff" stroke="#1A73E8" stroke-width="2.5"/><path d="M18 6 L25 25 L18 20.5 L11 25 Z" fill="#1A73E8"/></svg>', iconSize:[34,34], iconAnchor:[17,17] });
       const vehMarker = L.marker(lastPos, { icon:vehIcon, zIndexOffset:900 }).addTo(map);
 
@@ -386,7 +386,12 @@ struct PhoneNavMapView: UIViewRepresentable {
           follow = false;
           rotateWithBearing = false;
           setMapRotation(0);
-          map.fitBounds(routeLine.getBounds().pad(0.18));
+          map.invalidateSize({ animate: false });
+          map.fitBounds(routeLine.getBounds(), {
+            paddingTopLeft: [36, 140],
+            paddingBottomRight: [56, 180],
+            animate: false
+          });
         }
       };
       window.setRoute = function(coords, alts, mainLabel) {
