@@ -4458,19 +4458,34 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showMiniPipToggleDialog() {
-        val isDark = currentIsDark
-        val bgColor = Color.parseColor(if (isDark) "#1F2227" else "#FFFFFF")
-        val textColor = Color.parseColor(if (isDark) "#E8EAED" else "#1F1F1F")
+        val dark = currentIsDark
+        val cBg = Color.parseColor(if (dark) "#1F2227" else "#FFFFFF")
+        val cText = Color.parseColor(if (dark) "#E8EAED" else "#1F1F1F")
+        val cAccent = Color.parseColor(if (dark) "#8AB4F8" else "#1A73E8")
+        val dialog = Dialog(this, if (dark) android.R.style.Theme_Material_Dialog_NoActionBar else android.R.style.Theme_Material_Light_Dialog_NoActionBar)
+        dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = roundedDialogBg(cBg, dark)
+            setPadding(dp(20), dp(18), dp(20), dp(16))
+        }
+        val title = TextView(this).apply {
+            text = "Cài đặt màn hình mini E-Ink"
+            textSize = 17f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(cText)
+            setPadding(0, 0, 0, dp(12))
+        }
+        root.addView(title)
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(20), dp(16), dp(20), dp(12))
-            setBackgroundColor(bgColor)
+            setPadding(0, dp(8), 0, dp(12))
         }
         val tv = TextView(this).apply {
             text = "Màn hình mini E-Ink nổi"
             textSize = 14.5f
-            setTextColor(textColor)
+            setTextColor(cText)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         val sw = android.widget.Switch(this).apply {
@@ -4485,23 +4500,50 @@ class MainActivity : AppCompatActivity() {
         }
         row.addView(tv)
         row.addView(sw)
-        AlertDialog.Builder(this)
-            .setTitle("Cài đặt màn hình mini E-Ink")
-            .setView(row)
-            .setPositiveButton("Xong", null)
-            .show()
+        root.addView(row)
+        val btnDone = TextView(this).apply {
+            text = "Xong"
+            textSize = 14f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            background = pillDrawable(if (dark) "#1A73E8" else "#1A73E8", if (dark) "#1A73E8" else "#1A73E8", 20)
+            setPadding(dp(18), dp(9), dp(18), dp(9))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(4)
+            }
+            setOnClickListener { dialog.dismiss() }
+        }
+        root.addView(btnDone)
+        dialog.setContentView(root)
+        dialog.show()
+        dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.88).toInt(), LinearLayout.LayoutParams.WRAP_CONTENT)
     }
 
     private fun showAudioAlertsPopup() {
         val svc = NavigationForegroundService.instance ?: return
         val cur = svc.getSettings()
-        val isDark = currentIsDark
-        val bgColor = Color.parseColor(if (isDark) "#1F2227" else "#FFFFFF")
-        val textColor = Color.parseColor(if (isDark) "#E8EAED" else "#1F1F1F")
+        val dark = currentIsDark
+        val cBg = Color.parseColor(if (dark) "#1F2227" else "#FFFFFF")
+        val cText = Color.parseColor(if (dark) "#E8EAED" else "#1F1F1F")
+        val dialog = Dialog(this, if (dark) android.R.style.Theme_Material_Dialog_NoActionBar else android.R.style.Theme_Material_Light_Dialog_NoActionBar)
+        dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = roundedDialogBg(cBg, dark)
+            setPadding(dp(20), dp(18), dp(20), dp(16))
+        }
+        val title = TextView(this).apply {
+            text = "Âm thanh & cảnh báo"
+            textSize = 17f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(cText)
+            setPadding(0, 0, 0, dp(10))
+        }
+        root.addView(title)
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(12), dp(20), dp(8))
-            setBackgroundColor(bgColor)
+            setPadding(0, dp(2), 0, dp(6))
         }
         fun addAudioToggle(label: String, checked: Boolean, onToggle: (Boolean) -> Unit) {
             val row = LinearLayout(this).apply {
@@ -4512,7 +4554,7 @@ class MainActivity : AppCompatActivity() {
             val tv = TextView(this).apply {
                 text = label
                 textSize = 14f
-                setTextColor(textColor)
+                setTextColor(cText)
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             }
             val sw = android.widget.Switch(this).apply {
@@ -4548,12 +4590,30 @@ class MainActivity : AppCompatActivity() {
         addAudioToggle("Camera phạt nguội (500m / 250m)", cur.alertTrafficCameraEnabled) { v ->
             NavigationForegroundService.instance?.let { s -> s.updateSettings(s.getSettings().copy(alertTrafficCameraEnabled = v)) }
         }
-        val scroll = android.widget.ScrollView(this).apply { addView(container) }
-        AlertDialog.Builder(this)
-            .setTitle("Âm thanh & cảnh báo")
-            .setView(scroll)
-            .setPositiveButton("Xong", null)
-            .show()
+        val scroll = android.widget.ScrollView(this).apply {
+            addView(container)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        root.addView(scroll)
+        val btnDone = TextView(this).apply {
+            text = "Xong"
+            textSize = 14f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            background = pillDrawable("#1A73E8", "#1A73E8", 20)
+            setPadding(dp(18), dp(9), dp(18), dp(9))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(10)
+            }
+            setOnClickListener { dialog.dismiss() }
+        }
+        root.addView(btnDone)
+        dialog.setContentView(root)
+        dialog.show()
+        val maxH = (resources.displayMetrics.heightPixels * 0.72).toInt()
+        dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.90).toInt(), LinearLayout.LayoutParams.WRAP_CONTENT)
+        if (root.height > maxH) dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.90).toInt(), maxH)
     }
 
     private fun openMapLayersDialog() {
