@@ -18,6 +18,7 @@ final class EpdBleManager: NSObject, ObservableObject {
     @Published var rleSupport = false
     @Published var batteryPercent: Int? = nil
     @Published var batteryMillivolts: Int? = nil
+    @Published var batteryProbeStatus: String? = nil
     @Published var fastRefreshMode: Int = 1
 
     static let batteryServiceUUID = CBUUID(string: "180F")
@@ -30,6 +31,8 @@ final class EpdBleManager: NSObject, ObservableObject {
     private var activePeripheral: CBPeripheral?
     private var epdChar: CBCharacteristic?
     private var vnSeq: UInt8 = 0
+    private var batteryProbeActive = false
+    private var batteryProbeReceived = false
 
     private func millivoltsToPercent(_ mv: Int) -> Int {
         if mv >= 3400 {
@@ -61,11 +64,72 @@ final class EpdBleManager: NSObject, ObservableObject {
     func startScan() {
         guard central.state == .poweredOn else { return }
         discoveredMap.removeAll()
-        devices = []
+        var seedList: [ScannedEpdDevice] = []
+        let connected = central.retrieveConnectedPeripherals(withServices: [EpdCodec.serviceUUID])
+        for p in connected {
+            let name = (p.name?.isEmpty == false) ? p.name! : "NRF_EPD"
+            let d = ScannedEpdDevice(id: p.identifier, name: name, rssi: -45, isNrfEpd: true, peripheral: p)
+            discoveredMap[p.identifier] = d
+            seedList.append(d)
+        }
+        if let savedID = desiredPeripheralID, discoveredMap[savedID] == nil,
+           let p = central.retrievePeripherals(withIdentifiers: [savedID]).first {
+            let name = (p.name?.isEmpty == false) ? p.name! : "NRF_EPD"
+            let d = ScannedEpdDevice(id: p.identifier, name: name, rssi: -50, isNrfEpd: true, peripheral: p)
+            discoveredMap[p.identifier] = d
+            seedList.append(d)
+        }
+        devices = seedList.sorted {
+            if $0.isNrfEpd != $1.isNrfEpd { return $0.isNrfEpd }
+            return $0.rssi > $1.rssi
+        }
         isScanning = true
         central.scanForPeripherals(withServices: nil, options: [CBCentralManagerScanOptionAllowDuplicatesKey: false])
-        DispatchQueue.main.asyncAfter(deadline: .now() + 8.0) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10.0) { [weak self] in
             self?.stopScan()
+        }
+    }
+
+    func readBatteryManually() {
+        guard isConnected, let p = activePeripheral, let ch = epdChar else {
+            batteryProbeStatus = "Chưa kết nối thẻ"
+            return
+        }
+        batteryProbeStatus = "Đang đọc pin..."
+        batteryProbeActive = true
+        batteryProbeReceived = false
+        if let batSvc = p.services?.first(where: { $0.uuid == EpdBleManager.batteryServiceUUID }),
+           let batCh = batSvc.characteristics?.first(where: { $0.uuid == EpdBleManager.batteryLevelUUID }) {
+            p.readValue(for: batCh)
+        }
+        func attemptProbe(_ index: Int) {
+            guard isConnected, let active = activePeripheral, let activeCh = epdChar else {
+                batteryProbeActive = false
+                return
+            }
+            if batteryPercent != nil || batteryProbeReceived {
+                batteryProbeActive = false
+                return
+            }
+            if index > 3 {
+                batteryProbeActive = false
+                if batteryPercent == nil {
+                    batteryProbeStatus = "FW không trả lời pin (3/3)"
+                }
+                return
+            }
+            vnSeq &+= 1
+            let probe = Data([0xEA, 0x56, 0x4E, 0x17, vnSeq])
+            active.writeValue(probe, for: activeCh, type: .withResponse)
+            if index > 1 {
+                batteryProbeStatus = "Thử lại đọc pin (\(index)/3)..."
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.45) { [weak self] in
+                attemptProbe(index + 1)
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.30) {
+            attemptProbe(1)
         }
     }
 
@@ -107,6 +171,7 @@ final class EpdBleManager: NSObject, ObservableObject {
         isBusySending = false
         batteryPercent = nil
         batteryMillivolts = nil
+        batteryProbeStatus = nil
         connectedName = nil
         hasInitializedEpdInSession = false
         lastDisplayedBwPlane = nil
@@ -538,6 +603,7 @@ extension EpdBleManager: CBCentralManagerDelegate {
         isBusySending = false
         batteryPercent = nil
         batteryMillivolts = nil
+        batteryProbeStatus = nil
         epdChar = nil
         hasInitializedEpdInSession = false
         lastDisplayedBwPlane = nil
@@ -603,16 +669,28 @@ extension EpdBleManager: CBPeripheralDelegate {
         let bytes = [UInt8](data)
         if bytes.count == 7 &&
             bytes[0] == 0xEA && bytes[1] == 0x56 && bytes[2] == 0x4E &&
-            bytes[3] == 0x17 && bytes[5] == 0x00 {
+            bytes[3] == 0x17 {
+            let status = Int(bytes[5])
             let raw = Int(bytes[6])
-            if (5...100).contains(raw) {
+            batteryProbeReceived = true
+            if status == 0 && (5...100).contains(raw) {
                 let mv = raw * 100
                 let pct = millivoltsToPercent(mv)
                 batteryMillivolts = mv
                 batteryPercent = pct
+                batteryProbeStatus = nil
                 lastTransferInfo = String(format: "Pin thẻ: %.1fV (~%d%%)", Double(mv) / 1000.0, pct)
                 return
+            } else {
+                batteryProbeStatus = "VN pin mã \(status) (raw=\(raw))"
+                lastTransferInfo = "Phản hồi pin VN: mã \(status), raw=\(raw)"
+                return
             }
+        }
+        if batteryProbeActive && !bytes.isEmpty {
+            let hex = bytes.prefix(8).map { String(format: "%02X", $0) }.joined()
+            batteryProbeStatus = "RX: \(hex)"
+            batteryProbeReceived = true
         }
         guard let text = String(data: data, encoding: .utf8) else { return }
         if (5...12).contains(bytes.count),

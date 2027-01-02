@@ -397,10 +397,10 @@ struct ContentView: View {
                 recenterTrigger += 1
             }
         }
-        .sheet(isPresented: $showSettings) { settingsSheet }
-        .sheet(isPresented: $showBleSheet) { bleScannerSheet }
-        .sheet(isPresented: $showMapLayers) { mapLayersSheet }
-        .sheet(isPresented: $showAddressBook) { addressBookSheet }
+        .sheet(isPresented: $showSettings) { settingsSheet.preferredColorScheme(preferredScheme) }
+        .sheet(isPresented: $showBleSheet) { bleScannerSheet.preferredColorScheme(preferredScheme) }
+        .sheet(isPresented: $showMapLayers) { mapLayersSheet.preferredColorScheme(preferredScheme) }
+        .sheet(isPresented: $showAddressBook) { addressBookSheet.preferredColorScheme(preferredScheme) }
     }
 
     private var nearbyChipsBar: some View {
@@ -1507,7 +1507,7 @@ struct ContentView: View {
                     Text(nav.ble.isConnected ? (nav.ble.connectedName ?? "Thẻ E-Ink") : "Chưa kết nối thẻ")
                         .font(.headline.bold())
                         .lineLimit(1)
-                    Text(nav.ble.isConnected ? "MTU \(nav.ble.mtu) · \(nav.batteryStatsSummary())" : "Bấm Quét để tìm thẻ E-Ink")
+                    Text(nav.ble.isConnected ? (nav.ble.batteryPercent == nil && (nav.ble.batteryProbeStatus?.isEmpty == false) ? "MTU \(nav.ble.mtu) · \(nav.ble.batteryProbeStatus ?? "")" : "MTU \(nav.ble.mtu) · \(nav.batteryStatsSummary())") : "Bấm Quét để tìm thẻ E-Ink")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -1551,7 +1551,17 @@ struct ContentView: View {
             HStack {
                 Text("THIẾT BỊ E-INK")
                 Spacer()
-                Text(nav.ble.batteryPercent.map { "PIN \($0)%" } ?? "PIN --%").bold()
+                Button {
+                    nav.ble.readBatteryManually()
+                } label: {
+                    Text(nav.ble.batteryPercent.map { "PIN \($0)%" } ?? "PIN --%")
+                        .font(.caption.bold())
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(Color.blue.opacity(effectiveDark ? 0.22 : 0.12), in: RoundedRectangle(cornerRadius: 10))
+                        .foregroundStyle(Color.blue)
+                }
+                .buttonStyle(.plain)
             }
         }
     }
@@ -1973,7 +1983,7 @@ struct ContentView: View {
                         } label: {
                             HStack {
                                 VStack(alignment: .leading) {
-                                    Text(dev.name).font(.headline)
+                                    Text((dev.isNrfEpd ? "★ [E-Ink] " : "") + dev.name).font(.headline)
                                     Text("RSSI: \(dev.rssi) dBm").font(.caption).foregroundStyle(.secondary)
                                 }
                                 Spacer()
@@ -1988,7 +1998,11 @@ struct ContentView: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Đóng") { nav.ble.stopScan(); showBleSheet = false }
                 }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Quét lại") { nav.ble.startScan() }
+                }
             }
+            .onDisappear { nav.ble.stopScan() }
         }
     }
 
