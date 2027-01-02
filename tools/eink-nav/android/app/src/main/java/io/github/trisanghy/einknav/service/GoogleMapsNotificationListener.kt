@@ -115,7 +115,7 @@ class GoogleMapsNotificationListener : NotificationListenerService() {
                 s.contains("rẽ trái") || s.contains("bên trái") || s.contains("turn left") || s.contains("left") -> "TURN_LEFT"
                 s.contains("rẽ phải") || s.contains("bên phải") || s.contains("turn right") || s.contains("right") -> "TURN_RIGHT"
                 s.contains("đích") || s.contains("arrive") || s.contains("destination") -> "ARRIVE"
-                s.contains("đi thẳng") || s.contains("tiếp tục") || s.contains("head ") || s.contains("continue") -> "STRAIGHT"
+                s.contains("đi thẳng") || s.contains("tiếp tục") || s.contains("hướng về") || s.contains("về hướng") || s.contains("khởi hành") || s.contains("head ") || s.contains("toward") || s.contains("continue") -> "STRAIGHT"
                 else -> "UNKNOWN"
             }
         }
