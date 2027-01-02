@@ -1947,17 +1947,34 @@ class MainActivity : AppCompatActivity() {
             }
             setOnClickListener {
                 val cur = NavigationForegroundService.instance?.getSettings() ?: cfg
+                val dDark = currentIsDark
+                val dBg = Color.parseColor(if (dDark) "#1F2227" else "#FFFFFF")
+                val dText = Color.parseColor(if (dDark) "#E8EAED" else "#1F1F1F")
+                val dAccent = Color.parseColor(if (dDark) "#8AB4F8" else "#1A73E8")
+                val dContainer = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    background = roundedDialogBg(dBg, dDark)
+                    setPadding(dp(18), dp(16), dp(18), dp(12))
+                }
+                val dTitle = TextView(this@MainActivity).apply {
+                    text = "Cài đặt âm thanh & cảnh báo"
+                    textSize = 17f
+                    setTypeface(null, Typeface.BOLD)
+                    setTextColor(dText)
+                    setPadding(0, 0, 0, dp(10))
+                }
+                dContainer.addView(dTitle)
                 val pop = LinearLayout(this@MainActivity).apply {
                     orientation = LinearLayout.VERTICAL
-                    setPadding(dp(20), dp(10), dp(20), dp(8))
+                    setPadding(0, dp(2), 0, dp(6))
                 }
                 fun addAudioToggle(label: String, checked: Boolean, onToggle: (Boolean) -> Unit) {
                     val sw = Switch(this@MainActivity).apply {
                         text = label
                         textSize = 13.5f
-                        setTextColor(Color.parseColor("#111827"))
+                        setTextColor(dText)
                         isChecked = checked
-                        setPadding(0, dp(6), 0, dp(6))
+                        setPadding(0, dp(7), 0, dp(7))
                         setOnCheckedChangeListener { _, v -> onToggle(v) }
                     }
                     pop.addView(sw)
@@ -1987,11 +2004,29 @@ class MainActivity : AppCompatActivity() {
                 addAudioToggle("Camera phạt nguội (500m / 250m)", cur.alertTrafficCameraEnabled) { v ->
                     NavigationForegroundService.instance?.let { s -> s.updateSettings(s.getSettings().copy(alertTrafficCameraEnabled = v)) }
                 }
-                AlertDialog.Builder(this@MainActivity)
-                    .setTitle("Cài đặt âm thanh & cảnh báo")
-                    .setView(ScrollView(this@MainActivity).apply { addView(pop) })
-                    .setPositiveButton("Xong", null)
-                    .show()
+                dContainer.addView(ScrollView(this@MainActivity).apply {
+                    addView(pop)
+                })
+                val dBtnBar = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.END
+                    setPadding(0, dp(10), 0, dp(2))
+                }
+                val dBtnDone = TextView(this@MainActivity).apply {
+                    text = "Xong"
+                    textSize = 14f
+                    setTypeface(null, Typeface.BOLD)
+                    setTextColor(dAccent)
+                    setPadding(dp(16), dp(8), dp(8), dp(8))
+                }
+                dBtnBar.addView(dBtnDone)
+                dContainer.addView(dBtnBar)
+                val audioDialog = AlertDialog.Builder(this@MainActivity)
+                    .setView(dContainer)
+                    .create()
+                audioDialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+                dBtnDone.setOnClickListener { audioDialog.dismiss() }
+                audioDialog.show()
             }
         }
         mapCard.addView(btnAudioAlerts)
