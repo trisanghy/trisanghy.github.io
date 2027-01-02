@@ -864,13 +864,19 @@ struct ContentView: View {
                         }
                     }
                     if isArrived {
-                        Button {
-                            nav.stopNavigation(keepRoute: false)
-                            nav.ble.returnToClockMode()
-                        } label: {
-                            Image(systemName: "clock").font(.system(size: 18, weight: .semibold))
-                                .frame(width: 42, height: 42).background(Color.gray.opacity(0.16), in: Circle())
-                        }
+                        Image(systemName: "clock").font(.system(size: 18, weight: .semibold))
+                            .frame(width: 42, height: 42).background(Color.gray.opacity(0.16), in: Circle())
+                            .foregroundStyle(Color.accentColor)
+                            .contentShape(Circle())
+                            .onTapGesture {
+                                nav.stopNavigation(keepRoute: false)
+                                nav.ble.returnToClockMode()
+                            }
+                            .onLongPressGesture(minimumDuration: 0.7) {
+                                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                                nav.stopNavigation(keepRoute: false)
+                                nav.ble.returnToClockMode(fullRefresh: true)
+                            }
                     }
                 }
                 if nav.isMockMode && showMockSpeedDrawer {
@@ -957,16 +963,20 @@ struct ContentView: View {
                             recenterTrigger += 1
                             nav.startOldQuarterDemo5km()
                         }
-                    Button {
-                        nav.ble.returnToClockMode()
-                    } label: {
-                        Text("Đồng hồ")
-                            .font(.system(size: 14, weight: .semibold))
-                            .padding(.horizontal, 18).frame(height: 46)
-                            .background(secondaryPillBg, in: RoundedRectangle(cornerRadius: 14))
-                            .overlay(RoundedRectangle(cornerRadius: 14).stroke(surfaceBorder, lineWidth: 0.8))
-                            .foregroundStyle(Color.primary)
-                    }
+                    Text("Đồng hồ")
+                        .font(.system(size: 14, weight: .semibold))
+                        .padding(.horizontal, 18).frame(height: 46)
+                        .background(secondaryPillBg, in: RoundedRectangle(cornerRadius: 14))
+                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(surfaceBorder, lineWidth: 0.8))
+                        .foregroundStyle(Color.primary)
+                        .contentShape(RoundedRectangle(cornerRadius: 14))
+                        .onTapGesture {
+                            nav.ble.returnToClockMode()
+                        }
+                        .onLongPressGesture(minimumDuration: 0.7) {
+                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                            nav.ble.returnToClockMode(fullRefresh: true)
+                        }
                 }
             }
         }

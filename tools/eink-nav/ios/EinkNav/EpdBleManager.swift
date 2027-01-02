@@ -242,28 +242,36 @@ final class EpdBleManager: NSObject, ObservableObject {
         try? await Task.sleep(nanoseconds: 14_000_000_000)
     }
 
-    func returnToClockMode() {
+    func returnToClockMode(fullRefresh: Bool = false) {
         guard isConnected, let p = activePeripheral, let ch = epdChar else { return }
-        let ts = UInt32(Date().timeIntervalSince1970)
-        let tz = Int8(TimeZone.current.secondsFromGMT() / 3600)
-        let cmd = Data([
-            EpdCodec.cmdSetTime,
-            UInt8((ts >> 24) & 0xFF),
-            UInt8((ts >> 16) & 0xFF),
-            UInt8((ts >> 8) & 0xFF),
-            UInt8(ts & 0xFF),
-            UInt8(bitPattern: tz),
-            2
-        ])
-        p.writeValue(cmd, for: ch, type: .withResponse)
-        hasInitializedEpdInSession = false
-        lastDisplayedBwPlane = nil
-        lastWasHardwareFull = false
-        lutLoadedMode = -1
-        lutLoadedVcom = 0
-        mode0Streak = 0
-        redBypassConfigured = false
-        lastTransferInfo = "Đã gửi lệnh về Đồng hồ"
+        let sendSetTime = { [weak self] in
+            let ts = UInt32(Date().timeIntervalSince1970)
+            let tz = Int8(TimeZone.current.secondsFromGMT() / 3600)
+            let cmd = Data([
+                EpdCodec.cmdSetTime,
+                UInt8((ts >> 24) & 0xFF),
+                UInt8((ts >> 16) & 0xFF),
+                UInt8((ts >> 8) & 0xFF),
+                UInt8(ts & 0xFF),
+                UInt8(bitPattern: tz),
+                2
+            ])
+            p.writeValue(cmd, for: ch, type: .withResponse)
+            self?.hasInitializedEpdInSession = false
+            self?.lastDisplayedBwPlane = nil
+            self?.lastWasHardwareFull = false
+            self?.lutLoadedMode = -1
+            self?.lutLoadedVcom = 0
+            self?.mode0Streak = 0
+            self?.redBypassConfigured = false
+            self?.lastTransferInfo = fullRefresh ? "Đã Full Refresh & về Đồng hồ" : "Đã gửi lệnh về Đồng hồ"
+        }
+        if fullRefresh {
+            p.writeValue(Data([EpdCodec.cmdRefresh]), for: ch, type: .withResponse)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: sendSetTime)
+        } else {
+            sendSetTime()
+        }
     }
 
     @MainActor

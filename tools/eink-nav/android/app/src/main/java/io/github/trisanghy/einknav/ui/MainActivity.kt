@@ -1445,6 +1445,12 @@ class MainActivity : AppCompatActivity() {
         btnMockNav.textSize = 14f
         btnMockNav.setPadding(dp(18), 0, dp(18), 0)
         btnMockNav.background = pillDrawable(if (currentIsDark) "#1F2227" else "#F1F3F4", if (currentIsDark) "#353942" else "#DADCE0", 14)
+        btnMockNav.setOnLongClickListener {
+            it.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+            NavigationForegroundService.instance?.returnTagToClockFullRefresh()
+            showFloatingNotice("Đã Full Refresh & về Đồng hồ chờ")
+            true
+        }
         attachPressFeedback(btnMockNav)
         actionRow.addView(btnPrimaryStart)
         actionRow.addView(btnMockNav)
@@ -1535,6 +1541,13 @@ class MainActivity : AppCompatActivity() {
                 NavigationForegroundService.instance?.stopNavigation(keepRoute = false)
                 NavigationForegroundService.instance?.returnTagToClock()
                 showFloatingNotice("Kết thúc hành trình · Đã về Đồng hồ")
+            }
+            setOnLongClickListener {
+                it.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                NavigationForegroundService.instance?.stopNavigation(keepRoute = false)
+                NavigationForegroundService.instance?.returnTagToClockFullRefresh()
+                showFloatingNotice("Kết thúc hành trình · Đã Full Refresh về Đồng hồ")
+                true
             }
         }
         navBottomBar.addView(btnExitNav)

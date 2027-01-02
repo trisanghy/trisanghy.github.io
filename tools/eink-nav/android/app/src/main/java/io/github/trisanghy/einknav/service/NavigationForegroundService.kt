@@ -688,6 +688,7 @@ class NavigationForegroundService : Service() {
     fun connectBle(address: String) = bleManager.connect(address)
     fun disconnectBle() = bleManager.disconnect()
     fun returnTagToClock() = sendSmartStandbyClock()
+    fun returnTagToClockFullRefresh() = sendSmartStandbyClock(fullRefresh = true, extraFastRefreshes = 2)
     fun readTagBatteryNow() = bleManager.readBatteryManually()
 
     suspend fun searchPlaces(query: String): Result<List<PlaceResult>> =
