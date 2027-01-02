@@ -2042,7 +2042,7 @@ class NavigationForegroundService : Service() {
 
     private fun nowHHMM(): String = timeFormat.format(Date())
 
-    private fun readBatteryPercent(): Int {
+    fun readBatteryPercent(): Int {
         val intent = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         val level = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, 80) ?: 80
         val scale = intent?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
@@ -2429,6 +2429,23 @@ class NavigationForegroundService : Service() {
         }
     }
 
+    fun getTagBatterySubtitle(): String {
+        val pct = readBatteryPercent()
+        val mtu = bleManager.state.value.mtu
+        val sp = getSharedPreferences(PREFS, MODE_PRIVATE)
+        val fpp = if (batteryFramesPerPct > 0.0) batteryFramesPerPct else sp.getFloat("bat_fpp", 0f).toDouble()
+        return if (bleManager.state.value.isConnected) {
+            if (fpp > 0.0) {
+                val est = (pct.coerceAtLeast(0) * fpp).roundToInt()
+                "MTU $mtu · còn ~$est khung"
+            } else {
+                "MTU $mtu · Pin $pct%"
+            }
+        } else {
+            "Bấm Quét để tìm thẻ E-Ink"
+        }
+    }
+
     private fun recordTripHistoryIfNeeded(route: NavRoute, distanceMeters: Int, durationSeconds: Int, avgSpeedKmh: Int, maxSpeedKmh: Int) {
         if (!currentSettings.tripHistoryEnabled) return
         val key = "${route.destinationName}-$tripStartTimeText"
@@ -2561,7 +2578,7 @@ class NavigationForegroundService : Service() {
         }
     }
 
-    fun sendSmartStandbyClock(fullRefresh: Boolean = true) {
+    fun sendSmartStandbyClock(fullRefresh: Boolean = true, extraFastRefreshes: Int = 0) {
         scope.launch {
             val now = System.currentTimeMillis()
             if (currentSettings.smartClockWeatherEnabled && now - cachedWeatherMs > 1_800_000L) {
@@ -2688,6 +2705,14 @@ class NavigationForegroundService : Service() {
                 bmp.getPixels(pixels, 0, CpuMapRenderer.WIDTH, 0, 0, CpuMapRenderer.WIDTH, CpuMapRenderer.HEIGHT)
                 val bwPlane = EpdCodec.packArgbTo1BitBw(pixels, CpuMapRenderer.WIDTH, CpuMapRenderer.HEIGHT, currentSettings.rotationDeg)
                 bleManager.enqueueBwFrame(bwPlane, fullRefresh = fullRefresh, renderMs = 12L, hardwareFull = false)
+                if (extraFastRefreshes > 0) {
+                    repeat(extraFastRefreshes.coerceAtMost(3)) {
+                        delay(260L)
+                        if (bleManager.state.value.isConnected) {
+                            bleManager.enqueueBwFrame(bwPlane, fullRefresh = false, renderMs = 6L, hardwareFull = false)
+                        }
+                    }
+                }
                 if (!_state.value.isNavigating && activeRoute == null) {
                     scheduleSmartClockMinuteTick()
                 }

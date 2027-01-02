@@ -1928,15 +1928,15 @@ extension NavigationController: CLLocationManagerDelegate {
         }
     }
 
-    func sendSmartStandbyClock(fullRefresh: Bool = true) {
+    fun sendSmartStandbyClock(fullRefresh: Bool = true, extraFastRefreshes: Int = 0) {
         Task { @MainActor [weak self] in
             guard let self = self else { return }
             await self.fetchWeatherIfNeeded(at: self.lastKnownLocation, force: false)
-            self.renderAndPushSmartStandbyClock(fullRefresh: fullRefresh)
+            self.renderAndPushSmartStandbyClock(fullRefresh: fullRefresh, extraFastRefreshes: extraFastRefreshes)
         }
     }
 
-    private func renderAndPushSmartStandbyClock(fullRefresh: Bool) {
+    private func renderAndPushSmartStandbyClock(fullRefresh: Bool, extraFastRefreshes: Int = 0) {
         let df = DateFormatter()
         df.dateFormat = "dd/MM"
         let dateStr = df.string(from: Date())
@@ -1977,6 +1977,16 @@ extension NavigationController: CLLocationManagerDelegate {
         }
         let bwPlane = EpdCodec.packGray8To1BitBw(gray: gray, width: CpuMapRenderer.width, height: CpuMapRenderer.height, rotationDeg: settings.rotationDeg)
         ble.enqueueBwFrame(bwPlane, fullRefresh: fullRefresh, renderMs: 12, hardwareFull: false)
+        if extraFastRefreshes > 0 {
+            let count = min(extraFastRefreshes, 3)
+            Task { @MainActor [weak self] in
+                for _ in 0..<count {
+                    try? await Task.sleep(nanoseconds: 260_000_000)
+                    guard let self = self, self.ble.isConnected else { break }
+                    self.ble.enqueueBwFrame(bwPlane, fullRefresh: false, renderMs: 6, hardwareFull: false)
+                }
+            }
+        }
         if !isNavigating && activeRoute == nil {
             scheduleSmartClockMinuteTick()
         }

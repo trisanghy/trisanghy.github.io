@@ -48,6 +48,7 @@ struct ContentView: View {
     @State private var zoomDelta = 1
     @State private var recenterTrigger = 0
     @State private var fitTrigger = 0
+    @State private var showMockSpeedDrawer = false
     @State private var pinchBaseRadius = 260
     @State private var searchTask: Task<Void, Never>?
     @State private var suppressNextSearch = false
@@ -398,6 +399,23 @@ struct ContentView: View {
     private var nearbyChipsBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
+                Button { nav.ble.startScan(); showBleSheet = true } label: {
+                    HStack(spacing: 4) {
+                        Circle()
+                            .fill(nav.ble.isConnected ? Color.green : Color.gray)
+                            .frame(width: 7, height: 7)
+                        Image(systemName: "battery.75")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.green)
+                        Text(nav.ble.isConnected ? "Thẻ \(nav.frameState.batteryPercent)%" : "Thẻ")
+                            .font(.system(size: 12, weight: .semibold))
+                    }
+                    .padding(.horizontal, 11).frame(height: 30)
+                    .background(surfaceBg, in: Capsule())
+                    .overlay(Capsule().stroke(surfaceBorder, lineWidth: 0.7))
+                    .shadow(color: .black.opacity(effectiveDark ? 0.25 : 0.08), radius: 4, y: 1.5)
+                }
+                .foregroundStyle(Color.primary)
                 chipButton(label: pinMode ? "Đang chọn" : "Chọn điểm đến", icon: "mappin.and.ellipse", active: pinMode) {
                     pinMode.toggle()
                 }
@@ -658,10 +676,6 @@ struct ContentView: View {
                     }
                 }
                 Spacer(minLength: 4)
-                Button { showSettings = true } label: {
-                    Image(systemName: "gearshape.fill").foregroundStyle(.white)
-                        .padding(8).background(Color.white.opacity(0.18), in: Circle())
-                }
             }
             .padding(.horizontal, 14).padding(.vertical, 11)
             .background(Color(red: 0.0, green: 0.357, blue: 0.31), in: RoundedRectangle(cornerRadius: 16))
@@ -675,6 +689,45 @@ struct ContentView: View {
                     .background(Color(red: 0.0, green: 0.25, blue: 0.215), in: RoundedRectangle(cornerRadius: 14))
                     .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
             }
+
+            // Status strip below turn banner: ● [batt] Thẻ xx% | GPS ±Xm | ⚙ Cài đặt
+            HStack(spacing: 6) {
+                Button { nav.ble.startScan(); showBleSheet = true } label: {
+                    HStack(spacing: 4) {
+                        Circle().fill(nav.ble.isConnected ? Color.green : Color.gray).frame(width: 7, height: 7)
+                        Image(systemName: "battery.75").font(.system(size: 11, weight: .semibold)).foregroundStyle(.green)
+                        Text(nav.ble.isConnected ? "Thẻ \(nav.frameState.batteryPercent)%" : "Thẻ")
+                            .font(.system(size: 11.5, weight: .bold))
+                    }
+                    .padding(.horizontal, 10).padding(.vertical, 6)
+                    .background(surfaceBg, in: Capsule())
+                    .overlay(Capsule().stroke(surfaceBorder, lineWidth: 0.7))
+                    .shadow(color: .black.opacity(0.14), radius: 4, y: 1.5)
+                }
+                .buttonStyle(.plain)
+
+                Text(nav.gpsAccuracyMeters > 0 ? "GPS ±\(Int(nav.gpsAccuracyMeters.rounded()))m" : "GPS --")
+                    .font(.system(size: 11.5, weight: .bold))
+                    .padding(.horizontal, 10).padding(.vertical, 6)
+                    .background(surfaceBg, in: Capsule())
+                    .overlay(Capsule().stroke(surfaceBorder, lineWidth: 0.7))
+                    .shadow(color: .black.opacity(0.14), radius: 4, y: 1.5)
+
+                Spacer(minLength: 4)
+
+                Button { showSettings = true } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "gearshape.fill").font(.system(size: 11, weight: .semibold))
+                        Text("Cài đặt").font(.system(size: 11.5, weight: .bold))
+                    }
+                    .padding(.horizontal, 10).padding(.vertical, 6)
+                    .background(surfaceBg, in: Capsule())
+                    .overlay(Capsule().stroke(surfaceBorder, lineWidth: 0.7))
+                    .shadow(color: .black.opacity(0.14), radius: 4, y: 1.5)
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.top, 3)
         }
         .padding(.horizontal, 12).padding(.top, 4)
     }
@@ -689,22 +742,27 @@ struct ContentView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 6))
                     .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.black, lineWidth: 1.5))
             }
-            HStack(spacing: 6) {
-                Text(formatRadius(nav.frameState.minimapRadiusMeters))
-                    .font(.caption2.bold())
-                    .frame(height: 22).padding(.horizontal, 8)
-                    .background(Color.blue.opacity(0.15), in: Capsule())
-                Spacer(minLength: 2)
-                Image(systemName: pipExpanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
-                    .font(.system(size: 10, weight: .semibold))
+            HStack(spacing: 5) {
+                Text("\(nav.isNavigating ? "Dẫn đường" : "Đồng hồ chờ") · \(formatRadius(nav.frameState.minimapRadiusMeters))")
+                    .font(.system(size: 10, weight: .bold))
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
                 Spacer(minLength: 2)
+                HStack(spacing: 2) {
+                    Image(systemName: "battery.75")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(.green)
+                    Text("\(nav.frameState.batteryPercent)%")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(.green)
+                }
                 Button(nav.fastRefreshModeShortLabel) {
                     nav.cycleFastRefreshMode()
                 }
-                .font(.caption2.bold())
-                .frame(height: 22).padding(.horizontal, 8)
-                .background(Color.blue.opacity(0.15), in: Capsule())
+                .font(.system(size: 10, weight: .bold))
+                .frame(height: 20).padding(.horizontal, 7)
+                .foregroundStyle(Color.cyan)
+                .background(Color.cyan.opacity(0.16), in: Capsule())
             }
         }
         .padding(6)
@@ -752,9 +810,15 @@ struct ContentView: View {
         VStack(alignment: .leading, spacing: 10) {
             if nav.isNavigating {
                 HStack(spacing: 10) {
-                    Button { nav.stopNavigation(keepRoute: false) } label: {
+                    Button {
+                        showMockSpeedDrawer = false
+                        nav.stopNavigation(keepRoute: false)
+                    } label: {
                         Image(systemName: "xmark").font(.system(size: 16, weight: .bold))
-                            .frame(width: 42, height: 42).background(Color.gray.opacity(0.16), in: Circle())
+                            .foregroundStyle(Color.red)
+                            .frame(width: 42, height: 42)
+                            .background(Color.red.opacity(effectiveDark ? 0.18 : 0.10), in: Circle())
+                            .overlay(Circle().stroke(Color.red.opacity(0.45), lineWidth: 1))
                     }
                     VStack(alignment: .leading, spacing: 2) {
                         let mins = max(1, Int(((Double(nav.frameState.remainingTotalMeters) / 1000.0) / 30.0 * 60.0).rounded()))
@@ -764,11 +828,23 @@ struct ContentView: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
-                    if !nav.isMockMode && !isArrived {
-                        Button { pipExpanded = false; recenterTrigger += 1; nav.startMockNavigation() } label: {
-                            Label("Thử", systemImage: "play.fill")
-                                .font(.caption.bold()).padding(.horizontal, 12).padding(.vertical, 9)
-                                .background(Color.blue.opacity(0.16), in: Capsule())
+                    if !isArrived {
+                        Button {
+                            if !nav.isMockMode {
+                                pipExpanded = false
+                                recenterTrigger += 1
+                                showMockSpeedDrawer = true
+                                nav.startMockNavigation()
+                            } else {
+                                showMockSpeedDrawer.toggle()
+                            }
+                        } label: {
+                            Text(nav.isMockMode && showMockSpeedDrawer ? "Ẩn thanh" : "Mô phỏng")
+                                .font(.caption.bold())
+                                .foregroundStyle(Color.primary)
+                                .padding(.horizontal, 13).padding(.vertical, 9)
+                                .background(secondaryPillBg, in: Capsule())
+                                .overlay(Capsule().stroke(surfaceBorder, lineWidth: 0.8))
                         }
                     }
                     if isArrived {
@@ -781,7 +857,7 @@ struct ContentView: View {
                         }
                     }
                 }
-                if nav.isMockMode {
+                if nav.isMockMode && showMockSpeedDrawer {
                     HStack {
                         Text("Tốc độ chạy thử: \(Int(nav.mockSpeedKmh)) km/h").font(.caption).foregroundStyle(.secondary)
                         Slider(value: $nav.mockSpeedKmh, in: 10...250, step: 10)
@@ -1408,23 +1484,61 @@ struct ContentView: View {
     private var settingsSheet: some View {
         NavigationStack {
             Form {
-                Section("Thiết bị E-Ink") {
-                    HStack {
+                Section {
+                    HStack(spacing: 10) {
                         Circle()
                             .fill(nav.ble.isConnected ? Color.green : Color.gray)
                             .frame(width: 9, height: 9)
-                        Text(nav.ble.isConnected ? "Đã nối: \(nav.ble.connectedName ?? "Thẻ E-Ink") · MTU \(nav.ble.mtu)" : "Chưa kết nối thẻ BLE")
-                            .font(.subheadline.bold())
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(nav.ble.isConnected ? (nav.ble.connectedName ?? "Thẻ E-Ink") : "Chưa kết nối thẻ")
+                                .font(.headline.bold())
+                                .lineLimit(1)
+                            Text(nav.ble.isConnected ? "MTU \(nav.ble.mtu) · \(nav.batteryStatsSummary())" : "Bấm Quét để tìm thẻ E-Ink")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        Spacer(minLength: 4)
+                        Button("Quét") {
+                            showSettings = false
+                            nav.ble.startScan()
+                            showBleSheet = true
+                        }
+                        .font(.subheadline.bold())
+                        .padding(.horizontal, 16).padding(.vertical, 8)
+                        .background(Color.blue, in: RoundedRectangle(cornerRadius: 11))
+                        .foregroundStyle(.white)
+                        .buttonStyle(.plain)
                     }
-                    Text(nav.batteryStatsSummary())
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Button("Quét thẻ E-Ink") {
-                        showSettings = false
-                        nav.ble.startScan()
-                        showBleSheet = true
+
+                    HStack(spacing: 12) {
+                        if let cg = nav.previewImage {
+                            Image(decorative: cg, scale: 1.0)
+                                .interpolation(.none).resizable()
+                                .aspectRatio(250.0 / 128.0, contentMode: .fit)
+                                .frame(width: 116)
+                                .background(Color.white)
+                                .clipShape(RoundedRectangle(cornerRadius: 6))
+                                .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.gray.opacity(0.4), lineWidth: 1))
+                        }
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("Đồng hồ: \(["Cơ bản", "Lớn + GPS", "Giờ", "7 ngày"][min(max(nav.settings.smartClockStyle, 0), 3)])")
+                                .font(.subheadline.bold())
+                            Text("B&W nhanh · 250×128")
+                                .font(.caption).foregroundStyle(.secondary)
+                            Text("Xoay \(nav.settings.rotationDeg)°")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 0)
                     }
-                    .font(.subheadline.bold())
+                    .padding(9)
+                    .background(Color.gray.opacity(effectiveDark ? 0.14 : 0.08), in: RoundedRectangle(cornerRadius: 12))
+                } header: {
+                    HStack {
+                        Text("THIẾT BỊ E-INK")
+                        Spacer()
+                        Text("PIN \(nav.frameState.batteryPercent)%").bold()
+                    }
                 }
 
                 Section("Giao diện & Màn hình") {
@@ -1436,30 +1550,32 @@ struct ContentView: View {
                     .pickerStyle(.segmented)
 
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("Mặt đồng hồ chờ").font(.caption).foregroundStyle(.secondary)
+                        Text("Mặt đồng hồ chờ").font(.subheadline.bold())
                         let clockOptions = [(0, "Cơ bản"), (1, "Lớn"), (2, "Giờ"), (3, "7 ngày")]
-                        HStack(spacing: 6) {
+                        HStack(spacing: 0) {
                             ForEach(clockOptions, id: \.0) { val, lbl in
                                 let active = nav.settings.smartClockStyle == val
                                 Button(lbl) {
                                     nav.settings.smartClockStyle = val
-                                    nav.sendSmartStandbyClock(fullRefresh: false)
+                                    nav.sendSmartStandbyClock(fullRefresh: false, extraFastRefreshes: 2)
                                 }
                                 .font(.caption.bold())
                                 .lineLimit(1)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 8)
-                                .background(active ? Color.blue : Color.gray.opacity(0.18), in: RoundedRectangle(cornerRadius: 10))
-                                .foregroundStyle(active ? Color.white : Color.primary)
+                                .background(active ? Color.blue : Color.clear, in: RoundedRectangle(cornerRadius: 9))
+                                .foregroundStyle(active ? Color.white : Color.secondary)
                                 .buttonStyle(.plain)
                             }
                         }
+                        .padding(3)
+                        .background(Color.gray.opacity(effectiveDark ? 0.18 : 0.12), in: RoundedRectangle(cornerRadius: 12))
                     }
 
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("Tốc độ làm mới").font(.caption).foregroundStyle(.secondary)
+                        Text("Tốc độ làm mới").font(.subheadline.bold())
                         let modes = [(0, "0.2s"), (1, "0.5s"), (2, "1.0s"), (3, "3.0s"), (4, "5.0s")]
-                        HStack(spacing: 6) {
+                        HStack(spacing: 0) {
                             ForEach(modes, id: \.0) { idx, lbl in
                                 let active = nav.settings.fastRefreshMode == idx
                                 Button(lbl) { nav.setFastRefreshMode(idx) }
@@ -1467,11 +1583,13 @@ struct ContentView: View {
                                     .lineLimit(1)
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 8)
-                                    .background(active ? Color.blue : Color.gray.opacity(0.18), in: RoundedRectangle(cornerRadius: 10))
-                                    .foregroundStyle(active ? Color.white : Color.primary)
+                                    .background(active ? Color.blue : Color.clear, in: RoundedRectangle(cornerRadius: 9))
+                                    .foregroundStyle(active ? Color.white : Color.secondary)
                                     .buttonStyle(.plain)
                             }
                         }
+                        .padding(3)
+                        .background(Color.gray.opacity(effectiveDark ? 0.18 : 0.12), in: RoundedRectangle(cornerRadius: 12))
                     }
 
                     Toggle("Thời tiết trên mặt chờ", isOn: $nav.settings.smartClockWeatherEnabled)

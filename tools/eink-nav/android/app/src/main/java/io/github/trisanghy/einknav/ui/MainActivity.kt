@@ -108,8 +108,20 @@ class MainActivity : AppCompatActivity() {
     // Floating E-Ink LiveView PiP (tap = full width, 2-finger pinch anywhere on card = 100m..5km)
     private lateinit var einkPipCard: LinearLayout
     private lateinit var previewImage: ImageView
+    private lateinit var tvPipStatusText: TextView
     private lateinit var tvPipRadius: TextView
+    private lateinit var ivPipBatteryIcon: ImageView
+    private lateinit var tvPipBattery: TextView
     private lateinit var tvPipMode: TextView
+    private lateinit var navStatusStrip: LinearLayout
+    private lateinit var navTagPill: LinearLayout
+    private lateinit var tvNavTagDot: TextView
+    private lateinit var ivNavTagBattery: ImageView
+    private lateinit var tvNavTagLabel: TextView
+    private lateinit var tvNavGpsPill: TextView
+    private lateinit var navSettingsPill: LinearLayout
+    private var navExitBtnRef: ImageView? = null
+    private var showMockSpeedDrawer = false
     private var pipExpanded = false
     private var showMiniPip = true
     private var lastImeVisible = false
@@ -158,7 +170,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvEtaDetail: TextView
     private lateinit var btnNavMock: TextView
     private lateinit var btnNavSend: ImageView
-    private var navExitBtnRef: ImageView? = null
+    private var btnNavMockRef: TextView? = null
     private var appRootRef: FrameLayout? = null
     private var currentIsDark = false
     private lateinit var mockSpeedBox: LinearLayout
@@ -168,6 +180,11 @@ class MainActivity : AppCompatActivity() {
     // Settings dialog live references
     private var settingsDialog: Dialog? = null
     private var tvSettingsBleStatus: TextView? = null
+    private var tvSettingsBleSub: TextView? = null
+    private var vSettingsBleDot: View? = null
+    private var tvSettingsPinBadge: TextView? = null
+    private var ivSettingsPreview: ImageView? = null
+    private var tvSettingsClockLabel: TextView? = null
     private var btnSettingsSpeedTest: Button? = null
     private var tvSettingsGmapsStatus: TextView? = null
     private var tvSettingsAutoUpdateHint: TextView? = null
@@ -736,7 +753,6 @@ class MainActivity : AppCompatActivity() {
         }
         primaryTurnBanner.addView(tvNavBannerArrow)
         primaryTurnBanner.addView(turnTextCol)
-        primaryTurnBanner.addView(btnNavGear)
         navTopContainer.addView(primaryTurnBanner)
 
         tvThenBadge = TextView(this).apply {
@@ -766,6 +782,85 @@ class MainActivity : AppCompatActivity() {
             }
         }
         navTopContainer.addView(tvThenBadge)
+
+        // Status strip below turn banner: ● [batt] Thẻ xx% | GPS ±Xm | ⚙ Cài đặt
+        navStatusStrip = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(7) }
+        }
+        navTagPill = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = pillDrawable("#EE1F2227", "#353942", 16)
+            elevation = dp(4).toFloat()
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            setOnClickListener { openBlePickerDialog() }
+        }
+        tvNavTagDot = TextView(this).apply {
+            text = "●"
+            textSize = 10f
+            setTextColor(Color.parseColor("#9AA0A6"))
+            setPadding(0, 0, dp(4), 0)
+        }
+        ivNavTagBattery = ImageView(this).apply {
+            setImageDrawable(makeBatteryIconDrawable(80, Color.parseColor("#34D399")))
+            layoutParams = LinearLayout.LayoutParams(dp(18), dp(11)).apply { marginEnd = dp(4) }
+        }
+        tvNavTagLabel = TextView(this).apply {
+            text = "Thẻ --%"
+            textSize = 11.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#E8EAED"))
+        }
+        navTagPill.addView(tvNavTagDot)
+        navTagPill.addView(ivNavTagBattery)
+        navTagPill.addView(tvNavTagLabel)
+
+        tvNavGpsPill = TextView(this).apply {
+            text = "GPS --"
+            textSize = 11.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#E8EAED"))
+            background = pillDrawable("#EE1F2227", "#353942", 16)
+            elevation = dp(4).toFloat()
+            setPadding(dp(11), dp(6), dp(11), dp(6))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = dp(6) }
+        }
+
+        val navSpacer = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
+        }
+
+        navSettingsPill = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = pillDrawable("#EE1F2227", "#353942", 16)
+            elevation = dp(4).toFloat()
+            setPadding(dp(10), dp(6), dp(11), dp(6))
+            setOnClickListener { openSettingsDialog() }
+            addView(ImageView(this@MainActivity).apply {
+                setImageDrawable(UiIcons.icon(this@MainActivity, "gear", 14, Color.parseColor("#E8EAED")))
+                layoutParams = LinearLayout.LayoutParams(dp(14), dp(14)).apply { marginEnd = dp(5) }
+            })
+            addView(TextView(this@MainActivity).apply {
+                text = "Cài đặt"
+                textSize = 11.5f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(Color.parseColor("#E8EAED"))
+            })
+        }
+        navStatusStrip.addView(navTagPill)
+        navStatusStrip.addView(tvNavGpsPill)
+        navStatusStrip.addView(navSpacer)
+        navStatusStrip.addView(navSettingsPill)
+        navTopContainer.addView(navStatusStrip)
         topOverlayContainer.addView(navTopContainer)
 
         // Auto-Update Banner
@@ -855,29 +950,48 @@ class MainActivity : AppCompatActivity() {
         val pipFooter = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(2), dp(4), dp(2), 0)
+            setPadding(dp(3), dp(5), dp(3), dp(1))
+        }
+        tvPipStatusText = TextView(this).apply {
+            text = "Đồng hồ chờ · "
+            textSize = 10f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#9AA0A6"))
+            maxLines = 1
         }
         tvPipRadius = TextView(this).apply {
             text = "260m"
-            textSize = 10.5f
+            textSize = 10f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#1A73E8"))
-            background = pillDrawable("#E8F0FE", "#D2E3FC", 10)
-            setPadding(dp(6), dp(2), dp(6), dp(2))
-        }
-        val tvPinchHint = TextView(this).apply {
-            text = " Mở rộng"
-            textSize = 9.5f
-            setTextColor(Color.parseColor("#5F6368"))
+            setTextColor(Color.parseColor("#9AA0A6"))
             maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
-        tvPipMode = TextView(this).apply {
-            text = "0.35s"
-            textSize = 10.5f
+        ivPipBatteryIcon = ImageView(this).apply {
+            setImageDrawable(makeBatteryIconDrawable(80, Color.parseColor("#34D399")))
+            layoutParams = LinearLayout.LayoutParams(dp(15), dp(9)).apply {
+                marginStart = dp(4)
+                marginEnd = dp(3)
+            }
+        }
+        tvPipBattery = TextView(this).apply {
+            text = "--%"
+            textSize = 10f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#1F1F1F"))
-            background = pillDrawable("#F1F3F4", "#DADCE0", 10)
+            setTextColor(Color.parseColor("#34D399"))
+            maxLines = 1
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = dp(5) }
+        }
+        tvPipMode = TextView(this).apply {
+            text = "0.5s"
+            textSize = 10f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#38BDF8"))
+            background = pillDrawable("#17333A", "#255863", 10)
             setPadding(dp(6), dp(2), dp(6), dp(2))
             setOnClickListener {
                 val svc = NavigationForegroundService.instance ?: return@setOnClickListener
@@ -886,8 +1000,10 @@ class MainActivity : AppCompatActivity() {
                 showFloatingNotice(svc.getFastRefreshModeLabel())
             }
         }
+        pipFooter.addView(tvPipStatusText)
         pipFooter.addView(tvPipRadius)
-        pipFooter.addView(tvPinchHint)
+        pipFooter.addView(ivPipBatteryIcon)
+        pipFooter.addView(tvPipBattery)
         pipFooter.addView(tvPipMode)
         einkPipCard.addView(pipFooter)
 
@@ -1295,18 +1411,19 @@ class MainActivity : AppCompatActivity() {
         }
         val btnExitNav = ImageView(this).apply {
             navExitBtnRef = this
-            setImageDrawable(UiIcons.icon(this@MainActivity, "close", 20, Color.parseColor("#1F1F1F")))
+            setImageDrawable(UiIcons.icon(this@MainActivity, "close", 20, Color.parseColor("#EF4444")))
             scaleType = ImageView.ScaleType.CENTER
             contentDescription = "Thoát dẫn đường"
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#F1F3F4"))
-                setStroke(dp(1), Color.parseColor("#DADCE0"))
+                setColor(Color.parseColor("#2A181B"))
+                setStroke(dp(1), Color.parseColor("#7F1D1D"))
             }
             layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
             setOnClickListener {
                 etSearch.setText("")
                 hideSearchResults()
+                showMockSpeedDrawer = false
                 NavigationForegroundService.instance?.stopNavigation(keepRoute = false)
             }
         }
@@ -1334,19 +1451,28 @@ class MainActivity : AppCompatActivity() {
         etaCol.addView(tvEtaDetail)
 
         btnNavMock = TextView(this).apply {
-            text = "Chạy thử"
-            textSize = 12f
+            btnNavMockRef = this
+            text = "Mô phỏng"
+            textSize = 12.5f
             setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER
-            setTextColor(Color.parseColor("#1967D2"))
-            background = pillDrawable("#E8F0FE", "#D2E3FC", 18)
-            setPadding(dp(10), dp(9), dp(10), dp(9))
+            setTextColor(Color.parseColor("#E8EAED"))
+            background = pillDrawable("#2B2F36", "#3C414B", 18)
+            setPadding(dp(14), dp(9), dp(14), dp(9))
             val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
             lp.marginEnd = dp(6)
             layoutParams = lp
             setOnClickListener {
-                NavigationForegroundService.instance?.startMockNavigation()
-                showFloatingNotice("Đang chạy thử trên tuyến này")
+                val svc = NavigationForegroundService.instance ?: return@setOnClickListener
+                if (!NavigationForegroundService.state.value.isMockMode) {
+                    svc.startMockNavigation()
+                    showMockSpeedDrawer = true
+                    mockSpeedBox.visibility = View.VISIBLE
+                    showFloatingNotice("Đang chạy mô phỏng trên tuyến này")
+                } else {
+                    showMockSpeedDrawer = !showMockSpeedDrawer
+                    mockSpeedBox.visibility = if (showMockSpeedDrawer) View.VISIBLE else View.GONE
+                }
             }
         }
         btnNavSend = ImageView(this).apply {
@@ -1622,19 +1748,68 @@ class MainActivity : AppCompatActivity() {
             dlg.show()
         }
 
+        // Commercial Settings UI helpers matching approved demo (1000332604.jpg)
+        val cCardBg = if (dark) "#181C24" else "#FFFFFF"
+        val cTrackBg = if (dark) "#10141B" else "#ECEFF3"
+        val cDivider = Color.parseColor(if (dark) "#232833" else "#EAECEF")
+        val cBlueSolid = "#2563EB"
+        val cBlueBg = if (dark) "#172A46" else "#E8F0FE"
+        val cBlueBorder = if (dark) "#2B4C7E" else "#D2E3FC"
+
+        fun makeSectionHeader(title: String, rightBadge: TextView? = null): LinearLayout =
+            LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    topMargin = dp(16)
+                    bottomMargin = dp(7)
+                }
+                setPadding(dp(4), 0, dp(4), 0)
+                addView(TextView(this@MainActivity).apply {
+                    text = title.uppercase(Locale.getDefault())
+                    textSize = 11.5f
+                    setTypeface(null, Typeface.BOLD)
+                    letterSpacing = 0.06f
+                    setTextColor(cSub)
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                })
+                if (rightBadge != null) addView(rightBadge)
+            }
+
+        fun makeGroupedCard(): LinearLayout = LinearLayout(this@MainActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            background = pillDrawable(cCardBg, cBorder, 16)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+
+        fun makeDivider(): View = View(this@MainActivity).apply {
+            setBackgroundColor(cDivider)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)).apply {
+                topMargin = dp(4)
+                bottomMargin = dp(4)
+            }
+        }
+
         fun makeNavRow(label: String, value: String? = null, onClick: () -> Unit): LinearLayout =
             LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                background = pillDrawable(cSurfaceAlt, cBorder, 12)
-                setPadding(dp(14), dp(11), dp(14), dp(11))
+                minimumHeight = dp(44)
+                setPadding(dp(2), dp(10), dp(2), dp(10))
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { topMargin = dp(6) }
+                )
                 addView(TextView(this@MainActivity).apply {
                     text = label
-                    textSize = 13.5f
+                    textSize = 14f
                     setTypeface(null, Typeface.BOLD)
                     setTextColor(cText)
                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -1642,18 +1817,121 @@ class MainActivity : AppCompatActivity() {
                 if (!value.isNullOrEmpty()) {
                     addView(TextView(this@MainActivity).apply {
                         text = value
-                        textSize = 12.5f
+                        textSize = 13f
+                        setTypeface(null, Typeface.BOLD)
                         setTextColor(cAccent)
                         setPadding(dp(8), 0, dp(6), 0)
                     })
                 }
                 addView(TextView(this@MainActivity).apply {
                     text = "›"
-                    textSize = 16f
+                    textSize = 18f
                     setTextColor(cSub)
                 })
                 setOnClickListener { onClick() }
             }
+
+        fun makePillToggleRow(label: String, initialChecked: Boolean, onToggle: (Boolean) -> Unit): LinearLayout {
+            var checked = initialChecked
+            val track = FrameLayout(this@MainActivity).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(44), dp(24))
+            }
+            val thumb = View(this@MainActivity).apply {
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(Color.WHITE)
+                }
+                layoutParams = FrameLayout.LayoutParams(dp(18), dp(18)).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+            }
+            fun applyToggleStyle(animated: Boolean) {
+                track.background = pillDrawable(
+                    if (checked) cBlueSolid else (if (dark) "#374151" else "#CBD5E1"),
+                    if (checked) cBlueSolid else (if (dark) "#4B5563" else "#94A3B8"),
+                    12
+                )
+                val targetX = if (checked) dp(23).toFloat() else dp(3).toFloat()
+                if (animated) {
+                    thumb.animate().translationX(targetX).setDuration(140L).start()
+                } else {
+                    thumb.translationX = targetX
+                }
+            }
+            track.addView(thumb)
+            applyToggleStyle(false)
+            return LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                minimumHeight = dp(44)
+                setPadding(dp(2), dp(8), dp(2), dp(8))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+                addView(TextView(this@MainActivity).apply {
+                    text = label
+                    textSize = 14f
+                    setTypeface(null, Typeface.BOLD)
+                    setTextColor(cText)
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        marginEnd = dp(10)
+                    }
+                })
+                addView(track)
+                setOnClickListener {
+                    checked = !checked
+                    applyToggleStyle(true)
+                    onToggle(checked)
+                }
+            }
+        }
+
+        fun makeSegmentedControl(
+            labels: List<String>,
+            initialIndex: Int,
+            onSelect: (Int) -> Unit
+        ): Pair<LinearLayout, List<TextView>> {
+            val container = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                background = pillDrawable(cTrackBg, cBorder, 12)
+                setPadding(dp(3), dp(3), dp(3), dp(3))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    topMargin = dp(5)
+                    bottomMargin = dp(10)
+                }
+            }
+            val items = mutableListOf<TextView>()
+            fun styleAll(activeIdx: Int) {
+                items.forEachIndexed { i, tv ->
+                    val active = i == activeIdx
+                    tv.setTextColor(if (active) Color.WHITE else cSub)
+                    tv.background = if (active) pillDrawable(cBlueSolid, cBlueSolid, 9) else null
+                }
+            }
+            labels.forEachIndexed { i, lbl ->
+                val tv = TextView(this@MainActivity).apply {
+                    text = lbl
+                    textSize = 12.5f
+                    setTypeface(null, Typeface.BOLD)
+                    gravity = Gravity.CENTER
+                    maxLines = 1
+                    setPadding(dp(4), dp(8), dp(4), dp(8))
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                    setOnClickListener {
+                        styleAll(i)
+                        onSelect(i)
+                    }
+                }
+                items += tv
+                container.addView(tv)
+            }
+            styleAll(initialIndex.coerceIn(0, (labels.size - 1).coerceAtLeast(0)))
+            return container to items
+        }
 
         fun openUrlSafe(url: String) {
             try {
@@ -1709,8 +1987,8 @@ class MainActivity : AppCompatActivity() {
             textSize = 12f
             setTypeface(null, Typeface.BOLD)
             setTextColor(cAccent)
-            background = pillDrawable(if (dark) "#1B3252" else "#E8F0FE", if (dark) "#2B4C7E" else "#D2E3FC", 12)
-            setPadding(dp(8), dp(3), dp(8), dp(3))
+            background = pillDrawable(cBlueBg, cBlueBorder, 14)
+            setPadding(dp(10), dp(4), dp(10), dp(4))
         }
         appBar.addView(btnBack)
         appBar.addView(tvTitle)
@@ -1723,217 +2001,196 @@ class MainActivity : AppCompatActivity() {
         }
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(8), dp(14), navBarInsetPx + dp(28))
+            setPadding(dp(14), dp(4), dp(14), navBarInsetPx + dp(28))
         }
         scroll.addView(col)
         outer.addView(scroll)
 
-        // SECTION 1: Thiết bị E-Ink
-        val bleCard = makeSettingsCard("Thiết bị E-Ink")
+        fun clockStyleLabel(s: Int): String = when (s) {
+            1 -> "Lớn + GPS"
+            2 -> "Giờ + Thời tiết"
+            3 -> "7 ngày"
+            else -> "Cơ bản"
+        }
+
+        // SECTION 1: THIẾT BỊ E-INK (header with right-aligned PIN xx%)
         val bleState = NavigationForegroundService.state.value.ble
+        val batPct = svc?.readBatteryPercent() ?: NavigationForegroundService.state.value.frameState.batteryPercent
+        val pinBadge = TextView(this).apply {
+            text = "PIN $batPct%"
+            textSize = 11.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(cSub)
+        }
+        tvSettingsPinBadge = pinBadge
+        col.addView(makeSectionHeader("Thiết bị E-Ink", pinBadge))
+
+        val bleCard = makeGroupedCard()
+        val bleTopRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val bleDot = View(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(if (bleState.isConnected) Color.parseColor("#22C55E") else cSub)
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(9), dp(9)).apply { marginEnd = dp(8) }
+        }
+        vSettingsBleDot = bleDot
+        val bleInfoCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
+        }
         tvSettingsBleStatus = TextView(this).apply {
-            text = if (bleState.isConnected) "● Đã nối: ${bleState.connectedName} · MTU ${bleState.mtu}" else "Chưa kết nối thẻ BLE"
+            text = if (bleState.isConnected) bleState.connectedName.ifBlank { "Thẻ E-Ink" } else "Chưa kết nối thẻ"
+            textSize = 15.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(cText)
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        tvSettingsBleSub = TextView(this).apply {
+            text = svc?.getTagBatterySubtitle() ?: "Bấm Quét để tìm thẻ E-Ink"
+            textSize = 12f
+            setTextColor(cSub)
+            setPadding(0, dp(2), 0, 0)
+        }
+        bleInfoCol.addView(tvSettingsBleStatus)
+        bleInfoCol.addView(tvSettingsBleSub)
+        val btnScanCompact = TextView(this).apply {
+            text = "Quét"
             textSize = 13.5f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(if (bleState.isConnected) cGreen else cSub)
+            setTextColor(Color.WHITE)
+            background = pillDrawable(cBlueSolid, cBlueSolid, 12)
+            setPadding(dp(18), dp(9), dp(18), dp(9))
+            setOnClickListener { openBlePickerDialog() }
         }
-        bleCard.addView(tvSettingsBleStatus)
-        NavigationForegroundService.instance?.let { s ->
-            bleCard.addView(makeLabel(s.getBatteryStatsSummary()))
+        bleTopRow.addView(bleDot)
+        bleTopRow.addView(bleInfoCol)
+        bleTopRow.addView(btnScanCompact)
+        bleCard.addView(bleTopRow)
+
+        // Inset live E-Ink preview sub-card
+        val previewBox = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = pillDrawable(cTrackBg, cBorder, 12)
+            setPadding(dp(9), dp(9), dp(12), dp(9))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(12) }
         }
-        val bleRow1 = makeButtonRow()
-        bleRow1.addView(makeSettingsButton("Quét thẻ E-Ink", primary = true) { openBlePickerDialog() }.apply {
-            (layoutParams as? LinearLayout.LayoutParams)?.marginEnd = 0
+        val thumbWrap = FrameLayout(this).apply {
+            background = pillDrawable("#FFFFFF", if (dark) "#3C414B" else "#CBD5E1", 6)
+            setPadding(dp(2), dp(2), dp(2), dp(2))
+        }
+        val ivPrev = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setBackgroundColor(Color.WHITE)
+            NavigationForegroundService.state.value.previewBitmap?.let { setImageBitmap(it) }
+            layoutParams = FrameLayout.LayoutParams(dp(116), dp(59))
+        }
+        ivSettingsPreview = ivPrev
+        thumbWrap.addView(ivPrev)
+        val prevInfo = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(12) }
+        }
+        val tvClockLbl = TextView(this).apply {
+            text = "Đồng hồ: ${clockStyleLabel(cfg.smartClockStyle)}"
+            textSize = 13.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(cText)
+        }
+        tvSettingsClockLabel = tvClockLbl
+        prevInfo.addView(tvClockLbl)
+        prevInfo.addView(TextView(this).apply {
+            text = "B&W nhanh · 250×128"
+            textSize = 12f
+            setTextColor(cSub)
+            setPadding(0, dp(3), 0, 0)
         })
-        bleCard.addView(bleRow1)
+        prevInfo.addView(TextView(this).apply {
+            text = "Xoay ${cfg.rotationDeg}°"
+            textSize = 12f
+            setTextColor(cSub)
+            setPadding(0, dp(1), 0, 0)
+        })
+        previewBox.addView(thumbWrap)
+        previewBox.addView(prevInfo)
+        bleCard.addView(previewBox)
         col.addView(bleCard)
 
-        // SECTION 2: Giao diện & Màn hình
-        val displayCard = makeSettingsCard("Giao diện & Màn hình")
-        displayCard.addView(makeLabel("Chủ đề"))
-        val themeRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(4)
-                bottomMargin = dp(4)
-            }
-        }
-        val themeOptions = listOf("LIGHT" to "Sáng", "DARK" to "Tối", "AUTO" to "Tự động")
-        val curThemeMode = cfg.themeMode.uppercase()
-        themeOptions.forEachIndexed { idx, (key, label) ->
-            val active = (key == curThemeMode) || (key == "AUTO" && curThemeMode !in listOf("LIGHT", "DARK"))
-            val chip = TextView(this).apply {
-                text = label
-                textSize = 13f
-                setTypeface(null, Typeface.BOLD)
-                gravity = Gravity.CENTER
-                maxLines = 1
-                setPadding(dp(8), dp(9), dp(8), dp(9))
-                setTextColor(if (active) Color.WHITE else cText)
-                background = pillDrawable(
-                    if (active) "#1A73E8" else cSurfaceAlt,
-                    if (active) "#1A73E8" else cBorder,
-                    14
-                )
-                val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                if (idx < themeOptions.lastIndex) lp.marginEnd = dp(6)
-                layoutParams = lp
-                setOnClickListener {
-                    getSharedPreferences("eink_nav_prefs", MODE_PRIVATE).edit().putString("theme_mode", key).apply()
-                    NavigationForegroundService.instance?.let { s ->
-                        s.updateSettings(s.getSettings().copy(themeMode = key))
-                    }
-                    refreshTheme()
-                    dialog.dismiss()
-                    openSettingsDialog()
-                }
-            }
-            themeRow.addView(chip)
-        }
-        displayCard.addView(themeRow)
+        // SECTION 2: GIAO DIỆN & MÀN HÌNH
+        col.addView(makeSectionHeader("Giao diện & Màn hình"))
+        val displayCard = makeGroupedCard()
 
-        displayCard.addView(makeLabel("Mặt đồng hồ chờ"))
-        val clockStyleRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(4)
-                bottomMargin = dp(6)
+        displayCard.addView(makeLabel("Chủ đề").apply { setTextColor(cText); textSize = 14f; setTypeface(null, Typeface.BOLD) })
+        val themeKeys = listOf("LIGHT", "DARK", "AUTO")
+        val themeLabels = listOf("Sáng", "Tối", "Tự động")
+        val curThemeIdx = themeKeys.indexOf(cfg.themeMode.uppercase()).let { if (it >= 0) it else 2 }
+        displayCard.addView(makeSegmentedControl(themeLabels, curThemeIdx) { idx ->
+            val key = themeKeys[idx]
+            getSharedPreferences("eink_nav_prefs", MODE_PRIVATE).edit().putString("theme_mode", key).apply()
+            NavigationForegroundService.instance?.let { s ->
+                s.updateSettings(s.getSettings().copy(themeMode = key))
             }
-        }
-        val clockStyles = listOf("Cơ bản" to 0, "Lớn" to 1, "Giờ" to 2, "7 ngày" to 3)
-        val clockChips = mutableListOf<Pair<Int, TextView>>()
-        fun styleClockChips(selectedVal: Int) {
-            clockChips.forEach { (v, tv) ->
-                val active = v == selectedVal
-                tv.setTextColor(if (active) Color.WHITE else cText)
-                tv.background = pillDrawable(
-                    if (active) "#1A73E8" else cSurfaceAlt,
-                    if (active) "#1A73E8" else cBorder,
-                    14
-                )
-            }
-        }
-        clockStyles.forEachIndexed { idx, (lbl, styleVal) ->
-            val chip = TextView(this).apply {
-                text = lbl
-                textSize = 12.5f
-                setTypeface(null, Typeface.BOLD)
-                gravity = Gravity.CENTER
-                maxLines = 1
-                setPadding(dp(4), dp(9), dp(4), dp(9))
-                val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                if (idx < clockStyles.lastIndex) lp.marginEnd = dp(5)
-                layoutParams = lp
-                setOnClickListener {
-                    NavigationForegroundService.instance?.let { s ->
-                        s.updateSettings(s.getSettings().copy(smartClockStyle = styleVal))
-                        s.sendSmartStandbyClock(fullRefresh = false)
-                    }
-                    styleClockChips(styleVal)
-                    showFloatingNotice("Đã chọn mặt đồng hồ: $lbl")
-                }
-            }
-            clockChips.add(styleVal to chip)
-            clockStyleRow.addView(chip)
-        }
-        styleClockChips(cfg.smartClockStyle)
-        displayCard.addView(clockStyleRow)
+            refreshTheme()
+            dialog.dismiss()
+            openSettingsDialog()
+        }.first)
 
-        displayCard.addView(makeLabel("Tốc độ làm mới E-Ink"))
+        displayCard.addView(makeLabel("Mặt đồng hồ chờ").apply { setTextColor(cText); textSize = 14f; setTypeface(null, Typeface.BOLD) })
+        val clockLabels = listOf("Cơ bản", "Lớn", "Giờ", "7 ngày")
+        displayCard.addView(makeSegmentedControl(clockLabels, cfg.smartClockStyle.coerceIn(0, 3)) { styleVal ->
+            NavigationForegroundService.instance?.let { s ->
+                s.updateSettings(s.getSettings().copy(smartClockStyle = styleVal))
+                s.sendSmartStandbyClock(fullRefresh = false, extraFastRefreshes = 2)
+            }
+            tvSettingsClockLabel?.text = "Đồng hồ: ${clockStyleLabel(styleVal)}"
+            showFloatingNotice("Đã chọn mặt đồng hồ: ${clockLabels[styleVal]} (nháy nhanh 2 lần)")
+        }.first)
+
+        displayCard.addView(makeLabel("Tốc độ làm mới").apply { setTextColor(cText); textSize = 14f; setTypeface(null, Typeface.BOLD) })
         val modeLabels = listOf("0.2s", "0.5s", "1.0s", "3.0s", "5.0s")
-        val chips = mutableListOf<TextView>()
         val activeMode = svc?.getFastRefreshMode() ?: 1
-        fun styleModeChips(selectedIdx: Int) {
-            chips.forEachIndexed { idx, tv ->
-                val active = idx == selectedIdx
-                tv.setTextColor(if (active) Color.WHITE else cText)
-                tv.background = pillDrawable(
-                    if (active) "#1A73E8" else cSurfaceAlt,
-                    if (active) "#1A73E8" else cBorder,
-                    14
-                )
+        val (modeSeg, modeItems) = makeSegmentedControl(modeLabels, activeMode) { modeIdx ->
+            NavigationForegroundService.instance?.let { s ->
+                s.setFastRefreshMode(modeIdx)
+                tvPipMode.text = s.getFastRefreshModeShortLabel()
             }
         }
-        val modeRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(4)
-                bottomMargin = dp(8)
-            }
-        }
-        modeLabels.forEachIndexed { modeIdx, lbl ->
-            val chip = TextView(this).apply {
-                text = lbl
-                textSize = 12.5f
-                setTypeface(null, Typeface.BOLD)
-                gravity = Gravity.CENTER
-                maxLines = 1
-                setPadding(dp(4), dp(9), dp(4), dp(9))
-                val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                if (modeIdx < modeLabels.lastIndex) lp.marginEnd = dp(5)
-                layoutParams = lp
-                setOnClickListener {
-                    NavigationForegroundService.instance?.let { s ->
-                        s.setFastRefreshMode(modeIdx)
-                        tvPipMode.text = s.getFastRefreshModeShortLabel()
-                    }
-                    styleModeChips(modeIdx)
-                }
-            }
-            chips += chip
-            modeRow.addView(chip)
-        }
-        modeChipViews = chips
-        styleModeChips(activeMode)
-        displayCard.addView(modeRow)
+        modeChipViews = modeItems
+        displayCard.addView(modeSeg)
 
-        val swFast = Switch(this).apply {
-            text = "Làm mới nhanh (Fast Partial)"
-            textSize = 13.5f
-            setTextColor(cText)
-            isChecked = cfg.fastPartialRefresh
-            setPadding(0, dp(6), 0, dp(6))
-            setOnCheckedChangeListener { _, checked ->
-                NavigationForegroundService.instance?.let { s ->
-                    s.updateSettings(s.getSettings().copy(fastPartialRefresh = checked))
-                }
+        displayCard.addView(makeDivider())
+        displayCard.addView(makePillToggleRow("Làm mới nhanh", cfg.fastPartialRefresh) { checked ->
+            NavigationForegroundService.instance?.let { s ->
+                s.updateSettings(s.getSettings().copy(fastPartialRefresh = checked))
             }
-        }
-        displayCard.addView(swFast)
-
-        val swWeatherClock = Switch(this).apply {
-            text = "Thời tiết trên mặt chờ"
-            textSize = 13.5f
-            setTextColor(cText)
-            isChecked = cfg.smartClockWeatherEnabled
-            setPadding(0, dp(6), 0, dp(6))
-            setOnCheckedChangeListener { _, checked ->
-                NavigationForegroundService.instance?.let { s ->
-                    s.updateSettings(s.getSettings().copy(smartClockWeatherEnabled = checked))
-                }
+        })
+        displayCard.addView(makeDivider())
+        displayCard.addView(makePillToggleRow("Thời tiết mặt chờ", cfg.smartClockWeatherEnabled) { checked ->
+            NavigationForegroundService.instance?.let { s ->
+                s.updateSettings(s.getSettings().copy(smartClockWeatherEnabled = checked))
             }
-        }
-        displayCard.addView(swWeatherClock)
-
-        val swShowMiniPip = Switch(this).apply {
-            text = "Màn hình mini E-Ink nổi"
-            textSize = 13.5f
-            setTextColor(cText)
-            isChecked = showMiniPip
-            setPadding(0, dp(6), 0, dp(6))
-            setOnCheckedChangeListener { _, checked ->
-                showMiniPip = checked
-                getSharedPreferences("eink_nav_prefs", MODE_PRIVATE)
-                    .edit().putBoolean("show_mini_pip", checked).apply()
-                einkPipCard.visibility = if (checked) View.VISIBLE else View.GONE
-                if (!checked) showFloatingNotice("Đã ẩn màn hình mini E-Ink")
-            }
-        }
-        displayCard.addView(swShowMiniPip)
+        })
+        displayCard.addView(makeDivider())
+        displayCard.addView(makePillToggleRow("Màn hình nổi", showMiniPip) { checked ->
+            showMiniPip = checked
+            getSharedPreferences("eink_nav_prefs", MODE_PRIVATE)
+                .edit().putBoolean("show_mini_pip", checked).apply()
+            einkPipCard.visibility = if (checked) View.VISIBLE else View.GONE
+            if (!checked) showFloatingNotice("Đã ẩn màn hình mini E-Ink")
+        })
+        displayCard.addView(makeDivider())
 
         val curFullVal = (NavigationForegroundService.instance?.getSettings() ?: cfg).fullRefreshEveryN
         var fullRowValTv: TextView? = null
-        val fullRow = makeNavRow("Khử bóng mờ (Full Refresh)", if (curFullVal == 0) "Tắt" else "$curFullVal lần") {
+        val fullRow = makeNavRow("Khử bóng mờ (Full)", if (curFullVal == 0) "Tắt" else "$curFullVal lần") {
             showUnifiedPopup("Khử bóng mờ sau mỗi") { body, dlg ->
                 val cur = (NavigationForegroundService.instance?.getSettings() ?: cfg).fullRefreshEveryN
                 fullRefreshOptions.forEach { n ->
@@ -1944,7 +2201,7 @@ class MainActivity : AppCompatActivity() {
                         textSize = 14f
                         setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
                         setTextColor(if (active) cAccent else cText)
-                        background = pillDrawable(if (active) (if (dark) "#1B3252" else "#E8F0FE") else cSurfaceAlt, if (active) "#1A73E8" else cBorder, 12)
+                        background = pillDrawable(if (active) cBlueBg else cSurfaceAlt, if (active) "#2563EB" else cBorder, 12)
                         setPadding(dp(14), dp(12), dp(14), dp(12))
                         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) }
                         setOnClickListener {
@@ -1960,6 +2217,7 @@ class MainActivity : AppCompatActivity() {
         }
         fullRowValTv = fullRow.getChildAt(1) as? TextView
         displayCard.addView(fullRow)
+        displayCard.addView(makeDivider())
 
         val curRot = (NavigationForegroundService.instance?.getSettings() ?: cfg).rotationDeg
         var rotRowValTv: TextView? = null
@@ -1974,7 +2232,7 @@ class MainActivity : AppCompatActivity() {
                         textSize = 14f
                         setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
                         setTextColor(if (active) cAccent else cText)
-                        background = pillDrawable(if (active) (if (dark) "#1B3252" else "#E8F0FE") else cSurfaceAlt, if (active) "#1A73E8" else cBorder, 12)
+                        background = pillDrawable(if (active) cBlueBg else cSurfaceAlt, if (active) "#2563EB" else cBorder, 12)
                         setPadding(dp(14), dp(12), dp(14), dp(12))
                         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) }
                         setOnClickListener {
@@ -1992,15 +2250,17 @@ class MainActivity : AppCompatActivity() {
         displayCard.addView(rotRow)
         col.addView(displayCard)
 
-        // SECTION 3: Bản đồ & Chuyến đi
-        val mapCard = makeSettingsCard("Bản đồ & Chuyến đi")
+        // SECTION 3: BẢN ĐỒ & CHUYẾN ĐI
+        col.addView(makeSectionHeader("Bản đồ & Chuyến đi"))
+        val mapCard = makeGroupedCard()
         val radiusHeader = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(2), dp(4), dp(2), dp(2))
         }
         radiusHeader.addView(TextView(this).apply {
             text = "Bán kính minimap"
-            textSize = 13.5f
+            textSize = 14f
             setTypeface(null, Typeface.BOLD)
             setTextColor(cText)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -2038,20 +2298,13 @@ class MainActivity : AppCompatActivity() {
         }
         sbSettingsRadius = sbRad
         mapCard.addView(sbRad)
-
-        val swSmartZoom = Switch(this).apply {
-            text = "Smart Zoom minimap"
-            textSize = 13.5f
-            setTextColor(cText)
-            isChecked = cfg.smartZoomEnabled
-            setPadding(0, dp(6), 0, dp(6))
-            setOnCheckedChangeListener { _, checked ->
-                NavigationForegroundService.instance?.let { s ->
-                    s.updateSettings(s.getSettings().copy(smartZoomEnabled = checked))
-                }
+        mapCard.addView(makeDivider())
+        mapCard.addView(makePillToggleRow("Smart Zoom minimap", cfg.smartZoomEnabled) { checked ->
+            NavigationForegroundService.instance?.let { s ->
+                s.updateSettings(s.getSettings().copy(smartZoomEnabled = checked))
             }
-        }
-        mapCard.addView(swSmartZoom)
+        })
+        mapCard.addView(makeDivider())
 
         val clockDelayOptions = listOf(0 to "Tắt", 10 to "10s", 20 to "20s", 30 to "30s", 60 to "1p", 120 to "2p", 300 to "5p")
         fun delaySummary(on: Boolean, sec: Int): String =
@@ -2074,7 +2327,7 @@ class MainActivity : AppCompatActivity() {
                         textSize = 14f
                         setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
                         setTextColor(if (active) cAccent else cText)
-                        background = pillDrawable(if (active) (if (dark) "#1B3252" else "#E8F0FE") else cSurfaceAlt, if (active) "#1A73E8" else cBorder, 12)
+                        background = pillDrawable(if (active) cBlueBg else cSurfaceAlt, if (active) "#2563EB" else cBorder, 12)
                         setPadding(dp(14), dp(12), dp(14), dp(12))
                         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) }
                         setOnClickListener {
@@ -2095,20 +2348,12 @@ class MainActivity : AppCompatActivity() {
         }
         autoClockValTv = autoClockRow.getChildAt(1) as? TextView
         mapCard.addView(autoClockRow)
-
-        val swTripHistory = Switch(this).apply {
-            text = "Ghi nhật ký chuyến đi"
-            textSize = 13.5f
-            setTextColor(cText)
-            isChecked = cfg.tripHistoryEnabled
-            setPadding(0, dp(10), 0, dp(4))
-            setOnCheckedChangeListener { _, checked ->
-                NavigationForegroundService.instance?.let { s ->
-                    s.updateSettings(s.getSettings().copy(tripHistoryEnabled = checked))
-                }
+        mapCard.addView(makeDivider())
+        mapCard.addView(makePillToggleRow("Ghi nhật ký chuyến đi", cfg.tripHistoryEnabled) { checked ->
+            NavigationForegroundService.instance?.let { s ->
+                s.updateSettings(s.getSettings().copy(tripHistoryEnabled = checked))
             }
-        }
-        mapCard.addView(swTripHistory)
+        })
         val tripsContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(
@@ -2193,20 +2438,14 @@ class MainActivity : AppCompatActivity() {
         rebuildTripsList()
         col.addView(mapCard)
 
-        // SECTION 4: Cảnh báo & Tích hợp
-        val alertCard = makeSettingsCard("Cảnh báo & Tích hợp")
+        // SECTION 4: CẢNH BÁO & TÍCH HỢP
+        col.addView(makeSectionHeader("Cảnh báo & Tích hợp"))
+        val alertCard = makeGroupedCard()
         alertCard.addView(makeNavRow("Âm thanh & cảnh báo") {
             showUnifiedPopup("Âm thanh & cảnh báo") { body, _ ->
                 val cur = NavigationForegroundService.instance?.getSettings() ?: cfg
                 fun addAudioToggle(label: String, checked: Boolean, onToggle: (Boolean) -> Unit) {
-                    body.addView(Switch(this@MainActivity).apply {
-                        text = label
-                        textSize = 13.5f
-                        setTextColor(cText)
-                        isChecked = checked
-                        setPadding(0, dp(7), 0, dp(7))
-                        setOnCheckedChangeListener { _, v -> onToggle(v) }
-                    })
+                    body.addView(makePillToggleRow(label, checked, onToggle))
                 }
                 addAudioToggle("Cảnh báo giọng nói (tổng)", cur.voiceAlertsEnabled) { v ->
                     NavigationForegroundService.instance?.let { s -> s.updateSettings(s.getSettings().copy(voiceAlertsEnabled = v)) }
@@ -2235,48 +2474,35 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         })
-
-        val swGmaps = Switch(this).apply {
-            text = "Cầu nối Google Maps gốc"
-            textSize = 13.5f
-            setTextColor(cText)
-            isChecked = NavigationForegroundService.state.value.gmapsBridgeEnabled
-            setPadding(0, dp(10), 0, dp(2))
-            setOnCheckedChangeListener { _, checked ->
-                NavigationForegroundService.instance?.setGmapsBridgeEnabled(checked)
-            }
-        }
-        alertCard.addView(swGmaps)
+        alertCard.addView(makeDivider())
+        alertCard.addView(makePillToggleRow("Cầu nối Google Maps gốc", NavigationForegroundService.state.value.gmapsBridgeEnabled) { checked ->
+            NavigationForegroundService.instance?.setGmapsBridgeEnabled(checked)
+        })
         tvSettingsGmapsStatus = TextView(this).apply {
             textSize = 12f
             setTypeface(null, Typeface.BOLD)
-            setPadding(0, dp(2), 0, dp(6))
+            setPadding(dp(2), 0, dp(2), dp(6))
         }
         alertCard.addView(tvSettingsGmapsStatus)
         refreshGmapsPermissionBadge()
+        alertCard.addView(makeDivider())
         alertCard.addView(makeNavRow("Quyền đọc thông báo Google Maps") {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
         })
         col.addView(alertCard)
 
-        // SECTION 5: Hệ thống
-        val sysCard = makeSettingsCard("Hệ thống")
-        val swAutoUpd = Switch(this).apply {
-            text = "Cập nhật tự động"
-            textSize = 13.5f
-            setTextColor(cText)
-            isChecked = SelfUpdater.isAutoUpdateEnabled(this@MainActivity)
-            setOnCheckedChangeListener { _, checked ->
-                SelfUpdater.setAutoUpdateEnabled(this@MainActivity, checked)
-                syncAutoUpdateListener()
-                showFloatingNotice(if (checked) "Đã bật tự động cập nhật" else "Đã tắt tự động cập nhật")
-            }
-        }
-        sysCard.addView(swAutoUpd)
+        // SECTION 5: HỆ THỐNG
+        col.addView(makeSectionHeader("Hệ thống"))
+        val sysCard = makeGroupedCard()
+        sysCard.addView(makePillToggleRow("Cập nhật tự động", SelfUpdater.isAutoUpdateEnabled(this@MainActivity)) { checked ->
+            SelfUpdater.setAutoUpdateEnabled(this@MainActivity, checked)
+            syncAutoUpdateListener()
+            showFloatingNotice(if (checked) "Đã bật tự động cập nhật" else "Đã tắt tự động cập nhật")
+        })
         tvSettingsAutoUpdateHint = TextView(this).apply {
             textSize = 12f
             setTextColor(cSub)
-            setPadding(0, dp(2), 0, dp(8))
+            setPadding(dp(2), 0, dp(2), dp(8))
         }
         updateAutoUpdateHintText(SelfUpdater.isAutoUpdateEnabled(this))
         sysCard.addView(tvSettingsAutoUpdateHint)
@@ -2289,6 +2515,7 @@ class MainActivity : AppCompatActivity() {
             (layoutParams as? LinearLayout.LayoutParams)?.marginEnd = 0
         })
         sysCard.addView(sysRow)
+        sysCard.addView(makeDivider())
 
         sysCard.addView(makeNavRow("Nâng cao (Proxy & GPS nền)") {
             showUnifiedPopup("Nâng cao (Proxy & GPS nền)") { body, dlg ->
@@ -2346,8 +2573,9 @@ class MainActivity : AppCompatActivity() {
         })
         col.addView(sysCard)
 
-        // SECTION 6: Chẩn đoán
-        val diagCard = makeSettingsCard("Chẩn đoán")
+        // SECTION 6: CHẨN ĐOÁN
+        col.addView(makeSectionHeader("Chẩn đoán"))
+        val diagCard = makeGroupedCard()
         diagCard.addView(makeNavRow("Công cụ thử nghiệm thẻ") {
             showUnifiedPopup("Công cụ thử nghiệm thẻ") { body, _ ->
                 val r1 = makeButtonRow()
@@ -2388,8 +2616,9 @@ class MainActivity : AppCompatActivity() {
         })
         col.addView(diagCard)
 
-        // SECTION 7: Thông tin & Ứng dụng khác (Credits & PR)
-        val infoCard = makeSettingsCard("Thông tin & Ứng dụng khác")
+        // SECTION 7: THÔNG TIN & ỨNG DỤNG KHÁC
+        col.addView(makeSectionHeader("Thông tin & Ứng dụng khác"))
+        val infoCard = makeGroupedCard()
         infoCard.addView(TextView(this).apply {
             text = "E-Ink Nav · v${BuildConfig.VERSION_NAME}"
             textSize = 14f
@@ -2402,6 +2631,7 @@ class MainActivity : AppCompatActivity() {
             setTextColor(cSub)
             setPadding(0, dp(2), 0, dp(6))
         })
+        infoCard.addView(makeDivider())
 
         data class CreditApp(val name: String, val desc: String, val url: String, val badge: String)
         val creditApps = listOf(
@@ -2461,7 +2691,7 @@ class MainActivity : AppCompatActivity() {
         val prRow = makeButtonRow()
         prRow.addView(makeSettingsButton("Website") { openUrlSafe("https://trisanghy.github.io/") })
         prRow.addView(makeSettingsButton("GitHub") { openUrlSafe("https://github.com/trisanghy/trisanghy.github.io") })
-        prRow.addView(makeSettingsButton("Pull request") { openUrlSafe("https://github.com/trisanghy/trisanghy.github.io/pulls") })
+        prRow.addView(makeSettingsButton("PR") { openUrlSafe("https://github.com/trisanghy/trisanghy.github.io/pulls") })
         prRow.addView(makeSettingsButton("Chia sẻ") {
             val shareIntent = Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
@@ -2485,6 +2715,11 @@ class MainActivity : AppCompatActivity() {
         dialog.setOnDismissListener {
             settingsDialog = null
             tvSettingsBleStatus = null
+            tvSettingsBleSub = null
+            vSettingsBleDot = null
+            tvSettingsPinBadge = null
+            ivSettingsPreview = null
+            tvSettingsClockLabel = null
             btnSettingsSpeedTest = null
             tvSettingsGmapsStatus = null
             tvSettingsAutoUpdateHint = null
@@ -2519,21 +2754,48 @@ class MainActivity : AppCompatActivity() {
                     btnSettingsSpeedTest?.text = if (svc.isSpeedTestRunning()) "Dừng test 00-100m" else "Test chạy số 00-100m"
                 }
 
-                st.previewBitmap?.let { previewImage.setImageBitmap(it) }
+                st.previewBitmap?.let {
+                    previewImage.setImageBitmap(it)
+                    ivSettingsPreview?.setImageBitmap(it)
+                }
                 phoneMapView.updateState(st.isNavigating, st.activeRoute, st.frameState, st.gpsAccuracyMeters, st.hasGpsFix)
 
                 val ble = st.ble
+                val batPct = NavigationForegroundService.instance?.readBatteryPercent() ?: st.frameState.batteryPercent
+                val batColor = Color.parseColor(if (currentIsDark) "#34D399" else "#059669")
+                val dotColor = if (ble.isConnected) Color.parseColor("#22C55E") else Color.parseColor(if (currentIsDark) "#9AA0A6" else "#5F6368")
+                tvPipBattery.text = "$batPct%"
+                tvPipBattery.setTextColor(batColor)
+                ivPipBatteryIcon.setImageDrawable(makeBatteryIconDrawable(batPct, batColor))
+                tvPipStatusText.text = if (st.isNavigating) "Dẫn đường · " else "Đồng hồ chờ · "
+
+                tvNavTagDot.setTextColor(dotColor)
+                ivNavTagBattery.setImageDrawable(makeBatteryIconDrawable(batPct, batColor))
+                tvNavTagLabel.text = if (ble.isConnected) "Thẻ $batPct%" else "Thẻ"
+                tvNavGpsPill.text = if (st.hasGpsFix && st.gpsAccuracyMeters > 0f) {
+                    "GPS ±${st.gpsAccuracyMeters.roundToInt()}m"
+                } else {
+                    "GPS --"
+                }
+                tvSettingsPinBadge?.text = "PIN $batPct%"
+                vSettingsBleDot?.background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(dotColor)
+                }
+                NavigationForegroundService.instance?.let { s ->
+                    tvSettingsBleSub?.text = s.getTagBatterySubtitle()
+                }
                 if (ble.isConnected) {
                     tvBlePill.text = "● E-Ink"
                     tvBlePill.setTextColor(Color.parseColor(if (currentIsDark) "#81C995" else "#137333"))
                     tvBlePill.background = pillDrawable(if (currentIsDark) "#173322" else "#E6F4EA", if (currentIsDark) "#275A3A" else "#CEEAD6", 16)
-                    tvSettingsBleStatus?.text = "Đã nối: ${ble.connectedName} (MTU ${ble.mtu})"
-                    tvSettingsBleStatus?.setTextColor(Color.parseColor(if (currentIsDark) "#81C995" else "#137333"))
+                    tvSettingsBleStatus?.text = ble.connectedName.ifBlank { "Thẻ E-Ink" }
+                    tvSettingsBleStatus?.setTextColor(Color.parseColor(if (currentIsDark) "#E8EAED" else "#1F1F1F"))
                 } else {
                     tvBlePill.text = "E-Ink"
                     tvBlePill.setTextColor(Color.parseColor(if (currentIsDark) "#BDC1C6" else "#5F6368"))
                     tvBlePill.background = pillDrawable(if (currentIsDark) "#2B2F36" else "#F1F3F4", if (currentIsDark) "#3C414B" else "#DADCE0", 16)
-                    tvSettingsBleStatus?.text = "Chưa kết nối thẻ BLE — bấm Quét thẻ"
+                    tvSettingsBleStatus?.text = "Chưa kết nối thẻ"
                     tvSettingsBleStatus?.setTextColor(Color.parseColor(if (currentIsDark) "#9AA0A6" else "#5F6368"))
                 }
 
@@ -2562,7 +2824,8 @@ class MainActivity : AppCompatActivity() {
                         st.frameState.remainingTotalMeters <= 35
                     val dist = GeoMath.formatDistanceCompact(st.frameState.distanceToTurnMeters)
                     tvNavBannerArrow.text = maneuverArrow(st.frameState.maneuver)
-                    btnNavMock.visibility = if (st.isMockMode || isArrived) View.GONE else View.VISIBLE
+                    btnNavMock.visibility = if (isArrived) View.GONE else View.VISIBLE
+                    btnNavMock.text = if (st.isMockMode && showMockSpeedDrawer) "Ẩn thanh" else "Mô phỏng"
                     btnNavSend.visibility = if (isArrived) View.VISIBLE else View.GONE
                     val curRoad = st.frameState.currentRoadName.ifBlank { st.frameState.streetName }
                     val targetRoad = st.frameState.streetName
@@ -2662,7 +2925,7 @@ class MainActivity : AppCompatActivity() {
 
                 val showCancel = st.isNavigating || st.activeRoute != null
                 btnCancelNav.visibility = if (showCancel) View.VISIBLE else View.GONE
-                mockSpeedBox.visibility = if (st.isMockMode) View.VISIBLE else View.GONE
+                mockSpeedBox.visibility = if (st.isMockMode && showMockSpeedDrawer) View.VISIBLE else View.GONE
             }
         }
     }
@@ -3066,8 +3329,18 @@ class MainActivity : AppCompatActivity() {
         btnGearIv.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor(surfaceAlt)) }
         btnGearIv.setImageDrawable(UiIcons.icon(this, "gear", 20, textPrimary))
         rebuildNearbyChips()
-        tvPipMode.background = pillDrawable(surfaceAlt, border, 10)
-        tvPipMode.setTextColor(textSecondary)
+        tvPipMode.background = pillDrawable(if (isDark) "#17333A" else "#E0F2FE", if (isDark) "#255863" else "#BAE6FD", 10)
+        tvPipMode.setTextColor(Color.parseColor(if (isDark) "#38BDF8" else "#0369A1"))
+        tvPipStatusText.setTextColor(textSecondary)
+        tvPipRadius.setTextColor(textSecondary)
+        val stripBg = if (isDark) "#EE1F2227" else "#FAFFFFFF"
+        navTagPill.background = pillDrawable(stripBg, border, 16)
+        tvNavTagLabel.setTextColor(textPrimary)
+        tvNavGpsPill.background = pillDrawable(stripBg, border, 16)
+        tvNavGpsPill.setTextColor(textPrimary)
+        navSettingsPill.background = pillDrawable(stripBg, border, 16)
+        (navSettingsPill.getChildAt(0) as? ImageView)?.setImageDrawable(UiIcons.icon(this, "gear", 14, textPrimary))
+        (navSettingsPill.getChildAt(1) as? TextView)?.setTextColor(textPrimary)
         bottomContainer.background = GradientDrawable().apply { setColor(Color.parseColor(surface)); cornerRadii = floatArrayOf(dp(24).toFloat(), dp(24).toFloat(), dp(24).toFloat(), dp(24).toFloat(), 0f, 0f, 0f, 0f) }
         tvNavStatus.setTextColor(textPrimary)
         tvTransferInfo.setTextColor(textSecondary)
@@ -3081,8 +3354,12 @@ class MainActivity : AppCompatActivity() {
         btnSendTag.setImageDrawable(UiIcons.icon(this, "clock", 20, textPrimary))
         btnCancelNav.background = pillDrawable(if (isDark) "#4A1F21" else "#FCE8E6", if (isDark) "#6E2B2F" else "#F6AEA9", 22)
         btnCancelNav.setImageDrawable(UiIcons.icon(this, "close", 19, Color.parseColor(if (isDark) "#F28B82" else "#C5221F")))
-        navExitBtnRef?.background = pillDrawable(surfaceAlt, border, 22)
-        navExitBtnRef?.setImageDrawable(UiIcons.icon(this, "close", 20, textPrimary))
+        navExitBtnRef?.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(Color.parseColor(if (isDark) "#2A181B" else "#FEF2F2"))
+            setStroke(dp(1), Color.parseColor(if (isDark) "#7F1D1D" else "#FCA5A5"))
+        }
+        navExitBtnRef?.setImageDrawable(UiIcons.icon(this, "close", 20, Color.parseColor("#EF4444")))
         tvEtaDuration.setTextColor(Color.parseColor(if (isDark) "#81C995" else "#137333"))
         tvEtaDetail.setTextColor(textSecondary)
         btnNavMock.background = pillDrawable(surfaceAlt, border, 18)
@@ -3097,6 +3374,40 @@ class MainActivity : AppCompatActivity() {
             setColor(Color.parseColor(if (isDark) "#E6242830" else "#CCFFFFFF"))
             setStroke(dp(1), Color.parseColor(if (isDark) "#55E8EAED" else "#44111827"))
             cornerRadius = dp(20).toFloat()
+        }
+    }
+
+    private fun makeBatteryIconDrawable(percent: Int, color: Int): android.graphics.drawable.Drawable {
+        val pct = percent.coerceIn(0, 100)
+        return object : android.graphics.drawable.Drawable() {
+            private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+            override fun draw(canvas: android.graphics.Canvas) {
+                val b = bounds
+                val w = b.width().toFloat()
+                val h = b.height().toFloat()
+                val capW = (w * 0.11f).coerceAtLeast(1.5f)
+                val bodyW = w - capW - 1f
+                val stroke = (h * 0.14f).coerceAtLeast(1.2f)
+                paint.color = color
+                paint.style = android.graphics.Paint.Style.STROKE
+                paint.strokeWidth = stroke
+                val r = h * 0.18f
+                canvas.drawRoundRect(stroke / 2f, stroke / 2f, bodyW, h - stroke / 2f, r, r, paint)
+                paint.style = android.graphics.Paint.Style.FILL
+                val capTop = h * 0.28f
+                val capBot = h * 0.72f
+                canvas.drawRoundRect(bodyW + 0.5f, capTop, w, capBot, 1.5f, 1.5f, paint)
+                val pad = stroke + 1f
+                val fillMax = (bodyW - pad * 2f).coerceAtLeast(0f)
+                val fillW = fillMax * (pct / 100f)
+                if (fillW > 0.5f) {
+                    canvas.drawRoundRect(pad, pad, pad + fillW, h - pad, 1f, 1f, paint)
+                }
+            }
+            override fun setAlpha(alpha: Int) {}
+            override fun setColorFilter(cf: android.graphics.ColorFilter?) {}
+            @Deprecated("Deprecated in Java")
+            override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
         }
     }
 
@@ -3226,6 +3537,39 @@ class MainActivity : AppCompatActivity() {
             Triple("market", "Chợ", "market"),
             Triple("school", "Trường học", "school")
         )
+        // Quick BLE tag + battery pill matching approved home demo (1000332603.jpg)
+        val curBle = NavigationForegroundService.state.value.ble
+        val curBat = NavigationForegroundService.instance?.readBatteryPercent() ?: NavigationForegroundService.state.value.frameState.batteryPercent
+        val tagChip = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = pillDrawable(bg, stroke, 20)
+            elevation = dp(4).toFloat()
+            setPadding(dp(10), dp(7), dp(11), dp(7))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = dp(7) }
+            setOnClickListener { openBlePickerDialog() }
+        }
+        tagChip.addView(TextView(this).apply {
+            text = "●"
+            textSize = 10f
+            setTextColor(if (curBle.isConnected) Color.parseColor("#22C55E") else Color.parseColor(if (currentIsDark) "#9AA0A6" else "#5F6368"))
+            setPadding(0, 0, dp(4), 0)
+        })
+        tagChip.addView(ImageView(this).apply {
+            setImageDrawable(makeBatteryIconDrawable(curBat, Color.parseColor(if (currentIsDark) "#34D399" else "#059669")))
+            layoutParams = LinearLayout.LayoutParams(dp(17), dp(10)).apply { marginEnd = dp(4) }
+        })
+        tagChip.addView(TextView(this).apply {
+            text = if (curBle.isConnected) "Thẻ $curBat%" else "Thẻ"
+            textSize = 12.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(fg)
+        })
+        nearbyChipsRow.addView(tagChip)
+
         chips.forEach { (iconName, label, actionKey) ->
             val chip = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
