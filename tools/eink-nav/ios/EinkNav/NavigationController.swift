@@ -532,14 +532,22 @@ final class NavigationController: NSObject, ObservableObject {
                     allPts.append(contentsOf: leg.polyline.dropFirst())
                 }
                 let isLastLeg = (i == waypoints.count - 2)
-                for var st in leg.steps {
-                    st.index = allSteps.count
-                    if !isLastLeg && st.maneuver == "ARRIVE" {
-                        st.maneuver = "STRAIGHT"
-                        st.shortLabel = "Điểm dừng \(i + 1)"
-                        st.streetName = waypoints[i + 1].1
-                    }
-                    allSteps.append(st)
+                for st in leg.steps {
+                    let isMidArrive = !isLastLeg && st.maneuver == "ARRIVE"
+                    allSteps.append(RouteStep(
+                        index: allSteps.count,
+                        maneuver: isMidArrive ? "STRAIGHT" : st.maneuver,
+                        instruction: st.instruction,
+                        shortLabel: isMidArrive ? "Điểm dừng \(i + 1)" : st.shortLabel,
+                        streetName: isMidArrive ? waypoints[i + 1].1 : st.streetName,
+                        currentRoadName: st.currentRoadName,
+                        distanceMeters: st.distanceMeters,
+                        startLat: st.startLat,
+                        startLng: st.startLng,
+                        endLat: st.endLat,
+                        endLng: st.endLng,
+                        encodedPolyline: st.encodedPolyline
+                    ))
                 }
                 totalDist += leg.distanceMeters
                 totalDur += leg.durationSeconds
