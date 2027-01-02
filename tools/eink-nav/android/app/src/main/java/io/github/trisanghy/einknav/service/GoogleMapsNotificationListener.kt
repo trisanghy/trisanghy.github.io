@@ -53,14 +53,16 @@ class GoogleMapsNotificationListener : NotificationListenerService() {
 
             val combined = "$cleanTitle | $cleanText"
             // Ignore non-navigation Google Maps notifications (e.g., review prompts, photo alerts)
-            val distRegex = Regex("(\\d+(?:[.,]\\d+)?)\\s*(km|m|mi|ft)\\b", RegexOption.IGNORE_CASE)
+            val distRegex = Regex("(\\d+(?:[.,]\\d+)?)\\s*(km|m|mét|mi|ft)\\b", RegexOption.IGNORE_CASE)
             val titleDist = distRegex.find(cleanTitle)
             val textDist = distRegex.find(cleanText)
             val match = titleDist ?: textDist
 
-            // Must look like a navigation notification (has distance OR maneuver keyword OR ETA subtext)
+            // Must look like a navigation notification (has distance OR maneuver keyword OR ETA/nav subtext)
             val inferred = inferManeuverFromText("$cleanTitle $cleanText")
-            if (match == null && inferred == "UNKNOWN" && !cleanSub.contains("·")) {
+            val navSubRegex = Regex("(đến nơi|dự kiến|giờ|phút|hr|min|eta|arriving|arrival|gmt|·|\\b\\d{1,2}:\\d{2}\\b)", RegexOption.IGNORE_CASE)
+            val hasNavSub = cleanSub.isNotBlank() && navSubRegex.containsMatchIn(cleanSub)
+            if (match == null && inferred == "UNKNOWN" && !hasNavSub) {
                 return null
             }
 
@@ -106,16 +108,46 @@ class GoogleMapsNotificationListener : NotificationListenerService() {
         fun inferManeuverFromText(raw: String): String {
             val s = raw.lowercase()
             return when {
-                s.contains("quay đầu") || s.contains("u-turn") || s.contains("uturn") -> "UTURN_LEFT"
-                s.contains("vòng xuyến") || s.contains("vòng xoay") || s.contains("roundabout") -> "ROUNDABOUT_RIGHT"
-                s.contains("rẽ gấp trái") || s.contains("sharp left") -> "TURN_SHARP_LEFT"
-                s.contains("rẽ gấp phải") || s.contains("sharp right") -> "TURN_SHARP_RIGHT"
-                s.contains("chếch trái") || s.contains("slight left") || s.contains("keep left") -> "TURN_SLIGHT_LEFT"
-                s.contains("chếch phải") || s.contains("slight right") || s.contains("keep right") -> "TURN_SLIGHT_RIGHT"
-                s.contains("rẽ trái") || s.contains("bên trái") || s.contains("turn left") || s.contains("left") -> "TURN_LEFT"
-                s.contains("rẽ phải") || s.contains("bên phải") || s.contains("turn right") || s.contains("right") -> "TURN_RIGHT"
-                s.contains("đích") || s.contains("arrive") || s.contains("destination") -> "ARRIVE"
-                s.contains("đi thẳng") || s.contains("tiếp tục") || s.contains("hướng về") || s.contains("về hướng") || s.contains("khởi hành") || s.contains("head ") || s.contains("toward") || s.contains("continue") -> "STRAIGHT"
+                s.contains("quay đầu") || s.contains("u-turn") || s.contains("uturn") || s.contains("đi ngược lại") -> "UTURN_LEFT"
+                s.contains("vòng xuyến") || s.contains("vòng xoay") || s.contains("bùng binh") ||
+                    s.contains("nút giao vòng") || s.contains("lối ra thứ") || s.contains("roundabout") ||
+                    s.contains("rotary") || s.contains("traffic circle") || s.contains("take exit") -> "ROUNDABOUT_RIGHT"
+                s.contains("rẽ gấp trái") || s.contains("rẽ gắt trái") || s.contains("ngoặt trái") ||
+                    s.contains("ngoặt gắt trái") || s.contains("sharp left") -> "TURN_SHARP_LEFT"
+                s.contains("rẽ gấp phải") || s.contains("rẽ gắt phải") || s.contains("ngoặt phải") ||
+                    s.contains("ngoặt gắt phải") || s.contains("sharp right") -> "TURN_SHARP_RIGHT"
+                s.contains("chếch trái") || s.contains("rẽ nhẹ trái") || s.contains("bám trái") ||
+                    s.contains("giữ làn trái") || s.contains("đi làn trái") || s.contains("sang làn trái") ||
+                    s.contains("phía trái") || s.contains("nhánh trái") || s.contains("slight left") ||
+                    s.contains("keep left") || s.contains("bear left") || s.contains("stay left") ||
+                    s.contains("left lane") || s.contains("fork left") || s.contains("ramp left") ||
+                    s.contains("exit left") -> "TURN_SLIGHT_LEFT"
+                s.contains("chếch phải") || s.contains("rẽ nhẹ phải") || s.contains("bám phải") ||
+                    s.contains("giữ làn phải") || s.contains("đi làn phải") || s.contains("sang làn phải") ||
+                    s.contains("phía phải") || s.contains("nhánh phải") || s.contains("slight right") ||
+                    s.contains("keep right") || s.contains("bear right") || s.contains("stay right") ||
+                    s.contains("right lane") || s.contains("fork right") || s.contains("ramp right") ||
+                    s.contains("exit right") -> "TURN_SLIGHT_RIGHT"
+                s.contains("rẽ trái") || s.contains("quẹo trái") || s.contains("sang trái") ||
+                    s.contains("bên trái") || s.contains("turn left") || s.contains("left onto") ||
+                    s.contains("left toward") || s.contains("on the left") || Regex("\\bleft\\b").containsMatchIn(s) -> "TURN_LEFT"
+                s.contains("rẽ phải") || s.contains("quẹo phải") || s.contains("sang phải") ||
+                    s.contains("bên phải") || s.contains("turn right") || s.contains("right onto") ||
+                    s.contains("right toward") || s.contains("on the right") || Regex("\\bright\\b").containsMatchIn(s) -> "TURN_RIGHT"
+                s.contains("đích") || s.contains("đến nơi") || s.contains("đã đến") ||
+                    s.contains("điểm đến") || s.contains("về đến") || s.contains("arrive") ||
+                    s.contains("destination") -> "ARRIVE"
+                s.contains("đi thẳng") || s.contains("tiếp tục") || s.contains("hướng về") ||
+                    s.contains("về hướng") || s.contains("theo hướng") || s.contains("khởi hành") ||
+                    s.contains("đi theo") || s.contains("đi dọc") || s.contains("đi qua") ||
+                    s.contains("nhập làn") || s.contains("hợp nhất") || s.contains("nhập vào") ||
+                    s.contains("đi vào") || s.contains("vào đường") || s.contains("vào cao tốc") ||
+                    s.contains("lên cầu") || s.contains("qua cầu") || s.contains("qua hầm") ||
+                    s.contains("chui hầm") || s.contains("tính lại") || s.contains("tìm đường") ||
+                    s.contains("head ") || s.contains("toward") || s.contains("continue") ||
+                    s.contains("proceed") || s.contains("follow") || s.contains("stay on") ||
+                    s.contains("merge") || s.contains("straight") || s.contains("rerout") ||
+                    s.contains("recalculat") -> "STRAIGHT"
                 else -> "UNKNOWN"
             }
         }
@@ -141,11 +173,16 @@ class GoogleMapsNotificationListener : NotificationListenerService() {
         if ((notif.flags and Notification.FLAG_ONGOING_EVENT) == 0) return
 
         val extras = notif.extras ?: return
-        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: ""
+        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
+            ?: extras.getCharSequence(Notification.EXTRA_TITLE_BIG)?.toString()
+            ?: ""
         val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()
             ?: extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()
+            ?: extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)?.firstOrNull()?.toString()
             ?: ""
-        val subText = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString() ?: ""
+        val subText = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()
+            ?: extras.getCharSequence(Notification.EXTRA_INFO_TEXT)?.toString()
+            ?: ""
 
         val parsed = parseNotificationText(title, text, subText) ?: return
         val iconBmp = extractLargeIconBitmap(notif)
