@@ -162,13 +162,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvTransferInfo: TextView
     private lateinit var btnModeMoto: TextView
     private lateinit var btnModeCar: TextView
-    private lateinit var routeOptionsScroll: android.widget.HorizontalScrollView
-    private lateinit var btnAvoidHighways: TextView
-    private lateinit var btnAvoidTolls: TextView
-    private lateinit var btnAvoidFerries: TextView
-    private lateinit var altRoutesScroll: android.widget.HorizontalScrollView
-    private lateinit var altRoutesRow: LinearLayout
-    private var lastAltRoutesKey: String = ""
     private lateinit var btnPrimaryStart: TextView
     private lateinit var btnMockNav: TextView
     private lateinit var btnSendTag: ImageView
@@ -1461,59 +1454,6 @@ class MainActivity : AppCompatActivity() {
         exploreSheet.addView(modeRow)
         refreshTravelModePills(NavigationForegroundService.instance?.getSettings()?.travelMode ?: "TWO_WHEELER")
 
-        // Route avoid options row (shown when a route is previewed)
-        routeOptionsScroll = android.widget.HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            visibility = View.GONE
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(8) }
-        }
-        val routeOptionsRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        fun makeOptionChip(label: String, optionKey: String): TextView = TextView(this).apply {
-            text = label
-            textSize = 12f
-            setTypeface(null, Typeface.BOLD)
-            setPadding(dp(12), dp(6), dp(12), dp(6))
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { marginEnd = dp(6) }
-            setOnClickListener {
-                NavigationForegroundService.instance?.toggleRouteOption(optionKey)
-                refreshRouteOptionChips()
-            }
-        }
-        btnAvoidHighways = makeOptionChip("Tránh cao tốc", "highways")
-        btnAvoidTolls = makeOptionChip("Tránh thu phí", "tolls")
-        btnAvoidFerries = makeOptionChip("Tránh phà", "ferries")
-        routeOptionsRow.addView(btnAvoidHighways)
-        routeOptionsRow.addView(btnAvoidTolls)
-        routeOptionsRow.addView(btnAvoidFerries)
-        routeOptionsScroll.addView(routeOptionsRow)
-        exploreSheet.addView(routeOptionsScroll)
-        refreshRouteOptionChips()
-
-        // Alternative routes switcher row (shown when route.alternatives is non-empty)
-        altRoutesScroll = android.widget.HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            visibility = View.GONE
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(8) }
-        }
-        altRoutesRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        altRoutesScroll.addView(altRoutesRow)
-        exploreSheet.addView(altRoutesScroll)
-
         // Approved Demo Action Row: big blue primary CTA + compact "Đồng hồ" pill
         val actionRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1909,70 +1849,6 @@ class MainActivity : AppCompatActivity() {
         btnModeCar.background = if (!isMoto) pillDrawable(activeBg, activeStroke, 17) else null
         btnModeCar.setTextColor(Color.parseColor(if (!isMoto) activeFg else inactiveFg))
         btnModeCar.animate().alpha(if (!isMoto) 1f else 0.72f).setDuration(150).start()
-    }
-
-    private fun refreshRouteOptionChips() {
-        if (!::btnAvoidHighways.isInitialized) return
-        val cfg = NavigationForegroundService.instance?.getSettings() ?: return
-        fun styleChip(tv: TextView, active: Boolean) {
-            val bg = if (active) "#1A73E8" else if (currentIsDark) "#2A2E35" else "#F1F3F4"
-            val stroke = if (active) "#4D90FE" else if (currentIsDark) "#3F4550" else "#DADCE0"
-            val fg = if (active) "#FFFFFF" else if (currentIsDark) "#E8EAED" else "#3C4043"
-            tv.background = pillDrawable(bg, stroke, 16)
-            tv.setTextColor(Color.parseColor(fg))
-        }
-        styleChip(btnAvoidHighways, cfg.avoidHighways)
-        styleChip(btnAvoidTolls, cfg.avoidTolls)
-        styleChip(btnAvoidFerries, cfg.avoidFerries)
-    }
-
-    private fun formatRouteShortDur(sec: Int): String {
-        val m = (sec / 60).coerceAtLeast(1)
-        return if (m >= 60) "${m / 60}g${m % 60}p" else "${m}p"
-    }
-
-    private fun refreshAltRouteChips(route: NavRoute?) {
-        if (!::altRoutesScroll.isInitialized) return
-        if (route == null || route.alternatives.isEmpty()) {
-            altRoutesScroll.visibility = View.GONE
-            lastAltRoutesKey = ""
-            return
-        }
-        val key = buildString {
-            append(route.distanceMeters).append(':').append(route.durationSeconds)
-            route.alternatives.forEach { append('|').append(it.distanceMeters).append(':').append(it.durationSeconds) }
-        }
-        altRoutesScroll.visibility = View.VISIBLE
-        if (key == lastAltRoutesKey) return
-        lastAltRoutesKey = key
-        altRoutesRow.removeAllViews()
-        val all = listOf(route) + route.alternatives
-        all.forEachIndexed { idx, r ->
-            val isPrimary = idx == 0
-            val durStr = formatRouteShortDur(r.durationSeconds)
-            val distStr = GeoMath.formatDistanceCompact(r.distanceMeters)
-            val chip = TextView(this).apply {
-                text = "Tuyến ${idx + 1} · $durStr · $distStr"
-                textSize = 12f
-                setTypeface(null, Typeface.BOLD)
-                setPadding(dp(12), dp(6), dp(12), dp(6))
-                val bg = if (isPrimary) "#1E8E3E" else if (currentIsDark) "#2A2E35" else "#F1F3F4"
-                val stroke = if (isPrimary) "#34A853" else if (currentIsDark) "#3F4550" else "#DADCE0"
-                val fg = if (isPrimary) "#FFFFFF" else if (currentIsDark) "#E8EAED" else "#3C4043"
-                background = pillDrawable(bg, stroke, 16)
-                setTextColor(Color.parseColor(fg))
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { marginEnd = dp(6) }
-                if (!isPrimary) {
-                    setOnClickListener {
-                        NavigationForegroundService.instance?.selectAlternativeRoute(idx - 1)
-                    }
-                }
-            }
-            altRoutesRow.addView(chip)
-        }
     }
 
     private fun toggleEinkPipSize() {
@@ -3125,11 +3001,6 @@ class MainActivity : AppCompatActivity() {
                     val hasPreview = st.activeRoute != null
                     exploreSheet.getChildAt(1).visibility = if (hasPreview) View.VISIBLE else View.GONE
                     exploreSheet.getChildAt(2).visibility = if (hasPreview) View.VISIBLE else View.GONE
-                    if (::routeOptionsScroll.isInitialized) {
-                        routeOptionsScroll.visibility = if (hasPreview) View.VISIBLE else View.GONE
-                        if (hasPreview) refreshRouteOptionChips()
-                    }
-                    refreshAltRouteChips(if (hasPreview) st.activeRoute else null)
                 }
 
                 if (st.isNavigating) {
@@ -3764,7 +3635,6 @@ class MainActivity : AppCompatActivity() {
         if (::btnModeMoto.isInitialized) {
             (btnModeMoto.parent as? LinearLayout)?.background = pillDrawable(surfaceAlt, border, 20)
             refreshTravelModePills(NavigationForegroundService.instance?.getSettings()?.travelMode ?: "TWO_WHEELER")
-            refreshRouteOptionChips()
         }
         btnMockNav.background = pillDrawable(surfaceAlt, border, 22)
         btnMockNav.setTextColor(textPrimary)
@@ -4926,6 +4796,63 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, 0, 0, dp(10))
         })
         root.addView(detailRow)
+
+        root.addView(View(this).apply {
+            setBackgroundColor(Color.parseColor(if (dark) "#303640" else "#E0E3E7"))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)).apply {
+                topMargin = dp(14)
+                bottomMargin = dp(12)
+            }
+        })
+        root.addView(TextView(this).apply {
+            text = "Tùy chọn tuyến đường"
+            textSize = 16f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(cText)
+            setPadding(0, 0, 0, dp(10))
+        })
+        val avoidRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+        fun refreshAvoidRow() {
+            val cur = NavigationForegroundService.instance?.getSettings() ?: cfg
+            avoidRow.removeAllViews()
+            val items = listOf(
+                Triple("highways", "Tránh cao tốc", cur.avoidHighways),
+                Triple("tolls", "Tránh thu phí", cur.avoidTolls),
+                Triple("ferries", "Tránh phà", cur.avoidFerries)
+            )
+            items.forEachIndexed { idx, (key, label, active) ->
+                val bg = if (active) (if (dark) "#1D3B63" else "#E8F0FE") else (if (dark) "#2A2E35" else "#F1F3F4")
+                val stroke = if (active) "#1A73E8" else (if (dark) "#3A404B" else "#DADCE0")
+                val fg = if (active) cAccent else cText
+                val btn = TextView(this@MainActivity).apply {
+                    text = label
+                    textSize = 12f
+                    maxLines = 1
+                    gravity = Gravity.CENTER
+                    setTypeface(null, Typeface.BOLD)
+                    setTextColor(fg)
+                    background = pillDrawable(bg, stroke, 12)
+                    setPadding(dp(4), 0, dp(4), 0)
+                    layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f).apply {
+                        if (idx < items.lastIndex) marginEnd = dp(8)
+                    }
+                    setOnClickListener {
+                        NavigationForegroundService.instance?.toggleRouteOption(key)
+                        refreshAvoidRow()
+                    }
+                }
+                avoidRow.addView(btn)
+            }
+        }
+        refreshAvoidRow()
+        root.addView(avoidRow)
 
         dialog.setContentView(root)
         dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.92).toInt(), LinearLayout.LayoutParams.WRAP_CONTENT)
