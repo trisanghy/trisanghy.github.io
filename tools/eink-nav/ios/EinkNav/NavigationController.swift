@@ -812,8 +812,8 @@ final class NavigationController: NSObject, ObservableObject {
         idleClockTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(sec) * 1_000_000_000)
             guard let self = self, !Task.isCancelled, !self.isNavigating else { return }
-            self.sendSmartStandbyClock()
-            self.lastRefreshReason = "Đã dừng \(sec)s → Mặt đồng hồ thông minh"
+            self.sendSmartStandbyClock(fullRefresh: false, bwClearRefresh: true)
+            self.lastRefreshReason = "Đã dừng \(sec)s → Mặt đồng hồ thông minh (B/W)"
         }
     }
 
@@ -1642,8 +1642,8 @@ final class NavigationController: NSObject, ObservableObject {
                     if self.settings.autoClockOnArrive {
                         try? await Task.sleep(nanoseconds: 300_000_000_000)
                         guard !Task.isCancelled, self.activeRoute != nil else { return }
-                        self.sendSmartStandbyClock()
-                        self.lastRefreshReason = "Tổng kết hành trình 5p → Mặt đồng hồ thông minh"
+                        self.sendSmartStandbyClock(fullRefresh: false, bwClearRefresh: true)
+                        self.lastRefreshReason = "Tổng kết hành trình 5p → Mặt đồng hồ thông minh (B/W)"
                     }
                 }
             }
@@ -2001,8 +2001,8 @@ extension NavigationController: CLLocationManagerDelegate {
                 guard let self = self else { return }
                 if connected && !self.wasBleConnected && !self.isNavigating {
                     if self.activeRoute == nil {
-                        self.sendSmartStandbyClock()
-                        self.lastRefreshReason = "Mở app / kết nối thẻ → Mặt đồng hồ thông minh"
+                        self.sendSmartStandbyClock(fullRefresh: false, bwClearRefresh: true)
+                        self.lastRefreshReason = "Mở app / kết nối thẻ → Mặt đồng hồ thông minh (B/W)"
                     }
                     self.lastBleDisconnectedAt = 0
                     self.updateQuickConnectSuggestion()

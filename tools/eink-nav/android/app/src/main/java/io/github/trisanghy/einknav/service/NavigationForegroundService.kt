@@ -437,8 +437,8 @@ class NavigationForegroundService : Service() {
                         .putString("last_ble_mac", bleState.connectedAddress)
                         .apply()
                     if (!wasBleConnected && !_state.value.isNavigating && activeRoute == null) {
-                        sendSmartStandbyClock()
-                        _state.value = _state.value.copy(lastRefreshReason = "Mở app / kết nối thẻ → Mặt đồng hồ thông minh")
+                        sendSmartStandbyClock(fullRefresh = false, bwClearRefresh = true)
+                        _state.value = _state.value.copy(lastRefreshReason = "Mở app / kết nối thẻ → Mặt đồng hồ thông minh (B/W)")
                     }
                     lastBleDisconnectedAtMs = 0L
                 } else if (wasBleConnected) {
@@ -1292,9 +1292,9 @@ class NavigationForegroundService : Service() {
         idleClockJob = scope.launch {
             delay(delayMs)
             if (!isActive || _state.value.isNavigating) return@launch
-            sendSmartStandbyClock()
+            sendSmartStandbyClock(fullRefresh = false, bwClearRefresh = true)
             _state.value = _state.value.copy(
-                lastRefreshReason = "Đã dừng ${currentSettings.autoClockDelaySec}s → Mặt đồng hồ thông minh"
+                lastRefreshReason = "Đã dừng ${currentSettings.autoClockDelaySec}s → Mặt đồng hồ thông minh (B/W)"
             )
         }
     }
@@ -1844,9 +1844,9 @@ class NavigationForegroundService : Service() {
                     if (currentSettings.autoClockOnArrive) {
                         delay(5 * 60_000L)
                         if (!isActive || activeRoute == null) return@launch
-                        sendSmartStandbyClock()
+                        sendSmartStandbyClock(fullRefresh = false, bwClearRefresh = true)
                         _state.value = _state.value.copy(
-                            lastRefreshReason = "Tổng kết hành trình 5p → Mặt đồng hồ thông minh"
+                            lastRefreshReason = "Tổng kết hành trình 5p → Mặt đồng hồ thông minh (B/W)"
                         )
                     }
                 }
