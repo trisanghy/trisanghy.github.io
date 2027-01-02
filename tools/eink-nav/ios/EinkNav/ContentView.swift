@@ -1687,7 +1687,6 @@ struct ContentView: View {
 
                     settingsDisplaySegmentedControls
 
-                    Toggle("Thời tiết trên mặt chờ", isOn: $nav.settings.smartClockWeatherEnabled)
                     Toggle("Màn hình mini E-Ink nổi", isOn: $showMiniPip)
 
                     Picker("Khử bóng mờ (Full)", selection: $nav.settings.fullRefreshEveryN) {

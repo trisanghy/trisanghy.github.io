@@ -598,7 +598,7 @@ class NavigationForegroundService : Service() {
             alertResidentialEnabled = sp.getBoolean("alert_residential_enabled", true),
             alertTrafficCameraEnabled = sp.getBoolean("alert_traffic_camera_enabled", true),
             tripHistoryEnabled = sp.getBoolean("trip_history_enabled", true),
-            smartClockWeatherEnabled = sp.getBoolean("smart_clock_weather_enabled", true),
+                    smartClockWeatherEnabled = true,
             smartClockStyle = sp.getInt("smart_clock_style", 1).coerceIn(0, 3)
         )
         if (::bleManager.isInitialized) {
@@ -3155,7 +3155,7 @@ class NavigationForegroundService : Service() {
     fun sendSmartStandbyClock(fullRefresh: Boolean = true, extraFastRefreshes: Int = 0) {
         scope.launch {
             val now = System.currentTimeMillis()
-            val needWeather = currentSettings.smartClockWeatherEnabled || currentSettings.smartClockStyle >= 2
+            val needWeather = true
             val isStaleOrMissing = cachedWeatherSnapshot == null ||
                 cachedWeatherSnapshot?.hourly.isNullOrEmpty() ||
                 cachedWeatherSnapshot?.daily.isNullOrEmpty() ||

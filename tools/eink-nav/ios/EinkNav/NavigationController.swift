@@ -2342,7 +2342,6 @@ extension NavigationController: CLLocationManagerDelegate {
     }
 
     func fetchWeatherIfNeeded(at pos: LatLng, force: Bool = false) async {
-        guard settings.smartClockWeatherEnabled || settings.smartClockStyle >= 2 else { return }
         let now = Date().timeIntervalSince1970
         let missingLists = (weatherSnapshot?.hourly.isEmpty ?? true) || (weatherSnapshot?.daily.isEmpty ?? true)
         if !force, !missingLists, let cached = weatherSnapshot, now - cached.fetchedAt < 1800 { return }

@@ -2343,12 +2343,6 @@ class MainActivity : AppCompatActivity() {
             }
         })
         displayCard.addView(makeDivider())
-        displayCard.addView(makePillToggleRow("Thời tiết mặt chờ", cfg.smartClockWeatherEnabled) { checked ->
-            NavigationForegroundService.instance?.let { s ->
-                s.updateSettings(s.getSettings().copy(smartClockWeatherEnabled = checked))
-            }
-        })
-        displayCard.addView(makeDivider())
         displayCard.addView(makePillToggleRow("Màn hình nổi", showMiniPip) { checked ->
             showMiniPip = checked
             getSharedPreferences("eink_nav_prefs", MODE_PRIVATE)
