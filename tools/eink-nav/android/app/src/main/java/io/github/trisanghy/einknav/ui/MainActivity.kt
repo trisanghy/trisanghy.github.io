@@ -464,7 +464,11 @@ class MainActivity : AppCompatActivity() {
                 refreshTravelModePills(cfg.travelMode)
                 val savedMock = svc.getMockSpeedKmh()
                 tvMockSpeed.text = "Tốc độ chạy thử: $savedMock km/h"
-                sbMockSpeed.progress = ((savedMock / 10) - 1).coerceIn(0, 24)
+                sbMockSpeed.progress = if (savedMock <= 200) {
+                    (((savedMock - 10) * 200.0) / 190.0).toInt().coerceIn(0, 200)
+                } else {
+                    (200 + ((savedMock - 200) / 18.0)).toInt().coerceIn(200, 300)
+                }
                 phoneMapView.setMapLayers(cfg.composeMapLyrs())
                 val savedMapEngine = getSharedPreferences("eink_nav_prefs", MODE_PRIVATE).getString("map_engine", "google") ?: "google"
                 phoneMapView.setMapEngine(savedMapEngine)
@@ -1714,11 +1718,15 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.parseColor("#3C4043"))
         }
         sbMockSpeed = SeekBar(this).apply {
-            max = 24
-            progress = 3
+            max = 300
+            progress = 32
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
-                    val kmh = (p + 1) * 10
+                    val kmh = if (p <= 200) {
+                        ((10.0 + (p * 190.0) / 200.0) / 5.0).toInt().coerceAtLeast(2) * 5
+                    } else {
+                        ((200.0 + (p - 200) * 18.0) / 10.0).toInt() * 10
+                    }.coerceIn(10, 2000)
                     tvMockSpeed.text = "Tốc độ chạy thử: $kmh km/h"
                     if (fromUser) {
                         NavigationForegroundService.instance?.setMockSpeedKmh(kmh)

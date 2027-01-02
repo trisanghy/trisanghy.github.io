@@ -177,7 +177,7 @@ class NavigationForegroundService : Service() {
     fun getMockSpeedKmh(): Int = mockSpeedKmh
     fun getLastKnownLocation(): LatLng = lastKnownLocation
     fun setMockSpeedKmh(kmh: Int) {
-        val clamped = kmh.coerceIn(10, 250)
+        val clamped = kmh.coerceIn(10, 2000)
         mockSpeedKmh = clamped
         currentSettings = currentSettings.copy(mockSpeedKmh = clamped)
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().putInt("mock_speed_kmh", clamped).apply()

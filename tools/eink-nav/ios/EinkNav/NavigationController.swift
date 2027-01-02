@@ -772,7 +772,7 @@ final class NavigationController: NSObject, ObservableObject {
                 let segDist = max(1.0, GeoMath.distanceMeters(a, b))
                 let pos = LatLng(lat: a.lat + (b.lat - a.lat) * frac, lng: a.lng + (b.lng - a.lng) * frac)
                 let bearing = GeoMath.bearingDegrees(from: a, to: b)
-                let spd = Int(min(max(mockSpeedKmh, 10), 250))
+                let spd = Int(min(max(mockSpeedKmh, 10), 2000))
                 processPositionUpdate(pos: pos, bearingDeg: bearing, speedKmh: spd)
 
                 try? await Task.sleep(nanoseconds: 1_000_000_000)

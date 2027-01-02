@@ -933,7 +933,27 @@ struct ContentView: View {
                 if nav.isMockMode && showMockSpeedDrawer {
                     HStack {
                         Text("Tốc độ chạy thử: \(Int(nav.mockSpeedKmh)) km/h").font(.caption).foregroundStyle(.secondary)
-                        Slider(value: $nav.mockSpeedKmh, in: 10...250, step: 10)
+                        Slider(
+                            value: Binding(
+                                get: {
+                                    let k = min(max(nav.mockSpeedKmh, 10), 2000)
+                                    return k <= 200
+                                        ? (k - 10) / 190.0 * (2.0 / 3.0)
+                                        : (2.0 / 3.0) + (k - 200) / 1800.0 * (1.0 / 3.0)
+                                },
+                                set: { t in
+                                    let c = min(max(t, 0), 1)
+                                    if c <= (2.0 / 3.0) {
+                                        let raw = 10.0 + (c / (2.0 / 3.0)) * 190.0
+                                        nav.mockSpeedKmh = max(10, min(200, (raw / 5.0).rounded() * 5.0))
+                                    } else {
+                                        let raw = 200.0 + ((c - 2.0 / 3.0) / (1.0 / 3.0)) * 1800.0
+                                        nav.mockSpeedKmh = max(200, min(2000, (raw / 10.0).rounded() * 10.0))
+                                    }
+                                }
+                            ),
+                            in: 0...1
+                        )
                     }
                 }
             } else {
