@@ -639,11 +639,14 @@ class PhoneMapView(
                 .maplibregl-ctrl-attrib, .maplibregl-ctrl-logo { display: none !important; }
                 .veh-wrap { width: 34px; height: 34px; display:flex; align-items:center; justify-content:center; pointer-events:none; }
                 .veh-arrow { width: 28px; height: 28px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.35)); }
-                .tap-btn { background:#1A73E8; color:#fff; border:none; border-radius:18px; padding:7px 12px; font-weight:600; font-size:12px; cursor:pointer; width:100%; margin-top:6px; }
-                .tap-coord { font-size:11px; color:#5F6368; margin-bottom:2px; }
-                body.dark .maplibregl-popup-content { background:#1f2227; color:#f1f3f4; }
-                body.dark .maplibregl-popup-tip { border-top-color:#1f2227; border-bottom-color:#1f2227; }
-                body.dark .tap-coord { color:#9aa0a6; }
+                .tap-btn { background:#1A73E8; color:#fff; border:none; border-radius:20px; padding:9px 14px; font-weight:600; font-size:13px; cursor:pointer; width:100%; margin-top:8px; box-shadow:0 2px 6px rgba(26,115,232,0.35); }
+                .tap-coord { font-size:12px; color:#5F6368; margin-bottom:2px; padding-right:22px; line-height:1.35; }
+                .maplibregl-popup-content { border-radius:16px !important; padding:12px 14px !important; box-shadow:0 8px 24px rgba(0,0,0,0.24) !important; border:1px solid rgba(0,0,0,0.08); }
+                .maplibregl-popup-close-button { font-size:16px; color:#5F6368; width:24px; height:24px; line-height:22px; top:8px; right:8px; border-radius:50%; padding:0; }
+                body.dark .maplibregl-popup-content { background:#1f2227 !important; color:#f1f3f4; border-color:rgba(255,255,255,0.12); box-shadow:0 8px 24px rgba(0,0,0,0.45) !important; }
+                body.dark .maplibregl-popup-close-button { color:#bdc1c6; }
+                body.dark .maplibregl-popup-tip { border-top-color:#1f2227 !important; border-bottom-color:#1f2227 !important; border-left-color:#1f2227 !important; border-right-color:#1f2227 !important; }
+                body.dark .tap-coord { color:#bdc1c6; }
                 .alt-badge { display:inline-flex; align-items:center; justify-content:center; width:max-content; background:rgba(255,255,255,0.97); color:#1F1F1F; border:1.5px solid #9AA0A6; border-radius:14px; padding:4px 10px; font-size:12px; font-weight:700; line-height:1.15; white-space:nowrap; box-shadow:0 2px 8px rgba(0,0,0,0.28); cursor:pointer; }
                 body.dark .alt-badge { background:rgba(31,34,39,0.96); color:#F1F3F4; border-color:#5F6368; }
                 .main-badge { display:inline-flex; align-items:center; justify-content:center; width:max-content; background:#1A73E8; color:#FFFFFF; border:1.5px solid #FFFFFF; border-radius:14px; padding:4px 10px; font-size:12px; font-weight:700; line-height:1.15; white-space:nowrap; box-shadow:0 2px 8px rgba(0,0,0,0.32); pointer-events:none; }
