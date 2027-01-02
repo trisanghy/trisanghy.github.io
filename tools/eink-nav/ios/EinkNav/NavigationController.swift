@@ -53,6 +53,12 @@ final class NavigationController: NSObject, ObservableObject {
     private var lastSpokenStepKey = ""
     private var lastSpeedAlertAt: TimeInterval = 0
     private var lastRerouteAlertAt: TimeInterval = 0
+    private var lastSpokenSpeedLimit: Int? = nil
+    private var lastSpokenNextSpeedKey = ""
+    private var lastSpokenResidentialState: Bool? = nil
+    private var lastSpokenCameraKey = ""
+    private var idleClockTask: Task<Void, Never>?
+    private var lastBleDisconnectedAt: TimeInterval = 0
     private var lastRecordedTripKey = ""
     private var batteryWarnedLow = false
     private static let tripHistoryKey = "eink_nav_trip_history_v1"
@@ -567,6 +573,8 @@ final class NavigationController: NSObject, ObservableObject {
         mockTask = nil
         arrivedActionTask?.cancel()
         arrivedActionTask = nil
+        idleClockTask?.cancel()
+        idleClockTask = nil
         if !keepRoute {
             activeRoute = nil
             frameState.routePolyline = []
@@ -578,6 +586,15 @@ final class NavigationController: NSObject, ObservableObject {
         isMockMode = false
         statusMessage = keepRoute ? "Đã dừng dẫn đường" : "Sẵn sàng"
         EinkNavLiveActivityManager.shared.end()
+        if settings.autoClockOnArrive {
+            let sec = max(5, min(600, settings.autoClockDelaySec))
+            idleClockTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: UInt64(sec) * 1_000_000_000)
+                guard let self = self, !Task.isCancelled, !self.isNavigating else { return }
+                self.ble.returnToClockMode()
+                self.lastRefreshReason = "Đã dừng \(sec)s → Tự chuyển về đồng hồ"
+            }
+        }
     }
 
     private func prepareRouteGeometry(_ route: NavRoute) {
@@ -1335,6 +1352,12 @@ final class NavigationController: NSObject, ObservableObject {
             streetName: displayStreetName,
             speedKmh: speedKmh,
             speedLimit: signs.0,
+            nextSpeedLimit: nextSign.0,
+            nextSpeedDist: nextSign.1,
+            inResidential: signs.1,
+            camDist: nextCam.0,
+            camType: nextCam.1,
+            camSpeed: nextCam.2,
             isOffRoute: isOffRoute,
             isArrived: isArrived
         )
@@ -1367,10 +1390,10 @@ final class NavigationController: NSObject, ObservableObject {
                     cleanFrame.batteryPercent = self.readBatteryPercent()
                     self.renderAndOptionallySend(frame: cleanFrame, shouldSend: true, fullRefresh: true, reason: "Đến nơi 5s → Nháy B&W xóa bóng mờ", hardwareFull: false)
                     if self.settings.autoClockOnArrive {
-                        try? await Task.sleep(nanoseconds: 15_000_000_000)
+                        try? await Task.sleep(nanoseconds: 300_000_000_000)
                         guard !Task.isCancelled, self.activeRoute != nil else { return }
                         self.ble.returnToClockMode()
-                        self.lastRefreshReason = "Đã đến nơi → Tự chuyển về đồng hồ"
+                        self.lastRefreshReason = "Tổng kết hành trình 5p → Tự chuyển về đồng hồ"
                     }
                 }
             }
@@ -1499,12 +1522,19 @@ extension NavigationController: CLLocationManagerDelegate {
         streetName: String,
         speedKmh: Int,
         speedLimit: Int?,
+        nextSpeedLimit: Int?,
+        nextSpeedDist: Int?,
+        inResidential: Bool,
+        camDist: Int?,
+        camType: String?,
+        camSpeed: Int?,
         isOffRoute: Bool,
         isArrived: Bool
     ) {
         guard settings.voiceAlertsEnabled || settings.vibrationAlertsEnabled else { return }
         let now = Date().timeIntervalSince1970
         if isArrived {
+            guard settings.alertTurnsEnabled else { return }
             let key = "arrived-\(activeRoute?.destinationName ?? "")"
             if lastSpokenStepKey != key {
                 lastSpokenStepKey = key
@@ -1512,16 +1542,55 @@ extension NavigationController: CLLocationManagerDelegate {
             }
             return
         }
-        if isOffRoute && now - lastRerouteAlertAt >= 15 {
+        if isOffRoute && settings.alertTurnsEnabled && now - lastRerouteAlertAt >= 15 {
             lastRerouteAlertAt = now
             speakAndHaptic("Đang tìm lại đường", haptic: .warning)
             return
         }
-        if let limit = speedLimit, limit > 0, speedKmh > limit + 3, now - lastSpeedAlertAt >= 30 {
+        if settings.alertOverspeedEnabled, let limit = speedLimit, limit > 0, speedKmh > limit + 3, now - lastSpeedAlertAt >= 30 {
             lastSpeedAlertAt = now
             speakAndHaptic("Quá tốc độ giới hạn \(limit) ki lô mét trên giờ", haptic: .warning)
             return
         }
+        if settings.alertTrafficCameraEnabled, let cd = camDist, cd >= 1 && cd <= 500 {
+            let band = cd <= 250 ? 250 : 500
+            let key = "\(camType ?? "cam")-\(camSpeed ?? 0)-\(band)"
+            if lastSpokenCameraKey != key {
+                lastSpokenCameraKey = key
+                let spdPart = (camSpeed ?? 0) > 0 ? ", giới hạn \(camSpeed!) ki lô mét trên giờ" : ""
+                speakAndHaptic("Phía trước \(band) mét có camera phạt nguội\(spdPart)", haptic: .warning)
+                return
+            }
+        } else if camDist == nil || (camDist ?? 0) > 600 {
+            lastSpokenCameraKey = ""
+        }
+        if settings.alertResidentialEnabled {
+            if let prev = lastSpokenResidentialState, prev != inResidential {
+                lastSpokenResidentialState = inResidential
+                speakAndHaptic(inResidential ? "Bắt đầu khu đông dân cư" : "Hết khu đông dân cư", haptic: .warning)
+                return
+            }
+            if lastSpokenResidentialState == nil {
+                lastSpokenResidentialState = inResidential
+            }
+        }
+        if settings.alertNextSpeedLimitEnabled, let nextLim = nextSpeedLimit, nextLim > 0, let nd = nextSpeedDist, nd >= 1 && nd <= 250, nextLim != speedLimit {
+            let key = "next-\(nextLim)-\(stepIdx)"
+            if lastSpokenNextSpeedKey != key {
+                lastSpokenNextSpeedKey = key
+                speakAndHaptic("Phía trước \(nd) mét giới hạn tốc độ \(nextLim) ki lô mét trên giờ", haptic: .warning)
+                return
+            }
+        }
+        if settings.alertCurrentSpeedLimitEnabled, let limit = speedLimit, limit > 0, limit != lastSpokenSpeedLimit {
+            lastSpokenSpeedLimit = limit
+            speakAndHaptic("Tốc độ giới hạn \(limit) ki lô mét trên giờ", haptic: .success)
+            return
+        }
+        if speedLimit == nil || (speedLimit ?? 0) <= 0 {
+            lastSpokenSpeedLimit = nil
+        }
+        guard settings.alertTurnsEnabled else { return }
         let roadClean = streetName.trimmingCharacters(in: .whitespacesAndNewlines)
         if distToTurn <= 35 {
             let key = "now-\(stepIdx)"
@@ -1565,9 +1634,19 @@ extension NavigationController: CLLocationManagerDelegate {
             .sink { [weak self] connected in
                 guard let self = self else { return }
                 if connected && !self.wasBleConnected && !self.isNavigating {
+                    let disconnectedFor = self.lastBleDisconnectedAt > 0 ? (Date().timeIntervalSince1970 - self.lastBleDisconnectedAt) : 0
+                    let threshold = Double(max(5, min(600, self.settings.autoClockDelaySec)))
+                    if self.settings.autoClockOnArrive && self.activeRoute == nil && disconnectedFor >= threshold {
+                        self.ble.returnToClockMode()
+                        self.lastRefreshReason = "Kết nối lại sau thời gian chờ → Về đồng hồ"
+                    }
+                    self.lastBleDisconnectedAt = 0
                     self.updateQuickConnectSuggestion()
                 }
                 if !connected {
+                    if self.wasBleConnected {
+                        self.lastBleDisconnectedAt = Date().timeIntervalSince1970
+                    }
                     self.quickConnectSuggestion = nil
                 }
                 self.wasBleConnected = connected

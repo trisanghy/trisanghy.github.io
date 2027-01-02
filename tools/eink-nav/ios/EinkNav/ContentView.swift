@@ -10,6 +10,7 @@ struct ContentView: View {
     @State private var searchQuery = ""
     @FocusState private var isSearchFocused: Bool
     @State private var showSettings = false
+    @State private var showAudioAlertsSheet = false
     @State private var showBleSheet = false
     @State private var showMapLayers = false
     @State private var showAddressBook = false
@@ -196,7 +197,12 @@ struct ContentView: View {
                 HStack {
                     Spacer()
                     if !pipExpanded {
-                        mapFab(icon: "square.3.layers.3d") { showMapLayers = true }
+                        VStack(spacing: 10) {
+                            mapFab(icon: "square.3.layers.3d") { showMapLayers = true }
+                            mapFab(icon: nav.settings.voiceAlertsEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill") {
+                                nav.settings.voiceAlertsEnabled.toggle()
+                            }
+                        }
                     }
                 }
                 .padding(.horizontal, 12)
@@ -450,16 +456,6 @@ struct ContentView: View {
                     .overlay(Capsule().stroke(surfaceBorder, lineWidth: 0.6))
                     .foregroundStyle(Color.primary)
                 }
-                Button {
-                    nav.settings.voiceAlertsEnabled.toggle()
-                } label: {
-                    Image(systemName: nav.settings.voiceAlertsEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(nav.settings.voiceAlertsEnabled ? Color.blue : Color.secondary)
-                        .frame(width: 30, height: 30)
-                        .background(secondaryPillBg, in: Circle())
-                        .overlay(Circle().stroke(surfaceBorder, lineWidth: 0.6))
-                }
                 Button { showSettings = true } label: {
                     Image(systemName: "gearshape")
                         .font(.system(size: 15, weight: .medium))
@@ -623,13 +619,6 @@ struct ContentView: View {
                     }
                 }
                 Spacer(minLength: 4)
-                Button {
-                    nav.settings.voiceAlertsEnabled.toggle()
-                } label: {
-                    Image(systemName: nav.settings.voiceAlertsEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill")
-                        .foregroundStyle(nav.settings.voiceAlertsEnabled ? .white : .white.opacity(0.65))
-                        .padding(8).background(Color.white.opacity(0.18), in: Circle())
-                }
                 Button { showSettings = true } label: {
                     Image(systemName: "gearshape.fill").foregroundStyle(.white)
                         .padding(8).background(Color.white.opacity(0.18), in: Circle())
@@ -1430,11 +1419,28 @@ struct ContentView: View {
                         Text("180°").tag(180)
                     }
                     Toggle("Smart Zoom minimap", isOn: $nav.settings.smartZoomEnabled)
-                    Toggle("Cảnh báo giọng nói", isOn: $nav.settings.voiceAlertsEnabled)
-                    Toggle("Cảnh báo rung", isOn: $nav.settings.vibrationAlertsEnabled)
+                    Button {
+                        showAudioAlertsSheet = true
+                    } label: {
+                        HStack {
+                            Text("Cài đặt âm thanh & cảnh báo")
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
                     Toggle("Thời tiết trên mặt đồng hồ chờ", isOn: $nav.settings.smartClockWeatherEnabled)
                     Toggle("Hiện màn hình mini E-Ink (nổi)", isOn: $showMiniPip)
                     Toggle("Đến nơi tự chuyển về đồng hồ", isOn: $nav.settings.autoClockOnArrive)
+                    Picker("Chờ về đồng hồ khi dừng", selection: $nav.settings.autoClockDelaySec) {
+                        Text("10 giây").tag(10)
+                        Text("20 giây").tag(20)
+                        Text("30 giây").tag(30)
+                        Text("1 phút").tag(60)
+                        Text("2 phút").tag(120)
+                        Text("5 phút").tag(300)
+                    }
+                    Text("Mặc định 20 giây khi dừng/hủy điều hướng; khi kết thúc hành trình giữ Tổng kết 5 phút rồi mới về đồng hồ.")
+                        .font(.caption2).foregroundStyle(.secondary)
                     Text(nav.batteryStatsSummary()).font(.caption).foregroundStyle(.secondary)
                     Button("Gửi mặt đồng hồ thông minh") { nav.sendSmartStandbyClock() }.disabled(!nav.ble.isConnected)
                     Button("Quét thẻ BLE") { showSettings = false; nav.ble.startScan(); showBleSheet = true }
@@ -1498,6 +1504,30 @@ struct ContentView: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Xong") { showSettings = false }
+                }
+            }
+            .sheet(isPresented: $showAudioAlertsSheet) {
+                NavigationStack {
+                    Form {
+                        Section("Âm thanh & Rung") {
+                            Toggle("Cảnh báo giọng nói (tổng)", isOn: $nav.settings.voiceAlertsEnabled)
+                            Toggle("Cảnh báo rung", isOn: $nav.settings.vibrationAlertsEnabled)
+                        }
+                        Section("Loại cảnh báo") {
+                            Toggle("Chỉ dẫn rẽ / đến nơi / tìm lại đường", isOn: $nav.settings.alertTurnsEnabled)
+                            Toggle("Cảnh báo quá tốc độ", isOn: $nav.settings.alertOverspeedEnabled)
+                            Toggle("Đọc biển tốc độ giới hạn hiện tại", isOn: $nav.settings.alertCurrentSpeedLimitEnabled)
+                            Toggle("Báo trước tốc độ giới hạn (250m)", isOn: $nav.settings.alertNextSpeedLimitEnabled)
+                            Toggle("Biển khu dân cư (vào / ra)", isOn: $nav.settings.alertResidentialEnabled)
+                            Toggle("Camera phạt nguội (500m / 250m)", isOn: $nav.settings.alertTrafficCameraEnabled)
+                        }
+                    }
+                    .navigationTitle("Âm thanh & cảnh báo")
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Xong") { showAudioAlertsSheet = false }
+                        }
+                    }
                 }
             }
         }

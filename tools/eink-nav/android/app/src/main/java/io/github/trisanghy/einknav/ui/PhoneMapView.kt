@@ -36,7 +36,8 @@ class PhoneMapView(
     private val onMapLongPressOrTapRoute: (lat: Double, lng: Double) -> Unit,
     private val onRequestMyLocation: () -> Unit = {},
     private val onOpenMapLayers: () -> Unit = {},
-    private val onSelectAlternativeRoute: (Int) -> Unit = {}
+    private val onSelectAlternativeRoute: (Int) -> Unit = {},
+    private val onToggleVoiceAlerts: () -> Unit = {}
 ) : FrameLayout(context) {
 
     private val webView: WebView
@@ -48,6 +49,7 @@ class PhoneMapView(
     private val btnMyLocation: ImageView
     private val btnFitRoute: ImageView
     private val btnLayer: ImageView
+    private val btnVoiceToggle: ImageView
     private val btnZoomIn: ImageView
     private val btnZoomOut: ImageView
     private val btnPinMode: TextView
@@ -72,6 +74,23 @@ class PhoneMapView(
     private var safeBottomPx = dp(176)
     private var showBuiltInBanner = false
     private var darkModeEnabled = false
+    private var voiceAlertsOnCache = true
+
+    fun updateVoiceIcon(enabled: Boolean) {
+        voiceAlertsOnCache = enabled
+        val bgHex = if (darkModeEnabled) "#F01F2227" else "#FAFFFFFF"
+        val strokeHex = if (darkModeEnabled) "#353942" else "#E0E3E7"
+        val blueColor = Color.parseColor(if (darkModeEnabled) "#8AB4F8" else "#1A73E8")
+        val offColor = Color.parseColor(if (darkModeEnabled) "#9AA0A6" else "#5F6368")
+        btnVoiceToggle.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(Color.parseColor(bgHex))
+            setStroke(dp(1), Color.parseColor(strokeHex))
+        }
+        btnVoiceToggle.setImageDrawable(
+            UiIcons.icon(context, if (enabled) "volume_on" else "volume_off", 20, if (enabled) blueColor else offColor)
+        )
+    }
 
     init {
         setBackgroundColor(Color.parseColor("#EEF2F6"))
@@ -198,6 +217,9 @@ class PhoneMapView(
         btnLayer = makeCircleIconButton("layers", desc = "Loại bản đồ") {
             onOpenMapLayers()
         }
+        btnVoiceToggle = makeCircleIconButton("volume_on", iconColor = "#1A73E8", desc = "Bật/tắt âm thanh") {
+            onToggleVoiceAlerts()
+        }
         btnZoomIn = makeCircleIconButton("plus", desc = "Phóng to") {
             if (mapReady) webView.evaluateJavascript("window.zoomInMap && window.zoomInMap();", null)
         }.apply { visibility = View.GONE }
@@ -214,6 +236,7 @@ class PhoneMapView(
         }
 
         rightControls.addView(btnLayer)
+        rightControls.addView(btnVoiceToggle)
         rightControls.addView(btnZoomIn)
         rightControls.addView(btnZoomOut)
         rightControls.addView(btnFitRoute)
@@ -337,6 +360,7 @@ class PhoneMapView(
         }
         pinConfirmBar.background = pillBg(bgHex, strokeHex)
         tvPinCoords.setTextColor(fgColor)
+        updateVoiceIcon(voiceAlertsOnCache)
         if (mapReady) {
             webView.evaluateJavascript("window.setDarkMode && window.setDarkMode($enabled);", null)
         }

@@ -175,9 +175,16 @@ struct AppSettings: Codable {
     var showTransit: Bool = false
     var showBike: Bool = false
     var autoClockOnArrive: Bool = true
+    var autoClockDelaySec: Int = 20
     var smartZoomEnabled: Bool = false
     var voiceAlertsEnabled: Bool = true
     var vibrationAlertsEnabled: Bool = true
+    var alertTurnsEnabled: Bool = true
+    var alertOverspeedEnabled: Bool = true
+    var alertCurrentSpeedLimitEnabled: Bool = true
+    var alertNextSpeedLimitEnabled: Bool = true
+    var alertResidentialEnabled: Bool = true
+    var alertTrafficCameraEnabled: Bool = true
     var tripHistoryEnabled: Bool = true
     var smartClockWeatherEnabled: Bool = true
 
@@ -210,9 +217,16 @@ struct AppSettings: Codable {
         showTransit = try c.decodeIfPresent(Bool.self, forKey: .showTransit) ?? false
         showBike = try c.decodeIfPresent(Bool.self, forKey: .showBike) ?? false
         autoClockOnArrive = try c.decodeIfPresent(Bool.self, forKey: .autoClockOnArrive) ?? true
+        autoClockDelaySec = try c.decodeIfPresent(Int.self, forKey: .autoClockDelaySec) ?? 20
         smartZoomEnabled = try c.decodeIfPresent(Bool.self, forKey: .smartZoomEnabled) ?? false
         voiceAlertsEnabled = try c.decodeIfPresent(Bool.self, forKey: .voiceAlertsEnabled) ?? true
         vibrationAlertsEnabled = try c.decodeIfPresent(Bool.self, forKey: .vibrationAlertsEnabled) ?? true
+        alertTurnsEnabled = try c.decodeIfPresent(Bool.self, forKey: .alertTurnsEnabled) ?? true
+        alertOverspeedEnabled = try c.decodeIfPresent(Bool.self, forKey: .alertOverspeedEnabled) ?? true
+        alertCurrentSpeedLimitEnabled = try c.decodeIfPresent(Bool.self, forKey: .alertCurrentSpeedLimitEnabled) ?? true
+        alertNextSpeedLimitEnabled = try c.decodeIfPresent(Bool.self, forKey: .alertNextSpeedLimitEnabled) ?? true
+        alertResidentialEnabled = try c.decodeIfPresent(Bool.self, forKey: .alertResidentialEnabled) ?? true
+        alertTrafficCameraEnabled = try c.decodeIfPresent(Bool.self, forKey: .alertTrafficCameraEnabled) ?? true
         tripHistoryEnabled = try c.decodeIfPresent(Bool.self, forKey: .tripHistoryEnabled) ?? true
         smartClockWeatherEnabled = try c.decodeIfPresent(Bool.self, forKey: .smartClockWeatherEnabled) ?? true
     }

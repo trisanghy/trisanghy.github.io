@@ -416,12 +416,24 @@ class NavigationForegroundService : Service() {
         scope.launch {
             bleManager.state.collect { bleState ->
                 _state.value = _state.value.copy(ble = bleState)
-                if (bleState.connectedAddress != null) {
+                val nowConnected = bleState.connectedAddress != null
+                val nowMs = System.currentTimeMillis()
+                if (nowConnected) {
                     getSharedPreferences(PREFS, MODE_PRIVATE)
                         .edit()
                         .putString("last_ble_mac", bleState.connectedAddress)
                         .apply()
+                    val disconnectedFor = if (lastBleDisconnectedAtMs > 0L) (nowMs - lastBleDisconnectedAtMs) else 0L
+                    val idleThresholdMs = currentSettings.autoClockDelaySec.coerceIn(5, 600) * 1000L
+                    if (!wasBleConnected && currentSettings.autoClockOnArrive && !_state.value.isNavigating && activeRoute == null && disconnectedFor >= idleThresholdMs) {
+                        bleManager.returnToClockMode()
+                        _state.value = _state.value.copy(lastRefreshReason = "Kết nối lại sau thời gian chờ → Về đồng hồ")
+                    }
+                    lastBleDisconnectedAtMs = 0L
+                } else if (wasBleConnected) {
+                    lastBleDisconnectedAtMs = nowMs
                 }
+                wasBleConnected = nowConnected
             }
         }
 
@@ -501,9 +513,16 @@ class NavigationForegroundService : Service() {
             .putBoolean("map_transit", newSettings.showTransit)
             .putBoolean("map_bike", newSettings.showBike)
             .putBoolean("auto_clock_on_arrive", newSettings.autoClockOnArrive)
+            .putInt("auto_clock_delay_sec", newSettings.autoClockDelaySec.coerceIn(5, 600))
             .putBoolean("smart_zoom_enabled", newSettings.smartZoomEnabled)
             .putBoolean("voice_alerts_enabled", newSettings.voiceAlertsEnabled)
             .putBoolean("vibration_alerts_enabled", newSettings.vibrationAlertsEnabled)
+            .putBoolean("alert_turns_enabled", newSettings.alertTurnsEnabled)
+            .putBoolean("alert_overspeed_enabled", newSettings.alertOverspeedEnabled)
+            .putBoolean("alert_current_speed_limit_enabled", newSettings.alertCurrentSpeedLimitEnabled)
+            .putBoolean("alert_next_speed_limit_enabled", newSettings.alertNextSpeedLimitEnabled)
+            .putBoolean("alert_residential_enabled", newSettings.alertResidentialEnabled)
+            .putBoolean("alert_traffic_camera_enabled", newSettings.alertTrafficCameraEnabled)
             .putBoolean("trip_history_enabled", newSettings.tripHistoryEnabled)
             .putBoolean("smart_clock_weather_enabled", newSettings.smartClockWeatherEnabled)
             .putInt("schema_ver", 3)
@@ -547,9 +566,16 @@ class NavigationForegroundService : Service() {
             showTransit = sp.getBoolean("map_transit", false),
             showBike = sp.getBoolean("map_bike", false),
             autoClockOnArrive = sp.getBoolean("auto_clock_on_arrive", true),
+            autoClockDelaySec = sp.getInt("auto_clock_delay_sec", 20).coerceIn(5, 600),
             smartZoomEnabled = sp.getBoolean("smart_zoom_enabled", false),
             voiceAlertsEnabled = sp.getBoolean("voice_alerts_enabled", true),
             vibrationAlertsEnabled = sp.getBoolean("vibration_alerts_enabled", true),
+            alertTurnsEnabled = sp.getBoolean("alert_turns_enabled", true),
+            alertOverspeedEnabled = sp.getBoolean("alert_overspeed_enabled", true),
+            alertCurrentSpeedLimitEnabled = sp.getBoolean("alert_current_speed_limit_enabled", true),
+            alertNextSpeedLimitEnabled = sp.getBoolean("alert_next_speed_limit_enabled", true),
+            alertResidentialEnabled = sp.getBoolean("alert_residential_enabled", true),
+            alertTrafficCameraEnabled = sp.getBoolean("alert_traffic_camera_enabled", true),
             tripHistoryEnabled = sp.getBoolean("trip_history_enabled", true),
             smartClockWeatherEnabled = sp.getBoolean("smart_clock_weather_enabled", true)
         )
@@ -1099,6 +1125,8 @@ class NavigationForegroundService : Service() {
         mockJob = null
         arrivedCleanJob?.cancel()
         arrivedCleanJob = null
+        idleClockJob?.cancel()
+        idleClockJob = null
         try {
             locationManager.removeUpdates(locationListener); try { fusedLocationClient.removeLocationUpdates(fusedNavCallback) } catch (_: Exception) {}
         } catch (_: Exception) {
@@ -1131,6 +1159,17 @@ class NavigationForegroundService : Service() {
             )
         }
         updateNotification("E-Ink Nav · ${if (!keepRoute) "Đã huỷ dẫn đường" else "Đã dừng dẫn đường"}")
+        if (currentSettings.autoClockOnArrive) {
+            val delayMs = currentSettings.autoClockDelaySec.coerceIn(5, 600) * 1000L
+            idleClockJob = scope.launch {
+                delay(delayMs)
+                if (!isActive || _state.value.isNavigating) return@launch
+                bleManager.returnToClockMode()
+                _state.value = _state.value.copy(
+                    lastRefreshReason = "Đã dừng ${currentSettings.autoClockDelaySec}s → Tự chuyển về đồng hồ"
+                )
+            }
+        }
     }
 
     private var frozenMapPos: LatLng? = null
@@ -1642,6 +1681,12 @@ class NavigationForegroundService : Service() {
             streetName = displayStreetName,
             speedKmh = speedKmh,
             speedLimit = roadSpeedLimit,
+            nextSpeedLimit = nextSpeedLimit,
+            nextSpeedDist = nextSpeedDist,
+            inResidential = roadInResidential,
+            camDist = camDist,
+            camType = camType,
+            camSpeed = camSpeed,
             isOffRoute = isOffRoute,
             isArrived = isArrived
         )
@@ -1668,11 +1713,11 @@ class NavigationForegroundService : Service() {
                         hardwareFull = false
                     )
                     if (currentSettings.autoClockOnArrive) {
-                        delay(15_000L)
+                        delay(5 * 60_000L)
                         if (!isActive || activeRoute == null) return@launch
                         bleManager.returnToClockMode()
                         _state.value = _state.value.copy(
-                            lastRefreshReason = "Đã đến nơi → Tự chuyển về đồng hồ"
+                            lastRefreshReason = "Tổng kết hành trình 5p → Tự chuyển về đồng hồ"
                         )
                     }
                 }
@@ -2170,6 +2215,13 @@ class NavigationForegroundService : Service() {
     private var lastSpokenStepKey: String = ""
     private var lastSpeedAlertMs: Long = 0L
     private var lastRerouteAlertMs: Long = 0L
+    private var lastSpokenSpeedLimit: Int? = null
+    private var lastSpokenNextSpeedKey: String = ""
+    private var lastSpokenResidentialState: Boolean? = null
+    private var lastSpokenCameraKey: String = ""
+    private var idleClockJob: kotlinx.coroutines.Job? = null
+    private var wasBleConnected: Boolean = false
+    private var lastBleDisconnectedAtMs: Long = 0L
     private var lastRecordedTripKey: String = ""
     private var cachedWeatherTemp: String = ""
     private var cachedWeatherLabel: String = ""
@@ -2199,12 +2251,19 @@ class NavigationForegroundService : Service() {
         streetName: String,
         speedKmh: Int,
         speedLimit: Int?,
+        nextSpeedLimit: Int?,
+        nextSpeedDist: Int?,
+        inResidential: Boolean,
+        camDist: Int?,
+        camType: String?,
+        camSpeed: Int?,
         isOffRoute: Boolean,
         isArrived: Boolean
     ) {
         if (!currentSettings.voiceAlertsEnabled && !currentSettings.vibrationAlertsEnabled) return
         val now = System.currentTimeMillis()
         if (isArrived) {
+            if (!currentSettings.alertTurnsEnabled) return
             val key = "arrived-${activeRoute?.destinationName ?: ""}"
             if (lastSpokenStepKey != key) {
                 lastSpokenStepKey = key
@@ -2212,16 +2271,55 @@ class NavigationForegroundService : Service() {
             }
             return
         }
-        if (isOffRoute && now - lastRerouteAlertMs >= 15_000L) {
+        if (isOffRoute && currentSettings.alertTurnsEnabled && now - lastRerouteAlertMs >= 15_000L) {
             lastRerouteAlertMs = now
             speakAndVibrate("Đang tìm lại đường", 150L)
             return
         }
-        if (speedLimit != null && speedLimit > 0 && speedKmh > speedLimit + 3 && now - lastSpeedAlertMs >= 30_000L) {
+        if (currentSettings.alertOverspeedEnabled && speedLimit != null && speedLimit > 0 && speedKmh > speedLimit + 3 && now - lastSpeedAlertMs >= 30_000L) {
             lastSpeedAlertMs = now
             speakAndVibrate("Quá tốc độ giới hạn $speedLimit ki lô mét trên giờ", 220L)
             return
         }
+        if (currentSettings.alertTrafficCameraEnabled && camDist != null && camDist in 1..500) {
+            val band = if (camDist <= 250) 250 else 500
+            val camKey = "${camType ?: "cam"}-${camSpeed ?: 0}-$band"
+            if (lastSpokenCameraKey != camKey) {
+                lastSpokenCameraKey = camKey
+                val spdPart = if (camSpeed != null && camSpeed > 0) ", giới hạn $camSpeed ki lô mét trên giờ" else ""
+                speakAndVibrate("Phía trước $band mét có camera phạt nguội$spdPart", 140L)
+                return
+            }
+        } else if (camDist == null || camDist > 600) {
+            lastSpokenCameraKey = ""
+        }
+        if (currentSettings.alertResidentialEnabled) {
+            if (lastSpokenResidentialState != null && lastSpokenResidentialState != inResidential) {
+                lastSpokenResidentialState = inResidential
+                speakAndVibrate(if (inResidential) "Bắt đầu khu đông dân cư" else "Hết khu đông dân cư", 100L)
+                return
+            }
+            if (lastSpokenResidentialState == null) {
+                lastSpokenResidentialState = inResidential
+            }
+        }
+        if (currentSettings.alertNextSpeedLimitEnabled && nextSpeedLimit != null && nextSpeedLimit > 0 && nextSpeedDist != null && nextSpeedDist in 1..250 && nextSpeedLimit != speedLimit) {
+            val nextKey = "next-$nextSpeedLimit-$stepIdx"
+            if (lastSpokenNextSpeedKey != nextKey) {
+                lastSpokenNextSpeedKey = nextKey
+                speakAndVibrate("Phía trước $nextSpeedDist mét giới hạn tốc độ $nextSpeedLimit ki lô mét trên giờ", 90L)
+                return
+            }
+        }
+        if (currentSettings.alertCurrentSpeedLimitEnabled && speedLimit != null && speedLimit > 0 && speedLimit != lastSpokenSpeedLimit) {
+            lastSpokenSpeedLimit = speedLimit
+            speakAndVibrate("Tốc độ giới hạn $speedLimit ki lô mét trên giờ", 80L)
+            return
+        }
+        if (speedLimit == null || speedLimit <= 0) {
+            lastSpokenSpeedLimit = null
+        }
+        if (!currentSettings.alertTurnsEnabled) return
         val roadClean = streetName.trim()
         if (distToTurn <= 35) {
             val key = "now-$stepIdx"

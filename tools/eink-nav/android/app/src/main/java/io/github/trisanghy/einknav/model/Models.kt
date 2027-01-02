@@ -110,9 +110,16 @@ data class AppSettings(
     val showTransit: Boolean = false,
     val showBike: Boolean = false,
     val autoClockOnArrive: Boolean = true,
+    val autoClockDelaySec: Int = 20,
     val smartZoomEnabled: Boolean = false,
     val voiceAlertsEnabled: Boolean = true,
     val vibrationAlertsEnabled: Boolean = true,
+    val alertTurnsEnabled: Boolean = true,
+    val alertOverspeedEnabled: Boolean = true,
+    val alertCurrentSpeedLimitEnabled: Boolean = true,
+    val alertNextSpeedLimitEnabled: Boolean = true,
+    val alertResidentialEnabled: Boolean = true,
+    val alertTrafficCameraEnabled: Boolean = true,
     val tripHistoryEnabled: Boolean = true,
     val smartClockWeatherEnabled: Boolean = true
 ) {

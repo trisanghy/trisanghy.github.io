@@ -67,8 +67,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnVoiceSearch: ImageView
     private lateinit var btnClearSearch: ImageView
     private lateinit var tvBlePill: TextView
-    private lateinit var btnVoiceToggleIv: ImageView
-    private lateinit var btnNavVoiceIv: ImageView
     private lateinit var btnGearIv: ImageView
     private lateinit var nearbyChipsScroll: HorizontalScrollView
     private lateinit var nearbyChipsRow: LinearLayout
@@ -476,6 +474,14 @@ class MainActivity : AppCompatActivity() {
             },
             onSelectAlternativeRoute = { idx ->
                 NavigationForegroundService.instance?.selectAlternativeRoute(idx)
+            },
+            onToggleVoiceAlerts = {
+                NavigationForegroundService.instance?.let { s ->
+                    val next = !s.getSettings().voiceAlertsEnabled
+                    s.updateSettings(s.getSettings().copy(voiceAlertsEnabled = next))
+                    phoneMapView.updateVoiceIcon(next)
+                    showFloatingNotice(if (next) "Đã bật âm thanh dẫn đường" else "Đã tắt âm thanh dẫn đường")
+                }
             }
         ).apply {
             layoutParams = FrameLayout.LayoutParams(
@@ -483,6 +489,7 @@ class MainActivity : AppCompatActivity() {
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
             setShowBuiltInBanner(false)
+            updateVoiceIcon(NavigationForegroundService.instance?.getSettings()?.voiceAlertsEnabled ?: true)
         }
         root.addView(phoneMapView)
 
@@ -614,31 +621,6 @@ class MainActivity : AppCompatActivity() {
         }
         searchPill.addView(tvBlePill)
 
-        btnVoiceToggleIv = ImageView(this).apply {
-            val voiceOn = NavigationForegroundService.instance?.getSettings()?.voiceAlertsEnabled ?: true
-            setImageDrawable(UiIcons.icon(this@MainActivity, if (voiceOn) "volume_on" else "volume_off", 19, Color.parseColor(if (voiceOn) "#1A73E8" else "#5F6368")))
-            scaleType = ImageView.ScaleType.CENTER
-            contentDescription = "Bật/tắt âm thanh"
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#F1F3F4"))
-            }
-            layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(4) }
-            setOnClickListener {
-                NavigationForegroundService.instance?.let { s ->
-                    val next = !s.getSettings().voiceAlertsEnabled
-                    s.updateSettings(s.getSettings().copy(voiceAlertsEnabled = next))
-                    val c = Color.parseColor(if (next) "#1A73E8" else (if (currentIsDark) "#9AA0A6" else "#5F6368"))
-                    setImageDrawable(UiIcons.icon(this@MainActivity, if (next) "volume_on" else "volume_off", 19, c))
-                    if (::btnNavVoiceIv.isInitialized) {
-                        btnNavVoiceIv.setImageDrawable(UiIcons.icon(this@MainActivity, if (next) "volume_on" else "volume_off", 19, if (next) Color.WHITE else Color.parseColor("#B3FFFFFF")))
-                    }
-                    showFloatingNotice(if (next) "Đã bật âm thanh dẫn đường" else "Đã tắt âm thanh dẫn đường")
-                }
-            }
-        }
-        searchPill.addView(btnVoiceToggleIv)
-
         btnGearIv = ImageView(this).apply {
             setImageDrawable(UiIcons.icon(this@MainActivity, "gear", 20, Color.parseColor("#3C4043")))
             scaleType = ImageView.ScaleType.CENTER
@@ -739,31 +721,6 @@ class MainActivity : AppCompatActivity() {
         turnTextCol.addView(tvNavBannerDist)
         turnTextCol.addView(tvNavBannerRoad)
 
-        btnNavVoiceIv = ImageView(this).apply {
-            val voiceOn = NavigationForegroundService.instance?.getSettings()?.voiceAlertsEnabled ?: true
-            setImageDrawable(UiIcons.icon(this@MainActivity, if (voiceOn) "volume_on" else "volume_off", 19, if (voiceOn) Color.WHITE else Color.parseColor("#B3FFFFFF")))
-            scaleType = ImageView.ScaleType.CENTER
-            contentDescription = "Bật/tắt âm thanh"
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#33FFFFFF"))
-            }
-            layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply {
-                marginStart = dp(8)
-            }
-            setOnClickListener {
-                NavigationForegroundService.instance?.let { s ->
-                    val next = !s.getSettings().voiceAlertsEnabled
-                    s.updateSettings(s.getSettings().copy(voiceAlertsEnabled = next))
-                    setImageDrawable(UiIcons.icon(this@MainActivity, if (next) "volume_on" else "volume_off", 19, if (next) Color.WHITE else Color.parseColor("#B3FFFFFF")))
-                    if (::btnVoiceToggleIv.isInitialized) {
-                        val c = Color.parseColor(if (next) "#1A73E8" else (if (currentIsDark) "#9AA0A6" else "#5F6368"))
-                        btnVoiceToggleIv.setImageDrawable(UiIcons.icon(this@MainActivity, if (next) "volume_on" else "volume_off", 19, c))
-                    }
-                    showFloatingNotice(if (next) "Đã bật âm thanh dẫn đường" else "Đã tắt âm thanh dẫn đường")
-                }
-            }
-        }
         val btnNavGear = ImageView(this).apply {
             setImageDrawable(UiIcons.icon(this@MainActivity, "gear", 20, Color.WHITE))
             scaleType = ImageView.ScaleType.CENTER
@@ -1920,6 +1877,49 @@ class MainActivity : AppCompatActivity() {
             }
         }
         mapCard.addView(swAutoClock)
+        val clockDelayOptions = listOf(10 to "10s", 20 to "20s", 30 to "30s", 60 to "1p", 120 to "2p", 300 to "5p")
+        val tvClockDelayLbl = TextView(this).apply {
+            val curDelayLabel = clockDelayOptions.firstOrNull { it.first == cfg.autoClockDelaySec }?.second ?: "${cfg.autoClockDelaySec}s"
+            text = "Thời gian chờ về đồng hồ khi dừng: $curDelayLabel (kết thúc hành trình: 5p)"
+            textSize = 11.5f
+            setTextColor(cSub)
+            setPadding(0, 0, 0, dp(4))
+        }
+        mapCard.addView(tvClockDelayLbl)
+        val clockDelayRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, 0, 0, dp(6))
+        }
+        val delayBtns = mutableListOf<Pair<Int, TextView>>()
+        fun styleDelayBtns(selected: Int) {
+            delayBtns.forEach { (sec, b) ->
+                val active = sec == selected
+                b.background = pillDrawable(if (active) "#1A73E8" else cSurfaceAlt, if (active) "#1A73E8" else cBorder, 12)
+                b.setTextColor(if (active) Color.WHITE else cText)
+            }
+        }
+        clockDelayOptions.forEach { (sec, lbl) ->
+            val b = TextView(this).apply {
+                text = lbl
+                textSize = 11.5f
+                gravity = Gravity.CENTER
+                setPadding(dp(4), dp(6), dp(4), dp(6))
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = dp(4)
+                }
+                setOnClickListener {
+                    NavigationForegroundService.instance?.let { s ->
+                        s.updateSettings(s.getSettings().copy(autoClockDelaySec = sec))
+                    }
+                    tvClockDelayLbl.text = "Thời gian chờ về đồng hồ khi dừng: $lbl (kết thúc hành trình: 5p)"
+                    styleDelayBtns(sec)
+                }
+            }
+            delayBtns.add(sec to b)
+            clockDelayRow.addView(b)
+        }
+        styleDelayBtns(cfg.autoClockDelaySec)
+        mapCard.addView(clockDelayRow)
         val swSmartZoom = Switch(this).apply {
             text = "Smart Zoom minimap"
             textSize = 13.5f
@@ -1933,39 +1933,67 @@ class MainActivity : AppCompatActivity() {
             }
         }
         mapCard.addView(swSmartZoom)
-        val swVoiceAlerts = Switch(this).apply {
-            text = "Cảnh báo giọng nói"
+        val btnAudioAlerts = TextView(this).apply {
+            text = "Cài đặt âm thanh & cảnh báo  ›"
             textSize = 13.5f
+            setTypeface(null, Typeface.BOLD)
             setTextColor(cText)
-            isChecked = cfg.voiceAlertsEnabled
-            setPadding(0, dp(6), 0, dp(4))
-            setOnCheckedChangeListener { _, checked ->
-                NavigationForegroundService.instance?.let { s ->
-                    s.updateSettings(s.getSettings().copy(voiceAlertsEnabled = checked))
+            background = pillDrawable(cSurfaceAlt, cBorder, 12)
+            setPadding(dp(14), dp(11), dp(14), dp(11))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(6)
+                bottomMargin = dp(4)
+            }
+            setOnClickListener {
+                val cur = NavigationForegroundService.instance?.getSettings() ?: cfg
+                val pop = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(20), dp(10), dp(20), dp(8))
                 }
-                if (::btnVoiceToggleIv.isInitialized) {
-                    val c = Color.parseColor(if (checked) "#1A73E8" else (if (currentIsDark) "#9AA0A6" else "#5F6368"))
-                    btnVoiceToggleIv.setImageDrawable(UiIcons.icon(this@MainActivity, if (checked) "volume_on" else "volume_off", 19, c))
+                fun addAudioToggle(label: String, checked: Boolean, onToggle: (Boolean) -> Unit) {
+                    val sw = Switch(this@MainActivity).apply {
+                        text = label
+                        textSize = 13.5f
+                        setTextColor(cText)
+                        isChecked = checked
+                        setPadding(0, dp(6), 0, dp(6))
+                        setOnCheckedChangeListener { _, v -> onToggle(v) }
+                    }
+                    pop.addView(sw)
                 }
-                if (::btnNavVoiceIv.isInitialized) {
-                    btnNavVoiceIv.setImageDrawable(UiIcons.icon(this@MainActivity, if (checked) "volume_on" else "volume_off", 19, if (checked) Color.WHITE else Color.parseColor("#B3FFFFFF")))
+                addAudioToggle("Cảnh báo giọng nói (tổng)", cur.voiceAlertsEnabled) { v ->
+                    NavigationForegroundService.instance?.let { s -> s.updateSettings(s.getSettings().copy(voiceAlertsEnabled = v)) }
+                    phoneMapView.updateVoiceIcon(v)
                 }
+                addAudioToggle("Cảnh báo rung", cur.vibrationAlertsEnabled) { v ->
+                    NavigationForegroundService.instance?.let { s -> s.updateSettings(s.getSettings().copy(vibrationAlertsEnabled = v)) }
+                }
+                addAudioToggle("Chỉ dẫn rẽ / đến nơi / tìm lại đường", cur.alertTurnsEnabled) { v ->
+                    NavigationForegroundService.instance?.let { s -> s.updateSettings(s.getSettings().copy(alertTurnsEnabled = v)) }
+                }
+                addAudioToggle("Cảnh báo quá tốc độ", cur.alertOverspeedEnabled) { v ->
+                    NavigationForegroundService.instance?.let { s -> s.updateSettings(s.getSettings().copy(alertOverspeedEnabled = v)) }
+                }
+                addAudioToggle("Đọc biển tốc độ giới hạn hiện tại", cur.alertCurrentSpeedLimitEnabled) { v ->
+                    NavigationForegroundService.instance?.let { s -> s.updateSettings(s.getSettings().copy(alertCurrentSpeedLimitEnabled = v)) }
+                }
+                addAudioToggle("Báo trước tốc độ giới hạn (250m)", cur.alertNextSpeedLimitEnabled) { v ->
+                    NavigationForegroundService.instance?.let { s -> s.updateSettings(s.getSettings().copy(alertNextSpeedLimitEnabled = v)) }
+                }
+                addAudioToggle("Biển khu dân cư (vào / ra)", cur.alertResidentialEnabled) { v ->
+                    NavigationForegroundService.instance?.let { s -> s.updateSettings(s.getSettings().copy(alertResidentialEnabled = v)) }
+                }
+                addAudioToggle("Camera phạt nguội (500m / 250m)", cur.alertTrafficCameraEnabled) { v ->
+                    NavigationForegroundService.instance?.let { s -> s.updateSettings(s.getSettings().copy(alertTrafficCameraEnabled = v)) }
+                }
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Cài đặt âm thanh & cảnh báo")
+                    .setView(ScrollView(this@MainActivity).apply { addView(pop) })
+                    .setPositiveButton("Xong", null)
+                    .show()
             }
         }
-        mapCard.addView(swVoiceAlerts)
-        val swVibrationAlerts = Switch(this).apply {
-            text = "Cảnh báo rung"
-            textSize = 13.5f
-            setTextColor(cText)
-            isChecked = cfg.vibrationAlertsEnabled
-            setPadding(0, dp(4), 0, dp(4))
-            setOnCheckedChangeListener { _, checked ->
-                NavigationForegroundService.instance?.let { s ->
-                    s.updateSettings(s.getSettings().copy(vibrationAlertsEnabled = checked))
-                }
-            }
-        }
-        mapCard.addView(swVibrationAlerts)
+        mapCard.addView(btnAudioAlerts)
         val swWeatherClock = Switch(this).apply {
             text = "Thời tiết trên mặt đồng hồ chờ"
             textSize = 13.5f
@@ -2909,11 +2937,7 @@ class MainActivity : AppCompatActivity() {
         searchIconIv.setImageDrawable(UiIcons.icon(this, "search", 19, textSecondary))
         btnVoiceSearch.setImageDrawable(UiIcons.icon(this, "mic", 19, textSecondary))
         btnClearSearch.setImageDrawable(UiIcons.icon(this, "close", 17, textSecondary))
-        if (::btnVoiceToggleIv.isInitialized) {
-            val voiceOn = NavigationForegroundService.instance?.getSettings()?.voiceAlertsEnabled ?: true
-            btnVoiceToggleIv.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor(surfaceAlt)) }
-            btnVoiceToggleIv.setImageDrawable(UiIcons.icon(this, if (voiceOn) "volume_on" else "volume_off", 19, if (voiceOn) Color.parseColor("#1A73E8") else textSecondary))
-        }
+        phoneMapView.updateVoiceIcon(NavigationForegroundService.instance?.getSettings()?.voiceAlertsEnabled ?: true)
         btnGearIv.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor(surfaceAlt)) }
         btnGearIv.setImageDrawable(UiIcons.icon(this, "gear", 20, textPrimary))
         rebuildNearbyChips()
