@@ -1008,15 +1008,25 @@ class MainActivity : AppCompatActivity() {
         }
         pipFooter.addView(tvPipStatusText)
         pipFooter.addView(tvPipRadius)
-        pipFooter.addView(ivPipBatteryIcon)
-        pipFooter.addView(tvPipBattery)
+        ivPipBatteryIcon.visibility = View.GONE
+        tvPipBattery.visibility = View.GONE
         pipFooter.addView(tvPipMode)
         einkPipCard.addView(pipFooter)
 
         // Direct, ultra-responsive 2-finger pinch-to-zoom across the ENTIRE E-Ink card (black bezel + white screen + footer)
+        val pipHoldHandler = android.os.Handler(android.os.Looper.getMainLooper())
+        var pipLongPressTriggered = false
+        val pipHoldRunnable = Runnable {
+            if (!touchMovedFar && !pipMovedWhileDrag && !isPinching) {
+                pipLongPressTriggered = true
+                einkPipCard.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                showMiniPipToggleDialog()
+            }
+        }
         val pipTouchHandler = View.OnTouchListener { v, event ->
             val action = event.actionMasked
             if (event.pointerCount >= 2) {
+                pipHoldHandler.removeCallbacks(pipHoldRunnable)
                 v.parent?.requestDisallowInterceptTouchEvent(true)
                 val dx = event.getX(1) - event.getX(0)
                 val dy = event.getY(1) - event.getY(0)
@@ -1058,11 +1068,15 @@ class MainActivity : AppCompatActivity() {
                     pipStartTransX = einkPipCard.translationX
                     pipStartTransY = einkPipCard.translationY
                     pipMovedWhileDrag = false
+                    pipLongPressTriggered = false
+                    pipHoldHandler.removeCallbacks(pipHoldRunnable)
+                    pipHoldHandler.postDelayed(pipHoldRunnable, 650L)
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val dxRaw = event.rawX - pipDragStartRawX
                     val dyRaw = event.rawY - pipDragStartRawY
                     if (hypot(dxRaw.toDouble(), dyRaw.toDouble()) > dp(10)) {
+                        pipHoldHandler.removeCallbacks(pipHoldRunnable)
                         touchMovedFar = true
                         pipMovedWhileDrag = true
                         val p = einkPipCard.parent as? View
@@ -1077,6 +1091,11 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
                 MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    pipHoldHandler.removeCallbacks(pipHoldRunnable)
+                    if (pipLongPressTriggered) {
+                        pipLongPressTriggered = false
+                        return@OnTouchListener true
+                    }
                     if (isPinching) {
                         if (event.pointerCount <= 2) {
                             isPinching = false
@@ -1448,13 +1467,34 @@ class MainActivity : AppCompatActivity() {
         btnMockNav.textSize = 14f
         btnMockNav.setPadding(dp(18), 0, dp(18), 0)
         btnMockNav.background = pillDrawable(if (currentIsDark) "#1F2227" else "#F1F3F4", if (currentIsDark) "#353942" else "#DADCE0", 14)
-        btnMockNav.setOnLongClickListener {
-            it.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
-            NavigationForegroundService.instance?.returnTagToClockFullRefresh()
-            showFloatingNotice("Đã Full Refresh & về Đồng hồ chờ")
-            true
-        }
         attachPressFeedback(btnMockNav)
+        run {
+            val h = android.os.Handler(android.os.Looper.getMainLooper())
+            var lpDone = false
+            val r = Runnable {
+                lpDone = true
+                btnMockNav.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                NavigationForegroundService.instance?.returnTagToClockFullRefresh()
+                showFloatingNotice("Đang Full Refresh khử bóng mờ...")
+            }
+            btnMockNav.setOnTouchListener { v, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        lpDone = false
+                        v.animate().scaleX(0.97f).scaleY(0.97f).setDuration(90L).start()
+                        h.removeCallbacks(r)
+                        h.postDelayed(r, 2000L)
+                        false
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        v.animate().scaleX(1f).scaleY(1f).setDuration(120L).start()
+                        h.removeCallbacks(r)
+                        lpDone
+                    }
+                    else -> false
+                }
+            }
+        }
         actionRow.addView(btnPrimaryStart)
         actionRow.addView(btnMockNav)
         exploreSheet.addView(actionRow)
@@ -1545,12 +1585,32 @@ class MainActivity : AppCompatActivity() {
                 NavigationForegroundService.instance?.returnTagToClock()
                 showFloatingNotice("Kết thúc hành trình · Đã về Đồng hồ")
             }
-            setOnLongClickListener {
-                it.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
-                NavigationForegroundService.instance?.stopNavigation(keepRoute = false)
-                NavigationForegroundService.instance?.returnTagToClockFullRefresh()
-                showFloatingNotice("Kết thúc hành trình · Đã Full Refresh về Đồng hồ")
-                true
+            run {
+                val h = android.os.Handler(android.os.Looper.getMainLooper())
+                var lpDone = false
+                val r = Runnable {
+                    lpDone = true
+                    performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                    NavigationForegroundService.instance?.returnTagToClockFullRefresh()
+                    showFloatingNotice("Đang Full Refresh khử bóng mờ...")
+                }
+                setOnTouchListener { v, event ->
+                    when (event.actionMasked) {
+                        MotionEvent.ACTION_DOWN -> {
+                            lpDone = false
+                            v.animate().scaleX(0.94f).scaleY(0.94f).setDuration(90L).start()
+                            h.removeCallbacks(r)
+                            h.postDelayed(r, 2000L)
+                            false
+                        }
+                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                            v.animate().scaleX(1f).scaleY(1f).setDuration(120L).start()
+                            h.removeCallbacks(r)
+                            lpDone
+                        }
+                        else -> false
+                    }
+                }
             }
         }
         navBottomBar.addView(btnExitNav)
@@ -4274,6 +4334,41 @@ class MainActivity : AppCompatActivity() {
         dialog.setContentView(root)
         dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.94).toInt(), LinearLayout.LayoutParams.WRAP_CONTENT)
         dialog.show()
+    }
+
+    private fun showMiniPipToggleDialog() {
+        val isDark = currentIsDark
+        val bgColor = Color.parseColor(if (isDark) "#1F2227" else "#FFFFFF")
+        val textColor = Color.parseColor(if (isDark) "#E8EAED" else "#1F1F1F")
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(20), dp(16), dp(20), dp(12))
+            setBackgroundColor(bgColor)
+        }
+        val tv = TextView(this).apply {
+            text = "Màn hình mini E-Ink nổi"
+            textSize = 14.5f
+            setTextColor(textColor)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val sw = android.widget.Switch(this).apply {
+            isChecked = showMiniPip
+            setOnCheckedChangeListener { _, checked ->
+                showMiniPip = checked
+                getSharedPreferences("eink_nav_prefs", MODE_PRIVATE)
+                    .edit().putBoolean("show_mini_pip", checked).apply()
+                einkPipCard.visibility = if (checked) View.VISIBLE else View.GONE
+                if (!checked) showFloatingNotice("Đã ẩn màn hình mini E-Ink")
+            }
+        }
+        row.addView(tv)
+        row.addView(sw)
+        AlertDialog.Builder(this)
+            .setTitle("Cài đặt màn hình mini E-Ink")
+            .setView(row)
+            .setPositiveButton("Xong", null)
+            .show()
     }
 
     private fun showAudioAlertsPopup() {

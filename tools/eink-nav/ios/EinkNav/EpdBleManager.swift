@@ -242,6 +242,17 @@ final class EpdBleManager: NSObject, ObservableObject {
         try? await Task.sleep(nanoseconds: 14_000_000_000)
     }
 
+    func triggerGhostClearFullRefresh() {
+        guard isConnected, let p = activePeripheral, let ch = epdChar else { return }
+        if let lastBw = lastDisplayedBwPlane {
+            lastTransferInfo = "Đang Full Refresh khử bóng mờ B&W..."
+            enqueueBwFrame(lastBw, fullRefresh: true, renderMs: 0, hardwareFull: true)
+        } else {
+            lastTransferInfo = "Đang Full Refresh khử bóng mờ..."
+            p.writeValue(Data([EpdCodec.cmdRefresh]), for: ch, type: .withResponse)
+        }
+    }
+
     func returnToClockMode(fullRefresh: Bool = false) {
         guard isConnected, let p = activePeripheral, let ch = epdChar else { return }
         let sendSetTime = { [weak self] in

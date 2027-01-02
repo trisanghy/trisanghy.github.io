@@ -18,6 +18,7 @@ final class SelfUpdater: ObservableObject {
 
     private static let autoUpdateKey = "eink_nav_auto_update_enabled"
     private let latestJsonUrl = ["https://github.com", "trisanghy/trisanghy.github.io", "releases", "download", "eink-nav-latest", "ios-latest.json"].joined(separator: "/")
+    private let releasesApiUrl = "https://api.github.com/repos/trisanghy/trisanghy.github.io/releases?per_page=15"
     private let tagPrefix = "eink-nav-v"
     private let ipaAssetName = "eink-nav-ios-unsigned.ipa"
 
@@ -78,15 +79,25 @@ final class SelfUpdater: ObservableObject {
                 req.setValue(etag, forHTTPHeaderField: "If-None-Match")
             }
 
-            let (data, resp) = try await URLSession.shared.data(for: req)
-            let http = resp as? HTTPURLResponse
-            let code = http?.statusCode ?? 0
+            var (data, resp) = try await URLSession.shared.data(for: req)
+            var http = resp as? HTTPURLResponse
+            var code = http?.statusCode ?? 0
 
             if code == 304 {
                 if !silentIfUpToDate {
                     statusText = "✓ Đang dùng bản mới nhất (v\(currentVersion))"
                 }
                 return
+            }
+
+            if !(200...299).contains(code) {
+                var apiReq = URLRequest(url: URL(string: releasesApiUrl)!, timeoutInterval: 8)
+                apiReq.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+                apiReq.setValue("EinkNav-iOS/\(currentVersion)", forHTTPHeaderField: "User-Agent")
+                let (apiData, apiResp) = try await URLSession.shared.data(for: apiReq)
+                data = apiData
+                http = apiResp as? HTTPURLResponse
+                code = http?.statusCode ?? 0
             }
 
             guard (200...299).contains(code) else {

@@ -65,6 +65,7 @@ class PhoneMapView(
     private var pendingBearing: Double = 0.0
     private var pendingAccuracy: Float = 0f
     private var pendingHasFix: Boolean = false
+    private var pendingIsNav: Boolean = false
     private var pendingRoute: NavRoute? = null
     private var pinModeActive = false
     private var pinCenterLat = 21.0285
@@ -108,7 +109,7 @@ class PhoneMapView(
                     webView.evaluateJavascript("window.setDarkMode && window.setDarkMode($darkModeEnabled);", null)
                     webView.evaluateJavascript("window.setMapLayer && window.setMapLayer('$currentMapLyrs');", null)
                     pendingRoute?.let { pushRouteToJs(it) }
-                    pendingPos?.let { pushVehicleToJs(it, pendingBearing, pendingAccuracy, pendingHasFix) }
+                    pendingPos?.let { pushVehicleToJs(it, pendingBearing, pendingAccuracy, pendingHasFix, pendingIsNav) }
                 }
             }
             setOnTouchListener { v, event ->
@@ -455,8 +456,9 @@ class PhoneMapView(
         pendingBearing = frame.bearingDeg
         pendingAccuracy = gpsAccuracyMeters
         pendingHasFix = hasGpsFix
+        pendingIsNav = isNavigating
         if (mapReady) {
-            pushVehicleToJs(frame.currentPos, frame.bearingDeg, gpsAccuracyMeters, hasGpsFix)
+            pushVehicleToJs(frame.currentPos, frame.bearingDeg, gpsAccuracyMeters, hasGpsFix, isNavigating)
         }
     }
 
@@ -509,9 +511,9 @@ class PhoneMapView(
         webView.evaluateJavascript("window.setRoute && window.setRoute($pts, '$safeName', $altsJson, '$mainLabel');", null)
     }
 
-    private fun pushVehicleToJs(pos: LatLng, bearing: Double, accuracy: Float, hasFix: Boolean) {
+    private fun pushVehicleToJs(pos: LatLng, bearing: Double, accuracy: Float, hasFix: Boolean, isNav: Boolean) {
         webView.evaluateJavascript(
-            "window.setVehicle && window.setVehicle(${pos.lat}, ${pos.lng}, ${bearing}, ${accuracy}, $hasFix);",
+            "window.setVehicle && window.setVehicle(${pos.lat}, ${pos.lng}, ${bearing}, ${accuracy}, $hasFix, $isNav);",
             null
         )
     }
@@ -610,8 +612,11 @@ class PhoneMapView(
               <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
               <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
               <style>
-                html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; background: #f1f3f4; font-family: -apple-system, Roboto, sans-serif; }
-                body.dark, body.dark #map { background: #181a1f; }
+                html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #f1f3f4; font-family: -apple-system, Roboto, sans-serif; }
+                body.dark { background: #181a1f; }
+                #map-wrap { position: fixed; inset: 0; overflow: hidden; }
+                #map { position: absolute; left: 50%; top: 50%; width: 165vmax; height: 165vmax; margin: 0; padding: 0; background: #f1f3f4; transform: translate(-50%, -50%) rotate(0deg); transform-origin: 50% 50%; transition: transform 0.35s ease-out; }
+                body.dark #map { background: #181a1f; }
                 body.dark.road-layer .leaflet-tile-pane { filter: invert(0.92) hue-rotate(180deg) saturate(0.28) brightness(0.86) contrast(1.06); }
                 body.dark.road-layer.traffic-on .leaflet-tile-pane { filter: invert(0.92) hue-rotate(180deg) saturate(0.72) brightness(0.90) contrast(1.08); }
                 body.dark.terrain-layer .leaflet-tile-pane { filter: brightness(0.72) contrast(1.08) saturate(0.75); }
@@ -627,9 +632,21 @@ class PhoneMapView(
               </style>
             </head>
             <body>
-              <div id="map"></div>
+              <div id="map-wrap"><div id="map"></div></div>
               <script>
+                const mapEl = document.getElementById('map');
                 const map = L.map('map', { zoomControl: false, attributionControl: false }).setView([21.0285, 105.8542], 15);
+                let mapRotDeg = 0;
+                let lastBearing = 0;
+                let lastIsNav = false;
+                function shortestAngle(fromDeg, toDeg) {
+                  let d = ((toDeg - fromDeg + 540) % 360) - 180;
+                  return fromDeg + d;
+                }
+                function setMapRotation(deg) {
+                  mapRotDeg = shortestAngle(mapRotDeg, deg);
+                  mapEl.style.transform = 'translate(-50%,-50%) rotate(' + mapRotDeg.toFixed(1) + 'deg)';
+                }
                 let tileLayer = null;
                 let currentLyrs = 'm';
                 let currentDark = false;
@@ -707,7 +724,10 @@ class PhoneMapView(
                 });
                 const vehicleMarker = L.marker(lastPos, { icon: vehIcon, zIndexOffset: 1000 }).addTo(map);
 
-                map.on('dragstart', () => { followVehicle = false; });
+                map.on('dragstart', () => {
+                  followVehicle = false;
+                  setMapRotation(0);
+                });
 
                 function notifyCenter() {
                   if (!pinMode) return;
@@ -749,19 +769,27 @@ class PhoneMapView(
                   pinMode = !!enabled;
                   if (pinMode) {
                     followVehicle = false;
+                    setMapRotation(0);
                     map.closePopup();
                     if (droppedPin) { map.removeLayer(droppedPin); droppedPin = null; }
                     notifyCenter();
                   }
                 };
 
-                window.setVehicle = function(lat, lng, bearing, accuracy, hasFix) {
+                window.setVehicle = function(lat, lng, bearing, accuracy, hasFix, isNav) {
                   lastPos = [lat, lng];
+                  lastBearing = bearing || 0;
+                  lastIsNav = !!isNav;
                   vehicleMarker.setLatLng(lastPos);
                   accuracyCircle.setLatLng(lastPos);
                   accuracyCircle.setRadius(hasFix && accuracy > 0 ? Math.min(accuracy, 300) : 0);
                   const svg = document.getElementById('vehSvg');
-                  if (svg) svg.style.transform = 'rotate(' + (bearing || 0) + 'deg)';
+                  if (followVehicle && lastIsNav && !pinMode) {
+                    setMapRotation(-lastBearing);
+                  } else {
+                    setMapRotation(0);
+                  }
+                  if (svg) svg.style.transform = 'rotate(' + lastBearing.toFixed(1) + 'deg)';
                   if (hasFix && !hasAutoCentered) {
                     hasAutoCentered = true;
                     map.setView(lastPos, 17, { animate: true });
@@ -837,12 +865,16 @@ class PhoneMapView(
                 window.fitRouteBounds = function() {
                   if (routeLine) {
                     followVehicle = false;
+                    setMapRotation(0);
                     map.fitBounds(routeLine.getBounds(), { padding: [56, 120] });
                   }
                 };
 
                 window.recenterMap = function() {
                   followVehicle = true;
+                  if (lastIsNav && !pinMode) {
+                    setMapRotation(-lastBearing);
+                  }
                   map.setView(lastPos, Math.max(map.getZoom(), 17), { animate: true });
                 };
 

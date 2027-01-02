@@ -38,6 +38,7 @@ struct ContentView: View {
     @State private var editorSearching = false
     @State private var pipExpanded = false
     @AppStorage("showMiniPip") private var showMiniPip = true
+    @State private var showMiniPipSheet = false
     @AppStorage("pipOffsetX") private var pipOffsetX: Double = 0
     @AppStorage("pipOffsetY") private var pipOffsetY: Double = 0
     @State private var pipDragOffset: CGSize = .zero
@@ -767,14 +768,6 @@ struct ContentView: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                 Spacer(minLength: 2)
-                HStack(spacing: 2) {
-                    Image(systemName: "battery.75")
-                        .font(.system(size: 9.5, weight: .semibold))
-                        .foregroundStyle(.green)
-                    Text(nav.ble.batteryPercent.map { "\($0)%" } ?? "--%")
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(nav.ble.batteryPercent != nil ? .green : .secondary)
-                }
                 Button(nav.fastRefreshModeShortLabel) {
                     nav.cycleFastRefreshMode()
                 }
@@ -791,6 +784,22 @@ struct ContentView: View {
         .shadow(color: .black.opacity(effectiveDark ? 0.35 : 0.14), radius: 8, y: 2)
         .offset(x: pipExpanded ? 0 : pipDragOffset.width, y: pipDragOffset.height)
         .onTapGesture { withAnimation(.spring(response: 0.28)) { pipExpanded.toggle() } }
+        .simultaneousGesture(
+            LongPressGesture(minimumDuration: 0.65)
+                .onEnded { _ in
+                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                    showMiniPipSheet = true
+                }
+        )
+        .confirmationDialog("Cài đặt màn hình mini E-Ink", isPresented: $showMiniPipSheet, titleVisibility: .visible) {
+            Button(showMiniPip ? "Ẩn màn hình mini nổi" : "Hiện màn hình mini nổi") {
+                showMiniPip.toggle()
+            }
+            Button("Mở Cài đặt đầy đủ") {
+                showSettings = true
+            }
+            Button("Đóng", role: .cancel) {}
+        }
         .simultaneousGesture(
             DragGesture(minimumDistance: 8)
                 .onChanged { value in
@@ -875,10 +884,9 @@ struct ContentView: View {
                                 nav.stopNavigation(keepRoute: false)
                                 nav.ble.returnToClockMode()
                             }
-                            .onLongPressGesture(minimumDuration: 0.7) {
-                                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                                nav.stopNavigation(keepRoute: false)
-                                nav.ble.returnToClockMode(fullRefresh: true)
+                            .onLongPressGesture(minimumDuration: 2.0) {
+                                UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
+                                nav.ble.triggerGhostClearFullRefresh()
                             }
                     }
                 }
@@ -976,9 +984,9 @@ struct ContentView: View {
                         .onTapGesture {
                             nav.ble.returnToClockMode()
                         }
-                        .onLongPressGesture(minimumDuration: 0.7) {
-                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                            nav.ble.returnToClockMode(fullRefresh: true)
+                        .onLongPressGesture(minimumDuration: 2.0) {
+                            UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
+                            nav.ble.triggerGhostClearFullRefresh()
                         }
                 }
             }
