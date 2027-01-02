@@ -1819,27 +1819,51 @@ extension NavigationController: CLLocationManagerDelegate {
         }
     }
 
-    func sendSmartStandbyClock() {
+    private var smartClockTickTask: Task<Void, Never>? = nil
+    private var smartClockLastMinute: String = ""
+
+    private func scheduleSmartClockMinuteTick() {
+        smartClockTickTask?.cancel()
+        smartClockTickTask = Task { @MainActor [weak self] in
+            while let self = self, !Task.isCancelled, !self.isNavigating, self.activeRoute == nil, self.ble.isConnected {
+                let sec = Calendar.current.component(.second, from: Date())
+                let waitSec = max(1, min(61, 60 - sec))
+                try? await Task.sleep(nanoseconds: UInt64(waitSec) * 1_000_000_000 + 350_000_000)
+                guard !Task.isCancelled, !self.isNavigating, self.activeRoute == nil, self.ble.isConnected else { break }
+                let hhmm = self.nowHHMM()
+                if hhmm != self.smartClockLastMinute {
+                    self.sendSmartStandbyClock(fullRefresh: false)
+                }
+            }
+        }
+    }
+
+    func sendSmartStandbyClock(fullRefresh: Bool = true) {
         Task { @MainActor in
             await self.fetchWeatherIfNeeded(at: self.lastKnownLocation, force: false)
             let df = DateFormatter()
             df.dateFormat = "dd/MM"
             let dateStr = df.string(from: Date())
+            let hhmm = self.nowHHMM()
+            self.smartClockLastMinute = hhmm
             let tempStr = self.weatherSnapshot.map { "\(Int($0.tempC.rounded()))°C" } ?? ""
             let wLabel = self.weatherSnapshot?.label ?? ""
             let rendered = CpuMapRenderer.renderSmartClock(
-                timeText: self.nowHHMM(),
+                timeText: hhmm,
                 dateText: dateStr,
                 batteryPercent: self.readBatteryPercent(),
                 weatherTempText: tempStr,
                 weatherLabel: wLabel
             )
             self.previewImage = rendered.cgImage
-            self.lastRefreshReason = "Mặt đồng hồ thông minh (\(dateStr)\(tempStr.isEmpty ? "" : " · " + tempStr))"
+            self.lastRefreshReason = "Mặt đồng hồ thông minh (\(hhmm) · \(dateStr)\(tempStr.isEmpty ? "" : " · " + tempStr))"
             if self.ble.isConnected {
                 let gray = stride(from: 0, to: rendered.rgbaBytes.count, by: 4).map { rendered.rgbaBytes[$0] }
                 let bwPlane = EpdCodec.packGray8To1BitBw(gray: gray, width: CpuMapRenderer.width, height: CpuMapRenderer.height, rotationDeg: self.settings.rotationDeg)
-                self.ble.enqueueBwFrame(bwPlane, fullRefresh: true, renderMs: 12, hardwareFull: false)
+                self.ble.enqueueBwFrame(bwPlane, fullRefresh: fullRefresh, renderMs: 12, hardwareFull: false)
+                if !self.isNavigating && self.activeRoute == nil {
+                    self.scheduleSmartClockMinuteTick()
+                }
             }
         }
     }

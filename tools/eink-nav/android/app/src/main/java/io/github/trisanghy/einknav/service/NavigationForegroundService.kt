@@ -430,6 +430,8 @@ class NavigationForegroundService : Service() {
                     lastBleDisconnectedAtMs = 0L
                 } else if (wasBleConnected) {
                     lastBleDisconnectedAtMs = nowMs
+                    smartClockTickJob?.cancel()
+                    smartClockTickJob = null
                 }
                 wasBleConnected = nowConnected
             }
@@ -2219,6 +2221,8 @@ class NavigationForegroundService : Service() {
     private var lastSpokenResidentialState: Boolean? = null
     private var lastSpokenCameraKey: String = ""
     private var idleClockJob: kotlinx.coroutines.Job? = null
+    private var smartClockTickJob: kotlinx.coroutines.Job? = null
+    private var smartClockLastMinute: String = ""
     private var wasBleConnected: Boolean = false
     private var lastBleDisconnectedAtMs: Long = 0L
     private var lastRecordedTripKey: String = ""
@@ -2500,7 +2504,24 @@ class NavigationForegroundService : Service() {
         else -> "Thời tiết"
     }
 
-    fun sendSmartStandbyClock() {
+    private fun scheduleSmartClockMinuteTick() {
+        smartClockTickJob?.cancel()
+        smartClockTickJob = scope.launch {
+            while (isActive && !_state.value.isNavigating && activeRoute == null && bleManager.state.value.isConnected) {
+                val cal = java.util.Calendar.getInstance()
+                val sec = cal.get(java.util.Calendar.SECOND)
+                val waitMs = ((60 - sec) * 1000L + 350L).coerceIn(1_000L, 61_000L)
+                delay(waitMs)
+                if (!isActive || _state.value.isNavigating || activeRoute != null || !bleManager.state.value.isConnected) break
+                val hhmm = nowHHMM()
+                if (hhmm != smartClockLastMinute) {
+                    sendSmartStandbyClock(fullRefresh = false)
+                }
+            }
+        }
+    }
+
+    fun sendSmartStandbyClock(fullRefresh: Boolean = true) {
         scope.launch {
             val now = System.currentTimeMillis()
             if (currentSettings.smartClockWeatherEnabled && now - cachedWeatherMs > 1_800_000L) {
@@ -2524,8 +2545,10 @@ class NavigationForegroundService : Service() {
                 }
             }
             val dateStr = SimpleDateFormat("dd/MM", Locale.getDefault()).format(Date())
+            val hhmm = nowHHMM()
+            smartClockLastMinute = hhmm
             val bmp = CpuMapRenderer.renderSmartClock(
-                timeText = nowHHMM(),
+                timeText = hhmm,
                 dateText = dateStr,
                 batteryPercent = readBatteryPercent(),
                 weatherTempText = cachedWeatherTemp,
@@ -2533,13 +2556,16 @@ class NavigationForegroundService : Service() {
             )
             _state.value = _state.value.copy(
                 previewBitmap = bmp,
-                lastRefreshReason = "Mặt đồng hồ thông minh ($dateStr${if (cachedWeatherTemp.isEmpty()) "" else " · $cachedWeatherTemp"})"
+                lastRefreshReason = "Mặt đồng hồ thông minh ($hhmm · $dateStr${if (cachedWeatherTemp.isEmpty()) "" else " · $cachedWeatherTemp"})"
             )
             if (bleManager.state.value.isConnected) {
                 val pixels = IntArray(CpuMapRenderer.WIDTH * CpuMapRenderer.HEIGHT)
                 bmp.getPixels(pixels, 0, CpuMapRenderer.WIDTH, 0, 0, CpuMapRenderer.WIDTH, CpuMapRenderer.HEIGHT)
                 val bwPlane = EpdCodec.packArgbTo1BitBw(pixels, CpuMapRenderer.WIDTH, CpuMapRenderer.HEIGHT, currentSettings.rotationDeg)
-                bleManager.enqueueBwFrame(bwPlane, fullRefresh = true, renderMs = 12L, hardwareFull = false)
+                bleManager.enqueueBwFrame(bwPlane, fullRefresh = fullRefresh, renderMs = 12L, hardwareFull = false)
+                if (!_state.value.isNavigating && activeRoute == null) {
+                    scheduleSmartClockMinuteTick()
+                }
             }
         }
     }
