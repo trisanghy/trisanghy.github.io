@@ -1715,7 +1715,7 @@ struct ContentView: View {
                 Section("Bản đồ & Chuyến đi") {
                     Picker("Bản đồ điện thoại", selection: $mapEngine) {
                         Text("Google Maps").tag("google")
-                        Text("Vector 0đ").tag("vector")
+                        Text("OpenMap").tag("vector")
                     }
                     .pickerStyle(.segmented)
                     VStack(alignment: .leading) {

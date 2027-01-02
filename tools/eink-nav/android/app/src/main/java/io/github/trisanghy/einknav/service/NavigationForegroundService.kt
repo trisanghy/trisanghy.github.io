@@ -2164,14 +2164,14 @@ class NavigationForegroundService : Service() {
         val bmp = Bitmap.createBitmap(sz, sz, Bitmap.Config.ARGB_8888)
         val c = android.graphics.Canvas(bmp)
         val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
+            color = android.graphics.Color.WHITE
             style = android.graphics.Paint.Style.STROKE
             strokeWidth = 10f
             strokeCap = android.graphics.Paint.Cap.ROUND
             strokeJoin = android.graphics.Paint.Join.ROUND
         }
         val fillP = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
+            color = android.graphics.Color.WHITE
             style = android.graphics.Paint.Style.FILL
         }
         val path = android.graphics.Path()

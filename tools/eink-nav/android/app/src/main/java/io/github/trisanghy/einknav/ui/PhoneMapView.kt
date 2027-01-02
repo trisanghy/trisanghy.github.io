@@ -672,22 +672,41 @@ class PhoneMapView(
                 let pendingFitAfterStyle = false;
                 let styleReady = false;
 
+                if (typeof maplibregl.addProtocol === 'function') {
+                  try {
+                    maplibregl.addProtocol('gmapdark', async (params) => {
+                      const realUrl = params.url.replace('gmapdark://', 'https://');
+                      const resp = await fetch(realUrl);
+                      const blob = await resp.blob();
+                      const bmp = await createImageBitmap(blob);
+                      const cv = document.createElement('canvas');
+                      cv.width = bmp.width;
+                      cv.height = bmp.height;
+                      const ctx = cv.getContext('2d');
+                      ctx.filter = 'invert(100%) hue-rotate(180deg) brightness(92%) contrast(92%)';
+                      ctx.drawImage(bmp, 0, 0);
+                      if (typeof bmp.close === 'function') bmp.close();
+                      const outBlob = await new Promise(res => cv.toBlob(res, 'image/png'));
+                      return { data: await outBlob.arrayBuffer() };
+                    });
+                  } catch (_e) {}
+                }
+
                 function makeGoogleStyle(lyrs, isDark) {
                   const safeLyrs = encodeURIComponent(lyrs || 'm');
-                  const paint = (isDark && String(lyrs || 'm').charAt(0) === 'm')
-                    ? { 'raster-brightness-max': 0.68, 'raster-contrast': 0.18, 'raster-saturation': -0.20 }
-                    : {};
+                  const useDarkProto = isDark && String(lyrs || 'm').charAt(0) === 'm';
+                  const tileUrl = (useDarkProto ? 'gmapdark://' : 'https://') + 'mt1.google.com/vt/lyrs=' + safeLyrs + '&x={x}&y={y}&z={z}&hl=vi';
                   return {
                     version: 8,
                     sources: {
                       gmap: {
                         type: 'raster',
-                        tiles: ['https://mt1.google.com/vt/lyrs=' + safeLyrs + '&x={x}&y={y}&z={z}&hl=vi'],
+                        tiles: [tileUrl],
                         tileSize: 256,
                         maxzoom: 20
                       }
                     },
-                    layers: [{ id: 'gmap-layer', type: 'raster', source: 'gmap', paint }]
+                    layers: [{ id: 'gmap-layer', type: 'raster', source: 'gmap' }]
                   };
                 }
 
@@ -863,15 +882,24 @@ class PhoneMapView(
                   }
                 }
 
-                map.on('style.load', () => {
-                  styleReady = true;
-                  ensureCustomLayers();
-                  if (pendingRoute) {
-                    const shouldFit = pendingFitAfterStyle;
-                    pendingFitAfterStyle = false;
-                    drawPendingRoute(shouldFit);
-                  }
-                  updateArrowRotation();
+                function ensureStyleHydrated() {
+                  try {
+                    if (!map.getSource('route-src') || !map.getSource('alt-src')) {
+                      ensureCustomLayers();
+                    }
+                    styleReady = true;
+                    if (pendingRoute) {
+                      const shouldFit = pendingFitAfterStyle;
+                      pendingFitAfterStyle = false;
+                      drawPendingRoute(shouldFit);
+                    }
+                    updateArrowRotation();
+                  } catch (_e) {}
+                }
+
+                map.on('style.load', ensureStyleHydrated);
+                map.on('styledata', () => {
+                  if (!map.getSource('route-src')) ensureStyleHydrated();
                 });
 
                 function applyBaseStyle() {
@@ -879,7 +907,9 @@ class PhoneMapView(
                   if (map._currentStyleKey !== target.key) {
                     styleReady = false;
                     map._currentStyleKey = target.key;
-                    map.setStyle(target.spec);
+                    map.setStyle(target.spec, { diff: false });
+                    setTimeout(ensureStyleHydrated, 120);
+                    setTimeout(ensureStyleHydrated, 420);
                   }
                 }
 

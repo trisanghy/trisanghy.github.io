@@ -2420,7 +2420,7 @@ class MainActivity : AppCompatActivity() {
         val mapCard = makeGroupedCard()
         mapCard.addView(makeLabel("Bản đồ điện thoại").apply { setTextColor(cText); textSize = 14f; setTypeface(null, Typeface.BOLD) })
         val engineKeys = listOf("google", "vector")
-        val engineLabels = listOf("Google Maps", "Vector 0đ")
+        val engineLabels = listOf("Google Maps", "OpenMap")
         val savedMapEngine = getSharedPreferences("eink_nav_prefs", MODE_PRIVATE).getString("map_engine", "google") ?: "google"
         val curEngineIdx = engineKeys.indexOf(savedMapEngine).let { if (it >= 0) it else 0 }
         mapCard.addView(makeSegmentedControl(engineLabels, curEngineIdx) { idx ->
