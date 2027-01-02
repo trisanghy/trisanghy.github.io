@@ -2040,7 +2040,18 @@ class MainActivity : AppCompatActivity() {
             text = "PIN $batPct%"
             textSize = 11.5f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(cSub)
+            setTextColor(if (dark) Color.parseColor("#8AB4F8") else Color.parseColor("#1A73E8"))
+            background = pillDrawable(if (dark) "#1E293B" else "#E8F0FE", if (dark) "#334155" else "#C2D7FA", 10)
+            setPadding(dp(9), dp(4), dp(9), dp(4))
+            setOnClickListener {
+                val activeSvc = NavigationForegroundService.instance
+                if (activeSvc == null || !NavigationForegroundService.state.value.ble.isConnected) {
+                    showFloatingNotice("Chưa kết nối thẻ E-Ink")
+                    return@setOnClickListener
+                }
+                showFloatingNotice("Đang đọc pin thẻ (0x180F + VN 0x17)...")
+                activeSvc.readTagBatteryNow()
+            }
         }
         tvSettingsPinBadge = pinBadge
         col.addView(makeSectionHeader("Thiết bị E-Ink", pinBadge))

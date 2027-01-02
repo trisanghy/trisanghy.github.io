@@ -36,6 +36,7 @@ data class BleUiState(
     val rleSupport: Boolean = false,
     val batteryPercent: Int? = null,
     val batteryMillivolts: Int? = null,
+    val batteryProbeStatus: String? = null,
     val lastTransferInfo: String = "Chưa gửi khung hình",
     val scanError: String? = null,
     val devices: List<ScannedEpdDevice> = emptyList()
@@ -152,7 +153,8 @@ class EpdBleManager(private val context: Context) {
                     isConnected = false,
                     isBusySending = false,
                     batteryPercent = null,
-                    batteryMillivolts = null
+                    batteryMillivolts = null,
+                    batteryProbeStatus = null
                 )
                 g.close()
                 if (gatt === g) gatt = null
@@ -280,6 +282,81 @@ class EpdBleManager(private val context: Context) {
     }
 
     private var vnSeq: Int = 0
+    @Volatile
+    private var batteryProbeActive: Boolean = false
+    private var vnBatAck: CompletableDeferred<Int>? = null
+
+    fun readBatteryManually() {
+        val g = gatt
+        if (!_state.value.isConnected || g == null || epdChar == null) {
+            _state.value = _state.value.copy(batteryProbeStatus = "Chưa kết nối thẻ")
+            return
+        }
+        scope.launch {
+            _state.value = _state.value.copy(batteryProbeStatus = "Đang đọc pin...")
+            val batChar = g.getService(BATTERY_SERVICE_UUID)?.getCharacteristic(BATTERY_LEVEL_UUID)
+            if (batChar != null) {
+                try {
+                    g.readCharacteristic(batChar)
+                    delay(350)
+                } catch (_: Exception) {}
+                if (_state.value.batteryPercent != null) {
+                    _state.value = _state.value.copy(batteryProbeStatus = null)
+                    return@launch
+                }
+            }
+            writeMutex.withLock {
+                batteryProbeActive = true
+                try {
+                    for (attempt in 1..3) {
+                        if (!_state.value.isConnected) {
+                            _state.value = _state.value.copy(batteryProbeStatus = "Đã ngắt kết nối")
+                            return@withLock
+                        }
+                        val deferred = CompletableDeferred<Int>()
+                        vnBatAck = deferred
+                        val probeSeq = ((++vnSeq) and 0xFF).toByte()
+                        val sent = writePacket(
+                            byteArrayOf(0xEA.toByte(), 0x56, 0x4E, 0x17, probeSeq),
+                            withResponse = true
+                        )
+                        if (!sent) {
+                            _state.value = _state.value.copy(batteryProbeStatus = "Lỗi gửi lệnh pin ($attempt/3)")
+                            delay(450)
+                            continue
+                        }
+                        val res = withTimeoutOrNull(2000L) { deferred.await() }
+                        if (res == 0 || _state.value.batteryPercent != null) {
+                            return@withLock
+                        }
+                        if (res == 5 && attempt < 3) {
+                            _state.value = _state.value.copy(batteryProbeStatus = "Thẻ bận, thử lại ($attempt/3)...")
+                            delay(450)
+                            continue
+                        }
+                        if (res == null && attempt < 3) {
+                            _state.value = _state.value.copy(batteryProbeStatus = "Chưa phản hồi, thử lại ($attempt/3)...")
+                            delay(450)
+                            continue
+                        }
+                        if (res != null && res != 0 && res != -2) {
+                            _state.value = _state.value.copy(batteryProbeStatus = "VN pin mã $res")
+                            return@withLock
+                        }
+                        if (res == -2) {
+                            return@withLock
+                        }
+                    }
+                    if (_state.value.batteryPercent == null) {
+                        _state.value = _state.value.copy(batteryProbeStatus = "FW không trả lời pin (3/3)")
+                    }
+                } finally {
+                    batteryProbeActive = false
+                    vnBatAck = null
+                }
+            }
+        }
+    }
 
     private fun millivoltsToPercent(mv: Int): Int {
         return if (mv >= 3400) {
@@ -305,13 +382,17 @@ class EpdBleManager(private val context: Context) {
                 _state.value = _state.value.copy(
                     batteryMillivolts = mv,
                     batteryPercent = pct,
+                    batteryProbeStatus = null,
                     lastTransferInfo = "Pin thẻ: $vStr (~$pct%)"
                 )
+                vnBatAck?.complete(0)
                 return
             } else {
                 _state.value = _state.value.copy(
+                    batteryProbeStatus = "VN pin mã $status (raw=$raw)",
                     lastTransferInfo = "Phản hồi pin VN: mã $status, raw=$raw"
                 )
+                vnBatAck?.complete(status)
                 return
             }
         }
@@ -325,10 +406,17 @@ class EpdBleManager(private val context: Context) {
                 _state.value = _state.value.copy(
                     batteryMillivolts = mv,
                     batteryPercent = pct,
+                    batteryProbeStatus = null,
                     lastTransferInfo = "Pin thẻ: $vStr (~$pct%)"
                 )
+                vnBatAck?.complete(0)
                 return
             }
+        }
+        if (batteryProbeActive && bytes.isNotEmpty()) {
+            val hex = bytes.take(8).joinToString("") { "%02X".format(it.toInt() and 0xFF) }
+            _state.value = _state.value.copy(batteryProbeStatus = "RX: $hex")
+            vnBatAck?.complete(-2)
         }
         val mtuMatch = Regex("mtu=(\\d+)").find(text)
         var nextMtu = _state.value.mtu

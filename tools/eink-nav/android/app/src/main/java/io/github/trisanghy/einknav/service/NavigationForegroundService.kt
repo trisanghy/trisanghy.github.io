@@ -688,6 +688,7 @@ class NavigationForegroundService : Service() {
     fun connectBle(address: String) = bleManager.connect(address)
     fun disconnectBle() = bleManager.disconnect()
     fun returnTagToClock() = sendSmartStandbyClock()
+    fun readTagBatteryNow() = bleManager.readBatteryManually()
 
     suspend fun searchPlaces(query: String): Result<List<PlaceResult>> =
         apiClient.searchPlaces(query, lastKnownLocation)
@@ -2441,8 +2442,10 @@ class NavigationForegroundService : Service() {
         val mtu = bleManager.state.value.mtu
         val sp = getSharedPreferences(PREFS, MODE_PRIVATE)
         val fpp = if (batteryFramesPerPct > 0.0) batteryFramesPerPct else sp.getFloat("bat_fpp", 0f).toDouble()
+        val probeStatus = bleManager.state.value.batteryProbeStatus
         return if (bleManager.state.value.isConnected) {
             when {
+                pct == null && !probeStatus.isNullOrBlank() -> "MTU $mtu · $probeStatus"
                 pct == null -> "MTU $mtu · FW chưa phát pin"
                 fpp > 0.0 -> {
                     val est = (pct.coerceAtLeast(0) * fpp).roundToInt()
