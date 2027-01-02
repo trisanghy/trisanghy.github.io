@@ -166,15 +166,34 @@ class GoogleMapsNotificationListener : NotificationListenerService() {
         }
     }
 
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        runCatching {
+            activeNotifications?.forEach { sbn ->
+                if (sbn?.packageName == GMAPS_PKG) {
+                    onNotificationPosted(sbn)
+                }
+            }
+        }
+    }
+
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         if (sbn == null || sbn.packageName != GMAPS_PKG) return
         val notif = sbn.notification ?: return
-        // Only intercept ongoing active navigation notifications
-        if ((notif.flags and Notification.FLAG_ONGOING_EVENT) == 0) return
+        val isOngoing = (notif.flags and Notification.FLAG_ONGOING_EVENT) != 0
+        val isNavCategory = notif.category == Notification.CATEGORY_NAVIGATION
+        val hasNavAction = notif.actions?.any { act ->
+            val t = act.title?.toString()?.lowercase().orEmpty()
+            t.contains("thoát") || t.contains("dừng") || t.contains("exit") || t.contains("stop")
+        } == true
+        val iconBmp = extractLargeIconBitmap(notif)
+        // Accept any ongoing Google Maps notification OR structural nav notification (HyperOS/Android 16 Live Updates)
+        if (!isOngoing && !isNavCategory && !hasNavAction && iconBmp == null) return
 
         val extras = notif.extras ?: return
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
             ?: extras.getCharSequence(Notification.EXTRA_TITLE_BIG)?.toString()
+            ?: extras.getCharSequence("android.shortCriticalText")?.toString()
             ?: ""
         val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()
             ?: extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()
@@ -184,13 +203,7 @@ class GoogleMapsNotificationListener : NotificationListenerService() {
             ?: extras.getCharSequence(Notification.EXTRA_INFO_TEXT)?.toString()
             ?: ""
 
-        val iconBmp = extractLargeIconBitmap(notif)
-        // Update-proof structural detection: Android CATEGORY_NAVIGATION or live turn-arrow icon
-        val isNavCategory = notif.category == Notification.CATEGORY_NAVIGATION
-        val hasNavAction = notif.actions?.any { act ->
-            val t = act.title?.toString()?.lowercase().orEmpty()
-            t.contains("thoát") || t.contains("dừng") || t.contains("exit") || t.contains("stop")
-        } == true
+        // Update-proof structural detection: Android CATEGORY_NAVIGATION, exit action, or live turn-arrow icon
         val forceAccept = isNavCategory || hasNavAction || (iconBmp != null)
 
         val parsed = parseNotificationText(title, text, subText, forceAcceptNav = forceAccept) ?: return
