@@ -529,7 +529,7 @@ class NavigationForegroundService : Service() {
         if (::bleManager.isInitialized) {
             bleManager.fastRefreshMode = newSettings.fastRefreshMode.coerceIn(0, 4)
         }
-        mockSpeedKmh = newSettings.mockSpeedKmh.coerceIn(10, 250)
+        mockSpeedKmh = newSettings.mockSpeedKmh.coerceIn(10, 2000)
         getSharedPreferences(PREFS, MODE_PRIVATE).edit()
             .putString("proxy_url", newSettings.proxyBaseUrl)
             .putString("app_token", newSettings.appToken)
@@ -541,7 +541,7 @@ class NavigationForegroundService : Service() {
             .putInt("minimap_radius_m", newSettings.minimapRadiusMeters.coerceIn(100, 5000))
             .putString("theme_mode", newSettings.themeMode)
             .putInt("fast_refresh_mode", newSettings.fastRefreshMode.coerceIn(0, 4))
-            .putInt("mock_speed_kmh", newSettings.mockSpeedKmh.coerceIn(10, 250))
+            .putInt("mock_speed_kmh", newSettings.mockSpeedKmh.coerceIn(10, 2000))
             .putString("map_type", newSettings.mapType)
             .putBoolean("map_traffic", newSettings.showTraffic)
             .putBoolean("map_transit", newSettings.showTransit)
@@ -598,7 +598,7 @@ class NavigationForegroundService : Service() {
             minimapRadiusMeters = sp.getInt("minimap_radius_m", 260).coerceIn(100, 5000),
             themeMode = sp.getString("theme_mode", "AUTO") ?: "AUTO",
             fastRefreshMode = sp.getInt("fast_refresh_mode", 1).coerceIn(0, 4),
-            mockSpeedKmh = sp.getInt("mock_speed_kmh", 40).coerceIn(10, 250),
+            mockSpeedKmh = sp.getInt("mock_speed_kmh", 40).coerceIn(10, 2000),
             mapType = sp.getString("map_type", "m") ?: "m",
             showTraffic = sp.getBoolean("map_traffic", false),
             showTransit = sp.getBoolean("map_transit", false),
@@ -1233,7 +1233,7 @@ class NavigationForegroundService : Service() {
             var segIdx = 0
             var frac = 0.0
             // Comfortable desk-test pace (~16 km/h, ~6.8m per 1.5s tick) so E-Ink Partial updates are crystal clear!
-            // Dynamic speed via mockSpeedKmh (10..250 km/h)
+            // Dynamic speed via mockSpeedKmh (10..2000 km/h)
             while (isActive && segIdx < poly.size - 1) {
                 val a = poly[segIdx]
                 val b = poly[segIdx + 1]
@@ -1243,7 +1243,7 @@ class NavigationForegroundService : Service() {
                     a.lng + (b.lng - a.lng) * frac
                 )
                 val bearing = GeoMath.bearingDegrees(a, b)
-                val speedKmh = mockSpeedKmh.coerceIn(10, 250)
+                val speedKmh = mockSpeedKmh.coerceIn(10, 2000)
                 val stepMetersPerTick = speedKmh / 3.6
                 processPositionUpdate(pos, bearing, speedKmh)
 
