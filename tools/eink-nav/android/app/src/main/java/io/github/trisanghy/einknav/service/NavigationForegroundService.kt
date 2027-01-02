@@ -423,11 +423,9 @@ class NavigationForegroundService : Service() {
                         .edit()
                         .putString("last_ble_mac", bleState.connectedAddress)
                         .apply()
-                    val disconnectedFor = if (lastBleDisconnectedAtMs > 0L) (nowMs - lastBleDisconnectedAtMs) else 0L
-                    val idleThresholdMs = currentSettings.autoClockDelaySec.coerceIn(5, 600) * 1000L
-                    if (!wasBleConnected && currentSettings.autoClockOnArrive && !_state.value.isNavigating && activeRoute == null && disconnectedFor >= idleThresholdMs) {
-                        bleManager.returnToClockMode()
-                        _state.value = _state.value.copy(lastRefreshReason = "Kết nối lại sau thời gian chờ → Về đồng hồ")
+                    if (!wasBleConnected && !_state.value.isNavigating && activeRoute == null) {
+                        sendSmartStandbyClock()
+                        _state.value = _state.value.copy(lastRefreshReason = "Mở app / kết nối thẻ → Mặt đồng hồ thông minh")
                     }
                     lastBleDisconnectedAtMs = 0L
                 } else if (wasBleConnected) {
@@ -489,6 +487,9 @@ class NavigationForegroundService : Service() {
 
     fun updateSettings(newSettings: AppSettings) {
         currentSettings = newSettings
+        if (!newSettings.voiceAlertsEnabled) {
+            try { ttsEngine?.stop() } catch (_: Throwable) {}
+        }
         scheduler.preferPartial = newSettings.fastPartialRefresh
         scheduler.fullRefreshEveryN = newSettings.fullRefreshEveryN
         scheduler.minPartialIntervalMs = newSettings.partialIntervalMs
@@ -680,7 +681,7 @@ class NavigationForegroundService : Service() {
     fun startBleScan() = bleManager.startScan()
     fun connectBle(address: String) = bleManager.connect(address)
     fun disconnectBle() = bleManager.disconnect()
-    fun returnTagToClock() = bleManager.returnToClockMode()
+    fun returnTagToClock() = sendSmartStandbyClock()
 
     suspend fun searchPlaces(query: String): Result<List<PlaceResult>> =
         apiClient.searchPlaces(query, lastKnownLocation)
@@ -1159,16 +1160,14 @@ class NavigationForegroundService : Service() {
             )
         }
         updateNotification("E-Ink Nav · ${if (!keepRoute) "Đã huỷ dẫn đường" else "Đã dừng dẫn đường"}")
-        if (currentSettings.autoClockOnArrive) {
-            val delayMs = currentSettings.autoClockDelaySec.coerceIn(5, 600) * 1000L
-            idleClockJob = scope.launch {
-                delay(delayMs)
-                if (!isActive || _state.value.isNavigating) return@launch
-                bleManager.returnToClockMode()
-                _state.value = _state.value.copy(
-                    lastRefreshReason = "Đã dừng ${currentSettings.autoClockDelaySec}s → Tự chuyển về đồng hồ"
-                )
-            }
+        val delayMs = currentSettings.autoClockDelaySec.coerceIn(5, 600) * 1000L
+        idleClockJob = scope.launch {
+            delay(delayMs)
+            if (!isActive || _state.value.isNavigating) return@launch
+            sendSmartStandbyClock()
+            _state.value = _state.value.copy(
+                lastRefreshReason = "Đã dừng ${currentSettings.autoClockDelaySec}s → Mặt đồng hồ thông minh"
+            )
         }
     }
 
@@ -1715,9 +1714,9 @@ class NavigationForegroundService : Service() {
                     if (currentSettings.autoClockOnArrive) {
                         delay(5 * 60_000L)
                         if (!isActive || activeRoute == null) return@launch
-                        bleManager.returnToClockMode()
+                        sendSmartStandbyClock()
                         _state.value = _state.value.copy(
-                            lastRefreshReason = "Tổng kết hành trình 5p → Tự chuyển về đồng hồ"
+                            lastRefreshReason = "Tổng kết hành trình 5p → Mặt đồng hồ thông minh"
                         )
                     }
                 }
@@ -2355,7 +2354,7 @@ class NavigationForegroundService : Service() {
             try {
                 if (ttsEngine == null) {
                     ttsEngine = TextToSpeech(this) { status ->
-                        if (status == TextToSpeech.SUCCESS) {
+                        if (status == TextToSpeech.SUCCESS && currentSettings.voiceAlertsEnabled) {
                             ttsEngine?.language = Locale("vi", "VN")
                             ttsEngine?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "eink_nav_tts")
                         }

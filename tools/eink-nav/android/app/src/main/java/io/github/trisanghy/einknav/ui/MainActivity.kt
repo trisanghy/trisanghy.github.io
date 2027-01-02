@@ -1881,7 +1881,7 @@ class MainActivity : AppCompatActivity() {
         val clockDelayOptions = listOf(10 to "10s", 20 to "20s", 30 to "30s", 60 to "1p", 120 to "2p", 300 to "5p")
         val tvClockDelayLbl = TextView(this).apply {
             val curDelayLabel = clockDelayOptions.firstOrNull { it.first == cfg.autoClockDelaySec }?.second ?: "${cfg.autoClockDelaySec}s"
-            text = "Thời gian chờ về đồng hồ khi dừng: $curDelayLabel (kết thúc hành trình: 5p)"
+            text = "Chờ về đồng hồ khi dừng: $curDelayLabel"
             textSize = 11.5f
             setTextColor(cSub)
             setPadding(0, 0, 0, dp(4))
@@ -1912,7 +1912,7 @@ class MainActivity : AppCompatActivity() {
                     NavigationForegroundService.instance?.let { s ->
                         s.updateSettings(s.getSettings().copy(autoClockDelaySec = sec))
                     }
-                    tvClockDelayLbl.text = "Thời gian chờ về đồng hồ khi dừng: $lbl (kết thúc hành trình: 5p)"
+                    tvClockDelayLbl.text = "Chờ về đồng hồ khi dừng: $lbl"
                     styleDelayBtns(sec)
                 }
             }
@@ -2027,7 +2027,7 @@ class MainActivity : AppCompatActivity() {
             mapCard.addView(makeLabel(s.getBatteryStatsSummary()))
         }
         val clockRow = makeButtonRow()
-        clockRow.addView(makeSettingsButton("Gửi mặt đồng hồ thông minh") {
+        clockRow.addView(makeSettingsButton("Gửi mặt đồng hồ ngay") {
             NavigationForegroundService.instance?.sendSmartStandbyClock()
             showFloatingNotice("Đã gửi mặt đồng hồ thông minh")
         }.apply {

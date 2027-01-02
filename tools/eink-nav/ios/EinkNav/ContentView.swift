@@ -1439,10 +1439,10 @@ struct ContentView: View {
                         Text("2 phút").tag(120)
                         Text("5 phút").tag(300)
                     }
-                    Text("Mặc định 20 giây khi dừng/hủy điều hướng; khi kết thúc hành trình giữ Tổng kết 5 phút rồi mới về đồng hồ.")
+                    Text("Dừng: chờ theo mức chọn · Đến nơi: giữ tổng kết 5 phút.")
                         .font(.caption2).foregroundStyle(.secondary)
                     Text(nav.batteryStatsSummary()).font(.caption).foregroundStyle(.secondary)
-                    Button("Gửi mặt đồng hồ thông minh") { nav.sendSmartStandbyClock() }.disabled(!nav.ble.isConnected)
+                    Button("Gửi mặt đồng hồ ngay") { nav.sendSmartStandbyClock() }.disabled(!nav.ble.isConnected)
                     Button("Quét thẻ BLE") { showSettings = false; nav.ble.startScan(); showBleSheet = true }
                     Button("Gửi test 1 chạm") { nav.sendTestFrameNow() }.disabled(!nav.ble.isConnected)
                 }

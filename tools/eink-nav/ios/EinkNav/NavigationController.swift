@@ -586,14 +586,12 @@ final class NavigationController: NSObject, ObservableObject {
         isMockMode = false
         statusMessage = keepRoute ? "Đã dừng dẫn đường" : "Sẵn sàng"
         EinkNavLiveActivityManager.shared.end()
-        if settings.autoClockOnArrive {
-            let sec = max(5, min(600, settings.autoClockDelaySec))
-            idleClockTask = Task { @MainActor [weak self] in
-                try? await Task.sleep(nanoseconds: UInt64(sec) * 1_000_000_000)
-                guard let self = self, !Task.isCancelled, !self.isNavigating else { return }
-                self.ble.returnToClockMode()
-                self.lastRefreshReason = "Đã dừng \(sec)s → Tự chuyển về đồng hồ"
-            }
+        let sec = max(5, min(600, settings.autoClockDelaySec))
+        idleClockTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(sec) * 1_000_000_000)
+            guard let self = self, !Task.isCancelled, !self.isNavigating else { return }
+            self.sendSmartStandbyClock()
+            self.lastRefreshReason = "Đã dừng \(sec)s → Mặt đồng hồ thông minh"
         }
     }
 
@@ -1392,8 +1390,8 @@ final class NavigationController: NSObject, ObservableObject {
                     if self.settings.autoClockOnArrive {
                         try? await Task.sleep(nanoseconds: 300_000_000_000)
                         guard !Task.isCancelled, self.activeRoute != nil else { return }
-                        self.ble.returnToClockMode()
-                        self.lastRefreshReason = "Tổng kết hành trình 5p → Tự chuyển về đồng hồ"
+                        self.sendSmartStandbyClock()
+                        self.lastRefreshReason = "Tổng kết hành trình 5p → Mặt đồng hồ thông minh"
                     }
                 }
             }
@@ -1634,11 +1632,9 @@ extension NavigationController: CLLocationManagerDelegate {
             .sink { [weak self] connected in
                 guard let self = self else { return }
                 if connected && !self.wasBleConnected && !self.isNavigating {
-                    let disconnectedFor = self.lastBleDisconnectedAt > 0 ? (Date().timeIntervalSince1970 - self.lastBleDisconnectedAt) : 0
-                    let threshold = Double(max(5, min(600, self.settings.autoClockDelaySec)))
-                    if self.settings.autoClockOnArrive && self.activeRoute == nil && disconnectedFor >= threshold {
-                        self.ble.returnToClockMode()
-                        self.lastRefreshReason = "Kết nối lại sau thời gian chờ → Về đồng hồ"
+                    if self.activeRoute == nil {
+                        self.sendSmartStandbyClock()
+                        self.lastRefreshReason = "Mở app / kết nối thẻ → Mặt đồng hồ thông minh"
                     }
                     self.lastBleDisconnectedAt = 0
                     self.updateQuickConnectSuggestion()
