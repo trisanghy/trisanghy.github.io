@@ -11,6 +11,7 @@ struct PhoneNavMapView: UIViewRepresentable {
     let zoomTrigger: Int
     let zoomDelta: Int
     let recenterTrigger: Int
+    var northUpTrigger: Int = 0
     let fitTrigger: Int
     var onPickPin: (Double, Double) -> Void
     var onPinCenterMoved: (Double, Double) -> Void
@@ -47,6 +48,7 @@ struct PhoneNavMapView: UIViewRepresentable {
             zoomTrigger: zoomTrigger,
             zoomDelta: zoomDelta,
             recenterTrigger: recenterTrigger,
+            northUpTrigger: northUpTrigger,
             fitTrigger: fitTrigger
         )
     }
@@ -63,6 +65,7 @@ struct PhoneNavMapView: UIViewRepresentable {
         private var lastPinMode: Bool? = nil
         private var lastZoomTrig = 0
         private var lastRecenterTrig = 0
+        private var lastNorthUpTrig = 0
         private var lastFitTrig = 0
 
         init(onPickPin: @escaping (Double, Double) -> Void, onPinCenterMoved: @escaping (Double, Double) -> Void, onSelectAltRoute: @escaping (Int) -> Void) {
@@ -117,6 +120,7 @@ struct PhoneNavMapView: UIViewRepresentable {
             zoomTrigger: Int,
             zoomDelta: Int,
             recenterTrigger: Int,
+            northUpTrigger: Int,
             fitTrigger: Int
         ) {
             guard let wv = webView else { return }
@@ -141,6 +145,10 @@ struct PhoneNavMapView: UIViewRepresentable {
             if recenterTrigger != lastRecenterTrig {
                 lastRecenterTrig = recenterTrigger
                 wv.evaluateJavaScript("window.recenterVehicle && window.recenterVehicle();")
+            }
+            if northUpTrigger != lastNorthUpTrig {
+                lastNorthUpTrig = northUpTrigger
+                wv.evaluateJavaScript("window.locateNorthUp && window.locateNorthUp();")
             }
             if fitTrigger != lastFitTrig {
                 lastFitTrig = fitTrigger
@@ -305,7 +313,7 @@ struct PhoneNavMapView: UIViewRepresentable {
       };
       applyTiles();
 
-      let follow = true, pinMode = false, lastPos = [21.0285, 105.8542], altLayers = [], destPin = null, droppedPin = null;
+      let follow = true, rotateWithBearing = true, pinMode = false, lastPos = [21.0285, 105.8542], altLayers = [], destPin = null, droppedPin = null;
       const vehIcon = L.divIcon({ className:'veh-wrap', html:'<svg class="veh-arrow" viewBox="0 0 36 36"><circle cx="18" cy="18" r="14" fill="#fff" stroke="#1A73E8" stroke-width="2.5"/><path d="M18 6 L25 25 L18 20.5 L11 25 Z" fill="#1A73E8"/></svg>', iconSize:[34,34], iconAnchor:[17,17] });
       const vehMarker = L.marker(lastPos, { icon:vehIcon, zIndexOffset:900 }).addTo(map);
 
@@ -357,6 +365,7 @@ struct PhoneNavMapView: UIViewRepresentable {
       };
       window.recenterVehicle = function() {
         follow = true;
+        rotateWithBearing = true;
         if (lastIsNav && !pinMode) {
           setMapRotation(-lastBearing);
         }
@@ -364,9 +373,18 @@ struct PhoneNavMapView: UIViewRepresentable {
         if (el) el.style.transform = 'rotate(' + lastBearing.toFixed(1) + 'deg)';
         map.setView(lastPos, Math.max(map.getZoom(), 17));
       };
+      window.locateNorthUp = function() {
+        follow = true;
+        rotateWithBearing = false;
+        setMapRotation(0);
+        const el = vehMarker.getElement()?.querySelector('.veh-arrow');
+        if (el) el.style.transform = 'rotate(' + lastBearing.toFixed(1) + 'deg)';
+        map.setView(lastPos, Math.max(map.getZoom(), 17));
+      };
       window.fitRoute = function() {
         if (routeLine) {
           follow = false;
+          rotateWithBearing = false;
           setMapRotation(0);
           map.fitBounds(routeLine.getBounds().pad(0.18));
         }
@@ -429,7 +447,7 @@ struct PhoneNavMapView: UIViewRepresentable {
         }
         vehMarker.setLatLng(lastPos);
         const el = vehMarker.getElement()?.querySelector('.veh-arrow');
-        if (follow && lastIsNav && !pinMode) {
+        if (follow && rotateWithBearing && lastIsNav && !pinMode) {
           setMapRotation(-lastBearing);
         } else {
           setMapRotation(0);

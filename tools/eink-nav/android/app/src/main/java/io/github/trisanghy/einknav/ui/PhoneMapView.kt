@@ -239,13 +239,13 @@ class PhoneMapView(
             if (mapReady) webView.evaluateJavascript("window.fitRouteBounds && window.fitRouteBounds();", null)
         }.apply { visibility = View.GONE }
 
-        btnFollowVehicle = makeCircleIconButton("follow_nav", iconColor = "#1A73E8", sizeDp = 44, iconDp = 20, desc = "Theo dõi vị trí") {
+        btnFollowVehicle = makeCircleIconButton("follow_nav", iconColor = "#1A73E8", sizeDp = 44, iconDp = 20, desc = "Theo dõi xoay theo hướng xe") {
             if (mapReady) webView.evaluateJavascript("window.recenterMap && window.recenterMap();", null)
         }
 
-        btnMyLocation = makeCircleIconButton("my_location", iconColor = "#1A73E8", sizeDp = 44, iconDp = 20, desc = "Vị trí của tôi") {
+        btnMyLocation = makeCircleIconButton("my_location", iconColor = "#1A73E8", sizeDp = 44, iconDp = 20, desc = "Vị trí hiện tại (đứng im)") {
             onRequestMyLocation()
-            if (mapReady) webView.evaluateJavascript("window.recenterMap && window.recenterMap();", null)
+            if (mapReady) webView.evaluateJavascript("window.locateNorthUp && window.locateNorthUp();", null)
         }
 
         rightControls.addView(btnLayer)
@@ -709,6 +709,7 @@ class PhoneMapView(
                 applyTiles();
 
                 let followVehicle = true;
+                let rotateWithBearing = true;
                 let pinMode = false;
                 let hasAutoCentered = false;
                 let lastPos = [21.0285, 105.8542];
@@ -798,7 +799,7 @@ class PhoneMapView(
                   accuracyCircle.setLatLng(lastPos);
                   accuracyCircle.setRadius(hasFix && accuracy > 0 ? Math.min(accuracy, 300) : 0);
                   const svg = document.getElementById('vehSvg');
-                  if (followVehicle && lastIsNav && !pinMode) {
+                  if (followVehicle && rotateWithBearing && lastIsNav && !pinMode) {
                     setMapRotation(-lastBearing);
                   } else {
                     setMapRotation(0);
@@ -879,6 +880,7 @@ class PhoneMapView(
                 window.fitRouteBounds = function() {
                   if (routeLine) {
                     followVehicle = false;
+                    rotateWithBearing = false;
                     setMapRotation(0);
                     map.fitBounds(routeLine.getBounds(), { padding: [56, 120] });
                   }
@@ -886,9 +888,17 @@ class PhoneMapView(
 
                 window.recenterMap = function() {
                   followVehicle = true;
+                  rotateWithBearing = true;
                   if (lastIsNav && !pinMode) {
                     setMapRotation(-lastBearing);
                   }
+                  map.setView(lastPos, Math.max(map.getZoom(), 17), { animate: true });
+                };
+
+                window.locateNorthUp = function() {
+                  followVehicle = true;
+                  rotateWithBearing = false;
+                  setMapRotation(0);
                   map.setView(lastPos, Math.max(map.getZoom(), 17), { animate: true });
                 };
 

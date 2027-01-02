@@ -48,6 +48,7 @@ struct ContentView: View {
     @State private var zoomTrigger = 0
     @State private var zoomDelta = 1
     @State private var recenterTrigger = 0
+    @State private var northUpTrigger = 0
     @State private var fitTrigger = 0
     @State private var showMockSpeedDrawer = false
     @State private var pinchBaseRadius = 260
@@ -114,6 +115,7 @@ struct ContentView: View {
                 zoomTrigger: zoomTrigger,
                 zoomDelta: zoomDelta,
                 recenterTrigger: recenterTrigger,
+                northUpTrigger: northUpTrigger,
                 fitTrigger: fitTrigger,
                 onPickPin: { lat, lng in
                     nav.previewRoute(to: PlaceResult(name: "Điểm ghim trên bản đồ", address: "", lat: lat, lng: lng, placeId: ""))
@@ -346,7 +348,7 @@ struct ContentView: View {
                                 mapFab(icon: "arrow.up.left.and.arrow.down.right") { fitTrigger += 1 }
                             }
                             mapFab(icon: "location.north.fill") { recenterTrigger += 1 }
-                            mapFab(icon: "location.fill") { recenterTrigger += 1 }
+                            mapFab(icon: "location.fill") { northUpTrigger += 1 }
                         }
                     }
                 }
