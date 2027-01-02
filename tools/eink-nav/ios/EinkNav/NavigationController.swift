@@ -2387,7 +2387,7 @@ extension NavigationController: CLLocationManagerDelegate {
     private func reverseGeocodeNominatim(pos: LatLng) async -> String {
         guard let url = URL(string: "https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=\(pos.lat)&lon=\(pos.lng)&zoom=18&addressdetails=1&accept-language=vi") else { return "" }
         var req = URLRequest(url: url, timeoutInterval: 6)
-        req.setValue("EinkNavApp/1.0", forHTTPHeaderField: "User-Agent")
+        req.setValue("EinkNav/1.1.59 (https://github.com/trisanghy/trisanghy.github.io)", forHTTPHeaderField: "User-Agent")
         guard let (data, resp) = try? await URLSession.shared.data(for: req),
               let code = (resp as? HTTPURLResponse)?.statusCode,
               (200...299).contains(code),
@@ -2418,8 +2418,56 @@ extension NavigationController: CLLocationManagerDelegate {
         return parts.joined(separator: ", ")
     }
 
+    private func reverseGeocodeBigDataCloud(pos: LatLng) async -> String {
+        guard let url = URL(string: "https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=\(pos.lat)&longitude=\(pos.lng)&localityLanguage=vi") else { return "" }
+        var req = URLRequest(url: url, timeoutInterval: 6)
+        req.setValue("EinkNav/1.1.59", forHTTPHeaderField: "User-Agent")
+        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+              let code = (resp as? HTTPURLResponse)?.statusCode,
+              (200...299).contains(code),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return "" }
+        let cleanAdmin: (String?) -> String = { raw in
+            guard let s = raw else { return "" }
+            return s
+                .replacingOccurrences(of: "Tỉnh ", with: "")
+                .replacingOccurrences(of: "Thành phố ", with: "")
+                .replacingOccurrences(of: "TP. ", with: "")
+                .replacingOccurrences(of: "Quận ", with: "")
+                .replacingOccurrences(of: "Huyện ", with: "")
+                .replacingOccurrences(of: "Thị xã ", with: "")
+                .replacingOccurrences(of: "Xã ", with: "")
+                .replacingOccurrences(of: "Phường ", with: "")
+                .replacingOccurrences(of: "Thị trấn ", with: "")
+                .trimmingCharacters(in: .whitespaces)
+        }
+        var seen = Set<String>()
+        var parts: [String] = []
+        func addPart(_ raw: String?) {
+            let v = cleanAdmin(raw)
+            let low = v.lowercased()
+            if !v.isEmpty && low != "việt nam" && low != "vietnam" && Int(v) == nil && seen.insert(low).inserted {
+                parts.append(v)
+            }
+        }
+        addPart(root["locality"] as? String)
+        if let info = root["localityInfo"] as? [String: Any],
+           let adminArr = info["administrative"] as? [[String: Any]] {
+            let sorted = adminArr
+                .compactMap { item -> (Int, String)? in
+                    let lvl = (item["adminLevel"] as? Int) ?? 0
+                    let nm = (item["name"] as? String) ?? ""
+                    return (lvl >= 4 && !nm.isEmpty) ? (lvl, nm) : nil
+                }
+                .sorted { $0.0 > $1.0 }
+            for (_, nm) in sorted { addPart(nm) }
+        }
+        addPart(root["city"] as? String)
+        addPart(root["principalSubdivision"] as? String)
+        return parts.joined(separator: ", ")
+    }
+
     private func reverseGeocodeShort(pos: LatLng, fallback: String) async -> String {
-        var fallbackJoined = ""
+        var candidates: [String] = []
         if let pm = try? await CLGeocoder().reverseGeocodeLocation(CLLocation(latitude: pos.lat, longitude: pos.lng)).first {
             let cleanAdmin: (String?) -> String = { raw in
                 guard let s = raw else { return "" }
@@ -2435,9 +2483,6 @@ extension NavigationController: CLLocationManagerDelegate {
                     .replacingOccurrences(of: "Thị trấn ", with: "")
                     .trimmingCharacters(in: .whitespaces)
             }
-            let hasStreet = [pm.thoroughfare, pm.subLocality]
-                .compactMap { $0?.trimmingCharacters(in: .whitespaces) }
-                .contains { !$0.isEmpty && Int($0) == nil }
             var seen = Set<String>()
             var parts: [String] = []
             for raw in [pm.thoroughfare, pm.subLocality, pm.locality, pm.subAdministrativeArea, pm.administrativeArea] {
@@ -2446,18 +2491,21 @@ extension NavigationController: CLLocationManagerDelegate {
                     parts.append(v)
                 }
             }
-            if hasStreet && parts.count >= 2 {
-                return parts.joined(separator: ", ")
-            }
-            fallbackJoined = parts.joined(separator: ", ")
+            let joined = parts.joined(separator: ", ")
+            if !joined.isEmpty { candidates.append(joined) }
+        }
+        let score: (String) -> Int = { s in s.filter { $0 == "," }.count * 100 + s.count }
+        if let best = candidates.max(by: { score($0) < score($1) }), best.filter({ $0 == "," }).count >= 2 {
+            return best
         }
         let nom = await reverseGeocodeNominatim(pos: pos)
-        if !nom.isEmpty {
-            let nomCommas = nom.filter { $0 == "," }.count
-            let fbCommas = fallbackJoined.filter { $0 == "," }.count
-            return nomCommas >= fbCommas ? nom : fallbackJoined
+        if !nom.isEmpty { candidates.append(nom) }
+        if let best = candidates.max(by: { score($0) < score($1) }), best.filter({ $0 == "," }).count >= 2 {
+            return best
         }
-        return fallbackJoined.isEmpty ? fallback : fallbackJoined
+        let bdc = await reverseGeocodeBigDataCloud(pos: pos)
+        if !bdc.isEmpty { candidates.append(bdc) }
+        return candidates.max(by: { score($0) < score($1) }) ?? fallback
     }
 
     func fetchWeatherIfNeeded(at pos: LatLng, force: Bool = false) async {

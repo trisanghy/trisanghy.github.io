@@ -3031,7 +3031,7 @@ class NavigationForegroundService : Service() {
             val conn = (url.openConnection() as HttpURLConnection).apply {
                 connectTimeout = 6000
                 readTimeout = 6000
-                setRequestProperty("User-Agent", "EinkNavApp/1.0")
+                setRequestProperty("User-Agent", "EinkNav/1.1.59 (https://github.com/trisanghy/trisanghy.github.io)")
             }
             val code = conn.responseCode
             val body = if (code in 200..299) conn.inputStream.bufferedReader().use { it.readText() } else ""
@@ -3054,18 +3054,90 @@ class NavigationForegroundService : Service() {
         }
     }
 
+    private fun reverseGeocodeBigDataCloud(pos: LatLng): String {
+        return try {
+            val url = URL("https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${pos.lat}&longitude=${pos.lng}&localityLanguage=vi")
+            val conn = (url.openConnection() as HttpURLConnection).apply {
+                connectTimeout = 6000
+                readTimeout = 6000
+                setRequestProperty("User-Agent", "EinkNav/1.1.59")
+            }
+            val code = conn.responseCode
+            val body = if (code in 200..299) conn.inputStream.bufferedReader().use { it.readText() } else ""
+            conn.disconnect()
+            if (body.isBlank()) return ""
+            val root = JSONObject(body)
+            val stripPrefix = Regex("^(Tỉnh|Thành phố|TP\\.|Quận|Huyện|Thị xã|Xã|Phường|Thị trấn)\\s*", RegexOption.IGNORE_CASE)
+            val seen = LinkedHashSet<String>()
+            val parts = mutableListOf<String>()
+            fun addPart(raw: String) {
+                val v = raw.replace(stripPrefix, "").trim()
+                if (v.isNotEmpty() && !v.equals("Việt Nam", ignoreCase = true) && !v.equals("Vietnam", ignoreCase = true) &&
+                    !v.matches(Regex("^\\d+$")) && seen.add(v.lowercase(Locale("vi", "VN")))) {
+                    parts.add(v)
+                }
+            }
+            val loc = root.optString("locality", "")
+            if (loc.isNotBlank()) addPart(loc)
+            val adminArr = root.optJSONObject("localityInfo")?.optJSONArray("administrative")
+            if (adminArr != null) {
+                val items = mutableListOf<Pair<Int, String>>()
+                for (i in 0 until adminArr.length()) {
+                    val o = adminArr.optJSONObject(i) ?: continue
+                    val lvl = o.optInt("adminLevel", 0)
+                    val nm = o.optString("name", "").trim()
+                    if (lvl >= 4 && nm.isNotEmpty()) items.add(lvl to nm)
+                }
+                items.sortedByDescending { it.first }.forEach { addPart(it.second) }
+            }
+            val city = root.optString("city", "")
+            if (city.isNotBlank()) addPart(city)
+            val princ = root.optString("principalSubdivision", "")
+            if (princ.isNotBlank()) addPart(princ)
+            parts.joinToString(", ")
+        } catch (_: Throwable) {
+            ""
+        }
+    }
+
+    private fun reverseGeocodePhoton(pos: LatLng): String {
+        return try {
+            val url = URL("https://photon.komoot.io/reverse?lat=${pos.lat}&lon=${pos.lng}")
+            val conn = (url.openConnection() as HttpURLConnection).apply {
+                connectTimeout = 6000
+                readTimeout = 6000
+                setRequestProperty("User-Agent", "EinkNav/1.1.59")
+            }
+            val code = conn.responseCode
+            val body = if (code in 200..299) conn.inputStream.bufferedReader().use { it.readText() } else ""
+            conn.disconnect()
+            if (body.isBlank()) return ""
+            val props = JSONObject(body).optJSONArray("features")?.optJSONObject(0)?.optJSONObject("properties") ?: return ""
+            val stripPrefix = Regex("^(Tỉnh|Thành phố|TP\\.|Quận|Huyện|Thị xã|Xã|Phường|Thị trấn)\\s*", RegexOption.IGNORE_CASE)
+            val seen = LinkedHashSet<String>()
+            val parts = mutableListOf<String>()
+            listOf("street", "name", "locality", "district", "city", "county", "state")
+                .map { props.optString(it, "").replace(stripPrefix, "").trim() }
+                .forEach { v ->
+                    if (v.isNotEmpty() && !v.matches(Regex("^\\d+$")) && seen.add(v.lowercase(Locale("vi", "VN")))) {
+                        parts.add(v)
+                    }
+                }
+            parts.joinToString(", ")
+        } catch (_: Throwable) {
+            ""
+        }
+    }
+
     private fun reverseGeocodeShort(pos: LatLng): String {
         val stripPrefix = Regex("^(Tỉnh|Thành phố|TP\\.|Quận|Huyện|Thị xã|Xã|Phường|Thị trấn)\\s*", RegexOption.IGNORE_CASE)
-        var fallbackJoined = ""
+        val candidates = mutableListOf<String>()
         try {
             val gc = android.location.Geocoder(this, Locale("vi", "VN"))
             @Suppress("DEPRECATION")
             val addrs = gc.getFromLocation(pos.lat, pos.lng, 1)
             val a = addrs?.firstOrNull()
             if (a != null) {
-                val hasStreet = listOfNotNull(a.thoroughfare, a.subLocality)
-                    .map { it.trim() }
-                    .any { it.isNotEmpty() && !it.matches(Regex("^\\d+$")) }
                 val seen = LinkedHashSet<String>()
                 val parts = mutableListOf<String>()
                 listOfNotNull(a.thoroughfare, a.subLocality, a.locality, a.subAdminArea, a.adminArea)
@@ -3075,17 +3147,21 @@ class NavigationForegroundService : Service() {
                             parts.add(v)
                         }
                     }
-                if (hasStreet && parts.size >= 2) {
-                    return parts.joinToString(", ")
-                }
-                fallbackJoined = parts.joinToString(", ")
+                val joined = parts.joinToString(", ")
+                if (joined.isNotEmpty()) candidates.add(joined)
             }
         } catch (_: Throwable) {}
+        val bestSoFar = candidates.maxByOrNull { it.count { c -> c == ',' } * 100 + it.length }.orEmpty()
+        if (bestSoFar.count { it == ',' } >= 2) return bestSoFar
         val nom = reverseGeocodeNominatim(pos)
-        if (nom.isNotEmpty()) {
-            return if (nom.count { it == ',' } >= fallbackJoined.count { it == ',' }) nom else fallbackJoined
-        }
-        return fallbackJoined.ifEmpty { cachedLocationName }
+        if (nom.isNotEmpty()) candidates.add(nom)
+        val bestAfterNom = candidates.maxByOrNull { it.count { c -> c == ',' } * 100 + it.length }.orEmpty()
+        if (bestAfterNom.count { it == ',' } >= 2) return bestAfterNom
+        val photon = reverseGeocodePhoton(pos)
+        if (photon.isNotEmpty()) candidates.add(photon)
+        val bdc = reverseGeocodeBigDataCloud(pos)
+        if (bdc.isNotEmpty()) candidates.add(bdc)
+        return candidates.maxByOrNull { it.count { c -> c == ',' } * 100 + it.length }.orEmpty().ifEmpty { cachedLocationName }
     }
 
     private var cachedWeatherSource: String = ""
@@ -3442,7 +3518,7 @@ class NavigationForegroundService : Service() {
             var fetchedFresh = false
             var locUpdated = false
             withContext(Dispatchers.IO) {
-                val pos = lastKnownLocation
+                val pos = readLastKnownGps() ?: lastKnownLocation
                 if (cachedLocationName.count { it == ',' } < 2) {
                     val locNow = runCatching { reverseGeocodeShort(pos) }.getOrDefault("")
                     if (locNow.isNotEmpty() && locNow != cachedLocationName) {
