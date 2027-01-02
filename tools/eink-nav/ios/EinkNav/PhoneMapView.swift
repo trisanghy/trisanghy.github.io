@@ -196,269 +196,234 @@ struct PhoneNavMapView: UIViewRepresentable {
     <!doctype html>
     <html><head>
       <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-      <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-      <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+      <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
+      <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
       <style>
-        html, body { margin:0; padding:0; width:100%; height:100%; overflow:hidden; background:#f1f3f4; }
+        html, body { margin:0; padding:0; width:100%; height:100%; overflow:hidden; background:#f1f3f4; font-family:-apple-system,sans-serif; }
         body.dark { background:#181a1f; }
-        #map-wrap { position:fixed; inset:0; overflow:hidden; }
-        #map { position:absolute; left:50%; top:50%; width:165vmax; height:165vmax; margin:0; padding:0; background:#f1f3f4; transform:translate(-50%,-50%) rotate(0deg); transform-origin:50% 50%; transition:transform 0.35s ease-out; }
-        body.dark #map { background:#181a1f; }
-        body.dark .leaflet-tile-pane { -webkit-filter: none !important; filter: none !important; }
-        body.dark.road-layer .leaflet-tile-pane img.leaflet-tile,
-        body.dark.terrain-layer .leaflet-tile-pane img.leaflet-tile { -webkit-filter: invert(0.92) hue-rotate(180deg) saturate(0.28) brightness(0.86) contrast(1.06) !important; filter: invert(0.92) hue-rotate(180deg) saturate(0.28) brightness(0.86) contrast(1.06) !important; }
-        body.dark.road-layer.traffic-on .leaflet-tile-pane img.leaflet-tile,
-        body.dark.terrain-layer.traffic-on .leaflet-tile-pane img.leaflet-tile { -webkit-filter: invert(0.92) hue-rotate(180deg) saturate(0.72) brightness(0.90) contrast(1.08) !important; filter: invert(0.92) hue-rotate(180deg) saturate(0.72) brightness(0.90) contrast(1.08) !important; }
-        body.dark .leaflet-popup-content-wrapper, body.dark .leaflet-popup-tip { background:#1f2227; color:#f1f3f4; box-shadow:0 4px 14px rgba(0,0,0,0.45); }
+        #map { position:fixed; inset:0; width:100%; height:100%; }
+        .maplibregl-ctrl-attrib, .maplibregl-ctrl-logo { display:none !important; }
+        body.dark .maplibregl-popup-content { background:#1f2227; color:#f1f3f4; }
+        body.dark .maplibregl-popup-tip { border-top-color:#1f2227; border-bottom-color:#1f2227; }
         body.dark .tap-coord { color:#9aa0a6; }
-        .leaflet-control-attribution { display:none !important; }
-        .veh-wrap { width:34px; height:34px; display:flex; align-items:center; justify-content:center; }
-        .veh-arrow { width:28px; height:28px; transition:transform 0.25s linear; filter:drop-shadow(0 2px 4px rgba(0,0,0,0.35)); }
+        .veh-wrap { width:34px; height:34px; display:flex; align-items:center; justify-content:center; pointer-events:none; }
+        .veh-arrow { width:28px; height:28px; filter:drop-shadow(0 2px 4px rgba(0,0,0,0.35)); }
         .tap-btn { background:#1A73E8; color:#fff; border:none; border-radius:18px; padding:7px 12px; font-weight:600; font-size:12px; cursor:pointer; width:100%; margin-top:6px; }
         .tap-coord { font-size:11px; color:#5F6368; margin-bottom:2px; }
-        .alt-badge-wrap { background:transparent; border:none; }
-        .alt-badge { display:inline-flex; align-items:center; justify-content:center; width:max-content; background:rgba(255,255,255,0.97); color:#1F1F1F; border:1.5px solid #9AA0A6; border-radius:14px; padding:4px 10px; font-size:12px; font-weight:700; line-height:1.15; white-space:nowrap; box-shadow:0 2px 8px rgba(0,0,0,0.28); cursor:pointer; transform:translate(-50%,-50%); }
+        .alt-badge { display:inline-flex; align-items:center; justify-content:center; width:max-content; background:rgba(255,255,255,0.97); color:#1F1F1F; border:1.5px solid #9AA0A6; border-radius:14px; padding:4px 10px; font-size:12px; font-weight:700; line-height:1.15; white-space:nowrap; box-shadow:0 2px 8px rgba(0,0,0,0.28); cursor:pointer; }
         body.dark .alt-badge { background:rgba(31,34,39,0.96); color:#F1F3F4; border-color:#5F6368; }
-        .main-badge { display:inline-flex; align-items:center; justify-content:center; width:max-content; background:#1A73E8; color:#FFFFFF; border:1.5px solid #FFFFFF; border-radius:14px; padding:4px 10px; font-size:12px; font-weight:700; line-height:1.15; white-space:nowrap; box-shadow:0 2px 8px rgba(0,0,0,0.32); transform:translate(-50%,-50%); pointer-events:none; }
+        .main-badge { display:inline-flex; align-items:center; justify-content:center; width:max-content; background:#1A73E8; color:#FFFFFF; border:1.5px solid #FFFFFF; border-radius:14px; padding:4px 10px; font-size:12px; font-weight:700; line-height:1.15; white-space:nowrap; box-shadow:0 2px 8px rgba(0,0,0,0.32); pointer-events:none; }
       </style>
     </head>
-    <body><div id="map-wrap"><div id="map"></div></div>
+    <body><div id="map"></div>
     <script>
-      const mapEl = document.getElementById('map');
-      const map = L.map('map', { zoomControl:false, attributionControl:false }).setView([21.0285, 105.8542], 15);
-      let tileLayer = null, currentLyrs = 'm', currentDark = false, routeOut = null, routeLine = null, altPolylines = [];
-      let mapRotDeg = 0, lastBearing = 0, lastIsNav = false;
-      function shortestAngle(fromDeg, toDeg) {
-        let d = ((toDeg - fromDeg + 540) % 360) - 180;
-        return fromDeg + d;
+      const STYLE_LIGHT = 'https://tiles.openfreemap.org/styles/liberty';
+      const STYLE_DARK = 'https://tiles.openfreemap.org/styles/dark';
+      let currentLyrs = 'm', currentDark = false;
+      let lastBearing = 0, lastIsNav = false;
+      let follow = true, rotateWithBearing = false, pinMode = false;
+      let lastPos = [21.0285, 105.8542]; // [lat, lng]
+      let droppedPin = null, activePopup = null, badgeMarkers = [], destMarker = null, pendingRoute = null, styleReady = false;
+
+      const map = new maplibregl.Map({
+        container: 'map',
+        style: STYLE_LIGHT,
+        center: [lastPos[1], lastPos[0]],
+        zoom: 15,
+        attributionControl: false
+      });
+      map._currentStyleUrl = STYLE_LIGHT;
+
+      const vehEl = document.createElement('div');
+      vehEl.className = 'veh-wrap';
+      vehEl.innerHTML = '<svg id="vehSvg" class="veh-arrow" viewBox="0 0 36 36"><circle cx="18" cy="18" r="14" fill="#fff" stroke="#1A73E8" stroke-width="2.5"/><path d="M18 6 L25 25 L18 20.5 L11 25 Z" fill="#1A73E8"/></svg>';
+      const vehMarker = new maplibregl.Marker({ element: vehEl, anchor: 'center' })
+        .setLngLat([lastPos[1], lastPos[0]])
+        .addTo(map);
+
+      function updateArrowRotation() {
+        const el = document.getElementById('vehSvg');
+        if (el) el.style.transform = 'rotate(' + (lastBearing - map.getBearing()).toFixed(1) + 'deg)';
       }
-      function setMapRotation(deg) {
-        mapRotDeg = shortestAngle(mapRotDeg, deg);
-        mapEl.style.transform = 'translate(-50%,-50%) rotate(' + mapRotDeg.toFixed(1) + 'deg)';
-      }
-      function isTrafficOn() {
-        return (currentLyrs || '').split(',').indexOf('traffic') >= 0;
-      }
-      function applyRouteTrafficStyle() {
-        const t = isTrafficOn();
-        if (routeOut && routeLine) {
-          routeOut.setStyle(t
-            ? { color:'#1A73E8', weight:10, opacity:0.90 }
-            : { color:'#174EA6', weight:9, opacity:0.85 });
-          routeLine.setStyle(t
-            ? { color:'#4285F4', weight:5, opacity:0.22 }
-            : { color:'#4285F4', weight:5.5, opacity:1 });
+      map.on('rotate', updateArrowRotation);
+
+      function ensureCustomLayers() {
+        if (!map.getSource('alt-src')) {
+          map.addSource('alt-src', { type:'geojson', data:{ type:'FeatureCollection', features:[] } });
+          map.addLayer({ id:'alt-out', type:'line', source:'alt-src', layout:{ 'line-cap':'round', 'line-join':'round' }, paint:{ 'line-color':'#5F6368', 'line-width':7, 'line-opacity':0.45 } });
+          map.addLayer({ id:'alt-in', type:'line', source:'alt-src', layout:{ 'line-cap':'round', 'line-join':'round' }, paint:{ 'line-color':'#9AA0A6', 'line-width':4.5, 'line-opacity':0.85 } });
         }
-        altPolylines.forEach(pair => {
-          pair.out.setStyle(t
-            ? { color:'#5F6368', weight:8, opacity:0.60 }
-            : { color:'#5F6368', weight:7, opacity:0.45 });
-          pair.inn.setStyle(t
-            ? { color:'#9AA0A6', weight:4, opacity:0.16 }
-            : { color:'#9AA0A6', weight:4.5, opacity:0.80 });
+        if (!map.getSource('route-src')) {
+          map.addSource('route-src', { type:'geojson', data:{ type:'FeatureCollection', features:[] } });
+          map.addLayer({ id:'route-out', type:'line', source:'route-src', layout:{ 'line-cap':'round', 'line-join':'round' }, paint:{ 'line-color':'#174EA6', 'line-width':9, 'line-opacity':0.88 } });
+          map.addLayer({ id:'route-in', type:'line', source:'route-src', layout:{ 'line-cap':'round', 'line-join':'round' }, paint:{ 'line-color':'#4285F4', 'line-width':5.5, 'line-opacity':1 } });
+        }
+        map.on('click', 'alt-in', (e) => {
+          const idx = e.features && e.features[0] && e.features[0].properties ? e.features[0].properties.index : null;
+          if (idx !== null && idx !== undefined) window.webkit?.messageHandlers?.iosMap?.postMessage({ type:'selectAlt', index:idx });
         });
       }
-      function currentDarkFilter() {
-        if (!currentDark) return 'none';
-        const isRoad = !currentLyrs || currentLyrs.startsWith('m');
-        const isTerrain = currentLyrs && currentLyrs.startsWith('p');
-        if (isRoad || isTerrain) {
-          return isTrafficOn()
-            ? 'invert(0.92) hue-rotate(180deg) saturate(0.72) brightness(0.90) contrast(1.08)'
-            : 'invert(0.92) hue-rotate(180deg) saturate(0.28) brightness(0.86) contrast(1.06)';
+
+      function clearBadges() { badgeMarkers.forEach(m => m.remove()); badgeMarkers = []; }
+      function clearDroppedPin() {
+        if (activePopup) { activePopup.remove(); activePopup = null; }
+        if (droppedPin) { droppedPin.remove(); droppedPin = null; }
+      }
+
+      function drawPendingRoute(fit) {
+        if (!styleReady || !pendingRoute) return;
+        ensureCustomLayers();
+        clearBadges();
+        if (destMarker) { destMarker.remove(); destMarker = null; }
+        const { coords, alts, mainLabel } = pendingRoute;
+        if (!coords || coords.length < 2) {
+          map.getSource('route-src').setData({ type:'FeatureCollection', features:[] });
+          map.getSource('alt-src').setData({ type:'FeatureCollection', features:[] });
+          return;
         }
-        return 'none';
-      }
-      function applyTileFilterInline() {
-        const f = currentDarkFilter();
-        const pane = document.querySelector('.leaflet-tile-pane');
-        if (pane) {
-          pane.style.webkitFilter = 'none';
-          pane.style.filter = 'none';
+        const mainCoords = coords.map(p => [p[1], p[0]]);
+        const altFeatures = [];
+        const bounds = new maplibregl.LngLatBounds(mainCoords[0], mainCoords[0]);
+        mainCoords.forEach(c => bounds.extend(c));
+        if (Array.isArray(alts)) {
+          alts.forEach((alt, aIdx) => {
+            if (!alt || !alt.pts || alt.pts.length < 2) return;
+            const aCoords = alt.pts.map(p => [p[1], p[0]]);
+            aCoords.forEach(c => bounds.extend(c));
+            altFeatures.push({ type:'Feature', properties:{ index:alt.index }, geometry:{ type:'LineString', coordinates:aCoords } });
+            const frac = Math.min(0.75, 0.35 + (aIdx % 3) * 0.18);
+            const mid = aCoords[Math.floor(aCoords.length * frac)];
+            const el = document.createElement('div');
+            el.className = 'alt-badge';
+            el.textContent = alt.label || '';
+            el.onclick = () => window.webkit?.messageHandlers?.iosMap?.postMessage({ type:'selectAlt', index:alt.index });
+            badgeMarkers.push(new maplibregl.Marker({ element:el, anchor:'center' }).setLngLat(mid).addTo(map));
+          });
         }
-        document.querySelectorAll('.leaflet-tile-pane img').forEach(img => {
-          img.style.webkitFilter = f;
-          img.style.filter = f;
-        });
+        map.getSource('alt-src').setData({ type:'FeatureCollection', features:altFeatures });
+        map.getSource('route-src').setData({ type:'FeatureCollection', features:[{ type:'Feature', geometry:{ type:'LineString', coordinates:mainCoords } }] });
+        if (mainLabel) {
+          const mainMid = mainCoords[Math.floor(mainCoords.length * 0.55)];
+          const el = document.createElement('div');
+          el.className = 'main-badge';
+          el.textContent = mainLabel;
+          badgeMarkers.push(new maplibregl.Marker({ element:el, anchor:'center' }).setLngLat(mainMid).addTo(map));
+        }
+        const dEl = document.createElement('div');
+        dEl.style.cssText = 'width:15px;height:15px;border-radius:50%;background:#EA4335;border:2.5px solid #fff;box-shadow:0 2px 5px rgba(0,0,0,0.35);';
+        destMarker = new maplibregl.Marker({ element:dEl, anchor:'center' }).setLngLat(mainCoords[mainCoords.length - 1]).addTo(map);
+        if (fit) {
+          follow = false;
+          rotateWithBearing = false;
+          map.fitBounds(bounds, { padding:{ top:140, bottom:180, left:36, right:56 }, bearing:0, animate:false });
+        }
       }
-      function applyTiles() {
-        if (tileLayer) map.removeLayer(tileLayer);
-        const isRoad = !currentLyrs || currentLyrs.startsWith('m');
-        const isTerrain = currentLyrs && currentLyrs.startsWith('p');
-        const tOn = isTrafficOn();
-        document.body.classList.toggle('road-layer', isRoad && currentDark);
-        document.body.classList.toggle('terrain-layer', isTerrain && currentDark);
-        document.body.classList.toggle('traffic-on', tOn);
-        tileLayer = L.tileLayer('https://' + 'mt{s}.google.com/vt?lyrs=' + (currentLyrs || 'm') + '&hl=vi&x={x}&y={y}&z={z}', { maxZoom:20, subdomains:['0','1','2','3'] }).addTo(map);
-        tileLayer.on('tileload', function(e) {
-          const f = currentDarkFilter();
-          if (e && e.tile) {
-            e.tile.style.webkitFilter = f;
-            e.tile.style.filter = f;
-          }
-        });
-        tileLayer.on('load', applyTileFilterInline);
-        applyTileFilterInline();
-        applyRouteTrafficStyle();
-      }
+
+      map.on('style.load', () => {
+        styleReady = true;
+        ensureCustomLayers();
+        if (pendingRoute) drawPendingRoute(false);
+        updateArrowRotation();
+      });
+
       window.setMapLayer = function(lyrs) {
         currentLyrs = lyrs || 'm';
-        applyTiles();
+        const target = currentDark ? STYLE_DARK : STYLE_LIGHT;
+        if (map._currentStyleUrl !== target) {
+          styleReady = false;
+          map._currentStyleUrl = target;
+          map.setStyle(target);
+        }
       };
       window.setDarkMode = function(d) {
         currentDark = !!d;
         document.body.classList.toggle('dark', currentDark);
-        applyTiles();
-        applyTileFilterInline();
+        const target = currentDark ? STYLE_DARK : STYLE_LIGHT;
+        if (map._currentStyleUrl !== target) {
+          styleReady = false;
+          map._currentStyleUrl = target;
+          map.setStyle(target);
+        }
       };
-      applyTiles();
-
-      let follow = true, rotateWithBearing = false, pinMode = false, lastPos = [21.0285, 105.8542], altLayers = [], destPin = null, droppedPin = null;
-      const vehIcon = L.divIcon({ className:'veh-wrap', html:'<svg class="veh-arrow" viewBox="0 0 36 36"><circle cx="18" cy="18" r="14" fill="#fff" stroke="#1A73E8" stroke-width="2.5"/><path d="M18 6 L25 25 L18 20.5 L11 25 Z" fill="#1A73E8"/></svg>', iconSize:[34,34], iconAnchor:[17,17] });
-      const vehMarker = L.marker(lastPos, { icon:vehIcon, zIndexOffset:900 }).addTo(map);
 
       function notifyCenter() {
         const c = map.getCenter();
         window.webkit?.messageHandlers?.iosMap?.postMessage({ type:'center', lat:c.lat, lng:c.lng });
       }
-      function openPinPopup(marker, lat, lng) {
+      function openPinPopup(lng, lat) {
+        if (activePopup) { activePopup.remove(); activePopup = null; }
         const html = '<div class="tap-coord">' + lat.toFixed(5) + ', ' + lng.toFixed(5) + ' (kéo ghim để chỉnh)</div>' +
           '<button class="tap-btn" onclick="window.pickPoint(' + lat + ',' + lng + ')">Dẫn đường tới điểm này</button>';
-        marker.bindPopup(html).openPopup();
+        activePopup = new maplibregl.Popup({ offset:28, closeOnClick:false }).setLngLat([lng, lat]).setHTML(html).addTo(map);
       }
       window.pickPoint = function(lat, lng) {
-        map.closePopup();
+        clearDroppedPin();
         window.webkit?.messageHandlers?.iosMap?.postMessage({ type:'pick', lat:lat, lng:lng });
       };
-      map.on('dragstart', () => {
-        follow = false;
-        setMapRotation(0);
-        const el = vehMarker.getElement()?.querySelector('.veh-arrow');
-        if (el) el.style.transform = 'rotate(' + lastBearing + 'deg)';
-      });
+      map.on('dragstart', () => { follow = false; });
       map.on('move', notifyCenter);
       map.on('moveend', notifyCenter);
       map.on('click', (e) => {
         if (pinMode || lastIsNav) return;
-        const lat = e.latlng.lat, lng = e.latlng.lng;
-        if (droppedPin) { map.removeLayer(droppedPin); droppedPin = null; }
-        droppedPin = L.marker([lat, lng], { draggable: true }).addTo(map);
-        openPinPopup(droppedPin, lat, lng);
-        droppedPin.on('dragend', (ev) => {
-          const p = ev.target.getLatLng();
-          openPinPopup(droppedPin, p.lat, p.lng);
+        const lng = e.lngLat.lng, lat = e.lngLat.lat;
+        clearDroppedPin();
+        droppedPin = new maplibregl.Marker({ draggable:true, color:'#EA4335' }).setLngLat([lng, lat]).addTo(map);
+        openPinPopup(lng, lat);
+        droppedPin.on('dragend', () => {
+          const p = droppedPin.getLngLat();
+          openPinPopup(p.lng, p.lat);
         });
       });
       map.on('contextmenu', (e) => {
         if (pinMode || lastIsNav) return;
-        window.webkit?.messageHandlers?.iosMap?.postMessage({ type:'pick', lat:e.latlng.lat, lng:e.latlng.lng });
+        window.webkit?.messageHandlers?.iosMap?.postMessage({ type:'pick', lat:e.lngLat.lat, lng:e.lngLat.lng });
       });
 
       window.setPinMode = function(enabled) {
         pinMode = !!enabled;
         if (pinMode) {
           follow = false;
-          map.closePopup();
-          if (droppedPin) { map.removeLayer(droppedPin); droppedPin = null; }
+          rotateWithBearing = false;
+          clearDroppedPin();
           notifyCenter();
         }
       };
       window.recenterVehicle = function() {
         follow = true;
         rotateWithBearing = true;
-        if (lastIsNav && !pinMode) {
-          setMapRotation(-lastBearing);
-        }
-        const el = vehMarker.getElement()?.querySelector('.veh-arrow');
-        if (el) el.style.transform = 'rotate(' + lastBearing.toFixed(1) + 'deg)';
-        map.setView(lastPos, Math.max(map.getZoom(), 17));
+        map.easeTo({ center:[lastPos[1], lastPos[0]], zoom:Math.max(map.getZoom(), 17), bearing:(lastIsNav && !pinMode) ? lastBearing : 0, duration:350 });
+        updateArrowRotation();
       };
       window.locateNorthUp = function() {
         follow = true;
         rotateWithBearing = false;
-        setMapRotation(0);
-        const el = vehMarker.getElement()?.querySelector('.veh-arrow');
-        if (el) el.style.transform = 'rotate(' + lastBearing.toFixed(1) + 'deg)';
-        map.setView(lastPos, Math.max(map.getZoom(), 17));
+        map.easeTo({ center:[lastPos[1], lastPos[0]], zoom:Math.max(map.getZoom(), 17), bearing:0, duration:350 });
+        updateArrowRotation();
       };
       window.fitRoute = function() {
-        if (routeLine) {
-          follow = false;
-          rotateWithBearing = false;
-          setMapRotation(0);
-          map.invalidateSize({ animate: false });
-          map.fitBounds(routeLine.getBounds(), {
-            paddingTopLeft: [36, 140],
-            paddingBottomRight: [56, 180],
-            animate: false
-          });
-        }
+        if (!pendingRoute || !pendingRoute.coords || pendingRoute.coords.length < 2) return;
+        follow = false;
+        rotateWithBearing = false;
+        const bounds = new maplibregl.LngLatBounds([pendingRoute.coords[0][1], pendingRoute.coords[0][0]], [pendingRoute.coords[0][1], pendingRoute.coords[0][0]]);
+        pendingRoute.coords.forEach(p => bounds.extend([p[1], p[0]]));
+        map.fitBounds(bounds, { padding:{ top:140, bottom:180, left:36, right:56 }, bearing:0, animate:false });
+        updateArrowRotation();
       };
       window.setRoute = function(coords, alts, mainLabel) {
-        if (routeOut) { map.removeLayer(routeOut); routeOut = null; }
-        if (routeLine) { map.removeLayer(routeLine); routeLine = null; }
-        if (destPin) { map.removeLayer(destPin); destPin = null; }
-        if (droppedPin) { map.removeLayer(droppedPin); droppedPin = null; }
-        altLayers.forEach(l => map.removeLayer(l));
-        altLayers = [];
-        altPolylines = [];
-        if (!coords || coords.length < 2) return;
-        const groups = [];
-        if (Array.isArray(alts)) {
-          alts.forEach((alt, aIdx) => {
-            if (!alt || !alt.pts || alt.pts.length < 2) return;
-            const altOut = L.polyline(alt.pts, { color:'#5F6368', weight:7, opacity:0.48, interactive:false }).addTo(map);
-            const altIn = L.polyline(alt.pts, { color:'#9AA0A6', weight:4.5, opacity:0.85, interactive:false }).addTo(map);
-            const altHit = L.polyline(alt.pts, { color:'#000', weight:30, opacity:0.001, interactive:true }).addTo(map);
-            altPolylines.push({ out: altOut, inn: altIn });
-            const pick = () => window.webkit?.messageHandlers?.iosMap?.postMessage({ type:'selectAlt', index:alt.index });
-            altHit.on('click', pick);
-            const frac = Math.min(0.75, 0.35 + (aIdx % 3) * 0.18);
-            const mid = alt.pts[Math.floor(alt.pts.length * frac)];
-            const badge = L.marker(mid, {
-              zIndexOffset: 650,
-              icon: L.divIcon({ className:'alt-badge-wrap', html:'<div class="alt-badge">' + (alt.label || '') + '</div>', iconSize:null, iconAnchor:[0,0] })
-            }).addTo(map);
-            badge.on('click', pick);
-            altLayers.push(altOut, altIn, altHit, badge);
-            groups.push(altIn);
-          });
-        }
-        routeOut = L.polyline(coords, { color:'#174EA6', weight:9, opacity:0.85 }).addTo(map);
-        routeLine = L.polyline(coords, { color:'#4285F4', weight:5.5, opacity:1 }).addTo(map);
-        applyRouteTrafficStyle();
-        if (mainLabel) {
-          const mainMid = coords[Math.floor(coords.length * 0.55)];
-          const mainBadge = L.marker(mainMid, {
-            interactive: false,
-            zIndexOffset: 700,
-            icon: L.divIcon({ className:'alt-badge-wrap', html:'<div class="main-badge">' + mainLabel + '</div>', iconSize:null, iconAnchor:[0,0] })
-          }).addTo(map);
-          altLayers.push(mainBadge);
-        }
-        groups.push(routeLine);
-        destPin = L.circleMarker(coords[coords.length - 1], { radius:7, color:'#fff', weight:2.5, fillColor:'#EA4335', fillOpacity:1 }).addTo(map);
-        follow = false;
-        map.fitBounds(L.featureGroup(groups).getBounds().pad(0.18));
+        clearDroppedPin();
+        pendingRoute = { coords, alts, mainLabel };
+        if (styleReady) drawPendingRoute(true);
       };
       window.updateVehicle = function(lat, lng, bearing, isNav) {
         lastPos = [lat, lng];
         lastBearing = bearing || 0;
         lastIsNav = !!isNav;
-        if (lastIsNav && droppedPin) {
-          map.closePopup();
-          map.removeLayer(droppedPin);
-          droppedPin = null;
+        if (lastIsNav && droppedPin) clearDroppedPin();
+        vehMarker.setLngLat([lng, lat]);
+        if (follow && !pinMode) {
+          map.easeTo({ center:[lng, lat], zoom:lastIsNav ? Math.max(map.getZoom(), 17) : map.getZoom(), bearing:(rotateWithBearing && lastIsNav) ? lastBearing : 0, duration:350 });
         }
-        vehMarker.setLatLng(lastPos);
-        const el = vehMarker.getElement()?.querySelector('.veh-arrow');
-        if (follow && rotateWithBearing && lastIsNav && !pinMode) {
-          setMapRotation(-lastBearing);
-        } else {
-          setMapRotation(0);
-        }
-        if (el) el.style.transform = 'rotate(' + lastBearing.toFixed(1) + 'deg)';
-        if (follow && !pinMode) map.setView(lastPos, lastIsNav ? Math.max(map.getZoom(), 17) : map.getZoom(), { animate:true });
+        updateArrowRotation();
       };
     </script></body></html>
     """
