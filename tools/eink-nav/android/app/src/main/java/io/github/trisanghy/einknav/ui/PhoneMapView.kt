@@ -617,9 +617,10 @@ class PhoneMapView(
                 #map-wrap { position: fixed; inset: 0; overflow: hidden; }
                 #map { position: absolute; left: 50%; top: 50%; width: 165vmax; height: 165vmax; margin: 0; padding: 0; background: #f1f3f4; transform: translate(-50%, -50%) rotate(0deg); transform-origin: 50% 50%; transition: transform 0.35s ease-out; }
                 body.dark #map { background: #181a1f; }
-                body.dark.road-layer .leaflet-tile-pane { filter: invert(0.92) hue-rotate(180deg) saturate(0.28) brightness(0.86) contrast(1.06); }
-                body.dark.road-layer.traffic-on .leaflet-tile-pane { filter: invert(0.92) hue-rotate(180deg) saturate(0.72) brightness(0.90) contrast(1.08); }
-                body.dark.terrain-layer .leaflet-tile-pane { filter: brightness(0.72) contrast(1.08) saturate(0.75); }
+                body.dark.road-layer .leaflet-tile-pane,
+                body.dark.terrain-layer .leaflet-tile-pane { filter: invert(0.92) hue-rotate(180deg) saturate(0.28) brightness(0.86) contrast(1.06); }
+                body.dark.road-layer.traffic-on .leaflet-tile-pane,
+                body.dark.terrain-layer.traffic-on .leaflet-tile-pane { filter: invert(0.92) hue-rotate(180deg) saturate(0.72) brightness(0.90) contrast(1.08); }
                 .leaflet-control-attribution { display: none !important; }
                 .veh-wrap { width: 34px; height: 34px; display:flex; align-items:center; justify-content:center; }
                 .veh-arrow { width: 28px; height: 28px; transition: transform 0.25s linear; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.35)); }

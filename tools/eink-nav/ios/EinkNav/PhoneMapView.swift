@@ -197,9 +197,10 @@ struct PhoneNavMapView: UIViewRepresentable {
         #map { position:absolute; left:50%; top:50%; width:165vmax; height:165vmax; margin:0; padding:0; background:#f1f3f4; transform:translate(-50%,-50%) rotate(0deg); transform-origin:50% 50%; transition:transform 0.35s ease-out; }
         body.dark #map { background:#181a1f; }
         body.dark .leaflet-tile-pane { -webkit-filter: none !important; filter: none !important; }
-        body.dark.road-layer .leaflet-tile-pane img.leaflet-tile { -webkit-filter: invert(0.92) hue-rotate(180deg) saturate(0.28) brightness(0.86) contrast(1.06) !important; filter: invert(0.92) hue-rotate(180deg) saturate(0.28) brightness(0.86) contrast(1.06) !important; }
-        body.dark.road-layer.traffic-on .leaflet-tile-pane img.leaflet-tile { -webkit-filter: invert(0.92) hue-rotate(180deg) saturate(0.72) brightness(0.90) contrast(1.08) !important; filter: invert(0.92) hue-rotate(180deg) saturate(0.72) brightness(0.90) contrast(1.08) !important; }
-        body.dark.terrain-layer .leaflet-tile-pane img.leaflet-tile { -webkit-filter: brightness(0.72) contrast(1.08) saturate(0.75) !important; filter: brightness(0.72) contrast(1.08) saturate(0.75) !important; }
+        body.dark.road-layer .leaflet-tile-pane img.leaflet-tile,
+        body.dark.terrain-layer .leaflet-tile-pane img.leaflet-tile { -webkit-filter: invert(0.92) hue-rotate(180deg) saturate(0.28) brightness(0.86) contrast(1.06) !important; filter: invert(0.92) hue-rotate(180deg) saturate(0.28) brightness(0.86) contrast(1.06) !important; }
+        body.dark.road-layer.traffic-on .leaflet-tile-pane img.leaflet-tile,
+        body.dark.terrain-layer.traffic-on .leaflet-tile-pane img.leaflet-tile { -webkit-filter: invert(0.92) hue-rotate(180deg) saturate(0.72) brightness(0.90) contrast(1.08) !important; filter: invert(0.92) hue-rotate(180deg) saturate(0.72) brightness(0.90) contrast(1.08) !important; }
         body.dark .leaflet-popup-content-wrapper, body.dark .leaflet-popup-tip { background:#1f2227; color:#f1f3f4; box-shadow:0 4px 14px rgba(0,0,0,0.45); }
         body.dark .tap-coord { color:#9aa0a6; }
         .leaflet-control-attribution { display:none !important; }
@@ -253,13 +254,10 @@ struct PhoneNavMapView: UIViewRepresentable {
         if (!currentDark) return 'none';
         const isRoad = !currentLyrs || currentLyrs.startsWith('m');
         const isTerrain = currentLyrs && currentLyrs.startsWith('p');
-        if (isRoad) {
+        if (isRoad || isTerrain) {
           return isTrafficOn()
             ? 'invert(0.92) hue-rotate(180deg) saturate(0.72) brightness(0.90) contrast(1.08)'
             : 'invert(0.92) hue-rotate(180deg) saturate(0.28) brightness(0.86) contrast(1.06)';
-        }
-        if (isTerrain) {
-          return 'brightness(0.72) contrast(1.08) saturate(0.75)';
         }
         return 'none';
       }
