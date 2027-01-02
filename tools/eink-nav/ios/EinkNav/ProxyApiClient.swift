@@ -625,7 +625,8 @@ final class ProxyApiClient {
 
     func fetchNearbyRoadsWithMeta(around center: LatLng, radiusMeters: Int) async -> [RoadSegmentMeta] {
         let clampedRad = min(max(radiusMeters, 150), 5500)
-        let coverMeters = min(max(Double(clampedRad) * 1.65, 450.0), 7500.0)
+        let scale = clampedRad <= 1000 ? 1.35 : 1.55
+        let coverMeters = min(max(Double(clampedRad) * scale, 420.0), 7200.0)
         let degHalfLat = coverMeters / 111132.0
         let cosLat = max(cos(center.lat * .pi / 180.0), 0.25)
         let degHalfLng = degHalfLat / cosLat
@@ -637,19 +638,19 @@ final class ProxyApiClient {
         let query: String
         if clampedRad <= 500 {
             let mainFilter = "^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|pedestrian|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"
-            query = "[out:json][timeout:18];(way[\"highway\"~\"\(mainFilter)\"](\(s),\(w),\(n),\(e));way[\"highway\"~\"^(footway|path|track)$\"][\"footway\"!~\"^(sidewalk|crossing)$\"][\"access\"!=\"private\"](\(s),\(w),\(n),\(e)););out tags geom qt;"
+            query = "[out:json][timeout:8];(way[\"highway\"~\"\(mainFilter)\"](\(s),\(w),\(n),\(e));way[\"highway\"~\"^(footway|path|track)$\"][\"footway\"!~\"^(sidewalk|crossing)$\"][\"access\"!=\"private\"](\(s),\(w),\(n),\(e)););out tags geom qt;"
         } else if clampedRad <= 1000 {
             let f = "^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|pedestrian|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"
-            query = "[out:json][timeout:18];way[\"highway\"~\"\(f)\"](\(s),\(w),\(n),\(e));out tags geom qt;"
+            query = "[out:json][timeout:8];way[\"highway\"~\"\(f)\"](\(s),\(w),\(n),\(e));out tags geom qt;"
         } else if clampedRad <= 1600 {
             let f = "^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|pedestrian|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"
-            query = "[out:json][timeout:18];way[\"highway\"~\"\(f)\"](\(s),\(w),\(n),\(e));out tags geom qt;"
+            query = "[out:json][timeout:8];way[\"highway\"~\"\(f)\"](\(s),\(w),\(n),\(e));out tags geom qt;"
         } else if clampedRad <= 2600 {
             let f = "^(motorway|trunk|primary|secondary|tertiary|unclassified|motorway_link|trunk_link|primary_link|secondary_link)$"
-            query = "[out:json][timeout:18];way[\"highway\"~\"\(f)\"](\(s),\(w),\(n),\(e));out tags geom qt;"
+            query = "[out:json][timeout:8];way[\"highway\"~\"\(f)\"](\(s),\(w),\(n),\(e));out tags geom qt;"
         } else {
             let f = "^(motorway|trunk|primary|secondary|tertiary)$"
-            query = "[out:json][timeout:18];way[\"highway\"~\"\(f)\"](\(s),\(w),\(n),\(e));out tags geom qt;"
+            query = "[out:json][timeout:8];way[\"highway\"~\"\(f)\"](\(s),\(w),\(n),\(e));out tags geom qt;"
         }
 
         let endpoints = [
@@ -657,52 +658,64 @@ final class ProxyApiClient {
             "https://overpass.kumi.systems/api/interpreter",
             "https://maps.mail.ru/osm/tools/overpass/api/interpreter"
         ]
-        for ep in endpoints {
-            guard let url = URL(string: ep) else { continue }
-            var req = URLRequest(url: url, timeoutInterval: 18)
-            req.httpMethod = "POST"
-            req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-            req.httpBody = "data=\(query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")".data(using: .utf8)
-            do {
-                let (data, resp) = try await URLSession.shared.data(for: req)
-                guard (resp as? HTTPURLResponse)?.statusCode == 200,
-                      let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                      let elems = obj["elements"] as? [[String: Any]] else { continue }
-                var out: [RoadSegmentMeta] = []
-                out.reserveCapacity(min(elems.count, 4500))
-                for el in elems {
-                    if out.count >= 4500 { break }
-                    guard let geom = el["geometry"] as? [[String: Any]], geom.count >= 2 else { continue }
-                    let pts: [LatLng] = geom.compactMap { g in
-                        guard let la = g["lat"] as? Double, let lo = g["lon"] as? Double else { return nil }
-                        return LatLng(lat: la, lng: lo)
-                    }
-                    guard pts.count >= 2 else { continue }
-                    let tags = el["tags"] as? [String: Any] ?? [:]
-                    let highway = (tags["highway"] as? String ?? "").lowercased()
-                    let isRes = Self.isResidentialFromTags(tags, highway: highway)
-                    var spd = Self.parseVietnamMaxSpeed(tags["maxspeed"] as? String)
-                        ?? Self.parseVietnamMaxSpeed(tags["maxspeed:forward"] as? String)
-                    if spd == nil && isRes {
-                        let oneway = (tags["oneway"] as? String ?? "").lowercased() == "yes"
-                        let lanes = Int(tags["lanes"] as? String ?? "") ?? 0
-                        if (oneway && lanes >= 2) || lanes >= 4 || highway == "trunk" || highway == "primary" {
-                            spd = 60
-                        } else {
-                            spd = 50
+        let encodedBody = "data=\(query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")".data(using: .utf8)
+        // Race all 3 Overpass mirrors in parallel — first non-empty response wins immediately
+        return await withTaskGroup(of: [RoadSegmentMeta].self) { group in
+            for ep in endpoints {
+                group.addTask {
+                    guard let url = URL(string: ep) else { return [] }
+                    var req = URLRequest(url: url, timeoutInterval: 7)
+                    req.httpMethod = "POST"
+                    req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+                    req.httpBody = encodedBody
+                    do {
+                        let (data, resp) = try await URLSession.shared.data(for: req)
+                        guard (resp as? HTTPURLResponse)?.statusCode == 200,
+                              let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                              let elems = obj["elements"] as? [[String: Any]] else { return [] }
+                        var out: [RoadSegmentMeta] = []
+                        out.reserveCapacity(min(elems.count, 4500))
+                        for el in elems {
+                            if out.count >= 4500 { break }
+                            guard let geom = el["geometry"] as? [[String: Any]], geom.count >= 2 else { continue }
+                            let pts: [LatLng] = geom.compactMap { g in
+                                guard let la = g["lat"] as? Double, let lo = g["lon"] as? Double else { return nil }
+                                return LatLng(lat: la, lng: lo)
+                            }
+                            guard pts.count >= 2 else { continue }
+                            let tags = el["tags"] as? [String: Any] ?? [:]
+                            let highway = (tags["highway"] as? String ?? "").lowercased()
+                            let isRes = Self.isResidentialFromTags(tags, highway: highway)
+                            var spd = Self.parseVietnamMaxSpeed(tags["maxspeed"] as? String)
+                                ?? Self.parseVietnamMaxSpeed(tags["maxspeed:forward"] as? String)
+                            if spd == nil && isRes {
+                                let oneway = (tags["oneway"] as? String ?? "").lowercased() == "yes"
+                                let lanes = Int(tags["lanes"] as? String ?? "") ?? 0
+                                if (oneway && lanes >= 2) || lanes >= 4 || highway == "trunk" || highway == "primary" {
+                                    spd = 60
+                                } else {
+                                    spd = 50
+                                }
+                            }
+                            let owTag = (tags["oneway"] as? String ?? "").lowercased()
+                            let juncTag = (tags["junction"] as? String ?? "").lowercased()
+                            let isOneWay = (owTag == "yes" || owTag == "1" || owTag == "-1" || juncTag == "roundabout" || highway == "motorway" || highway == "motorway_link" || highway == "trunk_link")
+                            out.append(RoadSegmentMeta(points: pts, maxSpeedKmh: spd, inResidentialZone: isRes, roadClass: highway, isOneWay: isOneWay))
                         }
+                        return out
+                    } catch {
+                        return []
                     }
-                    let owTag = (tags["oneway"] as? String ?? "").lowercased()
-                    let juncTag = (tags["junction"] as? String ?? "").lowercased()
-                    let isOneWay = (owTag == "yes" || owTag == "1" || owTag == "-1" || juncTag == "roundabout" || highway == "motorway" || highway == "motorway_link" || highway == "trunk_link")
-                    out.append(RoadSegmentMeta(points: pts, maxSpeedKmh: spd, inResidentialZone: isRes, roadClass: highway, isOneWay: isOneWay))
                 }
-                if !out.isEmpty { return out }
-            } catch {
-                continue
             }
+            for await res in group {
+                if !res.isEmpty {
+                    group.cancelAll()
+                    return res
+                }
+            }
+            return []
         }
-        return []
     }
 
     func fetchNearbyBranchRoads(around center: LatLng, radiusMeters: Int) async -> [[LatLng]] {

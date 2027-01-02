@@ -697,8 +697,9 @@ class ProxyApiClient(
         withContext(Dispatchers.IO) {
             val center = centerHint ?: polyline.firstOrNull() ?: return@withContext emptyList()
             val clampedRad = radiusMeters.coerceIn(150, 5500)
-            // Cover full minimap diagonals + forward lookahead (originY=98/128 -> ~1.55x radius)
-            val coverMeters = (clampedRad * 1.65).coerceIn(450.0, 7500.0)
+            // Cover full minimap diagonals with tighter bbox at small radii for faster Overpass response
+            val scale = if (clampedRad <= 1000) 1.35 else 1.55
+            val coverMeters = (clampedRad * scale).coerceIn(420.0, 7200.0)
             val degHalfLat = coverMeters / 111132.0
             val cosLat = kotlin.math.cos(Math.toRadians(center.lat)).coerceAtLeast(0.25)
             val degHalfLng = degHalfLat / cosLat
@@ -715,49 +716,65 @@ class ProxyApiClient(
             val alleyClause = if (clampedRad <= 500) {
                 "way[\"highway\"~\"^(footway|path|track)$\"][\"footway\"!~\"^(sidewalk|crossing)$\"][\"access\"!=\"private\"]($s,$w,$n,$e);"
             } else ""
-            val query = "[out:json][timeout:18];(way[\"highway\"~\"$highwayFilter\"]($s,$w,$n,$e);$alleyClause);out tags geom qt;"
+            val query = "[out:json][timeout:8];(way[\"highway\"~\"$highwayFilter\"]($s,$w,$n,$e);$alleyClause);out tags geom qt;"
             val endpoints = listOf(
                 "https://overpass-api.de/api/interpreter",
                 "https://overpass.kumi.systems/api/interpreter",
                 "https://maps.mail.ru/osm/tools/overpass/api/interpreter"
             )
-            for (ep in endpoints) {
-                try {
-                    val conn = (URL(ep).openConnection() as HttpURLConnection).apply {
-                        requestMethod = "POST"
-                        connectTimeout = 5000
-                        readTimeout = 18000
-                        doOutput = true
-                        setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
-                        setRequestProperty("User-Agent", "EinkNav/1.0 (Android)")
-                    }
-                    val payload = "data=" + URLEncoder.encode(query, "UTF-8")
-                    conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
-                    if (conn.responseCode in 200..299) {
-                        val body = conn.inputStream.bufferedReader().use { it.readText() }
-                        val root = JSONObject(body)
-                        val elements = root.optJSONArray("elements") ?: continue
-                        val roads = ArrayList<RoadSegmentMeta>(minOf(elements.length(), 4000))
-                        for (i in 0 until elements.length()) {
-                            if (roads.size >= 4000) break
-                            val el = elements.optJSONObject(i) ?: continue
-                            val geom = el.optJSONArray("geometry") ?: continue
-                            if (geom.length() < 2) continue
-                            val pts = ArrayList<LatLng>(geom.length())
-                            for (j in 0 until geom.length()) {
-                                val pt = geom.optJSONObject(j) ?: continue
-                                pts.add(LatLng(pt.optDouble("lat"), pt.optDouble("lon")))
-                            }
-                            if (pts.size >= 2) {
-                                roads.add(parseRoadMeta(pts, el.optJSONObject("tags")))
+            // Race all 3 Overpass mirrors in parallel — first non-empty response wins immediately
+            val payload = "data=" + URLEncoder.encode(query, "UTF-8")
+            val result = CompletableDeferred<List<RoadSegmentMeta>>()
+            val jobs = endpoints.map { ep ->
+                launch(Dispatchers.IO) {
+                    try {
+                        val conn = (URL(ep).openConnection() as HttpURLConnection).apply {
+                            requestMethod = "POST"
+                            connectTimeout = 3500
+                            readTimeout = 7000
+                            doOutput = true
+                            setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
+                            setRequestProperty("User-Agent", "EinkNav/1.0 (Android)")
+                        }
+                        conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+                        if (conn.responseCode in 200..299) {
+                            val body = conn.inputStream.bufferedReader().use { it.readText() }
+                            val root = JSONObject(body)
+                            val elements = root.optJSONArray("elements")
+                            if (elements != null) {
+                                val roads = ArrayList<RoadSegmentMeta>(minOf(elements.length(), 4000))
+                                for (i in 0 until elements.length()) {
+                                    if (roads.size >= 4000) break
+                                    val el = elements.optJSONObject(i) ?: continue
+                                    val geom = el.optJSONArray("geometry") ?: continue
+                                    if (geom.length() < 2) continue
+                                    val pts = ArrayList<LatLng>(geom.length())
+                                    for (j in 0 until geom.length()) {
+                                        val pt = geom.optJSONObject(j) ?: continue
+                                        pts.add(LatLng(pt.optDouble("lat"), pt.optDouble("lon")))
+                                    }
+                                    if (pts.size >= 2) {
+                                        roads.add(parseRoadMeta(pts, el.optJSONObject("tags")))
+                                    }
+                                }
+                                if (roads.isNotEmpty()) {
+                                    result.complete(roads)
+                                    return@launch
+                                }
                             }
                         }
-                        if (roads.isNotEmpty()) return@withContext roads
+                    } catch (_: Exception) {
                     }
-                } catch (_: Exception) {
                 }
             }
-            emptyList()
+            val winner = withTimeoutOrNull(8500L) {
+                while (!result.isCompleted && jobs.any { it.isActive }) {
+                    delay(40L)
+                }
+                if (result.isCompleted) result.await() else emptyList()
+            } ?: emptyList()
+            jobs.forEach { it.cancel() }
+            winner
         }
 
     private fun parseRoadMeta(pts: List<LatLng>, tags: JSONObject?): RoadSegmentMeta {

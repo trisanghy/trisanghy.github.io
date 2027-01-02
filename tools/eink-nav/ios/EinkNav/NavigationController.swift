@@ -848,12 +848,15 @@ final class NavigationController: NSObject, ObservableObject {
         lastRoadsFetchPos = pos
         lastRoadsFetchRadius = rad
         roadsFetchTask = Task {
-            let metas = await api.fetchNearbyRoadsWithMeta(around: pos, radiusMeters: rad)
-            let cams = await api.fetchTrafficCameras(around: pos, radiusMeters: min(max(rad, 1500), 3500))
-            if Task.isCancelled { return }
-            if !cams.isEmpty {
-                self.cachedCameras = cams
+            // Fetch traffic cameras in parallel so slow camera queries NEVER block minimap side roads
+            Task {
+                let cams = await api.fetchTrafficCameras(around: pos, radiusMeters: min(max(rad, 1500), 3500))
+                if !Task.isCancelled && !cams.isEmpty {
+                    self.cachedCameras = cams
+                }
             }
+            let metas = await api.fetchNearbyRoadsWithMeta(around: pos, radiusMeters: rad)
+            if Task.isCancelled { return }
             if !metas.isEmpty {
                 self.cachedRoadMetas = metas
                 let roads = metas.map { $0.points }

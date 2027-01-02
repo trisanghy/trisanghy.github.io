@@ -1821,10 +1821,15 @@ class NavigationForegroundService : Service() {
         lastRoadsFetchRadius = rad
         lastRoadsFetchMs = nowMs
         nearbyRoadsJob = scope.launch {
+            // Fetch traffic cameras in parallel so slow camera queries NEVER block minimap side roads
+            launch {
+                val cams = try { apiClient.fetchTrafficCameras(pos, rad.coerceIn(1500, 3500)) } catch (_: Exception) { emptyList() }
+                if (isActive && activeRoute === route && cams.isNotEmpty()) {
+                    cachedCameras = cams
+                }
+            }
             val metas = apiClient.fetchNearbyRoadsWithMeta(route.polyline, pos, rad)
-            val cams = try { apiClient.fetchTrafficCameras(pos, rad.coerceIn(1500, 3500)) } catch (_: Exception) { emptyList() }
             if (isActive && activeRoute === route) {
-                if (cams.isNotEmpty()) cachedCameras = cams
                 if (metas.isNotEmpty()) {
                     cachedRoadMetas = metas
                     val roads = metas.map { it.points }
