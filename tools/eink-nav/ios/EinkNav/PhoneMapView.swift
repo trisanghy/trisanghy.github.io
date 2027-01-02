@@ -73,15 +73,20 @@ struct PhoneNavMapView: UIViewRepresentable {
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             mapReady = true
-            if let d = lastDark {
-                webView.evaluateJavaScript("window.setDarkMode && window.setDarkMode(\(d));")
+            let applyInitial = { [weak webView, weak self] in
+                guard let wv = webView, let self = self else { return }
+                if let d = self.lastDark {
+                    wv.evaluateJavaScript("window.setDarkMode && window.setDarkMode(\(d));")
+                }
+                if let l = self.lastMapLyrs {
+                    wv.evaluateJavaScript("window.setMapLayer && window.setMapLayer('\(l)');")
+                }
+                if let p = self.lastPinMode {
+                    wv.evaluateJavaScript("window.setPinMode && window.setPinMode(\(p));")
+                }
             }
-            if let l = lastMapLyrs {
-                webView.evaluateJavaScript("window.setMapLayer && window.setMapLayer('\(l)');")
-            }
-            if let p = lastPinMode {
-                webView.evaluateJavaScript("window.setPinMode && window.setPinMode(\(p));")
-            }
+            applyInitial()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: applyInitial)
         }
 
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
@@ -191,9 +196,10 @@ struct PhoneNavMapView: UIViewRepresentable {
         #map-wrap { position:fixed; inset:0; overflow:hidden; }
         #map { position:absolute; left:50%; top:50%; width:165vmax; height:165vmax; margin:0; padding:0; background:#f1f3f4; transform:translate(-50%,-50%) rotate(0deg); transform-origin:50% 50%; transition:transform 0.35s ease-out; }
         body.dark #map { background:#11141a; }
-        body.dark.road-layer img.leaflet-tile { -webkit-filter: invert(0.92) hue-rotate(180deg) saturate(0.28) brightness(0.86) contrast(1.06); filter: invert(0.92) hue-rotate(180deg) saturate(0.28) brightness(0.86) contrast(1.06); }
-        body.dark.road-layer.traffic-on img.leaflet-tile { -webkit-filter: invert(0.92) hue-rotate(180deg) saturate(0.72) brightness(0.90) contrast(1.08); filter: invert(0.92) hue-rotate(180deg) saturate(0.72) brightness(0.90) contrast(1.08); }
-        body.dark.terrain-layer img.leaflet-tile { -webkit-filter: brightness(0.72) contrast(1.08) saturate(0.75); filter: brightness(0.72) contrast(1.08) saturate(0.75); }
+        body.dark .leaflet-tile-pane { isolation: isolate; }
+        body.dark.road-layer .leaflet-tile-pane { -webkit-filter: invert(0.92) hue-rotate(180deg) saturate(0.28) brightness(0.86) contrast(1.06) !important; filter: invert(0.92) hue-rotate(180deg) saturate(0.28) brightness(0.86) contrast(1.06) !important; }
+        body.dark.road-layer.traffic-on .leaflet-tile-pane { -webkit-filter: invert(0.92) hue-rotate(180deg) saturate(0.72) brightness(0.90) contrast(1.08) !important; filter: invert(0.92) hue-rotate(180deg) saturate(0.72) brightness(0.90) contrast(1.08) !important; }
+        body.dark.terrain-layer .leaflet-tile-pane { -webkit-filter: brightness(0.72) contrast(1.08) saturate(0.75) !important; filter: brightness(0.72) contrast(1.08) saturate(0.75) !important; }
         body.dark .leaflet-popup-content-wrapper, body.dark .leaflet-popup-tip { background:#1f2227; color:#f1f3f4; box-shadow:0 4px 14px rgba(0,0,0,0.45); }
         body.dark .tap-coord { color:#9aa0a6; }
         .leaflet-control-attribution { display:none !important; }
@@ -243,15 +249,40 @@ struct PhoneNavMapView: UIViewRepresentable {
             : { color:'#9AA0A6', weight:4.5, opacity:0.80 });
         });
       }
+      function currentDarkFilter() {
+        if (!currentDark) return 'none';
+        const isRoad = !currentLyrs || currentLyrs.startsWith('m');
+        const isTerrain = currentLyrs && currentLyrs.startsWith('p');
+        if (isRoad) {
+          return isTrafficOn()
+            ? 'invert(0.92) hue-rotate(180deg) saturate(0.72) brightness(0.90) contrast(1.08)'
+            : 'invert(0.92) hue-rotate(180deg) saturate(0.28) brightness(0.86) contrast(1.06)';
+        }
+        if (isTerrain) {
+          return 'brightness(0.72) contrast(1.08) saturate(0.75)';
+        }
+        return 'none';
+      }
+      function applyTileFilterInline() {
+        const f = currentDarkFilter();
+        const pane = document.querySelector('.leaflet-tile-pane');
+        if (pane) {
+          pane.style.webkitFilter = f;
+          pane.style.filter = f;
+        }
+      }
       function applyTiles() {
         if (tileLayer) map.removeLayer(tileLayer);
-        const isRoad = currentLyrs.startsWith('m');
-        const isTerrain = currentLyrs.startsWith('p');
+        const isRoad = !currentLyrs || currentLyrs.startsWith('m');
+        const isTerrain = currentLyrs && currentLyrs.startsWith('p');
         const tOn = isTrafficOn();
         document.body.classList.toggle('road-layer', isRoad && currentDark);
         document.body.classList.toggle('terrain-layer', isTerrain && currentDark);
         document.body.classList.toggle('traffic-on', tOn);
-        tileLayer = L.tileLayer('https://' + 'mt{s}.google.com/vt?lyrs=' + currentLyrs + '&hl=vi&x={x}&y={y}&z={z}', { maxZoom:20, subdomains:['0','1','2','3'] }).addTo(map);
+        tileLayer = L.tileLayer('https://' + 'mt{s}.google.com/vt?lyrs=' + (currentLyrs || 'm') + '&hl=vi&x={x}&y={y}&z={z}', { maxZoom:20, subdomains:['0','1','2','3'] }).addTo(map);
+        tileLayer.on('tileload', applyTileFilterInline);
+        tileLayer.on('load', applyTileFilterInline);
+        applyTileFilterInline();
         applyRouteTrafficStyle();
       }
       window.setMapLayer = function(lyrs) {
@@ -262,6 +293,7 @@ struct PhoneNavMapView: UIViewRepresentable {
         currentDark = !!d;
         document.body.classList.toggle('dark', currentDark);
         applyTiles();
+        applyTileFilterInline();
       };
       applyTiles();
 
