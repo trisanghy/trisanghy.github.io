@@ -44,7 +44,7 @@ final class NavigationController: NSObject, ObservableObject {
             saveSettings()
             applySchedulerSettings()
             if (settings.smartClockStyle != oldValue.smartClockStyle || settings.smartClockWeatherEnabled != oldValue.smartClockWeatherEnabled) && !isNavigating && activeRoute == nil {
-                sendSmartStandbyClock(fullRefresh: true)
+                sendSmartStandbyClock(fullRefresh: false)
             }
         }
     }
@@ -2406,15 +2406,16 @@ extension NavigationController: CLLocationManagerDelegate {
                 guard !Task.isCancelled, !self.isNavigating, self.activeRoute == nil, self.ble.isConnected else { break }
                 let hhmm = self.nowHHMM()
                 if hhmm != self.smartClockLastMinute {
-                    self.sendSmartStandbyClock(fullRefresh: true)
+                    self.sendSmartStandbyClock(fullRefresh: false)
                 }
             }
         }
     }
 
-    func sendSmartStandbyClock(fullRefresh: Bool = true, extraFastRefreshes: Int = 0) {
+    func sendSmartStandbyClock(fullRefresh: Bool = false, extraFastRefreshes: Int = 0) {
         Task { @MainActor [weak self] in
             guard let self = self else { return }
+            self.renderAndPushSmartStandbyClock(fullRefresh: false, extraFastRefreshes: 0)
             await self.fetchWeatherIfNeeded(at: self.lastKnownLocation, force: false)
             self.renderAndPushSmartStandbyClock(fullRefresh: fullRefresh, extraFastRefreshes: extraFastRefreshes)
         }
@@ -2442,10 +2443,15 @@ extension NavigationController: CLLocationManagerDelegate {
         previewImage = rendered.cgImage
         let suffix = tempStr.isEmpty ? "" : " · \(tempStr)"
         let srcSuffix = cachedWeatherSource.isEmpty ? "" : " · \(cachedWeatherSource)"
-        lastRefreshReason = "Mặt đồng hồ 3 màu (\(hhmm) · \(dateStr)\(suffix)\(srcSuffix))"
+        let modeLabel = fullRefresh ? "3 màu" : "B&W nhanh"
+        lastRefreshReason = "Mặt đồng hồ \(modeLabel) (\(hhmm) · \(dateStr)\(suffix)\(srcSuffix))"
         guard ble.isConnected else { return }
         let planes = EpdCodec.packRgbaToBwrPlanes(rgba: rendered.rgbaBytes, width: CpuMapRenderer.width, height: CpuMapRenderer.height, rotationDeg: settings.rotationDeg)
-        ble.enqueueBwrFrame(bwPlane: planes.bw, redPlane: planes.red, renderMs: 12)
+        if fullRefresh {
+            ble.enqueueBwrFrame(bwPlane: planes.bw, redPlane: planes.red, renderMs: 12)
+        } else {
+            ble.enqueueBwFrame(planes.bw, fullRefresh: false, renderMs: 12)
+        }
         if !isNavigating && activeRoute == nil {
             scheduleSmartClockMinuteTick()
         }

@@ -546,7 +546,7 @@ class NavigationForegroundService : Service() {
             .putInt("schema_ver", 3)
             .apply()
         if (clockChanged && !_state.value.isNavigating && activeRoute == null) {
-            sendSmartStandbyClock(fullRefresh = true)
+            sendSmartStandbyClock(fullRefresh = false)
         }
     }
 
@@ -2817,7 +2817,7 @@ class NavigationForegroundService : Service() {
                 if (!isActive || _state.value.isNavigating || activeRoute != null || !bleManager.state.value.isConnected) break
                 val hhmm = nowHHMM()
                 if (hhmm != smartClockLastMinute) {
-                    sendSmartStandbyClock(fullRefresh = true)
+                    sendSmartStandbyClock(fullRefresh = false)
                 }
             }
         }
@@ -3152,14 +3152,35 @@ class NavigationForegroundService : Service() {
         )
     }
 
-    fun sendSmartStandbyClock(fullRefresh: Boolean = true, extraFastRefreshes: Int = 0) {
+    fun sendSmartStandbyClock(fullRefresh: Boolean = false, extraFastRefreshes: Int = 0) {
         scope.launch {
             val now = System.currentTimeMillis()
+            val dateStr = SimpleDateFormat("dd/MM", Locale.getDefault()).format(Date())
+            val hhmm = nowHHMM()
+            smartClockLastMinute = hhmm
+            // Render & update UI preview immediately so switching clock faces feels instant
+            val initialBmp = CpuMapRenderer.renderSmartClock(
+                timeText = hhmm,
+                dateText = dateStr,
+                batteryPercent = readBatteryPercent(),
+                weatherTempText = cachedWeatherTemp,
+                weatherLabel = cachedWeatherLabel,
+                style = currentSettings.smartClockStyle,
+                locationName = cachedLocationName,
+                weather = cachedWeatherSnapshot
+            )
+            val initMode = if (fullRefresh) "3 màu" else "B&W nhanh"
+            val initSrc = if (cachedWeatherSource.isEmpty()) "" else " · $cachedWeatherSource"
+            _state.value = _state.value.copy(
+                previewBitmap = initialBmp,
+                lastRefreshReason = "Mặt đồng hồ $initMode ($hhmm · $dateStr${if (cachedWeatherTemp.isEmpty()) "" else " · $cachedWeatherTemp"}$initSrc)"
+            )
             val needWeather = true
             val isStaleOrMissing = cachedWeatherSnapshot == null ||
                 cachedWeatherSnapshot?.hourly.isNullOrEmpty() ||
                 cachedWeatherSnapshot?.daily.isNullOrEmpty() ||
                 (now - cachedWeatherMs > 1_800_000L)
+            var fetchedFresh = false
             if (needWeather && isStaleOrMissing) {
                 withContext(Dispatchers.IO) {
                     val pos = lastKnownLocation
@@ -3186,32 +3207,40 @@ class NavigationForegroundService : Service() {
                         cachedWeatherSource = sourceName
                         cachedWeatherSnapshot = snap.copy(locationName = cachedLocationName)
                         cachedWeatherMs = now
+                        fetchedFresh = true
                     }
                 }
             }
-            val dateStr = SimpleDateFormat("dd/MM", Locale.getDefault()).format(Date())
-            val hhmm = nowHHMM()
-            smartClockLastMinute = hhmm
-            val bmp = CpuMapRenderer.renderSmartClock(
-                timeText = hhmm,
-                dateText = dateStr,
-                batteryPercent = readBatteryPercent(),
-                weatherTempText = cachedWeatherTemp,
-                weatherLabel = cachedWeatherLabel,
-                style = currentSettings.smartClockStyle,
-                locationName = cachedLocationName,
-                weather = cachedWeatherSnapshot
-            )
-            val srcSuffix = if (cachedWeatherSource.isEmpty()) "" else " · $cachedWeatherSource"
-            _state.value = _state.value.copy(
-                previewBitmap = bmp,
-                lastRefreshReason = "Mặt đồng hồ 3 màu ($hhmm · $dateStr${if (cachedWeatherTemp.isEmpty()) "" else " · $cachedWeatherTemp"}$srcSuffix)"
-            )
+            val bmp = if (fetchedFresh) {
+                CpuMapRenderer.renderSmartClock(
+                    timeText = hhmm,
+                    dateText = dateStr,
+                    batteryPercent = readBatteryPercent(),
+                    weatherTempText = cachedWeatherTemp,
+                    weatherLabel = cachedWeatherLabel,
+                    style = currentSettings.smartClockStyle,
+                    locationName = cachedLocationName,
+                    weather = cachedWeatherSnapshot
+                ).also { freshBmp ->
+                    val srcSuffix = if (cachedWeatherSource.isEmpty()) "" else " · $cachedWeatherSource"
+                    _state.value = _state.value.copy(
+                        previewBitmap = freshBmp,
+                        lastRefreshReason = "Mặt đồng hồ $initMode ($hhmm · $dateStr${if (cachedWeatherTemp.isEmpty()) "" else " · $cachedWeatherTemp"}$srcSuffix)"
+                    )
+                }
+            } else {
+                initialBmp
+            }
             if (bleManager.state.value.isConnected) {
                 val pixels = IntArray(CpuMapRenderer.WIDTH * CpuMapRenderer.HEIGHT)
                 bmp.getPixels(pixels, 0, CpuMapRenderer.WIDTH, 0, 0, CpuMapRenderer.WIDTH, CpuMapRenderer.HEIGHT)
                 val (bwPlane, redPlane) = EpdCodec.packArgbToBwrPlanes(pixels, CpuMapRenderer.WIDTH, CpuMapRenderer.HEIGHT, currentSettings.rotationDeg)
-                bleManager.enqueueBwrFrame(bwPlane, redPlane, renderMs = 12L)
+                if (fullRefresh) {
+                    // One-shot 3-color BWR refresh; subsequent ticks/switches/nav automatically return to fast B&W
+                    bleManager.enqueueBwrFrame(bwPlane, redPlane, renderMs = 12L)
+                } else {
+                    bleManager.enqueueBwFrame(bwPlane, fullRefresh = false, renderMs = 12L)
+                }
                 if (!_state.value.isNavigating && activeRoute == null) {
                     scheduleSmartClockMinuteTick()
                 }

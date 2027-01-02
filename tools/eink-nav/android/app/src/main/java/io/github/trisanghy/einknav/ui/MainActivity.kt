@@ -2318,10 +2318,9 @@ class MainActivity : AppCompatActivity() {
         displayCard.addView(makeSegmentedControl(clockLabels, cfg.smartClockStyle.coerceIn(0, 3)) { styleVal ->
             NavigationForegroundService.instance?.let { s ->
                 s.updateSettings(s.getSettings().copy(smartClockStyle = styleVal))
-                s.sendSmartStandbyClock(fullRefresh = true, extraFastRefreshes = 2)
             }
             tvSettingsClockLabel?.text = "Đồng hồ: ${clockStyleLabel(styleVal)}"
-            showFloatingNotice("Đã chọn mặt đồng hồ: ${clockLabels[styleVal]} (nháy làm mới)")
+            showFloatingNotice("Đã chọn mặt đồng hồ: ${clockLabels[styleVal]}")
         }.first)
 
         displayCard.addView(makeLabel("Tốc độ làm mới").apply { setTextColor(cText); textSize = 14f; setTypeface(null, Typeface.BOLD) })
