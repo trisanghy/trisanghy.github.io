@@ -36,6 +36,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import io.github.trisanghy.einknav.BuildConfig
+import io.github.trisanghy.einknav.model.NavRoute
 import io.github.trisanghy.einknav.model.PlaceResult
 import io.github.trisanghy.einknav.model.SavedPlace
 import io.github.trisanghy.einknav.nav.GeoMath
