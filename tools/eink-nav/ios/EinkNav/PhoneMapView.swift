@@ -331,7 +331,7 @@ struct PhoneNavMapView: UIViewRepresentable {
       map.on('move', notifyCenter);
       map.on('moveend', notifyCenter);
       map.on('click', (e) => {
-        if (pinMode) return;
+        if (pinMode || lastIsNav) return;
         const lat = e.latlng.lat, lng = e.latlng.lng;
         if (droppedPin) { map.removeLayer(droppedPin); droppedPin = null; }
         droppedPin = L.marker([lat, lng], { draggable: true }).addTo(map);
@@ -342,6 +342,7 @@ struct PhoneNavMapView: UIViewRepresentable {
         });
       });
       map.on('contextmenu', (e) => {
+        if (pinMode || lastIsNav) return;
         window.webkit?.messageHandlers?.iosMap?.postMessage({ type:'pick', lat:e.latlng.lat, lng:e.latlng.lng });
       });
 
@@ -421,6 +422,11 @@ struct PhoneNavMapView: UIViewRepresentable {
         lastPos = [lat, lng];
         lastBearing = bearing || 0;
         lastIsNav = !!isNav;
+        if (lastIsNav && droppedPin) {
+          map.closePopup();
+          map.removeLayer(droppedPin);
+          droppedPin = null;
+        }
         vehMarker.setLatLng(lastPos);
         const el = vehMarker.getElement()?.querySelector('.veh-arrow');
         if (follow && lastIsNav && !pinMode) {

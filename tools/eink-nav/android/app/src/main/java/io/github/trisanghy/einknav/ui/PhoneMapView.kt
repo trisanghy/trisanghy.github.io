@@ -755,7 +755,7 @@ class PhoneMapView(
                 }
 
                 map.on('click', (e) => {
-                  if (pinMode) return;
+                  if (pinMode || lastIsNav) return;
                   const lat = e.latlng.lat;
                   const lng = e.latlng.lng;
                   if (droppedPin) { map.removeLayer(droppedPin); droppedPin = null; }
@@ -789,6 +789,11 @@ class PhoneMapView(
                   lastPos = [lat, lng];
                   lastBearing = bearing || 0;
                   lastIsNav = !!isNav;
+                  if (lastIsNav && droppedPin) {
+                    map.closePopup();
+                    map.removeLayer(droppedPin);
+                    droppedPin = null;
+                  }
                   vehicleMarker.setLatLng(lastPos);
                   accuracyCircle.setLatLng(lastPos);
                   accuracyCircle.setRadius(hasFix && accuracy > 0 ? Math.min(accuracy, 300) : 0);
