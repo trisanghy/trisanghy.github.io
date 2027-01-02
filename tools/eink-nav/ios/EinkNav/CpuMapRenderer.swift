@@ -878,6 +878,103 @@ enum CpuMapRenderer {
         ctx.fillEllipse(in: CGRect(x: cx - dotR, y: cy - r * 0.35 - dotR, width: dotR * 2.0, height: dotR * 2.0))
     }
 
+    private static func drawBatteryNumOnly(ctx: CGContext, x: CGFloat, y: CGFloat, percent: Int, red: UIColor, bw: CGFloat = 20.0, bh: CGFloat = 13.0) {
+        let pct = min(100, max(0, percent))
+        let fg: UIColor = (pct <= 20) ? red : .black
+        ctx.setFillColor(UIColor.white.cgColor)
+        ctx.fill(CGRect(x: x, y: y, width: bw - 1.0, height: bh - 1.0))
+        ctx.setStrokeColor(fg.cgColor)
+        ctx.setLineWidth(1.2)
+        ctx.stroke(CGRect(x: x + 0.5, y: y + 0.5, width: bw - 1.5, height: bh - 1.5))
+        ctx.setFillColor(fg.cgColor)
+        ctx.fill(CGRect(x: x + bw, y: y + 4.0, width: 2.0, height: bh - 8.0))
+        let txt = "\(pct)"
+        let fontSize: CGFloat = pct >= 100 ? 8.0 : 9.6
+        let font = UIFont.systemFont(ofSize: fontSize, weight: .bold)
+        let sz = (txt as NSString).size(withAttributes: [.font: font])
+        drawTextColor(ctx: ctx, text: txt, x: x + bw / 2.0, y: y + (bh - sz.height) / 2.0, size: fontSize, weight: .bold, align: .center, color: fg)
+    }
+
+    private static func drawUniform2pxLine(ctx: CGContext, x0: Int, y0: Int, x1: Int, y1: Int, color: UIColor) {
+        ctx.setFillColor(color.cgColor)
+        var cx = x0
+        var cy = y0
+        let dx = abs(x1 - x0)
+        let dy = abs(y1 - y0)
+        let sx = x0 < x1 ? 1 : -1
+        let sy = y0 < y1 ? 1 : -1
+        var err = dx - dy
+        while true {
+            ctx.fill(CGRect(x: cx, y: cy, width: 1, height: 2))
+            if cx == x1 && cy == y1 { break }
+            let e2 = 2 * err
+            if e2 > -dy {
+                err -= dy
+                cx += sx
+            }
+            if e2 < dx {
+                err += dx
+                cy += sy
+            }
+        }
+    }
+
+    private static func drawV12ClockHeader(ctx: CGContext, timeText: String, wdLabel: String, dateText: String, lunarStr: String, batteryPercent: Int, locShort: String, red: UIColor) {
+        let parts = timeText.split(separator: ":").map(String.init)
+        let hh = parts.first ?? timeText
+        let mm = parts.count > 1 ? parts[1] : ""
+        let cFont = UIFont.systemFont(ofSize: 27.5, weight: .heavy)
+        let hhW = (hh as NSString).size(withAttributes: [.font: cFont]).width
+        let mmW = (mm as NSString).size(withAttributes: [.font: cFont]).width
+        let colW: CGFloat = 3.0
+        let colGap: CGFloat = 3.0
+        let totalW = hhW + colGap + colW + colGap + mmW
+        let startX = 2.0 + (92.0 - totalW) / 2.0
+        let ch = (hh as NSString).size(withAttributes: [.font: cFont]).height
+        let topY = (39.0 - ch) / 2.0
+        drawTextColor(ctx: ctx, text: hh, x: startX, y: topY, size: 27.5, weight: .heavy, align: .left, color: .black)
+        let colX = startX + hhW + colGap
+        ctx.setFillColor(red.cgColor)
+        ctx.fill(CGRect(x: colX, y: 11.0, width: colW, height: 4.0))
+        ctx.fill(CGRect(x: colX, y: 23.0, width: colW, height: 4.0))
+        drawTextColor(ctx: ctx, text: mm, x: colX + colW + colGap, y: topY, size: 27.5, weight: .heavy, align: .left, color: .black)
+
+        ctx.setFillColor(UIColor.black.cgColor)
+        ctx.fill(CGRect(x: 95.0, y: 3.0, width: 1.2, height: 35.0))
+
+        let batX: CGFloat = 226.0
+        drawBatteryNumOnly(ctx: ctx, x: batX, y: 3.0, percent: batteryPercent, red: red, bw: 20.0, bh: 13.0)
+
+        let sText = "\(wdLabel) \(dateText) · "
+        let lText = "ÂL \(lunarStr)"
+        let row1MaxW = (batX - 3.0) - 100.0
+        var dateSz: CGFloat = 13.5
+        while dateSz > 9.0 {
+            let f = UIFont.systemFont(ofSize: dateSz, weight: .bold)
+            let w1 = (sText as NSString).size(withAttributes: [.font: f]).width
+            let w2 = (lText as NSString).size(withAttributes: [.font: f]).width
+            if w1 + w2 <= row1MaxW { break }
+            dateSz -= 0.5
+        }
+        let dFont = UIFont.systemFont(ofSize: dateSz, weight: .bold)
+        let sW = (sText as NSString).size(withAttributes: [.font: dFont]).width
+        let dH = (sText as NSString).size(withAttributes: [.font: dFont]).height
+        let row1Y = 10.5 - dH / 2.0
+        drawTextColor(ctx: ctx, text: sText, x: 100.0, y: row1Y, size: dateSz, weight: .bold, align: .left, color: .black)
+        drawTextColor(ctx: ctx, text: lText, x: 100.0 + sW, y: row1Y, size: dateSz, weight: .bold, align: .left, color: red)
+
+        if !locShort.isEmpty {
+            let locSz = fitFontSize(locShort, maxW: 148.0, maxSize: 14.5, minSize: 9.0)
+            let locFont = UIFont.systemFont(ofSize: locSz, weight: .bold)
+            let locH = (locShort as NSString).size(withAttributes: [.font: locFont]).height
+            let row2Y = 29.5 - locH / 2.0
+            drawTextColor(ctx: ctx, text: trimToWidth(locShort, size: locSz, maxW: 148.0), x: 100.0, y: row2Y, size: locSz, weight: .bold, align: .left, color: .black)
+        }
+
+        ctx.setFillColor(UIColor.black.cgColor)
+        ctx.fill(CGRect(x: 2.0, y: 41.0, width: CGFloat(width - 4), height: 1.2))
+    }
+
     private static func drawSymmetricClock(ctx: CGContext, timeText: String, cx: CGFloat, topY: CGFloat, size: CGFloat, red: UIColor) {
         let parts = timeText.split(separator: ":").map(String.init)
         let hh = parts.first ?? timeText
@@ -994,24 +1091,7 @@ enum CpuMapRenderer {
                 }
 
             case 2:
-                drawSymmetricClock(ctx: ctx, timeText: timeText, cx: 41.0, topY: 1.5, size: 21.0, red: red)
-                drawBatteryRight(ctx: ctx, percent: batteryPercent, rightX: 72.0, topY: 29.0, size: 10.5, red: red)
-                ctx.setFillColor(UIColor.black.cgColor)
-                ctx.fill(CGRect(x: 83.0, y: 4.0, width: 1.0, height: 35.0))
-                do {
-                    let sDate = "\(wdLabel) \(dateText)"
-                    let sFont = UIFont.systemFont(ofSize: 13.0, weight: .bold)
-                    let sW = (sDate as NSString).size(withAttributes: [.font: sFont]).width
-                    drawTextColor(ctx: ctx, text: sDate, x: 88.0, y: 3.5, size: 13.0, weight: .bold, align: .left, color: .black)
-                    drawTextColor(ctx: ctx, text: "·", x: 88.0 + sW + 3.0, y: 4.0, size: 12.0, weight: .bold, align: .left, color: .black)
-                    drawTextColor(ctx: ctx, text: "ÂL \(lunarStr)", x: 88.0 + sW + 10.0, y: 4.5, size: 12.0, weight: .bold, align: .left, color: red)
-                }
-                if !locShort.isEmpty {
-                    drawPinIcon(ctx: ctx, cx: 92.0, cy: 31.0, r: 3.2, red: .black)
-                    drawTextColor(ctx: ctx, text: locShort, x: 99.0, y: 24.5, size: 11.2, weight: .bold, align: .left, color: .black)
-                }
-                ctx.setFillColor(UIColor.black.cgColor)
-                ctx.fill(CGRect(x: padX, y: 42.0, width: rightX - padX, height: 1.2))
+                drawV12ClockHeader(ctx: ctx, timeText: timeText, wdLabel: wdLabel, dateText: dateText, lunarStr: lunarStr, batteryPercent: batteryPercent, locShort: locShort, red: red)
                 let hourly = Array((weather?.hourly ?? []).prefix(6))
                 if !hourly.isEmpty {
                     let cellW = (rightX - padX) / CGFloat(hourly.count)
@@ -1025,12 +1105,17 @@ enum CpuMapRenderer {
                         let py = 94.0 - ((CGFloat(h.tempC) - tMin) / tSpan) * 9.0
                         pts.append(CGPoint(x: cx, y: py))
                     }
-                    ctx.setStrokeColor(UIColor.black.cgColor)
-                    ctx.setLineWidth(1.8)
                     for i in 0..<(pts.count - 1) {
-                        ctx.move(to: pts[i]); ctx.addLine(to: pts[i + 1])
+                        let bothPeak = CGFloat(hourly[i].tempC) == tMax && CGFloat(hourly[i + 1].tempC) == tMax
+                        drawUniform2pxLine(
+                            ctx: ctx,
+                            x0: Int(pts[i].x.rounded()),
+                            y0: Int(pts[i].y.rounded()),
+                            x1: Int(pts[i + 1].x.rounded()),
+                            y1: Int(pts[i + 1].y.rounded()),
+                            color: bothPeak ? red : .black
+                        )
                     }
-                    ctx.strokePath()
                     for (i, h) in hourly.enumerated() {
                         let isPeak = CGFloat(h.tempC) == tMax
                         ctx.setFillColor(UIColor.white.cgColor)
@@ -1051,24 +1136,7 @@ enum CpuMapRenderer {
                 }
 
             default:
-                drawSymmetricClock(ctx: ctx, timeText: timeText, cx: 41.0, topY: 1.5, size: 21.0, red: red)
-                drawBatteryRight(ctx: ctx, percent: batteryPercent, rightX: 72.0, topY: 29.0, size: 10.5, red: red)
-                ctx.setFillColor(UIColor.black.cgColor)
-                ctx.fill(CGRect(x: 83.0, y: 4.0, width: 1.0, height: 35.0))
-                do {
-                    let sDate = "\(wdLabel) \(dateText)"
-                    let sFont = UIFont.systemFont(ofSize: 13.0, weight: .bold)
-                    let sW = (sDate as NSString).size(withAttributes: [.font: sFont]).width
-                    drawTextColor(ctx: ctx, text: sDate, x: 88.0, y: 3.5, size: 13.0, weight: .bold, align: .left, color: .black)
-                    drawTextColor(ctx: ctx, text: "·", x: 88.0 + sW + 3.0, y: 4.0, size: 12.0, weight: .bold, align: .left, color: .black)
-                    drawTextColor(ctx: ctx, text: "ÂL \(lunarStr)", x: 88.0 + sW + 10.0, y: 4.5, size: 12.0, weight: .bold, align: .left, color: red)
-                }
-                if !locShort.isEmpty {
-                    drawPinIcon(ctx: ctx, cx: 92.0, cy: 31.0, r: 3.2, red: .black)
-                    drawTextColor(ctx: ctx, text: locShort, x: 99.0, y: 24.5, size: 11.2, weight: .bold, align: .left, color: .black)
-                }
-                ctx.setFillColor(UIColor.black.cgColor)
-                ctx.fill(CGRect(x: padX, y: 42.0, width: rightX - padX, height: 1.2))
+                drawV12ClockHeader(ctx: ctx, timeText: timeText, wdLabel: wdLabel, dateText: dateText, lunarStr: lunarStr, batteryPercent: batteryPercent, locShort: locShort, red: red)
                 let daily = Array((weather?.daily ?? []).prefix(7))
                 if !daily.isEmpty {
                     let cellW = (rightX - padX) / CGFloat(daily.count)

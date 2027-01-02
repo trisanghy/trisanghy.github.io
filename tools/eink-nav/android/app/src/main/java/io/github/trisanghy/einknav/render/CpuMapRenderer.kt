@@ -1150,6 +1150,123 @@ object CpuMapRenderer {
         canvas.drawCircle(cx, cy - r * 0.35f, (r * 0.34f).coerceAtLeast(1f), redP)
     }
 
+    private fun drawBatteryNumOnly(canvas: Canvas, x: Float, y: Float, percent: Int, blackP: Paint, redP: Paint, whiteP: Paint, bw: Float = 20f, bh: Float = 13f) {
+        val pct = percent.coerceIn(0, 100)
+        val fgP = if (pct <= 20) redP else blackP
+        val strokeP = Paint(fgP).apply { style = Paint.Style.STROKE; strokeWidth = 1.2f }
+        canvas.drawRect(x, y, x + bw - 1f, y + bh - 1f, whiteP)
+        canvas.drawRect(x, y, x + bw - 1f, y + bh - 1f, strokeP)
+        canvas.drawRect(x + bw, y + 4f, x + bw + 2f, y + bh - 4f, fgP)
+        val txt = "$pct"
+        val tp = Paint(fgP).apply {
+            textSize = if (pct >= 100) 8.2f else 9.8f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+            isFakeBoldText = true
+        }
+        val fm = tp.fontMetrics
+        val ty = y + bh / 2f - (fm.ascent + fm.descent) / 2f
+        canvas.drawText(txt, x + bw / 2f, ty, tp)
+    }
+
+    private fun drawUniform2pxLine(canvas: Canvas, x0: Int, y0: Int, x1: Int, y1: Int, paint: Paint) {
+        var cx = x0
+        var cy = y0
+        val dx = abs(x1 - x0)
+        val dy = abs(y1 - y0)
+        val sx = if (x0 < x1) 1 else -1
+        val sy = if (y0 < y1) 1 else -1
+        var err = dx - dy
+        while (true) {
+            canvas.drawRect(cx.toFloat(), cy.toFloat(), (cx + 1).toFloat(), (cy + 2).toFloat(), paint)
+            if (cx == x1 && cy == y1) break
+            val e2 = 2 * err
+            if (e2 > -dy) {
+                err -= dy
+                cx += sx
+            }
+            if (e2 < dx) {
+                err += dx
+                cy += sy
+            }
+        }
+    }
+
+    private fun drawV12ClockHeader(
+        canvas: Canvas,
+        timeText: String,
+        autoWeekday: String,
+        dateText: String,
+        autoLunar: String,
+        batteryPercent: Int,
+        locShort: String,
+        blackP: Paint,
+        whiteP: Paint,
+        redP: Paint
+    ) {
+        // Big balanced clock centered inside x=2..94 (symmetric breathing room on both sides)
+        val parts = timeText.split(":")
+        val hh = parts.getOrElse(0) { timeText }
+        val mm = parts.getOrElse(1) { "" }
+        val numP = Paint(blackP).apply {
+            textSize = 27.5f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            isFakeBoldText = true
+        }
+        val hhW = numP.measureText(hh)
+        val mmW = numP.measureText(mm)
+        val colW = 3f
+        val colGap = 3f
+        val totalClockW = hhW + colGap + colW + colGap + mmW
+        val startX = 2f + (92f - totalClockW) / 2f
+        val fmC = numP.fontMetrics
+        val clockBaseY = 20.5f - (fmC.ascent + fmC.descent) / 2f
+        canvas.drawText(hh, startX, clockBaseY, numP)
+        val colX = startX + hhW + colGap
+        canvas.drawRect(colX, 11f, colX + colW, 15f, redP)
+        canvas.drawRect(colX, 23f, colX + colW, 27f, redP)
+        canvas.drawText(mm, colX + colW + colGap, clockBaseY, numP)
+
+        // Vertical divider
+        canvas.drawRect(95f, 3f, 96.2f, 38f, blackP)
+
+        // Hollow battery top-right (number only, NO %, NO bottom bar, red when <= 20)
+        val batX = 226f
+        drawBatteryNumOnly(canvas, batX, 3f, batteryPercent, blackP, redP, whiteP, 20f, 13f)
+
+        // Row 1: Solar + red Lunar auto-fitted to fill x=100..223 (123px)
+        val sText = "$autoWeekday $dateText · "
+        val lText = "ÂL $autoLunar"
+        val row1MaxW = (batX - 3f) - 100f
+        var dateSz = 13.5f
+        val dateP = Paint(blackP).apply { typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD); isFakeBoldText = true }
+        val lunP = Paint(redP).apply { typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD); isFakeBoldText = true }
+        while (dateSz > 9.0f) {
+            dateP.textSize = dateSz
+            lunP.textSize = dateSz
+            if (dateP.measureText(sText) + lunP.measureText(lText) <= row1MaxW) break
+            dateSz -= 0.5f
+        }
+        dateP.textSize = dateSz
+        lunP.textSize = dateSz
+        val fmD = dateP.fontMetrics
+        val row1BaseY = 10.5f - (fmD.ascent + fmD.descent) / 2f
+        canvas.drawText(sText, 100f, row1BaseY, dateP)
+        canvas.drawText(lText, 100f + dateP.measureText(sText), row1BaseY, lunP)
+
+        // Row 2: NO pin icon! Full 148px width (x=100..248), flush left with Row 1
+        if (locShort.isNotEmpty()) {
+            val locP = Paint(blackP).apply { typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD); isFakeBoldText = true }
+            fitTextSize(locShort, locP, 148f, 14.5f, 9.0f)
+            val fmL = locP.fontMetrics
+            val row2BaseY = 29.5f - (fmL.ascent + fmL.descent) / 2f
+            canvas.drawText(trimToWidth(locShort, locP, 148f), 100f, row2BaseY, locP)
+        }
+
+        // Bottom rule under header
+        canvas.drawRect(2f, 41f, (WIDTH - 2).toFloat(), 42.2f, blackP)
+    }
+
     private fun drawSymmetricClock(canvas: Canvas, timeText: String, cx: Float, baselineY: Float, size: Float, blackP: Paint, redP: Paint) {
         val parts = timeText.split(":")
         val hh = parts.getOrElse(0) { timeText }
@@ -1262,26 +1379,8 @@ object CpuMapRenderer {
                 }
             }
             2 -> {
-                // Màn 3 · Thời tiết theo giờ (khung trên 43px: ngày đầy đủ 1 dòng to rõ + địa chỉ đường/thôn)
-                drawSymmetricClock(canvas, timeText, 41f, 22f, 21.5f, blackP, redP)
-                drawBatteryRight(canvas, batteryPercent, 72f, 30f, blackP, redP, 10.5f)
-                canvas.drawRect(83f, 4f, 84f, 39f, blackP)
-                run {
-                    val sDate = "$autoWeekday $dateText"
-                    val dateP = Paint(blackP).apply { textSize = 13f; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD); isFakeBoldText = true }
-                    val dotP = Paint(blackP).apply { textSize = 12f; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD) }
-                    val lunP = Paint(redP).apply { textSize = 12f; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD); isFakeBoldText = true }
-                    canvas.drawText(sDate, 88f, 18f, dateP)
-                    val sW = dateP.measureText(sDate)
-                    canvas.drawText("·", 88f + sW + 3f, 18f, dotP)
-                    canvas.drawText("ÂL $autoLunar", 88f + sW + 10f, 18f, lunP)
-                    if (locShort.isNotEmpty()) {
-                        drawPinIcon(canvas, 92f, 32f, 3.2f, blackP, whiteP)
-                        val locP = Paint(blackP).apply { textSize = 11.2f; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD); isFakeBoldText = true }
-                        canvas.drawText(locShort, 99f, 35.5f, locP)
-                    }
-                }
-                canvas.drawRect(padX, 42f, rightX, 43.2f, blackP)
+                // Màn 3 · Thời tiết theo giờ (Header v12: giờ 28px thoáng đều, bỏ ghim, pin chỉ số, đường đều 2px)
+                drawV12ClockHeader(canvas, timeText, autoWeekday, dateText, autoLunar, batteryPercent, locShort, blackP, whiteP, redP)
                 val hourly = weather?.hourly?.take(6).orEmpty()
                 if (hourly.isNotEmpty()) {
                     val n = hourly.size
@@ -1298,8 +1397,17 @@ object CpuMapRenderer {
                         ptsX[i] = cx
                         ptsY[i] = 94f - ((h.tempC - tMin) / tSpan) * 9f
                     }
-                    val lineP = Paint(blackP).apply { this.style = Paint.Style.STROKE; strokeWidth = 1.8f }
-                    for (i in 0 until n - 1) canvas.drawLine(ptsX[i], ptsY[i], ptsX[i + 1], ptsY[i + 1], lineP)
+                    for (i in 0 until n - 1) {
+                        val bothPeak = hourly[i].tempC.toFloat() == tMax && hourly[i + 1].tempC.toFloat() == tMax
+                        drawUniform2pxLine(
+                            canvas,
+                            ptsX[i].roundToInt(),
+                            ptsY[i].roundToInt(),
+                            ptsX[i + 1].roundToInt(),
+                            ptsY[i + 1].roundToInt(),
+                            if (bothPeak) redP else blackP
+                        )
+                    }
                     val hTempP = Paint().apply { textSize = 13.5f; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD); textAlign = Paint.Align.CENTER; isFakeBoldText = true }
                     val hLblP = Paint(blackP).apply { textSize = 10.5f; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD); textAlign = Paint.Align.CENTER; isFakeBoldText = true }
                     val rProbP = Paint().apply { textSize = 10.5f; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD); textAlign = Paint.Align.CENTER; isFakeBoldText = true }
@@ -1324,26 +1432,8 @@ object CpuMapRenderer {
                 }
             }
             else -> {
-                // Màn 4 · Thời tiết 7 ngày (khung trên 43px: ngày đầy đủ 1 dòng to rõ + địa chỉ đường/thôn)
-                drawSymmetricClock(canvas, timeText, 41f, 22f, 21.5f, blackP, redP)
-                drawBatteryRight(canvas, batteryPercent, 72f, 30f, blackP, redP, 10.5f)
-                canvas.drawRect(83f, 4f, 84f, 39f, blackP)
-                run {
-                    val sDate = "$autoWeekday $dateText"
-                    val dateP = Paint(blackP).apply { textSize = 13f; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD); isFakeBoldText = true }
-                    val dotP = Paint(blackP).apply { textSize = 12f; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD) }
-                    val lunP = Paint(redP).apply { textSize = 12f; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD); isFakeBoldText = true }
-                    canvas.drawText(sDate, 88f, 18f, dateP)
-                    val sW = dateP.measureText(sDate)
-                    canvas.drawText("·", 88f + sW + 3f, 18f, dotP)
-                    canvas.drawText("ÂL $autoLunar", 88f + sW + 10f, 18f, lunP)
-                    if (locShort.isNotEmpty()) {
-                        drawPinIcon(canvas, 92f, 32f, 3.2f, blackP, whiteP)
-                        val locP = Paint(blackP).apply { textSize = 11.2f; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD); isFakeBoldText = true }
-                        canvas.drawText(locShort, 99f, 35.5f, locP)
-                    }
-                }
-                canvas.drawRect(padX, 42f, rightX, 43.2f, blackP)
+                // Màn 4 · Thời tiết 7 ngày (Header v12: giờ 28px thoáng đều, bỏ ghim, pin chỉ số)
+                drawV12ClockHeader(canvas, timeText, autoWeekday, dateText, autoLunar, batteryPercent, locShort, blackP, whiteP, redP)
                 val daily = weather?.daily?.take(7).orEmpty()
                 if (daily.isNotEmpty()) {
                     val n = daily.size
