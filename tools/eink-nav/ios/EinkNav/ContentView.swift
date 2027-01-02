@@ -1730,7 +1730,10 @@ struct ContentView: View {
                     .pickerStyle(.segmented)
                     .onChange(of: mapEngine) { next in
                         if next == "vector" {
-                            nav.setMapLayers(mapType: "m", traffic: false, transit: false, bike: false)
+                            nav.settings.mapType = "m"
+                            nav.settings.showTraffic = false
+                            nav.settings.showTransit = false
+                            nav.settings.showBike = false
                         }
                     }
                     VStack(alignment: .leading) {
