@@ -2387,15 +2387,28 @@ extension NavigationController: CLLocationManagerDelegate {
         guard let finalSnap = snap else { return }
         var locName = existingLoc
         if let pm = try? await CLGeocoder().reverseGeocodeLocation(CLLocation(latitude: pos.lat, longitude: pos.lng)).first {
-            let raw = pm.subAdministrativeArea ?? pm.administrativeArea ?? pm.locality ?? ""
-            let clean = raw
-                .replacingOccurrences(of: "Tỉnh ", with: "")
-                .replacingOccurrences(of: "Thành phố ", with: "")
-                .replacingOccurrences(of: "TP. ", with: "")
-                .replacingOccurrences(of: "Quận ", with: "")
-                .replacingOccurrences(of: "Huyện ", with: "")
-                .trimmingCharacters(in: .whitespaces)
-            if !clean.isEmpty { locName = clean }
+            let cleanAdmin: (String?) -> String = { raw in
+                guard let s = raw else { return "" }
+                return s
+                    .replacingOccurrences(of: "Tỉnh ", with: "")
+                    .replacingOccurrences(of: "Thành phố ", with: "")
+                    .replacingOccurrences(of: "TP. ", with: "")
+                    .replacingOccurrences(of: "Quận ", with: "")
+                    .replacingOccurrences(of: "Huyện ", with: "")
+                    .replacingOccurrences(of: "Thị xã ", with: "")
+                    .replacingOccurrences(of: "Xã ", with: "")
+                    .replacingOccurrences(of: "Phường ", with: "")
+                    .replacingOccurrences(of: "Thị trấn ", with: "")
+                    .trimmingCharacters(in: .whitespaces)
+            }
+            let primary = [pm.thoroughfare, pm.subLocality]
+                .compactMap { $0?.trimmingCharacters(in: .whitespaces) }
+                .first { !$0.isEmpty && Int($0) == nil } ?? ""
+            let secondary = [pm.locality, pm.subAdministrativeArea, pm.administrativeArea]
+                .map { cleanAdmin($0) }
+                .first { !$0.isEmpty && $0.lowercased() != primary.lowercased() } ?? ""
+            let parts = [primary, secondary].filter { !$0.isEmpty }
+            if !parts.isEmpty { locName = parts.joined(separator: ", ") }
         }
         cachedWeatherSource = source
         self.weatherSnapshot = WeatherSnapshot(

@@ -3006,9 +3006,18 @@ class NavigationForegroundService : Service() {
             @Suppress("DEPRECATION")
             val addrs = gc.getFromLocation(pos.lat, pos.lng, 1)
             val a = addrs?.firstOrNull() ?: return cachedLocationName
-            listOfNotNull(a.subAdminArea, a.adminArea, a.locality)
-                .map { it.replace(Regex("^(Tỉnh|Thành phố|TP\\.|Quận|Huyện|Thị xã)\\s*", RegexOption.IGNORE_CASE), "").trim() }
-                .firstOrNull { it.isNotEmpty() } ?: cachedLocationName
+            val stripPrefix = Regex("^(Tỉnh|Thành phố|TP\\.|Quận|Huyện|Thị xã|Xã|Phường|Thị trấn)\\s*", RegexOption.IGNORE_CASE)
+            val primaryRaw = listOfNotNull(a.thoroughfare, a.subLocality)
+                .map { it.trim() }
+                .firstOrNull { it.isNotEmpty() && !it.matches(Regex("^\\d+$")) }
+            val secondaryRaw = listOfNotNull(a.locality, a.subAdminArea, a.adminArea)
+                .map { it.replace(stripPrefix, "").trim() }
+                .firstOrNull { it.isNotEmpty() && !it.equals(primaryRaw, ignoreCase = true) }
+            val combined = listOfNotNull(primaryRaw, secondaryRaw)
+                .filter { it.isNotEmpty() }
+                .distinct()
+                .joinToString(", ")
+            combined.ifEmpty { cachedLocationName }
         } catch (_: Throwable) {
             cachedLocationName
         }

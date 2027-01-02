@@ -1203,7 +1203,7 @@ object CpuMapRenderer {
             cal.get(java.util.Calendar.MONTH) + 1,
             cal.get(java.util.Calendar.YEAR)
         )
-        val locShort = locationName.trim().take(16)
+        val locShort = locationName.trim().take(26)
         val tempDisplay = weatherTempText.ifEmpty { if (weather != null && weather.label.isNotEmpty()) "${weather.tempC.roundToInt()}°C" else "Chờ GPS" }
         val labelDisplay = weatherLabel.ifEmpty { weather?.label?.ifEmpty { "E-Ink Nav" } ?: "E-Ink Nav" }
 
@@ -1262,19 +1262,26 @@ object CpuMapRenderer {
                 }
             }
             2 -> {
-                // Màn 3 · Thời tiết theo giờ (icon viền rỗng lớn, hiện đủ thứ/ngày/âm lịch + vị trí, nhãn mưa giọt nước)
-                drawSymmetricClock(canvas, timeText, 38f, 21f, 20f, blackP, redP)
+                // Màn 3 · Thời tiết theo giờ (khung trên 43px: ngày đầy đủ 1 dòng to rõ + địa chỉ đường/thôn)
+                drawSymmetricClock(canvas, timeText, 41f, 22f, 21.5f, blackP, redP)
+                drawBatteryRight(canvas, batteryPercent, 72f, 30f, blackP, redP, 10.5f)
+                canvas.drawRect(83f, 4f, 84f, 39f, blackP)
                 run {
-                    val dateP = Paint(blackP).apply { textSize = 9.0f; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD) }
-                    canvas.drawText("$autoWeekday $dateText · ÂL:$autoLunar", 74f, 11.5f, dateP)
+                    val sDate = "$autoWeekday $dateText"
+                    val dateP = Paint(blackP).apply { textSize = 13f; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD); isFakeBoldText = true }
+                    val dotP = Paint(blackP).apply { textSize = 12f; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD) }
+                    val lunP = Paint(redP).apply { textSize = 12f; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD); isFakeBoldText = true }
+                    canvas.drawText(sDate, 88f, 18f, dateP)
+                    val sW = dateP.measureText(sDate)
+                    canvas.drawText("·", 88f + sW + 3f, 18f, dotP)
+                    canvas.drawText("ÂL $autoLunar", 88f + sW + 10f, 18f, lunP)
                     if (locShort.isNotEmpty()) {
-                        drawPinIcon(canvas, 78f, 20.5f, 3.0f, blackP, whiteP)
-                        val locP = Paint(blackP).apply { textSize = 9.5f; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD) }
-                        canvas.drawText(locShort.take(15), 85f, 23.5f, locP)
+                        drawPinIcon(canvas, 92f, 32f, 3.2f, blackP, whiteP)
+                        val locP = Paint(blackP).apply { textSize = 11.2f; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD); isFakeBoldText = true }
+                        canvas.drawText(locShort, 99f, 35.5f, locP)
                     }
                 }
-                drawBatteryRight(canvas, batteryPercent, rightX, 7f, blackP, redP, 10.5f)
-                canvas.drawRect(padX, 27f, rightX, 28.2f, blackP)
+                canvas.drawRect(padX, 42f, rightX, 43.2f, blackP)
                 val hourly = weather?.hourly?.take(6).orEmpty()
                 if (hourly.isNotEmpty()) {
                     val n = hourly.size
@@ -1287,15 +1294,15 @@ object CpuMapRenderer {
                     for (i in 0 until n) {
                         val h = hourly[i]
                         val cx = padX + cellW * i + cellW / 2f
-                        drawWeatherIconMini(canvas, h.weatherCode, cx, 42f, 1.1f, blackP, whiteP, redP)
+                        drawWeatherIconMini(canvas, h.weatherCode, cx, 55f, 1.05f, blackP, whiteP, redP)
                         ptsX[i] = cx
-                        ptsY[i] = 89f - ((h.tempC - tMin) / tSpan) * 12f
+                        ptsY[i] = 94f - ((h.tempC - tMin) / tSpan) * 9f
                     }
                     val lineP = Paint(blackP).apply { this.style = Paint.Style.STROKE; strokeWidth = 1.8f }
                     for (i in 0 until n - 1) canvas.drawLine(ptsX[i], ptsY[i], ptsX[i + 1], ptsY[i + 1], lineP)
-                    val hTempP = Paint().apply { textSize = 14.5f; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD); textAlign = Paint.Align.CENTER; isFakeBoldText = true }
-                    val hLblP = Paint(blackP).apply { textSize = 11f; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD); textAlign = Paint.Align.CENTER; isFakeBoldText = true }
-                    val rProbP = Paint().apply { textSize = 11f; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD); textAlign = Paint.Align.CENTER; isFakeBoldText = true }
+                    val hTempP = Paint().apply { textSize = 13.5f; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD); textAlign = Paint.Align.CENTER; isFakeBoldText = true }
+                    val hLblP = Paint(blackP).apply { textSize = 10.5f; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD); textAlign = Paint.Align.CENTER; isFakeBoldText = true }
+                    val rProbP = Paint().apply { textSize = 10.5f; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD); textAlign = Paint.Align.CENTER; isFakeBoldText = true }
                     for (i in 0 until n) {
                         val h = hourly[i]
                         val isPeak = h.tempC.toFloat() == tMax
@@ -1303,58 +1310,65 @@ object CpuMapRenderer {
                         val ringP = Paint(if (isPeak) redP else blackP).apply { this.style = Paint.Style.STROKE; strokeWidth = 1.4f }
                         canvas.drawCircle(ptsX[i], ptsY[i], 2.8f, ringP)
                         hTempP.color = if (isPeak) redColor else Color.BLACK
-                        canvas.drawText("${h.tempC}°", ptsX[i], 71f, hTempP)
+                        canvas.drawText("${h.tempC}°", ptsX[i], 76f, hTempP)
                         val bx = 26f + i * 37.5f
-                        canvas.drawText(h.hourLabel, bx, 108f, hLblP)
+                        canvas.drawText(h.hourLabel, bx, 111f, hLblP)
                         rProbP.color = if (h.precipProb >= 50) redColor else Color.BLACK
-                        canvas.drawText("${h.precipProb}%", bx, 122f, rProbP)
+                        canvas.drawText("${h.precipProb}%", bx, 123f, rProbP)
                     }
-                    canvas.drawRect(padX, 95f, rightX, 96f, blackP)
-                    drawDropOutline(canvas, 10f, 112f, blackP, whiteP)
+                    canvas.drawRect(padX, 99f, rightX, 100f, blackP)
+                    drawDropOutline(canvas, 10f, 114f, blackP, whiteP)
                 } else {
                     val emptyP = Paint(blackP).apply { textSize = 12f; textAlign = Paint.Align.CENTER; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD) }
-                    canvas.drawText("Đang tải dự báo theo giờ...", WIDTH / 2f, 78f, emptyP)
+                    canvas.drawText("Đang tải dự báo theo giờ...", WIDTH / 2f, 86f, emptyP)
                 }
             }
             else -> {
-                // Màn 4 · Thời tiết 7 ngày (số ngày lớn 02–08, hiện đủ thứ/ngày/âm lịch + vị trí, vạch chia nét đứt)
-                drawSymmetricClock(canvas, timeText, 38f, 21f, 20f, blackP, redP)
+                // Màn 4 · Thời tiết 7 ngày (khung trên 43px: ngày đầy đủ 1 dòng to rõ + địa chỉ đường/thôn)
+                drawSymmetricClock(canvas, timeText, 41f, 22f, 21.5f, blackP, redP)
+                drawBatteryRight(canvas, batteryPercent, 72f, 30f, blackP, redP, 10.5f)
+                canvas.drawRect(83f, 4f, 84f, 39f, blackP)
                 run {
-                    val dateP = Paint(blackP).apply { textSize = 9.0f; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD) }
-                    canvas.drawText("$autoWeekday $dateText · ÂL:$autoLunar", 74f, 11.5f, dateP)
+                    val sDate = "$autoWeekday $dateText"
+                    val dateP = Paint(blackP).apply { textSize = 13f; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD); isFakeBoldText = true }
+                    val dotP = Paint(blackP).apply { textSize = 12f; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD) }
+                    val lunP = Paint(redP).apply { textSize = 12f; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD); isFakeBoldText = true }
+                    canvas.drawText(sDate, 88f, 18f, dateP)
+                    val sW = dateP.measureText(sDate)
+                    canvas.drawText("·", 88f + sW + 3f, 18f, dotP)
+                    canvas.drawText("ÂL $autoLunar", 88f + sW + 10f, 18f, lunP)
                     if (locShort.isNotEmpty()) {
-                        drawPinIcon(canvas, 78f, 20.5f, 3.0f, blackP, whiteP)
-                        val locP = Paint(blackP).apply { textSize = 9.5f; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD) }
-                        canvas.drawText(locShort.take(15), 85f, 23.5f, locP)
+                        drawPinIcon(canvas, 92f, 32f, 3.2f, blackP, whiteP)
+                        val locP = Paint(blackP).apply { textSize = 11.2f; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD); isFakeBoldText = true }
+                        canvas.drawText(locShort, 99f, 35.5f, locP)
                     }
                 }
-                drawBatteryRight(canvas, batteryPercent, rightX, 7f, blackP, redP, 10.5f)
-                canvas.drawRect(padX, 27f, rightX, 28.2f, blackP)
+                canvas.drawRect(padX, 42f, rightX, 43.2f, blackP)
                 val daily = weather?.daily?.take(7).orEmpty()
                 if (daily.isNotEmpty()) {
                     val n = daily.size
                     val cellW = (rightX - padX) / n
                     val maxAll = daily.maxOf { it.highC }
-                    val dDayP = Paint().apply { textSize = 11.5f; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD); textAlign = Paint.Align.CENTER; isFakeBoldText = true }
-                    val dDateP = Paint().apply { textSize = 13f; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD); textAlign = Paint.Align.CENTER; isFakeBoldText = true }
-                    val hiP = Paint().apply { textSize = 15f; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD); textAlign = Paint.Align.CENTER; isFakeBoldText = true }
-                    val loP = Paint(blackP).apply { textSize = 12f; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD); textAlign = Paint.Align.CENTER; isFakeBoldText = true }
+                    val dDayP = Paint().apply { textSize = 11f; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD); textAlign = Paint.Align.CENTER; isFakeBoldText = true }
+                    val dDateP = Paint().apply { textSize = 11.5f; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD); textAlign = Paint.Align.CENTER; isFakeBoldText = true }
+                    val hiP = Paint().apply { textSize = 14f; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD); textAlign = Paint.Align.CENTER; isFakeBoldText = true }
+                    val loP = Paint(blackP).apply { textSize = 11.5f; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD); textAlign = Paint.Align.CENTER; isFakeBoldText = true }
                     for (i in 0 until n) {
                         val d = daily[i]
                         val cx = padX + cellW * i + cellW / 2f
                         dDayP.color = if (d.isWeekend) redColor else Color.BLACK
                         dDateP.color = if (d.isWeekend) redColor else Color.BLACK
-                        canvas.drawText(d.dayLabel, cx, 42f, dDayP)
+                        canvas.drawText(d.dayLabel, cx, 53f, dDayP)
                         val dayOnly = d.dateLabel.substringBefore("/")
-                        canvas.drawText(dayOnly, cx, 55f, dDateP)
-                        drawWeatherIconMini(canvas, d.weatherCode, cx, 72f, 1.08f, blackP, whiteP, redP)
+                        canvas.drawText(dayOnly, cx, 65f, dDateP)
+                        drawWeatherIconMini(canvas, d.weatherCode, cx, 81f, 1.0f, blackP, whiteP, redP)
                         hiP.color = if (d.highC == maxAll) redColor else Color.BLACK
-                        canvas.drawText("${d.highC}°", cx, 102f, hiP)
-                        canvas.drawText("${d.lowC}°", cx, 118f, loP)
+                        canvas.drawText("${d.highC}°", cx, 106f, hiP)
+                        canvas.drawText("${d.lowC}°", cx, 121f, loP)
                         if (i < n - 1) {
                             val sepX = padX + cellW * (i + 1)
-                            var dy = 34f
-                            while (dy < 120f) {
+                            var dy = 45f
+                            while (dy < 123f) {
                                 canvas.drawRect(sepX, dy, sepX + 1f, dy + 2f, blackP)
                                 dy += 5f
                             }
@@ -1362,7 +1376,7 @@ object CpuMapRenderer {
                     }
                 } else {
                     val emptyP = Paint(blackP).apply { textSize = 12f; textAlign = Paint.Align.CENTER; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD) }
-                    canvas.drawText("Đang tải dự báo 7 ngày...", WIDTH / 2f, 78f, emptyP)
+                    canvas.drawText("Đang tải dự báo 7 ngày...", WIDTH / 2f, 86f, emptyP)
                 }
             }
         }
