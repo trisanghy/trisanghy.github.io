@@ -840,7 +840,7 @@ struct ContentView: View {
                         let mins = max(1, Int(((Double(nav.frameState.remainingTotalMeters) / 1000.0) / 30.0 * 60.0).rounded()))
                         Text(isArrived ? "Bạn đã đến nơi" : (mins >= 60 ? "\(mins / 60) giờ \(mins % 60) phút" : "\(mins) phút"))
                             .font(.title3.bold()).foregroundStyle(.green)
-                        Text("\(GeoMath.formatDistanceCompact(nav.frameState.remainingTotalMeters)) · \(nav.frameState.etaText)")
+                        Text(isArrived ? "Hoàn tất hành trình" : "\(GeoMath.formatDistanceCompact(nav.frameState.remainingTotalMeters)) · \(nav.frameState.etaText)")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
