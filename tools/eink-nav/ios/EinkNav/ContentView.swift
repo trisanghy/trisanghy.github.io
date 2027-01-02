@@ -450,7 +450,7 @@ struct ContentView: View {
                         Image(systemName: "battery.75")
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(.green)
-                        Text(nav.ble.isConnected ? "Thẻ \(nav.frameState.batteryPercent)%" : "Thẻ")
+                        Text(nav.ble.isConnected ? (nav.ble.batteryPercent.map { "Thẻ \($0)%" } ?? "Thẻ") : "Thẻ")
                             .font(.system(size: 12, weight: .semibold))
                     }
                     .padding(.horizontal, 11).frame(height: 30)
@@ -718,7 +718,7 @@ struct ContentView: View {
                     HStack(spacing: 4) {
                         Circle().fill(nav.ble.isConnected ? Color.green : Color.gray).frame(width: 7, height: 7)
                         Image(systemName: "battery.75").font(.system(size: 11, weight: .semibold)).foregroundStyle(.green)
-                        Text(nav.ble.isConnected ? "Thẻ \(nav.frameState.batteryPercent)%" : "Thẻ")
+                        Text(nav.ble.isConnected ? (nav.ble.batteryPercent.map { "Thẻ \($0)%" } ?? "Thẻ") : "Thẻ")
                             .font(.system(size: 11.5, weight: .bold))
                     }
                     .padding(.horizontal, 10).padding(.vertical, 6)
@@ -774,9 +774,9 @@ struct ContentView: View {
                     Image(systemName: "battery.75")
                         .font(.system(size: 9.5, weight: .semibold))
                         .foregroundStyle(.green)
-                    Text("\(nav.frameState.batteryPercent)%")
+                    Text(nav.ble.batteryPercent.map { "\($0)%" } ?? "--%")
                         .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(.green)
+                        .foregroundStyle(nav.ble.batteryPercent != nil ? .green : .secondary)
                 }
                 Button(nav.fastRefreshModeShortLabel) {
                     nav.cycleFastRefreshMode()
@@ -1557,7 +1557,7 @@ struct ContentView: View {
             HStack {
                 Text("THIẾT BỊ E-INK")
                 Spacer()
-                Text("PIN \(nav.frameState.batteryPercent)%").bold()
+                Text(nav.ble.batteryPercent.map { "PIN \($0)%" } ?? "PIN --%").bold()
             }
         }
     }

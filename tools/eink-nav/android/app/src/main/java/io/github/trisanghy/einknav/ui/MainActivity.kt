@@ -2773,23 +2773,26 @@ class MainActivity : AppCompatActivity() {
                 phoneMapView.updateState(st.isNavigating, st.activeRoute, st.frameState, st.gpsAccuracyMeters, st.hasGpsFix)
 
                 val ble = st.ble
-                val batPct = NavigationForegroundService.instance?.readBatteryPercent() ?: st.frameState.batteryPercent
-                val batColor = Color.parseColor(if (currentIsDark) "#34D399" else "#059669")
+                val tagBatPct = ble.batteryPercent
+                val batColor = Color.parseColor(
+                    if (tagBatPct != null) (if (currentIsDark) "#34D399" else "#059669")
+                    else (if (currentIsDark) "#9AA0A6" else "#5F6368")
+                )
                 val dotColor = if (ble.isConnected) Color.parseColor("#22C55E") else Color.parseColor(if (currentIsDark) "#9AA0A6" else "#5F6368")
-                tvPipBattery.text = "$batPct%"
+                tvPipBattery.text = if (tagBatPct != null) "$tagBatPct%" else "--%"
                 tvPipBattery.setTextColor(batColor)
-                ivPipBatteryIcon.setImageDrawable(makeBatteryIconDrawable(batPct, batColor))
+                ivPipBatteryIcon.setImageDrawable(makeBatteryIconDrawable(tagBatPct ?: 0, batColor))
                 tvPipStatusText.text = if (st.isNavigating) "Dẫn đường · " else "Đồng hồ chờ · "
 
                 tvNavTagDot.setTextColor(dotColor)
-                ivNavTagBattery.setImageDrawable(makeBatteryIconDrawable(batPct, batColor))
-                tvNavTagLabel.text = if (ble.isConnected) "Thẻ $batPct%" else "Thẻ"
+                ivNavTagBattery.setImageDrawable(makeBatteryIconDrawable(tagBatPct ?: 0, batColor))
+                tvNavTagLabel.text = if (ble.isConnected && tagBatPct != null) "Thẻ $tagBatPct%" else "Thẻ"
                 tvNavGpsPill.text = if (st.hasGpsFix && st.gpsAccuracyMeters > 0f) {
                     "GPS ±${st.gpsAccuracyMeters.roundToInt()}m"
                 } else {
                     "GPS --"
                 }
-                tvSettingsPinBadge?.text = "PIN $batPct%"
+                tvSettingsPinBadge?.text = if (tagBatPct != null) "PIN $tagBatPct%" else "PIN --%"
                 vSettingsBleDot?.background = GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
                     setColor(dotColor)
@@ -3573,7 +3576,7 @@ class MainActivity : AppCompatActivity() {
         }
         // Quick BLE tag + battery pill at the end of primary row (exact demo 1000332603.jpg)
         val curBle = NavigationForegroundService.state.value.ble
-        val curBat = NavigationForegroundService.instance?.readBatteryPercent() ?: NavigationForegroundService.state.value.frameState.batteryPercent
+        val curBat = curBle.batteryPercent
         val tagChip = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -3593,11 +3596,12 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, 0, dp(4), 0)
         })
         tagChip.addView(ImageView(this).apply {
-            setImageDrawable(makeBatteryIconDrawable(curBat, Color.parseColor(if (currentIsDark) "#34D399" else "#059669")))
+            val c = Color.parseColor(if (curBat != null) (if (currentIsDark) "#34D399" else "#059669") else (if (currentIsDark) "#9AA0A6" else "#5F6368"))
+            setImageDrawable(makeBatteryIconDrawable(curBat ?: 0, c))
             layoutParams = LinearLayout.LayoutParams(dp(17), dp(10)).apply { marginEnd = dp(4) }
         })
         tagChip.addView(TextView(this).apply {
-            text = if (curBle.isConnected) "Thẻ $curBat%" else "Thẻ"
+            text = if (curBle.isConnected && curBat != null) "Thẻ $curBat%" else "Thẻ"
             textSize = 12.5f
             setTypeface(null, Typeface.BOLD)
             setTextColor(fg)

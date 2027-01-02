@@ -1792,7 +1792,9 @@ extension NavigationController: CLLocationManagerDelegate {
     }
 
     func batteryStatsSummary() -> String {
-        let pct = readBatteryPercent()
+        guard let pct = ble.batteryPercent else {
+            return "Pin thẻ: --% (FW chưa phát 0x180F)"
+        }
         if batteryFramesPerPercent > 0 {
             let est = Int(Double(max(0, pct)) * batteryFramesPerPercent)
             return "Pin thẻ: \(pct)% · ~\(String(format: "%.1f", batteryFramesPerPercent)) khung/% · còn ~\(est) khung"

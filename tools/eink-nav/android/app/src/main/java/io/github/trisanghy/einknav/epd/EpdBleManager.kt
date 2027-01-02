@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.nio.charset.StandardCharsets
+import java.util.UUID
 
 data class ScannedEpdDevice(
     val name: String,
@@ -33,6 +34,7 @@ data class BleUiState(
     val connectedAddress: String? = null,
     val mtu: Int = 20,
     val rleSupport: Boolean = false,
+    val batteryPercent: Int? = null,
     val lastTransferInfo: String = "Chưa gửi khung hình",
     val scanError: String? = null,
     val devices: List<ScannedEpdDevice> = emptyList()
@@ -122,7 +124,8 @@ class EpdBleManager(private val context: Context) {
                 writeAck?.complete(false)
                 _state.value = _state.value.copy(
                     isConnected = false,
-                    isBusySending = false
+                    isBusySending = false,
+                    batteryPercent = null
                 )
                 g.close()
                 if (gatt === g) gatt = null
@@ -170,19 +173,59 @@ class EpdBleManager(private val context: Context) {
                 }
             }
             _state.value = _state.value.copy(isConnected = true)
+            val batChar = g.getService(BATTERY_SERVICE_UUID)?.getCharacteristic(BATTERY_LEVEL_UUID)
             scope.launch {
                 delay(220)
                 writePacket(byteArrayOf(EpdCodec.CMD_INIT), withResponse = true)
+                if (batChar != null) {
+                    delay(260)
+                    try { g.readCharacteristic(batChar) } catch (_: Exception) {}
+                    try {
+                        if ((batChar.properties and BluetoothGattCharacteristic.PROPERTY_NOTIFY) != 0) {
+                            g.setCharacteristicNotification(batChar, true)
+                        }
+                    } catch (_: Exception) {}
+                }
+            }
+        }
+
+        @Deprecated("Deprecated in API 33")
+        override fun onCharacteristicRead(g: BluetoothGatt, c: BluetoothGattCharacteristic, status: Int) {
+            if (status == BluetoothGatt.GATT_SUCCESS && c.uuid == BATTERY_LEVEL_UUID) {
+                @Suppress("DEPRECATION")
+                val v = c.value
+                if (v != null && v.isNotEmpty()) {
+                    val pct = (v[0].toInt() and 0xFF).coerceIn(0, 100)
+                    _state.value = _state.value.copy(batteryPercent = pct)
+                }
+            }
+        }
+
+        override fun onCharacteristicRead(g: BluetoothGatt, c: BluetoothGattCharacteristic, value: ByteArray, status: Int) {
+            if (status == BluetoothGatt.GATT_SUCCESS && c.uuid == BATTERY_LEVEL_UUID && value.isNotEmpty()) {
+                val pct = (value[0].toInt() and 0xFF).coerceIn(0, 100)
+                _state.value = _state.value.copy(batteryPercent = pct)
             }
         }
 
         @Deprecated("Deprecated in API 33")
         override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic) {
             @Suppress("DEPRECATION")
-            handleNotify(c.value ?: return)
+            val v = c.value ?: return
+            if (c.uuid == BATTERY_LEVEL_UUID && v.isNotEmpty()) {
+                val pct = (v[0].toInt() and 0xFF).coerceIn(0, 100)
+                _state.value = _state.value.copy(batteryPercent = pct)
+                return
+            }
+            handleNotify(v)
         }
 
         override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic, value: ByteArray) {
+            if (c.uuid == BATTERY_LEVEL_UUID && value.isNotEmpty()) {
+                val pct = (value[0].toInt() and 0xFF).coerceIn(0, 100)
+                _state.value = _state.value.copy(batteryPercent = pct)
+                return
+            }
             handleNotify(value)
         }
 
@@ -199,7 +242,18 @@ class EpdBleManager(private val context: Context) {
             nextMtu = mtuMatch.groupValues[1].toIntOrNull()?.coerceAtLeast(20) ?: nextMtu
         }
         val rle = _state.value.rleSupport || text.contains("rle=1")
-        _state.value = _state.value.copy(mtu = nextMtu, rleSupport = rle)
+        val batMatch = Regex("batt?=(\\d{1,3})", RegexOption.IGNORE_CASE).find(text)
+        val parsedBat = batMatch?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it in 0..100 }
+        _state.value = _state.value.copy(
+            mtu = nextMtu,
+            rleSupport = rle,
+            batteryPercent = parsedBat ?: _state.value.batteryPercent
+        )
+    }
+
+    companion object {
+        val BATTERY_SERVICE_UUID: UUID = UUID.fromString("0000180f-0000-1000-8000-00805f9b34fb")
+        val BATTERY_LEVEL_UUID: UUID = UUID.fromString("00002a19-0000-1000-8000-00805f9b34fb")
     }
 
     fun startScan() {

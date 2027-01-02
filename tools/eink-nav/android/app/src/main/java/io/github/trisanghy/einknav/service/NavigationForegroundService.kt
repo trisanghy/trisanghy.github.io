@@ -2042,7 +2042,11 @@ class NavigationForegroundService : Service() {
 
     private fun nowHHMM(): String = timeFormat.format(Date())
 
+    fun readTagBatteryPercent(): Int? =
+        if (::bleManager.isInitialized) bleManager.state.value.batteryPercent else null
+
     fun readBatteryPercent(): Int {
+        readTagBatteryPercent()?.let { return it }
         val intent = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         val level = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, 80) ?: 80
         val scale = intent?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
@@ -2417,29 +2421,33 @@ class NavigationForegroundService : Service() {
     }
 
     fun getBatteryStatsSummary(): String {
-        val pct = readBatteryPercent()
+        val pct = readTagBatteryPercent()
         val sp = getSharedPreferences(PREFS, MODE_PRIVATE)
         val fpp = if (batteryFramesPerPct > 0.0) batteryFramesPerPct else sp.getFloat("bat_fpp", 0f).toDouble()
         val frames = if (batteryFramesSinceRef > 0) batteryFramesSinceRef else sp.getInt("bat_frames_ref", 0)
-        return if (fpp > 0.0) {
-            val est = (pct.coerceAtLeast(0) * fpp).roundToInt()
-            "Pin thẻ: $pct% · ~${String.format(Locale.US, "%.1f", fpp)} khung/% · còn ~$est khung"
-        } else {
-            "Pin thẻ: $pct% · Đang đo hao pin ($frames khung)"
+        return when {
+            pct == null -> "Pin thẻ: --% (FW chưa phát 0x180F)"
+            fpp > 0.0 -> {
+                val est = (pct.coerceAtLeast(0) * fpp).roundToInt()
+                "Pin thẻ: $pct% · ~${String.format(Locale.US, "%.1f", fpp)} khung/% · còn ~$est khung"
+            }
+            else -> "Pin thẻ: $pct% · Đang đo hao pin ($frames khung)"
         }
     }
 
     fun getTagBatterySubtitle(): String {
-        val pct = readBatteryPercent()
+        val pct = readTagBatteryPercent()
         val mtu = bleManager.state.value.mtu
         val sp = getSharedPreferences(PREFS, MODE_PRIVATE)
         val fpp = if (batteryFramesPerPct > 0.0) batteryFramesPerPct else sp.getFloat("bat_fpp", 0f).toDouble()
         return if (bleManager.state.value.isConnected) {
-            if (fpp > 0.0) {
-                val est = (pct.coerceAtLeast(0) * fpp).roundToInt()
-                "MTU $mtu · còn ~$est khung"
-            } else {
-                "MTU $mtu · Pin $pct%"
+            when {
+                pct == null -> "MTU $mtu · FW chưa phát pin"
+                fpp > 0.0 -> {
+                    val est = (pct.coerceAtLeast(0) * fpp).roundToInt()
+                    "MTU $mtu · còn ~$est khung"
+                }
+                else -> "MTU $mtu · Pin thẻ $pct%"
             }
         } else {
             "Bấm Quét để tìm thẻ E-Ink"

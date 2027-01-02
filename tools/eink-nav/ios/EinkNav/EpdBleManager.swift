@@ -16,7 +16,11 @@ final class EpdBleManager: NSObject, ObservableObject {
     @Published var connectedName: String?
     @Published var mtu: Int = 185
     @Published var rleSupport = false
+    @Published var batteryPercent: Int? = nil
     @Published var fastRefreshMode: Int = 1
+
+    static let batteryServiceUUID = CBUUID(string: "180F")
+    static let batteryLevelUUID = CBUUID(string: "2A19")
     @Published var lastTransferInfo = "Chưa gửi khung hình"
     @Published var devices: [ScannedEpdDevice] = []
     @Published var bluetoothStateText = "Đang khởi tạo Bluetooth..."
@@ -91,6 +95,7 @@ final class EpdBleManager: NSObject, ObservableObject {
         epdChar = nil
         isConnected = false
         isBusySending = false
+        batteryPercent = nil
         connectedName = nil
         hasInitializedEpdInSession = false
         lastDisplayedBwPlane = nil
@@ -514,12 +519,13 @@ extension EpdBleManager: CBCentralManagerDelegate {
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
         connectedName = peripheral.name ?? "NRF_EPD"
         peripheral.delegate = self
-        peripheral.discoverServices([EpdCodec.serviceUUID])
+        peripheral.discoverServices([EpdCodec.serviceUUID, EpdBleManager.batteryServiceUUID])
     }
 
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
         isConnected = false
         isBusySending = false
+        batteryPercent = nil
         epdChar = nil
         hasInitializedEpdInSession = false
         lastDisplayedBwPlane = nil
@@ -542,11 +548,24 @@ extension EpdBleManager: CBCentralManagerDelegate {
 
 extension EpdBleManager: CBPeripheralDelegate {
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
-        guard let svc = peripheral.services?.first(where: { $0.uuid == EpdCodec.serviceUUID }) else { return }
-        peripheral.discoverCharacteristics([EpdCodec.charUUID, EpdCodec.appVerUUID], for: svc)
+        if let svc = peripheral.services?.first(where: { $0.uuid == EpdCodec.serviceUUID }) {
+            peripheral.discoverCharacteristics([EpdCodec.charUUID, EpdCodec.appVerUUID], for: svc)
+        }
+        if let batSvc = peripheral.services?.first(where: { $0.uuid == EpdBleManager.batteryServiceUUID }) {
+            peripheral.discoverCharacteristics([EpdBleManager.batteryLevelUUID], for: batSvc)
+        }
     }
 
     func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
+        if service.uuid == EpdBleManager.batteryServiceUUID {
+            if let batCh = service.characteristics?.first(where: { $0.uuid == EpdBleManager.batteryLevelUUID }) {
+                peripheral.readValue(for: batCh)
+                if batCh.properties.contains(.notify) {
+                    peripheral.setNotifyValue(true, for: batCh)
+                }
+            }
+            return
+        }
         guard let ch = service.characteristics?.first(where: { $0.uuid == EpdCodec.charUUID }) else { return }
         epdChar = ch
         isConnected = true
@@ -558,11 +577,22 @@ extension EpdBleManager: CBPeripheralDelegate {
     }
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
-        guard let data = characteristic.value, let text = String(data: data, encoding: .utf8) else { return }
+        guard let data = characteristic.value else { return }
+        if characteristic.uuid == EpdBleManager.batteryLevelUUID, let first = data.first {
+            batteryPercent = min(100, max(0, Int(first)))
+            return
+        }
+        guard let text = String(data: data, encoding: .utf8) else { return }
         if let range = text.range(of: #"mtu=(\d+)"#, options: .regularExpression) {
             let digits = text[range].filter { $0.isNumber }
             if let parsed = Int(digits), parsed >= 20 {
                 mtu = parsed
+            }
+        }
+        if let range = text.range(of: #"batt?=(\d{1,3})"#, options: [.regularExpression, .caseInsensitive]) {
+            let digits = text[range].filter { $0.isNumber }
+            if let parsed = Int(digits), (0...100).contains(parsed) {
+                batteryPercent = parsed
             }
         }
         if text.contains("rle=1") {
