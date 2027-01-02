@@ -318,9 +318,9 @@ struct PhoneNavMapView: UIViewRepresentable {
         follow = true;
         if (lastIsNav && !pinMode) {
           setMapRotation(-lastBearing);
-          const el = vehMarker.getElement()?.querySelector('.veh-arrow');
-          if (el) el.style.transform = 'rotate(0deg)';
         }
+        const el = vehMarker.getElement()?.querySelector('.veh-arrow');
+        if (el) el.style.transform = 'rotate(' + lastBearing.toFixed(1) + 'deg)';
         map.setView(lastPos, Math.max(map.getZoom(), 16));
       };
       window.fitRoute = function() {
@@ -385,11 +385,10 @@ struct PhoneNavMapView: UIViewRepresentable {
         const el = vehMarker.getElement()?.querySelector('.veh-arrow');
         if (follow && lastIsNav && !pinMode) {
           setMapRotation(-lastBearing);
-          if (el) el.style.transform = 'rotate(0deg)';
         } else {
           setMapRotation(0);
-          if (el) el.style.transform = 'rotate(' + lastBearing + 'deg)';
         }
+        if (el) el.style.transform = 'rotate(' + lastBearing.toFixed(1) + 'deg)';
         if (follow && !pinMode) map.setView(lastPos, lastIsNav ? Math.max(map.getZoom(), 17) : map.getZoom(), { animate:true });
       };
     </script></body></html>
