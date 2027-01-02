@@ -54,6 +54,7 @@ class EpdBleManager(private val context: Context) {
     private var scanTimeoutJob: Job? = null
     private var gatt: BluetoothGatt? = null
     private var epdChar: BluetoothGattCharacteristic? = null
+    private val prefs = context.getSharedPreferences("eink_nav_ble_prefs", Context.MODE_PRIVATE)
     private var desiredAddress: String? = null
     private var autoReconnectEnabled = true
 
@@ -95,25 +96,21 @@ class EpdBleManager(private val context: Context) {
         val recName = result.scanRecord?.deviceName?.takeIf { it.isNotBlank() }
         val hasEpdService = result.scanRecord?.serviceUuids?.any { it.uuid == EpdCodec.SERVICE_UUID } == true
         val rawName = recName ?: safeDevName?.takeIf { it.isNotBlank() }
-        val name = rawName ?: if (hasEpdService) "NRF_EPD (${addr.takeLast(5)})" else "BLE ${addr.takeLast(5)}"
-        val isNrf = hasEpdService ||
+        if (rawName == null && !hasEpdService) return
+        val lastAddr = prefs.getString("last_addr", null)
+        val isLast = lastAddr != null && lastAddr.equals(addr, ignoreCase = true)
+        val name = rawName ?: "NRF_EPD (${addr.takeLast(5)})"
+        val isNrf = isLast || hasEpdService ||
             name.startsWith("NRF_EPD", ignoreCase = true) ||
             name.startsWith("EINK", ignoreCase = true)
-        val hasRealName = rawName != null || hasEpdService
-        val prev = discoveredMap[addr]
-        if (prev != null && !hasRealName && prev.name != "BLE ${addr.takeLast(5)}") {
-            discoveredMap[addr] = prev.copy(rssi = result.rssi)
-        } else {
-            discoveredMap[addr] = ScannedEpdDevice(
-                name = name,
-                address = addr,
-                rssi = result.rssi,
-                isNrfEpd = isNrf
-            )
-        }
+        discoveredMap[addr] = ScannedEpdDevice(
+            name = name,
+            address = addr,
+            rssi = result.rssi,
+            isNrfEpd = isNrf
+        )
         val sorted = discoveredMap.values.sortedWith(
             compareByDescending<ScannedEpdDevice> { it.isNrfEpd }
-                .thenByDescending { !it.name.startsWith("BLE ") }
                 .thenByDescending { it.rssi }
         )
         _state.value = _state.value.copy(devices = sorted, scanError = null)
@@ -122,8 +119,13 @@ class EpdBleManager(private val context: Context) {
     private val gattCallback = object : BluetoothGattCallback() {
         override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
             if (newState == BluetoothProfile.STATE_CONNECTED) {
+                val devName = g.device.name ?: "NRF_EPD"
+                prefs.edit()
+                    .putString("last_addr", g.device.address)
+                    .putString("last_name", devName)
+                    .apply()
                 _state.value = _state.value.copy(
-                    connectedName = g.device.name ?: "NRF_EPD",
+                    connectedName = devName,
                     connectedAddress = g.device.address
                 )
                 try { g.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH) } catch (_: Exception) {}
@@ -380,17 +382,48 @@ class EpdBleManager(private val context: Context) {
             return
         }
         discoveredMap.clear()
+        val lastAddr = prefs.getString("last_addr", null)
+        val lastName = prefs.getString("last_name", null)
+        if (!lastAddr.isNullOrBlank()) {
+            discoveredMap[lastAddr] = ScannedEpdDevice(
+                name = lastName?.takeIf { it.isNotBlank() } ?: "NRF_EPD",
+                address = lastAddr,
+                rssi = -50,
+                isNrfEpd = true
+            )
+        }
+        try {
+            val gattConnected = btManager.getConnectedDevices(BluetoothProfile.GATT)
+            for (dev in gattConnected) {
+                val dAddr = dev.address ?: continue
+                val dName = try { dev.name } catch (_: SecurityException) { null } ?: "NRF_EPD"
+                val isNrf = (lastAddr != null && lastAddr.equals(dAddr, ignoreCase = true)) ||
+                    dName.startsWith("NRF_EPD", ignoreCase = true) ||
+                    dName.startsWith("EINK", ignoreCase = true)
+                if (isNrf) {
+                    discoveredMap[dAddr] = ScannedEpdDevice(
+                        name = dName,
+                        address = dAddr,
+                        rssi = -45,
+                        isNrfEpd = true
+                    )
+                }
+            }
+        } catch (_: Exception) {}
         try {
             val bonded = ad.bondedDevices
             if (bonded != null) {
                 for (dev in bonded) {
+                    val dAddr = dev.address ?: continue
                     val dName = try { dev.name } catch (_: SecurityException) { null } ?: continue
-                    val isNrf = dName.startsWith("NRF_EPD", ignoreCase = true) || dName.startsWith("EINK", ignoreCase = true)
-                    if (isNrf && dev.address != null) {
-                        discoveredMap[dev.address] = ScannedEpdDevice(
+                    val isNrf = (lastAddr != null && lastAddr.equals(dAddr, ignoreCase = true)) ||
+                        dName.startsWith("NRF_EPD", ignoreCase = true) ||
+                        dName.startsWith("EINK", ignoreCase = true)
+                    if (isNrf) {
+                        discoveredMap[dAddr] = ScannedEpdDevice(
                             name = dName,
-                            address = dev.address,
-                            rssi = -60,
+                            address = dAddr,
+                            rssi = -55,
                             isNrfEpd = true
                         )
                     }

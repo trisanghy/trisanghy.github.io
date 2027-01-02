@@ -3101,7 +3101,7 @@ class MainActivity : AppCompatActivity() {
                     adapter.add(msg)
                 } else {
                     currentList.forEach { d ->
-                        val tag = if (d.isNrfEpd) "[E-Ink] " else ""
+                        val tag = if (d.isNrfEpd) "★ [E-Ink] " else ""
                         adapter.add("$tag${d.name} (${d.rssi} dBm)\n${d.address}")
                     }
                 }
