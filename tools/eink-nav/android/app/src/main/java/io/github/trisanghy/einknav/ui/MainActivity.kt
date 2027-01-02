@@ -403,14 +403,47 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun handleIncomingShareIntent(intent: Intent?) {
-        if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain") {
-            val shared = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim() ?: return
-            if (shared.isNotBlank()) {
-                etSearch.setText(shared)
-                lifecycleScope.launch {
-                    delay(450)
-                    performSearch(autoStartIfSingle = true)
+        val rawShared = when (intent?.action) {
+            Intent.ACTION_SEND -> {
+                if (intent.type?.startsWith("text/") != true) return
+                val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty()
+                val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT)?.trim().orEmpty()
+                when {
+                    subject.isNotBlank() && text.isNotBlank() && !text.contains(subject, ignoreCase = true) -> "$subject\n$text"
+                    text.isNotBlank() -> text
+                    else -> subject
                 }
+            }
+            Intent.ACTION_VIEW -> intent.dataString?.trim().orEmpty()
+            else -> return
+        }
+        if (rawShared.isBlank()) return
+        etSearch.setText(rawShared.lines().firstOrNull()?.take(120) ?: rawShared)
+        showFloatingNotice("Đang nhận vị trí từ Google Maps...", 2000L)
+        lifecycleScope.launch {
+            var svc = NavigationForegroundService.instance
+            var waits = 0
+            while (svc == null && waits < 30) {
+                delay(100)
+                svc = NavigationForegroundService.instance
+                waits++
+            }
+            if (svc == null) return@launch
+            val res = svc.searchPlaces(rawShared)
+            res.onSuccess { places ->
+                val target = places.firstOrNull()
+                if (target != null) {
+                    etSearch.setText(target.name)
+                    addressBook.recordRecent(target)
+                    hideSearchResults()
+                    hideKeyboard()
+                    showFloatingNotice("Đã nhận: ${target.name}", 2500L)
+                    svc.previewRoute(target) { msg -> showFloatingNotice(msg, 3000L) }
+                } else {
+                    performSearch(autoStartIfSingle = false)
+                }
+            }.onFailure {
+                performSearch(autoStartIfSingle = false)
             }
         }
     }

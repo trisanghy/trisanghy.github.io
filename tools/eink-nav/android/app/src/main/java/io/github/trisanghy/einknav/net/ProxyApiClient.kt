@@ -1,5 +1,7 @@
 package io.github.trisanghy.einknav.net
 
+import android.content.Context
+import android.location.Geocoder
 import java.util.Locale
 
 import io.github.trisanghy.einknav.nav.GeoMath
@@ -29,6 +31,7 @@ import java.net.URLEncoder
  * - Automatically upgrades to Cloudflare Worker Google Maps Proxy whenever an advanced user configures a Worker URL.
  */
 class ProxyApiClient(
+    private val context: Context? = null,
     private val settingsProvider: () -> AppSettings
 ) {
     private fun hasCustomProxy(cfg: AppSettings): Boolean {
@@ -53,15 +56,17 @@ class ProxyApiClient(
                         ?.let { return@runCatching it }
                 }
 
-                // 3. Built-in ZERO-CONFIG search: merge Photon + Nominatim VN, preserve house number, rank by relevance & distance
+                // 3. Built-in ZERO-CONFIG search: Android Geocoder (free Play Services) + Photon + Nominatim VN
                 val normalizedQuery = normalizeVietnameseTypo(cleaned)
                 val houseNum = extractLeadingHouseNumber(normalizedQuery)
+                val geoResults = runCatching { searchViaAndroidGeocoder(normalizedQuery) }.getOrDefault(emptyList())
                 val photonResults = runCatching { searchViaPhoton(normalizedQuery, bias) }.getOrDefault(emptyList())
-                val shouldQueryNom = photonResults.size < 6 || (houseNum != null && photonResults.none { it.name.contains(houseNum, ignoreCase = true) })
+                val shouldQueryNom = (geoResults.size + photonResults.size) < 6 ||
+                    (houseNum != null && (geoResults + photonResults).none { it.name.contains(houseNum, ignoreCase = true) })
                 val nomResults = if (shouldQueryNom) {
                     runCatching { searchViaNominatim(normalizedQuery) }.getOrDefault(emptyList())
                 } else emptyList()
-                mergeAndRankSearchResults(normalizedQuery, houseNum, photonResults + nomResults, bias)
+                mergeAndRankSearchResults(normalizedQuery, houseNum, geoResults + photonResults + nomResults, bias)
             }
         }
 
@@ -153,12 +158,74 @@ class ProxyApiClient(
         ).take(8)
     }
 
+    @Suppress("DEPRECATION")
+    private fun searchViaAndroidGeocoder(query: String): List<PlaceResult> {
+        val ctx = context ?: return emptyList()
+        if (!Geocoder.isPresent()) return emptyList()
+        val geocoder = Geocoder(ctx, Locale("vi", "VN"))
+        val addresses = runCatching { geocoder.getFromLocationName(query, 6) }.getOrNull().orEmpty()
+        return addresses.mapIndexedNotNull { idx, a ->
+            if (!a.hasLatitude() || !a.hasLongitude()) return@mapIndexedNotNull null
+            val line0 = a.getAddressLine(0)?.trim().orEmpty()
+            val num = a.subThoroughfare?.trim().orEmpty()
+            val street = a.thoroughfare?.trim().orEmpty()
+            val feature = a.featureName?.trim().orEmpty()
+            val name = when {
+                num.isNotBlank() && street.isNotBlank() -> "$num $street"
+                feature.isNotBlank() && feature != num && !feature.contains(",") -> feature
+                line0.isNotBlank() -> line0.substringBefore(",").trim()
+                else -> query
+            }
+            val addr = if (line0.isNotBlank() && !line0.equals(name, ignoreCase = true)) {
+                line0.replaceFirst(Regex("^\\Q$name\\E\\s*,?\\s*", RegexOption.IGNORE_CASE), "").trim().ifBlank { line0 }
+            } else {
+                listOfNotNull(a.subLocality, a.subAdminArea, a.adminArea, a.countryName).filter { it.isNotBlank() }.joinToString(", ")
+            }
+            PlaceResult(name, addr, a.latitude, a.longitude, "geo:$idx:${a.latitude},${a.longitude}")
+        }
+    }
+
+    private fun decodeUrlPart(raw: String): String =
+        runCatching { java.net.URLDecoder.decode(raw, "UTF-8") }.getOrDefault(raw)
+
+    private fun extractGooglePlaceLabel(url: String, fallbackInput: String, urlMatch: String): String {
+        Regex("/maps/place/([^/@?#]+)").find(url)?.groupValues?.getOrNull(1)?.let { raw ->
+            val decoded = decodeUrlPart(raw.replace('+', ' ')).trim()
+            if (decoded.isNotBlank() && !decoded.matches(Regex("^[-0-9.,\\s]+$"))) return decoded
+        }
+        Regex("[?&]q=([^&#]+)").find(url)?.groupValues?.getOrNull(1)?.let { raw ->
+            val decoded = decodeUrlPart(raw.replace('+', ' ')).trim()
+            val paren = Regex("\\(([^)]+)\\)$").find(decoded)?.groupValues?.getOrNull(1)?.trim()
+            if (!paren.isNullOrBlank()) return paren
+            if (decoded.isNotBlank() && !decoded.matches(Regex("^[-0-9.,\\s]+$")) && !decoded.startsWith("loc:")) return decoded
+        }
+        val cleanedInput = fallbackInput.replace(urlMatch, "")
+            .lines()
+            .map { it.trim() }
+            .firstOrNull { it.isNotBlank() && !it.startsWith("http") }
+        return cleanedInput?.take(80)?.ifBlank { "Điểm từ Google Maps" } ?: "Điểm từ Google Maps"
+    }
+
     private fun resolveGoogleMapsLinkOrCoords(input: String): PlaceResult? {
+        // Direct geo: URI (e.g. geo:22.4856,103.9707?q=22.4856,103.9707(221+Minh+Khai))
+        if (input.startsWith("geo:", ignoreCase = true)) {
+            extractCoords(input)?.let { (lat, lng) ->
+                val label = extractGooglePlaceLabel(input, input, input)
+                return PlaceResult(
+                    name = if (label == input) "Vị trí Google Maps" else label,
+                    address = String.format(Locale.US, "%.5f, %.5f", lat, lng),
+                    lat = lat,
+                    lng = lng,
+                    placeId = "geo:$lat,$lng"
+                )
+            }
+        }
+
         // Direct coordinates "20.7017, 106.1195"
         extractCoords(input)?.let { (lat, lng) ->
             return PlaceResult(
                 name = "Vị trí Google Maps",
-                address = String.format("%.5f, %.5f", lat, lng),
+                address = String.format(Locale.US, "%.5f, %.5f", lat, lng),
                 lat = lat,
                 lng = lng,
                 placeId = "coords:$lat,$lng"
@@ -172,10 +239,10 @@ class ProxyApiClient(
         }
 
         var currentUrl = urlMatch
-        for (hop in 0..4) {
+        for (hop in 0..5) {
             extractCoords(currentUrl)?.let { (lat, lng) ->
-                val title = input.replace(urlMatch, "").trim().ifBlank { "Điểm từ Google Maps" }
-                return PlaceResult(title, String.format("%.5f, %.5f", lat, lng), lat, lng, "gmaps:$lat,$lng")
+                val title = extractGooglePlaceLabel(currentUrl, input, urlMatch)
+                return PlaceResult(title, String.format(Locale.US, "%.5f, %.5f", lat, lng), lat, lng, "gmaps:$lat,$lng")
             }
             val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
                 instanceFollowRedirects = false
@@ -193,8 +260,21 @@ class ProxyApiClient(
             }
         }
         extractCoords(currentUrl)?.let { (lat, lng) ->
-            val title = input.replace(urlMatch, "").trim().ifBlank { "Điểm từ Google Maps" }
-            return PlaceResult(title, String.format("%.5f, %.5f", lat, lng), lat, lng, "gmaps:$lat,$lng")
+            val title = extractGooglePlaceLabel(currentUrl, input, urlMatch)
+            return PlaceResult(title, String.format(Locale.US, "%.5f, %.5f", lat, lng), lat, lng, "gmaps:$lat,$lng")
+        }
+        // Fallback: fetch HTML body once to catch !3d...!4d... / @lat,lng / og:title embedded in page
+        runCatching {
+            val html = httpGet(URL(currentUrl), mapOf("User-Agent" to "Mozilla/5.0"))
+            extractCoords(html)?.let { (lat, lng) ->
+                val ogTitle = Regex("property=[\"']og:title[\"'][^>]*content=[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
+                    .find(html)?.groupValues?.getOrNull(1)
+                    ?.replace(" - Google Maps", "")
+                    ?.trim()
+                val title = ogTitle?.takeIf { it.isNotBlank() && !it.equals("Google Maps", ignoreCase = true) }
+                    ?: extractGooglePlaceLabel(currentUrl, input, urlMatch)
+                return PlaceResult(title, String.format(Locale.US, "%.5f, %.5f", lat, lng), lat, lng, "gmaps:$lat,$lng")
+            }
         }
         return null
     }

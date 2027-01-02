@@ -1,4 +1,5 @@
 import Foundation
+import MapKit
 
 enum ProxyApiError: LocalizedError {
     case badStatus(Int, String)
@@ -54,13 +55,14 @@ final class ProxyApiClient {
             return workerRes
         }
 
-        // 3. Built-in ZERO-CONFIG search: merge Photon + Nominatim VN, preserve house number, rank by relevance & distance
+        // 3. Built-in ZERO-CONFIG search: Apple MapKit (free) + Photon + Nominatim VN
         let normalized = normalizeVietnameseTypo(cleaned)
         let houseNum = extractLeadingHouseNumber(normalized)
+        let mkRes = await searchViaMapKit(query: normalized, bias: bias)
         let photonRes = (try? await searchViaPhoton(query: normalized, bias: bias)) ?? []
-        let needNom = photonRes.count < 6 || (houseNum != nil && !photonRes.contains(where: { $0.name.localizedCaseInsensitiveContains(houseNum!) }))
+        let needNom = (mkRes.count + photonRes.count) < 6 || (houseNum != nil && !(mkRes + photonRes).contains(where: { $0.name.localizedCaseInsensitiveContains(houseNum!) }))
         let nomRes = needNom ? ((try? await searchViaNominatim(query: normalized)) ?? []) : []
-        return mergeAndRankSearchResults(query: normalized, houseNum: houseNum, raw: photonRes + nomRes, bias: bias)
+        return mergeAndRankSearchResults(query: normalized, houseNum: houseNum, raw: mkRes + photonRes + nomRes, bias: bias)
     }
 
     func computeRoute(origin: LatLng, destination: LatLng, destinationName: String, settings: AppSettings) async throws -> NavRoute {
@@ -139,7 +141,90 @@ final class ProxyApiClient {
         }.prefix(8).map { $0 }
     }
 
+    private func searchViaMapKit(query: String, bias: LatLng?) async -> [PlaceResult] {
+        await withCheckedContinuation { continuation in
+            let req = MKLocalSearch.Request()
+            req.naturalLanguageQuery = query
+            if let bias = bias {
+                req.region = MKCoordinateRegion(
+                    center: CLLocationCoordinate2D(latitude: bias.lat, longitude: bias.lng),
+                    latitudinalMeters: 80000,
+                    longitudinalMeters: 80000
+                )
+            }
+            let search = MKLocalSearch(request: req)
+            search.start { resp, _ in
+                guard let items = resp?.mapItems, !items.isEmpty else {
+                    continuation.resume(returning: [])
+                    return
+                }
+                let mapped: [PlaceResult] = items.prefix(6).enumerated().map { idx, item in
+                    let p = item.placemark
+                    let num = p.subThoroughfare ?? ""
+                    let street = p.thoroughfare ?? ""
+                    let fallbackName = (!num.isEmpty && !street.isEmpty) ? "\(num) \(street)" : (p.name ?? query)
+                    let name = (item.name?.isEmpty == false) ? item.name! : fallbackName
+                    let addrParts = [
+                        (!num.isEmpty && !street.isEmpty) ? "\(num) \(street)" : street,
+                        p.subLocality ?? "",
+                        p.locality ?? "",
+                        p.administrativeArea ?? ""
+                    ].filter { !$0.isEmpty && $0 != name }
+                    let c = p.coordinate
+                    return PlaceResult(
+                        name: name,
+                        address: addrParts.joined(separator: ", "),
+                        lat: c.latitude,
+                        lng: c.longitude,
+                        placeId: "mk:\(idx):\(c.latitude),\(c.longitude)"
+                    )
+                }
+                continuation.resume(returning: mapped)
+            }
+        }
+    }
+
+    private func extractGooglePlaceLabel(urlStr: String, input: String, urlMatch: String) -> String {
+        if let m = try? NSRegularExpression(pattern: #"/maps/place/([^/@?#]+)"#),
+           let hit = m.firstMatch(in: urlStr, range: NSRange(location: 0, length: (urlStr as NSString).length)),
+           hit.numberOfRanges >= 2 {
+            let raw = (urlStr as NSString).substring(with: hit.range(at: 1)).replacingOccurrences(of: "+", with: " ")
+            let decoded = raw.removingPercentEncoding?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if !decoded.isEmpty && decoded.range(of: #"^[-0-9.,\s]+$"#, options: .regularExpression) == nil {
+                return decoded
+            }
+        }
+        if let m = try? NSRegularExpression(pattern: #"[?&]q=([^&#]+)"#),
+           let hit = m.firstMatch(in: urlStr, range: NSRange(location: 0, length: (urlStr as NSString).length)),
+           hit.numberOfRanges >= 2 {
+            let raw = (urlStr as NSString).substring(with: hit.range(at: 1)).replacingOccurrences(of: "+", with: " ")
+            let decoded = raw.removingPercentEncoding?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if let pr = decoded.range(of: #"\(([^)]+)\)$"#, options: .regularExpression) {
+                let inner = String(decoded[pr]).trimmingCharacters(in: CharacterSet(charactersIn: "()"))
+                if !inner.isEmpty { return inner }
+            }
+            if !decoded.isEmpty && !decoded.hasPrefix("loc:") && decoded.range(of: #"^[-0-9.,\s]+$"#, options: .regularExpression) == nil {
+                return decoded
+            }
+        }
+        let cleaned = input.replacingOccurrences(of: urlMatch, with: "")
+            .components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .first { !$0.isEmpty && !$0.hasPrefix("http") } ?? ""
+        return cleaned.isEmpty ? "Điểm từ Google Maps" : String(cleaned.prefix(80))
+    }
+
     private func resolveGoogleMapsLinkOrCoords(_ input: String) async -> PlaceResult? {
+        if input.lowercased().hasPrefix("geo:"), let c = extractCoords(from: input) {
+            let title = extractGooglePlaceLabel(urlStr: input, input: input, urlMatch: input)
+            return PlaceResult(
+                name: title == input ? "Vị trí Google Maps" : title,
+                address: String(format: "%.5f, %.5f", c.lat, c.lng),
+                lat: c.lat,
+                lng: c.lng,
+                placeId: "geo:\(c.lat),\(c.lng)"
+            )
+        }
         if let c = extractCoords(from: input) {
             return PlaceResult(
                 name: "Vị trí Google Maps",
@@ -156,23 +241,30 @@ final class ProxyApiClient {
             return nil
         }
 
-        // Let URLSession follow redirects to extract final Google Maps coordinate URL
+        // Let URLSession follow redirects to extract final Google Maps coordinate URL or HTML fallback
         var req = URLRequest(url: url, timeoutInterval: 10)
         req.httpMethod = "GET"
         req.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
-        guard let (_, resp) = try? await URLSession.shared.data(for: req),
-              let finalUrl = resp.url?.absoluteString,
-              let c = extractCoords(from: finalUrl) else {
-            return nil
+        guard let (data, resp) = try? await URLSession.shared.data(for: req) else { return nil }
+        let finalUrl = resp.url?.absoluteString ?? urlStr
+        if let c = extractCoords(from: finalUrl) {
+            let title = extractGooglePlaceLabel(urlStr: finalUrl, input: input, urlMatch: urlStr)
+            return PlaceResult(name: title, address: String(format: "%.5f, %.5f", c.lat, c.lng), lat: c.lat, lng: c.lng, placeId: "gmaps:\(c.lat),\(c.lng)")
         }
-        let title = input.replacingOccurrences(of: urlStr, with: "").trimmingCharacters(in: .whitespacesAndNewlines)
-        return PlaceResult(
-            name: title.isEmpty ? "Điểm từ Google Maps" : title,
-            address: String(format: "%.5f, %.5f", c.lat, c.lng),
-            lat: c.lat,
-            lng: c.lng,
-            placeId: "gmaps:\(c.lat),\(c.lng)"
-        )
+        if let html = String(data: data, encoding: .utf8), let c = extractCoords(from: html) {
+            var ogTitle: String? = nil
+            if let rx = try? NSRegularExpression(pattern: #"property=["']og:title["'][^>]*content=["']([^"']+)["']"#, options: [.caseInsensitive]),
+               let hit = rx.firstMatch(in: html, range: NSRange(location: 0, length: (html as NSString).length)),
+               hit.numberOfRanges >= 2 {
+                let raw = (html as NSString).substring(with: hit.range(at: 1))
+                    .replacingOccurrences(of: " - Google Maps", with: "")
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                if !raw.isEmpty && raw.lowercased() != "google maps" { ogTitle = raw }
+            }
+            let title = ogTitle ?? extractGooglePlaceLabel(urlStr: finalUrl, input: input, urlMatch: urlStr)
+            return PlaceResult(name: title, address: String(format: "%.5f, %.5f", c.lat, c.lng), lat: c.lat, lng: c.lng, placeId: "gmaps:\(c.lat),\(c.lng)")
+        }
+        return nil
     }
 
     private func extractCoords(from text: String) -> LatLng? {

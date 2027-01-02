@@ -448,6 +448,23 @@ final class NavigationController: NSObject, ObservableObject {
         return matched.sorted { $0.0 < $1.0 }.prefix(3).map { $0.1 }
     }
 
+    func handleIncomingSharedText(_ raw: String) {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        statusMessage = "Đang nhận vị trí từ Google Maps..."
+        Task {
+            let results = (try? await api.searchPlaces(query: trimmed, bias: lastKnownLocation, settings: settings)) ?? []
+            if let target = results.first {
+                self.searchResults = []
+                self.addRecentPlace(target)
+                self.statusMessage = "Đã nhận: \(target.name)"
+                self.previewRoute(to: target)
+            } else {
+                self.statusMessage = "Không đọc được tọa độ từ liên kết đã chia sẻ"
+            }
+        }
+    }
+
     func search(query: String) {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {

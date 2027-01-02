@@ -405,7 +405,7 @@ class NavigationForegroundService : Service() {
             sensorManager?.registerListener(compassListener, rotSensor, SensorManager.SENSOR_DELAY_UI)
         }
         fusedLocationClient = LocationServices.getFusedLocationProviderClient(this)
-        apiClient = ProxyApiClient { currentSettings }
+        apiClient = ProxyApiClient(context = this) { currentSettings }
         instance = this
         loadSettings()
         createNotificationChannel()

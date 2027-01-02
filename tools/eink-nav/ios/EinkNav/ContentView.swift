@@ -389,6 +389,19 @@ struct ContentView: View {
             }
         }
         .preferredColorScheme(preferredScheme)
+        .onReceive(NotificationCenter.default.publisher(for: .einkNavOpenURL)) { note in
+            guard let url = note.object as? URL else { return }
+            let raw = url.absoluteString
+            if url.scheme?.lowercased() == "einknav",
+               let comps = URLComponents(url: url, resolvingAgainstBaseURL: false),
+               let q = comps.queryItems?.first(where: { $0.name == "q" || $0.name == "url" })?.value {
+                searchQuery = q
+                nav.handleIncomingSharedText(q)
+            } else {
+                searchQuery = raw
+                nav.handleIncomingSharedText(raw)
+            }
+        }
         .onAppear {
             nav.requestLocationPermission()
             updater.syncAutoListener()
