@@ -186,11 +186,13 @@ struct PhoneNavMapView: UIViewRepresentable {
       <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
       <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
       <style>
-        html, body, #map { margin:0; padding:0; width:100%; height:100%; background:#f1f3f4; }
-        body.dark, body.dark #map { background:#181a1f; }
-        body.dark.road-layer .leaflet-tile-pane { filter: invert(0.92) hue-rotate(180deg) saturate(0.28) brightness(0.86) contrast(1.06); }
-        body.dark.road-layer.traffic-on .leaflet-tile-pane { filter: invert(0.92) hue-rotate(180deg) saturate(0.72) brightness(0.90) contrast(1.08); }
-        body.dark.terrain-layer .leaflet-tile-pane { filter: brightness(0.72) contrast(1.08) saturate(0.75); }
+        html, body { margin:0; padding:0; width:100%; height:100%; overflow:hidden; background:#f1f3f4; }
+        body.dark { background:#11141a; }
+        #map-wrap { position:fixed; inset:0; overflow:hidden; }
+        #map { position:absolute; left:50%; top:50%; width:165vmax; height:165vmax; margin:0; padding:0; background:#f1f3f4; transform:translate(-50%,-50%) rotate(0deg); transform-origin:50% 50%; transition:transform 0.35s ease-out; will-change:transform; }
+        body.dark #map { background:#11141a; }
+        body.dark.road-traffic .leaflet-tile-pane { filter: invert(0.96) hue-rotate(180deg) saturate(0.95) brightness(0.76) contrast(1.18); }
+        body.dark.terrain-layer .leaflet-tile-pane { filter: brightness(0.62) contrast(1.16) saturate(0.80); }
         .leaflet-control-attribution { display:none !important; }
         .veh-wrap { width:34px; height:34px; display:flex; align-items:center; justify-content:center; }
         .veh-arrow { width:28px; height:28px; transition:transform 0.25s linear; filter:drop-shadow(0 2px 4px rgba(0,0,0,0.35)); }
@@ -202,10 +204,20 @@ struct PhoneNavMapView: UIViewRepresentable {
         .main-badge { display:inline-flex; align-items:center; justify-content:center; width:max-content; background:#1A73E8; color:#FFFFFF; border:1.5px solid #FFFFFF; border-radius:14px; padding:4px 10px; font-size:12px; font-weight:700; line-height:1.15; white-space:nowrap; box-shadow:0 2px 8px rgba(0,0,0,0.32); transform:translate(-50%,-50%); pointer-events:none; }
       </style>
     </head>
-    <body><div id="map"></div>
+    <body><div id="map-wrap"><div id="map"></div></div>
     <script>
+      const mapEl = document.getElementById('map');
       const map = L.map('map', { zoomControl:false, attributionControl:false }).setView([21.0285, 105.8542], 15);
       let tileLayer = null, currentLyrs = 'm', currentDark = false, routeOut = null, routeLine = null, altPolylines = [];
+      let mapRotDeg = 0, lastBearing = 0, lastIsNav = false;
+      function shortestAngle(fromDeg, toDeg) {
+        let d = ((toDeg - fromDeg + 540) % 360) - 180;
+        return fromDeg + d;
+      }
+      function setMapRotation(deg) {
+        mapRotDeg = shortestAngle(mapRotDeg, deg);
+        mapEl.style.transform = 'translate(-50%,-50%) rotate(' + mapRotDeg.toFixed(1) + 'deg)';
+      }
       function isTrafficOn() {
         return (currentLyrs || '').split(',').indexOf('traffic') >= 0;
       }
@@ -232,10 +244,15 @@ struct PhoneNavMapView: UIViewRepresentable {
         if (tileLayer) map.removeLayer(tileLayer);
         const isRoad = currentLyrs.startsWith('m');
         const isTerrain = currentLyrs.startsWith('p');
-        document.body.classList.toggle('road-layer', isRoad && currentDark);
+        const tOn = isTrafficOn();
+        document.body.classList.toggle('road-traffic', isRoad && currentDark && tOn);
         document.body.classList.toggle('terrain-layer', isTerrain && currentDark);
-        document.body.classList.toggle('traffic-on', isTrafficOn());
-        tileLayer = L.tileLayer('https://' + 'mt{s}.google.com/vt?lyrs=' + currentLyrs + '&hl=vi&x={x}&y={y}&z={z}', { maxZoom:20, subdomains:['0','1','2','3'] }).addTo(map);
+        document.body.classList.toggle('traffic-on', tOn);
+        if (currentDark && isRoad && !tOn) {
+          tileLayer = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { maxZoom:20, subdomains:'abcd' }).addTo(map);
+        } else {
+          tileLayer = L.tileLayer('https://' + 'mt{s}.google.com/vt?lyrs=' + currentLyrs + '&hl=vi&x={x}&y={y}&z={z}', { maxZoom:20, subdomains:['0','1','2','3'] }).addTo(map);
+        }
         applyRouteTrafficStyle();
       }
       window.setMapLayer = function(lyrs) {
@@ -266,7 +283,12 @@ struct PhoneNavMapView: UIViewRepresentable {
         map.closePopup();
         window.webkit?.messageHandlers?.iosMap?.postMessage({ type:'pick', lat:lat, lng:lng });
       };
-      map.on('dragstart', () => { follow = false; });
+      map.on('dragstart', () => {
+        follow = false;
+        setMapRotation(0);
+        const el = vehMarker.getElement()?.querySelector('.veh-arrow');
+        if (el) el.style.transform = 'rotate(' + lastBearing + 'deg)';
+      });
       map.on('move', notifyCenter);
       map.on('moveend', notifyCenter);
       map.on('click', (e) => {
@@ -293,8 +315,22 @@ struct PhoneNavMapView: UIViewRepresentable {
           notifyCenter();
         }
       };
-      window.recenterVehicle = function() { follow = true; map.setView(lastPos, Math.max(map.getZoom(), 16)); };
-      window.fitRoute = function() { if (routeLine) { follow = false; map.fitBounds(routeLine.getBounds().pad(0.18)); } };
+      window.recenterVehicle = function() {
+        follow = true;
+        if (lastIsNav && !pinMode) {
+          setMapRotation(-lastBearing);
+          const el = vehMarker.getElement()?.querySelector('.veh-arrow');
+          if (el) el.style.transform = 'rotate(0deg)';
+        }
+        map.setView(lastPos, Math.max(map.getZoom(), 16));
+      };
+      window.fitRoute = function() {
+        if (routeLine) {
+          follow = false;
+          setMapRotation(0);
+          map.fitBounds(routeLine.getBounds().pad(0.18));
+        }
+      };
       window.setRoute = function(coords, alts, mainLabel) {
         if (routeOut) { map.removeLayer(routeOut); routeOut = null; }
         if (routeLine) { map.removeLayer(routeLine); routeLine = null; }
@@ -344,10 +380,18 @@ struct PhoneNavMapView: UIViewRepresentable {
       };
       window.updateVehicle = function(lat, lng, bearing, isNav) {
         lastPos = [lat, lng];
+        lastBearing = bearing || 0;
+        lastIsNav = !!isNav;
         vehMarker.setLatLng(lastPos);
         const el = vehMarker.getElement()?.querySelector('.veh-arrow');
-        if (el) el.style.transform = 'rotate(' + (bearing || 0) + 'deg)';
-        if (follow && !pinMode) map.setView(lastPos, isNav ? Math.max(map.getZoom(), 17) : map.getZoom(), { animate:true });
+        if (follow && lastIsNav && !pinMode) {
+          setMapRotation(-lastBearing);
+          if (el) el.style.transform = 'rotate(0deg)';
+        } else {
+          setMapRotation(0);
+          if (el) el.style.transform = 'rotate(' + lastBearing + 'deg)';
+        }
+        if (follow && !pinMode) map.setView(lastPos, lastIsNav ? Math.max(map.getZoom(), 17) : map.getZoom(), { animate:true });
       };
     </script></body></html>
     """

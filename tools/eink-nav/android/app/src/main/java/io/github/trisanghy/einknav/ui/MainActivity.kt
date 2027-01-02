@@ -2035,9 +2035,9 @@ class MainActivity : AppCompatActivity() {
 
         // SECTION 1: THIẾT BỊ E-INK (header with right-aligned PIN xx%)
         val bleState = NavigationForegroundService.state.value.ble
-        val batPct = svc?.readBatteryPercent() ?: NavigationForegroundService.state.value.frameState.batteryPercent
+        val batPct = svc?.readTagBatteryPercent()
         val pinBadge = TextView(this).apply {
-            text = "PIN $batPct%"
+            text = if (batPct != null) "PIN $batPct%" else "PIN --%"
             textSize = 11.5f
             setTypeface(null, Typeface.BOLD)
             setTextColor(if (dark) Color.parseColor("#8AB4F8") else Color.parseColor("#1A73E8"))
