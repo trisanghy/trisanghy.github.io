@@ -302,6 +302,64 @@ class EpdBleManager(private val context: Context) {
         scope.launch { drainFrameQueue() }
     }
 
+    fun enqueueBwrFrame(bwPlane: ByteArray, redPlane: ByteArray, renderMs: Long = 0L) {
+        if (!_state.value.isConnected) return
+        scope.launch {
+            writeMutex.withLock {
+                sendBwrFrameInternal(bwPlane, redPlane, renderMs)
+            }
+        }
+    }
+
+    private suspend fun sendBwrFrameInternal(bwPlane: ByteArray, redPlane: ByteArray, renderMs: Long = 0L) {
+        if (!_state.value.isConnected || epdChar == null) return
+        _state.value = _state.value.copy(isBusySending = true)
+        try {
+            val t0 = System.currentTimeMillis()
+            val mtu = _state.value.mtu
+            val rle = _state.value.rleSupport
+            if (lastWasHardwareFull) {
+                writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x12), withResponse = true)
+                delay(140)
+            }
+            writePacket(byteArrayOf(EpdCodec.CMD_INIT), withResponse = true)
+            delay(45)
+            hasInitializedEpdInSession = true
+            lutLoadedMode = -1
+            lutLoadedVcom = -1
+            redBypassConfigured = false
+
+            // 1. Write BW plane to RAM1 (0x24)
+            val bwBatch = EpdCodec.buildWriteImagePackets(bwPlane = bwPlane, mtu = mtu, rleSupport = rle, isBlack = true)
+            sendPacketListReliably(bwBatch.packets)
+
+            // 2. Write RED plane to RAM2 (0x26)
+            val redBatch = EpdCodec.buildWriteImagePackets(bwPlane = redPlane, mtu = mtu, rleSupport = rle, isBlack = false)
+            sendPacketListReliably(redBatch.packets)
+
+            // 3. Normal BWR display update (disable red bypass)
+            writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x3C), false)
+            writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x05), false)
+            writePacket(byteArrayOf(EpdCodec.CMD_SEND_CMD, 0x21), false)
+            writePacket(byteArrayOf(EpdCodec.CMD_SEND_DATA, 0x00, 0x00), true)
+
+            // 4. Hardware 3-color BWR refresh (~14s on SSD1680)
+            writePacket(byteArrayOf(EpdCodec.CMD_REFRESH), withResponse = true)
+            lastWasHardwareFull = true
+            lastDisplayedBwPlane = null
+
+            val bleWriteMs = System.currentTimeMillis() - t0
+            val waitMs = 14000L
+            val proto = if (rle) "RLE" else "Legacy"
+            _state.value = _state.value.copy(
+                lastTransferInfo = "BWR 3 màu ($proto) · ${bwBatch.wireBytes + redBatch.wireBytes}B | R:${renderMs} BLE:${bleWriteMs} EPD:${waitMs}ms"
+            )
+            delay(waitMs)
+        } finally {
+            _state.value = _state.value.copy(isBusySending = false)
+        }
+    }
+
     suspend fun sendBwFrameBlocking(bwPlane: ByteArray, fullRefresh: Boolean, renderMs: Long = 0L): Long {
         if (!_state.value.isConnected) return 0L
         val t0 = System.currentTimeMillis()

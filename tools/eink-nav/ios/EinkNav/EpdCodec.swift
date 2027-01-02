@@ -22,6 +22,52 @@ enum EpdCodec {
         let usedRle: Bool
     }
 
+    /// Pack RGBA_8888 bytes (250x128) into dual 1-bit MSB-first BWR planes with rotation.
+    /// BW plane: 0 = Black, 1 = Not-Black. RED plane: 0 = Red, 1 = Not-Red (SSD1680 BWR polarity).
+    static func packRgbaToBwrPlanes(
+        rgba: [UInt8],
+        width: Int,
+        height: Int,
+        rotationDeg: Int = 90
+    ) -> (bw: Data, red: Data) {
+        let rot = ((rotationDeg % 360) + 360) % 360
+        let outW = (rot == 90 || rot == 270) ? height : width
+        let outH = (rot == 90 || rot == 270) ? width : height
+        let byteWidth = (outW + 7) / 8
+        var bwOut = [UInt8](repeating: 0xFF, count: byteWidth * outH)
+        var redOut = [UInt8](repeating: 0xFF, count: byteWidth * outH)
+
+        for y in 0..<height {
+            for x in 0..<width {
+                let off = (y * width + x) * 4
+                let r = Int(rgba[off])
+                let g = Int(rgba[off + 1])
+                let b = Int(rgba[off + 2])
+                let isRed = (r > 130 && g < 90 && b < 90)
+                let lum = (r * 77 + g * 150 + b * 29) >> 8
+                let isBlack = !isRed && lum < 145
+                if isRed || isBlack {
+                    let nx: Int
+                    let ny: Int
+                    switch rot {
+                    case 90: nx = height - 1 - y; ny = x
+                    case 180: nx = width - 1 - x; ny = height - 1 - y
+                    case 270: nx = y; ny = width - 1 - x
+                    default: nx = x; ny = y
+                    }
+                    let byteIdx = ny * byteWidth + (nx >> 3)
+                    let clearMask = ~UInt8(1 << (7 - (nx & 7)))
+                    if isRed {
+                        redOut[byteIdx] &= clearMask
+                    } else {
+                        bwOut[byteIdx] &= clearMask
+                    }
+                }
+            }
+        }
+        return (Data(bwOut), Data(redOut))
+    }
+
     /// Pack 8-bit grayscale CPU buffer (250x128) into 1-bit MSB-first B&W plane with rotation.
     /// 1 = White, 0 = Black. Strict hard threshold (no grayscale/dithering).
     static func packGray8To1BitBw(

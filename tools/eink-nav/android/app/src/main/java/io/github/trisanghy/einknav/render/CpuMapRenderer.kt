@@ -1140,9 +1140,9 @@ object CpuMapRenderer {
         canvas.drawColor(Color.WHITE)
 
         val redColor = Color.rgb(210, 30, 30)
-        val blackP = Paint().apply { color = Color.BLACK; style = Paint.Style.FILL; isAntiAlias = false }
-        val whiteP = Paint().apply { color = Color.WHITE; style = Paint.Style.FILL; isAntiAlias = false }
-        val redP = Paint().apply { color = redColor; style = Paint.Style.FILL; isAntiAlias = false }
+        val blackP = Paint().apply { color = Color.BLACK; this.style = Paint.Style.FILL; isAntiAlias = false }
+        val whiteP = Paint().apply { color = Color.WHITE; this.style = Paint.Style.FILL; isAntiAlias = false }
+        val redP = Paint().apply { color = redColor; this.style = Paint.Style.FILL; isAntiAlias = false }
         val padX = 6f
         val rightX = WIDTH - padX
 
@@ -1169,7 +1169,7 @@ object CpuMapRenderer {
         when (style.coerceIn(0, 3)) {
             0 -> {
                 // Màn 1 · Cơ bản (B&W chuẩn màn gốc)
-                val borderP = Paint(blackP).apply { style = Paint.Style.STROKE; strokeWidth = 2f }
+                val borderP = Paint(blackP).apply { this.style = Paint.Style.STROKE; strokeWidth = 2f }
                 canvas.drawRect(3f, 3f, (WIDTH - 3).toFloat(), (HEIGHT - 3).toFloat(), borderP)
                 val topP = Paint(blackP).apply { textSize = 11.5f; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD) }
                 canvas.drawText("$autoWeekday $dateText · ÂL:$autoLunar", 9f, 19f, topP)
@@ -1249,7 +1249,7 @@ object CpuMapRenderer {
                         ptsX[i] = cx
                         ptsY[i] = 81f - ((h.tempC - tMin) / tSpan) * 14f
                     }
-                    val lineP = Paint(blackP).apply { style = Paint.Style.STROKE; strokeWidth = 1.6f }
+                    val lineP = Paint(blackP).apply { this.style = Paint.Style.STROKE; strokeWidth = 1.6f }
                     for (i in 0 until n - 1) canvas.drawLine(ptsX[i], ptsY[i], ptsX[i + 1], ptsY[i + 1], lineP)
                     val hTempP = Paint().apply { textSize = 12.5f; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD); textAlign = Paint.Align.CENTER }
                     val hLblP = Paint(blackP).apply { textSize = 10.5f; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD); textAlign = Paint.Align.CENTER }

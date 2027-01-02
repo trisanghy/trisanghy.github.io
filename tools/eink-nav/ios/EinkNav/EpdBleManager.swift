@@ -114,6 +114,53 @@ final class EpdBleManager: NSObject, ObservableObject {
         }
     }
 
+    func enqueueBwrFrame(bwPlane: Data, redPlane: Data, renderMs: Int = 0) {
+        guard isConnected, epdChar != nil else { return }
+        Task { @MainActor in
+            await self.sendBwrFrameNow(bwPlane: bwPlane, redPlane: redPlane, renderMs: renderMs)
+        }
+    }
+
+    @MainActor
+    private func sendBwrFrameNow(bwPlane: Data, redPlane: Data, renderMs: Int = 0) async {
+        guard isConnected, let p = activePeripheral, let ch = epdChar else { return }
+        isBusySending = true
+        defer { isBusySending = false }
+        let t0 = Date()
+        let effectiveMtu = min(mtu, max(20, p.maximumWriteValueLength(for: .withoutResponse)))
+
+        if lastWasHardwareFull {
+            _ = await writeAndWait(Data([EpdCodec.cmdSendCmd, 0x12]), to: p, char: ch, withResponse: true)
+            try? await Task.sleep(nanoseconds: 140_000_000)
+        }
+        _ = await writeAndWait(Data([EpdCodec.cmdInit]), to: p, char: ch, withResponse: true)
+        try? await Task.sleep(nanoseconds: 45_000_000)
+        hasInitializedEpdInSession = true
+        lutLoadedMode = -1
+        lutLoadedVcom = 0
+        redBypassConfigured = false
+
+        let bwBatch = EpdCodec.buildWriteImagePackets(bwPlane: bwPlane, mtu: effectiveMtu, rleSupport: rleSupport, isBlack: true)
+        await sendPacketListReliably(bwBatch.packets, to: p, char: ch)
+
+        let redBatch = EpdCodec.buildWriteImagePackets(bwPlane: redPlane, mtu: effectiveMtu, rleSupport: rleSupport, isBlack: false)
+        await sendPacketListReliably(redBatch.packets, to: p, char: ch)
+
+        _ = await writeAndWait(Data([EpdCodec.cmdSendCmd, 0x3C]), to: p, char: ch, withResponse: false)
+        _ = await writeAndWait(Data([EpdCodec.cmdSendData, 0x05]), to: p, char: ch, withResponse: false)
+        _ = await writeAndWait(Data([EpdCodec.cmdSendCmd, 0x21]), to: p, char: ch, withResponse: false)
+        _ = await writeAndWait(Data([EpdCodec.cmdSendData, 0x00, 0x00]), to: p, char: ch, withResponse: true)
+
+        _ = await writeAndWait(Data([EpdCodec.cmdRefresh]), to: p, char: ch, withResponse: true)
+        lastWasHardwareFull = true
+        lastDisplayedBwPlane = nil
+
+        let bleWriteMs = Int(Date().timeIntervalSince(t0) * 1000.0)
+        let proto = rleSupport ? "RLE" : "Legacy"
+        lastTransferInfo = "BWR 3 màu (\(proto)) · \(bwBatch.wireBytes + redBatch.wireBytes)B | R:\(renderMs) BLE:\(bleWriteMs) EPD:14000ms"
+        try? await Task.sleep(nanoseconds: 14_000_000_000)
+    }
+
     func returnToClockMode() {
         guard isConnected, let p = activePeripheral, let ch = epdChar else { return }
         let ts = UInt32(Date().timeIntervalSince1970)

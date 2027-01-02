@@ -30,6 +30,55 @@ object EpdCodec {
     )
 
     /**
+     * Pack ARGB_8888 pixels (250x128) into dual 1-bit MSB-first BWR planes with optional rotation.
+     * BW plane: 0 = Black, 1 = White/Not-Black.
+     * RED plane: 0 = Red, 1 = Not-Red (SSD1680 BWR active-low polarity).
+     */
+    fun packArgbToBwrPlanes(
+        pixels: IntArray,
+        width: Int,
+        height: Int,
+        rotationDeg: Int = 90
+    ): Pair<ByteArray, ByteArray> {
+        val rot = ((rotationDeg % 360) + 360) % 360
+        val outW = if (rot == 90 || rot == 270) height else width
+        val outH = if (rot == 90 || rot == 270) width else height
+        val byteWidth = (outW + 7) / 8
+        val bwOut = ByteArray(byteWidth * outH) { 0xFF.toByte() }
+        val redOut = ByteArray(byteWidth * outH) { 0xFF.toByte() }
+
+        for (y in 0 until height) {
+            for (x in 0 until width) {
+                val argb = pixels[y * width + x]
+                val r = (argb ushr 16) and 0xFF
+                val g = (argb ushr 8) and 0xFF
+                val b = argb and 0xFF
+                val isRed = r > 130 && g < 90 && b < 90
+                val lum = (r * 77 + g * 150 + b * 29) ushr 8
+                val isBlack = !isRed && lum < 140
+                if (isRed || isBlack) {
+                    val nx: Int
+                    val ny: Int
+                    when (rot) {
+                        90 -> { nx = height - 1 - y; ny = x }
+                        180 -> { nx = width - 1 - x; ny = height - 1 - y }
+                        270 -> { nx = y; ny = width - 1 - x }
+                        else -> { nx = x; ny = y }
+                    }
+                    val byteIdx = ny * byteWidth + (nx ushr 3)
+                    val clearMask = (1 shl (7 - (nx and 7))).inv()
+                    if (isRed) {
+                        redOut[byteIdx] = (redOut[byteIdx].toInt() and clearMask).toByte()
+                    } else {
+                        bwOut[byteIdx] = (bwOut[byteIdx].toInt() and clearMask).toByte()
+                    }
+                }
+            }
+        }
+        return bwOut to redOut
+    }
+
+    /**
      * Pack ARGB_8888 pixels (250x128) into 1-bit MSB-first B&W plane with optional rotation.
      * 1 = White, 0 = Black. Always strictly 1-bit (hard threshold, no grayscale).
      */
