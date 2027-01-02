@@ -37,6 +37,9 @@ class GoogleMapsNotificationListener : NotificationListenerService() {
         @Volatile
         var lastDebugStatus: String = "Chưa nhận thông báo nào từ Google Maps"
 
+        @Volatile
+        var isListenerBound: Boolean = false
+
         fun isEnabled(context: Context): Boolean {
             val enabled = Settings.Secure.getString(
                 context.contentResolver,
@@ -44,6 +47,22 @@ class GoogleMapsNotificationListener : NotificationListenerService() {
             ) ?: return false
             val target = ComponentName(context, GoogleMapsNotificationListener::class.java).flattenToString()
             return enabled.contains(target) || enabled.contains(context.packageName)
+        }
+
+        fun requestRebindIfEnabled(context: Context) {
+            if (!isEnabled(context)) return
+            if (isListenerBound) return
+            runCatching {
+                val cn = ComponentName(context, GoogleMapsNotificationListener::class.java)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                    requestRebind(cn)
+                }
+                if (lastDebugStatus.startsWith("Chưa nhận")) {
+                    lastDebugStatus = "Chưa bind listener (đã gọi requestRebind)"
+                }
+            }.onFailure { err ->
+                lastDebugStatus = "Lỗi requestRebind: ${err.message?.take(48)}"
+            }
         }
 
         /**
@@ -176,6 +195,7 @@ class GoogleMapsNotificationListener : NotificationListenerService() {
 
     override fun onListenerConnected() {
         super.onListenerConnected()
+        isListenerBound = true
         runCatching {
             val mapsNotifs = activeNotifications?.filter { it?.packageName == GMAPS_PKG }.orEmpty()
             lastDebugStatus = "Listener OK · ${mapsNotifs.size} thông báo Maps"
@@ -185,6 +205,12 @@ class GoogleMapsNotificationListener : NotificationListenerService() {
         }.onFailure { err ->
             lastDebugStatus = "Listener lỗi quét: ${err.message?.take(60)}"
         }
+    }
+
+    override fun onListenerDisconnected() {
+        isListenerBound = false
+        lastDebugStatus = "Listener bị ngắt kết nối (đang chờ bind lại)"
+        super.onListenerDisconnected()
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {

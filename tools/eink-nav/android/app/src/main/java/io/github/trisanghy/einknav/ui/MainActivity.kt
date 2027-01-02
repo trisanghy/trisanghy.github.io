@@ -2873,6 +2873,7 @@ class MainActivity : AppCompatActivity() {
     private fun refreshGmapsPermissionBadge() {
         val tv = tvSettingsGmapsStatus ?: return
         val granted = GoogleMapsNotificationListener.isEnabled(this)
+        if (granted) GoogleMapsNotificationListener.requestRebindIfEnabled(this)
         val diag = GoogleMapsNotificationListener.lastDebugStatus
         tv.text = if (granted) {
             "Đã bật quyền đọc thông báo Google Maps\n$diag"

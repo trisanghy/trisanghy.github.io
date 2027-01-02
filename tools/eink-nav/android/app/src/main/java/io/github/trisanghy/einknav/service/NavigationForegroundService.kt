@@ -410,6 +410,7 @@ class NavigationForegroundService : Service() {
         loadSettings()
         createNotificationChannel()
         promoteToForeground("E-Ink Nav · Đang chạy nền")
+        GoogleMapsNotificationListener.requestRebindIfEnabled(this)
         GoogleMapsNotificationListener.pendingGmapsData?.let { pending ->
             GoogleMapsNotificationListener.pendingGmapsData = null
             onGoogleMapsNotification(pending)
@@ -463,6 +464,7 @@ class NavigationForegroundService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         promoteToForeground("Sẵn sàng dẫn đường E-Ink")
+        GoogleMapsNotificationListener.requestRebindIfEnabled(this)
         return START_STICKY
     }
 
