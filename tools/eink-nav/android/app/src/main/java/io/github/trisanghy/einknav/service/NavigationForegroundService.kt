@@ -728,10 +728,14 @@ class NavigationForegroundService : Service() {
                 runCatching { bleManager.connect(savedMac) }
             }
         }
-        sendSmartStandbyClock()
+        sendSmartStandbyClock(fullRefresh = false, bwClearRefresh = true)
         return connected
     }
     fun returnTagToClockFullRefresh() = sendSmartStandbyClock(fullRefresh = true, extraFastRefreshes = 2)
+    fun returnToNativeClock() {
+        smartClockTickJob?.cancel()
+        bleManager.returnToClockMode()
+    }
     fun readTagBatteryNow() = bleManager.readBatteryManually()
 
     suspend fun searchPlaces(query: String): Result<List<PlaceResult>> =
@@ -3031,7 +3035,7 @@ class NavigationForegroundService : Service() {
             val conn = (url.openConnection() as HttpURLConnection).apply {
                 connectTimeout = 6000
                 readTimeout = 6000
-                setRequestProperty("User-Agent", "EinkNav/1.1.59 (https://github.com/trisanghy/trisanghy.github.io)")
+                setRequestProperty("User-Agent", "EinkNav/1.1.60 (https://github.com/trisanghy/trisanghy.github.io)")
             }
             val code = conn.responseCode
             val body = if (code in 200..299) conn.inputStream.bufferedReader().use { it.readText() } else ""
@@ -3060,7 +3064,7 @@ class NavigationForegroundService : Service() {
             val conn = (url.openConnection() as HttpURLConnection).apply {
                 connectTimeout = 6000
                 readTimeout = 6000
-                setRequestProperty("User-Agent", "EinkNav/1.1.59")
+                setRequestProperty("User-Agent", "EinkNav/1.1.60")
             }
             val code = conn.responseCode
             val body = if (code in 200..299) conn.inputStream.bufferedReader().use { it.readText() } else ""
@@ -3106,7 +3110,7 @@ class NavigationForegroundService : Service() {
             val conn = (url.openConnection() as HttpURLConnection).apply {
                 connectTimeout = 6000
                 readTimeout = 6000
-                setRequestProperty("User-Agent", "EinkNav/1.1.59")
+                setRequestProperty("User-Agent", "EinkNav/1.1.60")
             }
             val code = conn.responseCode
             val body = if (code in 200..299) conn.inputStream.bufferedReader().use { it.readText() } else ""
@@ -3116,7 +3120,7 @@ class NavigationForegroundService : Service() {
             val stripPrefix = Regex("^(Tỉnh|Thành phố|TP\\.|Quận|Huyện|Thị xã|Xã|Phường|Thị trấn)\\s*", RegexOption.IGNORE_CASE)
             val seen = LinkedHashSet<String>()
             val parts = mutableListOf<String>()
-            listOf("street", "name", "locality", "district", "city", "county", "state")
+            listOf("street", "locality", "district", "city", "county", "state")
                 .map { props.optString(it, "").replace(stripPrefix, "").trim() }
                 .forEach { v ->
                     if (v.isNotEmpty() && !v.matches(Regex("^\\d+$")) && seen.add(v.lowercase(Locale("vi", "VN")))) {
@@ -3467,7 +3471,7 @@ class NavigationForegroundService : Service() {
         )
     }
 
-    private fun pushSmartClockBitmap(bmp: Bitmap, fullRefresh: Boolean) {
+    private fun pushSmartClockBitmap(bmp: Bitmap, fullRefresh: Boolean, bwClearRefresh: Boolean = false) {
         if (!bleManager.state.value.isConnected) return
         val pixels = IntArray(CpuMapRenderer.WIDTH * CpuMapRenderer.HEIGHT)
         bmp.getPixels(pixels, 0, CpuMapRenderer.WIDTH, 0, 0, CpuMapRenderer.WIDTH, CpuMapRenderer.HEIGHT)
@@ -3478,14 +3482,14 @@ class NavigationForegroundService : Service() {
         } else {
             // Fast 1-bit B&W: fold red pixels into solid black so colon, weekend dates & peak temps never disappear
             val fastBwPlane = EpdCodec.packArgbTo1BitBw(pixels, CpuMapRenderer.WIDTH, CpuMapRenderer.HEIGHT, currentSettings.rotationDeg)
-            bleManager.enqueueBwFrame(fastBwPlane, fullRefresh = false, renderMs = 12L)
+            bleManager.enqueueBwFrame(fastBwPlane, fullRefresh = bwClearRefresh, renderMs = 12L)
         }
         if (!_state.value.isNavigating && activeRoute == null) {
             scheduleSmartClockMinuteTick()
         }
     }
 
-    fun sendSmartStandbyClock(fullRefresh: Boolean = false, extraFastRefreshes: Int = 0) {
+    fun sendSmartStandbyClock(fullRefresh: Boolean = false, extraFastRefreshes: Int = 0, bwClearRefresh: Boolean = false) {
         scope.launch {
             val now = System.currentTimeMillis()
             val dateStr = SimpleDateFormat("dd/MM", Locale.getDefault()).format(Date())
@@ -3502,13 +3506,13 @@ class NavigationForegroundService : Service() {
                 locationName = cachedLocationName,
                 weather = cachedWeatherSnapshot
             )
-            val initMode = if (fullRefresh) "3 màu" else "B&W nhanh"
+            val initMode = if (fullRefresh) "3 màu" else if (bwClearRefresh) "B&W (xoá bóng)" else "B&W nhanh"
             val initSrc = if (cachedWeatherSource.isEmpty()) "" else " · $cachedWeatherSource"
             _state.value = _state.value.copy(
                 previewBitmap = initialBmp,
                 lastRefreshReason = "Mặt đồng hồ $initMode ($hhmm · $dateStr${if (cachedWeatherTemp.isEmpty()) "" else " · $cachedWeatherTemp"}$initSrc)"
             )
-            pushSmartClockBitmap(initialBmp, fullRefresh = fullRefresh)
+            pushSmartClockBitmap(initialBmp, fullRefresh = fullRefresh, bwClearRefresh = bwClearRefresh)
 
             val needWeather = true
             val isStaleOrMissing = cachedWeatherSnapshot == null ||

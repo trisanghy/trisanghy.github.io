@@ -55,6 +55,9 @@ struct ContentView: View {
     @State private var pinchBaseRadius = 260
     @State private var searchTask: Task<Void, Never>?
     @State private var suppressNextSearch = false
+    @State private var clockPressActive = false
+    @State private var clockHoldStage = 0
+    @State private var clockHoldTask: Task<Void, Never>?
 
     private var effectiveDark: Bool {
         switch nav.settings.themeMode.uppercased() {
@@ -1028,13 +1031,38 @@ struct ContentView: View {
                         .overlay(RoundedRectangle(cornerRadius: 14).stroke(surfaceBorder, lineWidth: 0.8))
                         .foregroundStyle(Color.primary)
                         .contentShape(RoundedRectangle(cornerRadius: 14))
-                        .onTapGesture {
-                            nav.ble.returnToClockMode()
-                        }
-                        .onLongPressGesture(minimumDuration: 2.0) {
-                            UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
-                            nav.ble.triggerGhostClearFullRefresh()
-                        }
+                        .gesture(
+                            DragGesture(minimumDistance: 0)
+                                .onChanged { _ in
+                                    if !clockPressActive {
+                                        clockPressActive = true
+                                        clockHoldStage = 0
+                                        clockHoldTask?.cancel()
+                                        clockHoldTask = Task { @MainActor in
+                                            try? await Task.sleep(nanoseconds: 3_000_000_000)
+                                            guard !Task.isCancelled else { return }
+                                            clockHoldStage = 1
+                                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                                            try? await Task.sleep(nanoseconds: 2_000_000_000)
+                                            guard !Task.isCancelled else { return }
+                                            clockHoldStage = 2
+                                            UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
+                                            nav.returnToNativeClock()
+                                        }
+                                    }
+                                }
+                                .onEnded { _ in
+                                    clockHoldTask?.cancel()
+                                    clockPressActive = false
+                                    let stage = clockHoldStage
+                                    clockHoldStage = 0
+                                    if stage == 0 {
+                                        nav.sendSmartStandbyClock(fullRefresh: false, bwClearRefresh: true)
+                                    } else if stage == 1 {
+                                        nav.sendSmartStandbyClock(fullRefresh: true, extraFastRefreshes: 2)
+                                    }
+                                }
+                        )
                 }
             }
         }
@@ -1680,7 +1708,7 @@ struct ContentView: View {
                     let active = nav.settings.smartClockStyle == val
                     Button(lbl) {
                         nav.settings.smartClockStyle = val
-                        nav.sendSmartStandbyClock(fullRefresh: true, extraFastRefreshes: 2)
+                        nav.sendSmartStandbyClock(fullRefresh: false, bwClearRefresh: true)
                     }
                     .font(.caption.bold())
                     .lineLimit(1)

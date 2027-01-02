@@ -2387,7 +2387,7 @@ extension NavigationController: CLLocationManagerDelegate {
     private func reverseGeocodeNominatim(pos: LatLng) async -> String {
         guard let url = URL(string: "https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=\(pos.lat)&lon=\(pos.lng)&zoom=18&addressdetails=1&accept-language=vi") else { return "" }
         var req = URLRequest(url: url, timeoutInterval: 6)
-        req.setValue("EinkNav/1.1.59 (https://github.com/trisanghy/trisanghy.github.io)", forHTTPHeaderField: "User-Agent")
+        req.setValue("EinkNav/1.1.60 (https://github.com/trisanghy/trisanghy.github.io)", forHTTPHeaderField: "User-Agent")
         guard let (data, resp) = try? await URLSession.shared.data(for: req),
               let code = (resp as? HTTPURLResponse)?.statusCode,
               (200...299).contains(code),
@@ -2581,16 +2581,21 @@ extension NavigationController: CLLocationManagerDelegate {
         }
     }
 
-    func sendSmartStandbyClock(fullRefresh: Bool = false, extraFastRefreshes: Int = 0) {
+    func returnToNativeClock() {
+        smartClockTickTask?.cancel()
+        ble.returnToClockMode()
+    }
+
+    func sendSmartStandbyClock(fullRefresh: Bool = false, extraFastRefreshes: Int = 0, bwClearRefresh: Bool = false) {
         Task { @MainActor [weak self] in
             guard let self = self else { return }
-            self.renderAndPushSmartStandbyClock(fullRefresh: false, extraFastRefreshes: 0)
+            self.renderAndPushSmartStandbyClock(fullRefresh: false, extraFastRefreshes: 0, bwClearRefresh: bwClearRefresh)
             await self.fetchWeatherIfNeeded(at: self.lastKnownLocation, force: false)
-            self.renderAndPushSmartStandbyClock(fullRefresh: fullRefresh, extraFastRefreshes: extraFastRefreshes)
+            self.renderAndPushSmartStandbyClock(fullRefresh: fullRefresh, extraFastRefreshes: extraFastRefreshes, bwClearRefresh: false)
         }
     }
 
-    private func renderAndPushSmartStandbyClock(fullRefresh: Bool, extraFastRefreshes: Int = 0) {
+    private func renderAndPushSmartStandbyClock(fullRefresh: Bool, extraFastRefreshes: Int = 0, bwClearRefresh: Bool = false) {
         let df = DateFormatter()
         df.dateFormat = "dd/MM"
         let dateStr = df.string(from: Date())
@@ -2612,14 +2617,14 @@ extension NavigationController: CLLocationManagerDelegate {
         previewImage = rendered.cgImage
         let suffix = tempStr.isEmpty ? "" : " · \(tempStr)"
         let srcSuffix = cachedWeatherSource.isEmpty ? "" : " · \(cachedWeatherSource)"
-        let modeLabel = fullRefresh ? "3 màu" : "B&W nhanh"
+        let modeLabel = fullRefresh ? "3 màu" : (bwClearRefresh ? "B&W (xoá bóng)" : "B&W nhanh")
         lastRefreshReason = "Mặt đồng hồ \(modeLabel) (\(hhmm) · \(dateStr)\(suffix)\(srcSuffix))"
         guard ble.isConnected else { return }
         let planes = EpdCodec.packRgbaToBwrPlanes(rgba: rendered.rgbaBytes, width: CpuMapRenderer.width, height: CpuMapRenderer.height, rotationDeg: settings.rotationDeg)
         if fullRefresh {
             ble.enqueueBwrFrame(bwPlane: planes.bw, redPlane: planes.red, renderMs: 12)
         } else {
-            ble.enqueueBwFrame(planes.bw, fullRefresh: false, renderMs: 12)
+            ble.enqueueBwFrame(planes.bw, fullRefresh: bwClearRefresh, renderMs: 12)
         }
         if !isNavigating && activeRoute == nil {
             scheduleSmartClockMinuteTick()

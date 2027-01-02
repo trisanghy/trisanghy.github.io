@@ -1520,7 +1520,7 @@ class MainActivity : AppCompatActivity() {
         btnMockNav = makeActionPill("Đồng hồ", if (currentIsDark) "#1F2227" else "#F1F3F4", if (currentIsDark) "#E8EAED" else "#1F1F1F", weight = 0f) {
             val sent = NavigationForegroundService.instance?.returnTagToClock() == true
             if (sent) {
-                showFloatingNotice("Đã gửi Đồng hồ chờ sang thẻ E-Ink")
+                showFloatingNotice("Đã gửi Đồng hồ chờ (Refresh B/W)")
             } else {
                 showFloatingNotice("Chưa kết nối thẻ E-Ink · Đang thử kết nối lại...")
             }
@@ -1532,26 +1532,46 @@ class MainActivity : AppCompatActivity() {
         attachPressFeedback(btnMockNav)
         run {
             val h = android.os.Handler(android.os.Looper.getMainLooper())
-            var lpDone = false
-            val r = Runnable {
-                lpDone = true
+            var holdStage = 0
+            val r3 = Runnable {
+                holdStage = 1
                 btnMockNav.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
-                NavigationForegroundService.instance?.returnTagToClockFullRefresh()
-                showFloatingNotice("Đang Full Refresh khử bóng mờ...")
+                showFloatingNotice("Thả tay để Refresh 3 màu (BWR) · Giữ tiếp 5s về Đồng hồ gốc")
+            }
+            val r5 = Runnable {
+                holdStage = 2
+                btnMockNav.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                NavigationForegroundService.instance?.returnToNativeClock()
+                showFloatingNotice("Đang chuyển thẻ về Đồng hồ gốc...")
             }
             btnMockNav.setOnTouchListener { v, event ->
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
-                        lpDone = false
+                        holdStage = 0
                         v.animate().scaleX(0.97f).scaleY(0.97f).setDuration(90L).start()
-                        h.removeCallbacks(r)
-                        h.postDelayed(r, 2000L)
+                        h.removeCallbacks(r3)
+                        h.removeCallbacks(r5)
+                        h.postDelayed(r3, 3000L)
+                        h.postDelayed(r5, 5000L)
                         false
                     }
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    MotionEvent.ACTION_UP -> {
                         v.animate().scaleX(1f).scaleY(1f).setDuration(120L).start()
-                        h.removeCallbacks(r)
-                        lpDone
+                        h.removeCallbacks(r3)
+                        h.removeCallbacks(r5)
+                        if (holdStage == 1) {
+                            NavigationForegroundService.instance?.returnTagToClockFullRefresh()
+                            showFloatingNotice("Đang Full Refresh 3 màu (BWR)...")
+                            true
+                        } else {
+                            holdStage >= 2
+                        }
+                    }
+                    MotionEvent.ACTION_CANCEL -> {
+                        v.animate().scaleX(1f).scaleY(1f).setDuration(120L).start()
+                        h.removeCallbacks(r3)
+                        h.removeCallbacks(r5)
+                        true
                     }
                     else -> false
                 }
@@ -2348,9 +2368,10 @@ class MainActivity : AppCompatActivity() {
         displayCard.addView(makeSegmentedControl(clockLabels, cfg.smartClockStyle.coerceIn(0, 3)) { styleVal ->
             NavigationForegroundService.instance?.let { s ->
                 s.updateSettings(s.getSettings().copy(smartClockStyle = styleVal))
+                s.sendSmartStandbyClock(fullRefresh = false, bwClearRefresh = true)
             }
             tvSettingsClockLabel?.text = "Đồng hồ: ${clockStyleLabel(styleVal)}"
-            showFloatingNotice("Đã chọn mặt đồng hồ: ${clockLabels[styleVal]}")
+            showFloatingNotice("Đã gửi mặt đồng hồ: ${clockLabels[styleVal]} (Refresh B/W)")
         }.first)
 
         displayCard.addView(makeLabel("Tốc độ làm mới").apply { setTextColor(cText); textSize = 14f; setTypeface(null, Typeface.BOLD) })
