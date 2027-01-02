@@ -44,25 +44,25 @@ class GoogleMapsNotificationListener : NotificationListenerService() {
         fun parseNotificationText(
             title: String,
             text: String,
-            subText: String
+            subText: String,
+            forceAcceptNav: Boolean = false
         ): GmapsNotificationData? {
             val cleanTitle = title.replace("\u00A0", " ").trim()
             val cleanText = text.replace("\u00A0", " ").trim()
             val cleanSub = subText.replace("\u00A0", " ").trim()
             if (cleanTitle.isBlank() && cleanText.isBlank()) return null
 
-            val combined = "$cleanTitle | $cleanText"
             // Ignore non-navigation Google Maps notifications (e.g., review prompts, photo alerts)
             val distRegex = Regex("(\\d+(?:[.,]\\d+)?)\\s*(km|m|mét|mi|ft)\\b", RegexOption.IGNORE_CASE)
             val titleDist = distRegex.find(cleanTitle)
             val textDist = distRegex.find(cleanText)
             val match = titleDist ?: textDist
 
-            // Must look like a navigation notification (has distance OR maneuver keyword OR ETA/nav subtext)
+            // Must look like a navigation notification (structural CATEGORY_NAVIGATION/turn-icon OR distance OR maneuver keyword OR ETA/nav subtext)
             val inferred = inferManeuverFromText("$cleanTitle $cleanText")
             val navSubRegex = Regex("(đến nơi|dự kiến|giờ|phút|hr|min|eta|arriving|arrival|gmt|·|\\b\\d{1,2}:\\d{2}\\b)", RegexOption.IGNORE_CASE)
             val hasNavSub = cleanSub.isNotBlank() && navSubRegex.containsMatchIn(cleanSub)
-            if (match == null && inferred == "UNKNOWN" && !hasNavSub) {
+            if (!forceAcceptNav && match == null && inferred == "UNKNOWN" && !hasNavSub) {
                 return null
             }
 
@@ -184,8 +184,16 @@ class GoogleMapsNotificationListener : NotificationListenerService() {
             ?: extras.getCharSequence(Notification.EXTRA_INFO_TEXT)?.toString()
             ?: ""
 
-        val parsed = parseNotificationText(title, text, subText) ?: return
         val iconBmp = extractLargeIconBitmap(notif)
+        // Update-proof structural detection: Android CATEGORY_NAVIGATION or live turn-arrow icon
+        val isNavCategory = notif.category == Notification.CATEGORY_NAVIGATION
+        val hasNavAction = notif.actions?.any { act ->
+            val t = act.title?.toString()?.lowercase().orEmpty()
+            t.contains("thoát") || t.contains("dừng") || t.contains("exit") || t.contains("stop")
+        } == true
+        val forceAccept = isNavCategory || hasNavAction || (iconBmp != null)
+
+        val parsed = parseNotificationText(title, text, subText, forceAcceptNav = forceAccept) ?: return
         val enriched = parsed.copy(turnIconBitmap = iconBmp)
 
         NavigationForegroundService.instance?.onGoogleMapsNotification(enriched)
