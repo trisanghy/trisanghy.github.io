@@ -60,6 +60,7 @@ class EpdBleManager(private val context: Context) {
     private val writeMutex = Mutex()
     private var writeAck: CompletableDeferred<Boolean>? = null
     private var mtuAck: CompletableDeferred<Int>? = null
+    private var cccdAck: CompletableDeferred<Boolean>? = null
 
     private data class QueuedFrame(val bwPlane: ByteArray, val fullRefresh: Boolean, val renderMs: Long = 0L, val hardwareFull: Boolean = false)
 
@@ -69,22 +70,13 @@ class EpdBleManager(private val context: Context) {
 
     private val scanCallback = object : ScanCallback() {
         override fun onScanResult(callbackType: Int, result: ScanResult) {
-            val dev = result.device ?: return
-            val safeDevName = try { dev.name } catch (_: SecurityException) { null }
-            val name = result.scanRecord?.deviceName?.takeIf { it.isNotBlank() } ?: safeDevName ?: return
-            if (name.isBlank()) return
-            val isNrf = name.startsWith("NRF_EPD", ignoreCase = true) || name.startsWith("EINK", ignoreCase = true)
-            discoveredMap[dev.address] = ScannedEpdDevice(
-                name = name,
-                address = dev.address,
-                rssi = result.rssi,
-                isNrfEpd = isNrf
-            )
-            val sorted = discoveredMap.values.sortedWith(
-                compareByDescending<ScannedEpdDevice> { it.isNrfEpd }
-                    .thenByDescending { it.rssi }
-            )
-            _state.value = _state.value.copy(devices = sorted, scanError = null)
+            processScanResult(result)
+        }
+
+        override fun onBatchScanResults(results: MutableList<ScanResult>) {
+            for (r in results) {
+                processScanResult(r)
+            }
         }
 
         override fun onScanFailed(errorCode: Int) {
@@ -94,6 +86,37 @@ class EpdBleManager(private val context: Context) {
                 scanError = "Lỗi quét BLE (mã $errorCode) — bấm Quét lại"
             )
         }
+    }
+
+    private fun processScanResult(result: ScanResult) {
+        val dev = result.device ?: return
+        val addr = dev.address ?: return
+        val safeDevName = try { dev.name } catch (_: SecurityException) { null }
+        val recName = result.scanRecord?.deviceName?.takeIf { it.isNotBlank() }
+        val hasEpdService = result.scanRecord?.serviceUuids?.any { it.uuid == EpdCodec.SERVICE_UUID } == true
+        val rawName = recName ?: safeDevName?.takeIf { it.isNotBlank() }
+        val name = rawName ?: if (hasEpdService) "NRF_EPD (${addr.takeLast(5)})" else "BLE ${addr.takeLast(5)}"
+        val isNrf = hasEpdService ||
+            name.startsWith("NRF_EPD", ignoreCase = true) ||
+            name.startsWith("EINK", ignoreCase = true)
+        val hasRealName = rawName != null || hasEpdService
+        val prev = discoveredMap[addr]
+        if (prev != null && !hasRealName && prev.name != "BLE ${addr.takeLast(5)}") {
+            discoveredMap[addr] = prev.copy(rssi = result.rssi)
+        } else {
+            discoveredMap[addr] = ScannedEpdDevice(
+                name = name,
+                address = addr,
+                rssi = result.rssi,
+                isNrfEpd = isNrf
+            )
+        }
+        val sorted = discoveredMap.values.sortedWith(
+            compareByDescending<ScannedEpdDevice> { it.isNrfEpd }
+                .thenByDescending { !it.name.startsWith("BLE ") }
+                .thenByDescending { it.rssi }
+        )
+        _state.value = _state.value.copy(devices = sorted, scanError = null)
     }
 
     private val gattCallback = object : BluetoothGattCallback() {
@@ -164,6 +187,7 @@ class EpdBleManager(private val context: Context) {
             epdChar = ch
             g.setCharacteristicNotification(ch, true)
             val cccd = ch.getDescriptor(EpdCodec.CCCD_UUID)
+            cccdAck = CompletableDeferred()
             if (cccd != null) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     g.writeDescriptor(cccd, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)
@@ -173,13 +197,16 @@ class EpdBleManager(private val context: Context) {
                     @Suppress("DEPRECATION")
                     g.writeDescriptor(cccd)
                 }
+            } else {
+                cccdAck?.complete(false)
             }
             _state.value = _state.value.copy(isConnected = true)
             val batChar = g.getService(BATTERY_SERVICE_UUID)?.getCharacteristic(BATTERY_LEVEL_UUID)
             scope.launch {
-                delay(220)
+                withTimeoutOrNull(700L) { cccdAck?.await() }
+                delay(180)
                 writePacket(byteArrayOf(EpdCodec.CMD_INIT), withResponse = true)
-                delay(350)
+                delay(300)
                 val probeSeq = ((++vnSeq) and 0xFF).toByte()
                 try {
                     writePacket(
@@ -196,6 +223,12 @@ class EpdBleManager(private val context: Context) {
                         }
                     } catch (_: Exception) {}
                 }
+            }
+        }
+
+        override fun onDescriptorWrite(g: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
+            if (descriptor.uuid == EpdCodec.CCCD_UUID) {
+                cccdAck?.complete(status == BluetoothGatt.GATT_SUCCESS)
             }
         }
 
@@ -259,11 +292,11 @@ class EpdBleManager(private val context: Context) {
             (bytes[0].toInt() and 0xFF) == 0xEA &&
             (bytes[1].toInt() and 0xFF) == 0x56 &&
             (bytes[2].toInt() and 0xFF) == 0x4E &&
-            (bytes[3].toInt() and 0xFF) == 0x17 &&
-            (bytes[5].toInt() and 0xFF) == 0x00
+            (bytes[3].toInt() and 0xFF) == 0x17
         ) {
+            val status = bytes[5].toInt() and 0xFF
             val raw = bytes[6].toInt() and 0xFF
-            if (raw in 5..100) {
+            if (status == 0 && raw in 5..100) {
                 val mv = raw * 100
                 val pct = millivoltsToPercent(mv)
                 val vStr = String.format(java.util.Locale.US, "%.1fV", mv / 1000.0)
@@ -271,6 +304,11 @@ class EpdBleManager(private val context: Context) {
                     batteryMillivolts = mv,
                     batteryPercent = pct,
                     lastTransferInfo = "Pin thẻ: $vStr (~$pct%)"
+                )
+                return
+            } else {
+                _state.value = _state.value.copy(
+                    lastTransferInfo = "Phản hồi pin VN: mã $status, raw=$raw"
                 )
                 return
             }
@@ -342,9 +380,34 @@ class EpdBleManager(private val context: Context) {
             return
         }
         discoveredMap.clear()
-        _state.value = _state.value.copy(isScanning = true, devices = emptyList(), scanError = null)
+        try {
+            val bonded = ad.bondedDevices
+            if (bonded != null) {
+                for (dev in bonded) {
+                    val dName = try { dev.name } catch (_: SecurityException) { null } ?: continue
+                    val isNrf = dName.startsWith("NRF_EPD", ignoreCase = true) || dName.startsWith("EINK", ignoreCase = true)
+                    if (isNrf && dev.address != null) {
+                        discoveredMap[dev.address] = ScannedEpdDevice(
+                            name = dName,
+                            address = dev.address,
+                            rssi = -60,
+                            isNrfEpd = true
+                        )
+                    }
+                }
+            }
+        } catch (_: Exception) {}
+        val seedList = discoveredMap.values.sortedWith(
+            compareByDescending<ScannedEpdDevice> { it.isNrfEpd }
+                .thenByDescending { it.rssi }
+        )
+        _state.value = _state.value.copy(isScanning = true, devices = seedList, scanError = null)
         val settings = ScanSettings.Builder()
             .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
+            .setCallbackType(ScanSettings.CALLBACK_TYPE_ALL_MATCHES)
+            .setMatchMode(ScanSettings.MATCH_MODE_AGGRESSIVE)
+            .setNumOfMatches(ScanSettings.MATCH_NUM_MAX_ADVERTISEMENT)
+            .setReportDelay(0L)
             .build()
         try {
             scanner.startScan(null, settings, scanCallback)

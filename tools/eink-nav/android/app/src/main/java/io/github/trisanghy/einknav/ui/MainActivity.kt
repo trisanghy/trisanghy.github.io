@@ -3114,7 +3114,10 @@ class MainActivity : AppCompatActivity() {
             svc.connectBle(picked.address)
             dialog.dismiss()
         }
-        dialog.setOnDismissListener { job.cancel() }
+        dialog.setOnDismissListener {
+            job.cancel()
+            svc.stopBleScan()
+        }
         dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
         dialog.show()
         dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.90).toInt(), LinearLayout.LayoutParams.WRAP_CONTENT)

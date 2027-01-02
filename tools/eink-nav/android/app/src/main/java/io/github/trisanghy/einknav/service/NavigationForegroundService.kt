@@ -684,6 +684,7 @@ class NavigationForegroundService : Service() {
     }
 
     fun startBleScan() = bleManager.startScan()
+    fun stopBleScan() = bleManager.stopScan()
     fun connectBle(address: String) = bleManager.connect(address)
     fun disconnectBle() = bleManager.disconnect()
     fun returnTagToClock() = sendSmartStandbyClock()
