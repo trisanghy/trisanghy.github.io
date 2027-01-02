@@ -1955,7 +1955,7 @@ class MainActivity : AppCompatActivity() {
                     val sw = Switch(this@MainActivity).apply {
                         text = label
                         textSize = 13.5f
-                        setTextColor(cText)
+                        setTextColor(Color.parseColor("#111827"))
                         isChecked = checked
                         setPadding(0, dp(6), 0, dp(6))
                         setOnCheckedChangeListener { _, v -> onToggle(v) }
