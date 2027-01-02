@@ -40,6 +40,9 @@ class GoogleMapsNotificationListener : NotificationListenerService() {
         @Volatile
         var isListenerBound: Boolean = false
 
+        @Volatile
+        var instance: GoogleMapsNotificationListener? = null
+
         fun isEnabled(context: Context): Boolean {
             val enabled = Settings.Secure.getString(
                 context.contentResolver,
@@ -51,7 +54,11 @@ class GoogleMapsNotificationListener : NotificationListenerService() {
 
         fun requestRebindIfEnabled(context: Context) {
             if (!isEnabled(context)) return
-            if (isListenerBound) return
+            val cur = instance
+            if (cur != null && isListenerBound) {
+                cur.scanActiveNow()
+                return
+            }
             runCatching {
                 val cn = ComponentName(context, GoogleMapsNotificationListener::class.java)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
@@ -195,10 +202,17 @@ class GoogleMapsNotificationListener : NotificationListenerService() {
 
     override fun onListenerConnected() {
         super.onListenerConnected()
+        instance = this
         isListenerBound = true
+        scanActiveNow()
+    }
+
+    fun scanActiveNow() {
         runCatching {
             val mapsNotifs = activeNotifications?.filter { it?.packageName == GMAPS_PKG }.orEmpty()
-            lastDebugStatus = "Listener OK · ${mapsNotifs.size} thông báo Maps"
+            if (mapsNotifs.isNotEmpty() || lastDebugStatus.startsWith("Chưa")) {
+                lastDebugStatus = "Listener OK · ${mapsNotifs.size} thông báo Maps"
+            }
             mapsNotifs.forEach { sbn ->
                 onNotificationPosted(sbn)
             }
@@ -209,6 +223,7 @@ class GoogleMapsNotificationListener : NotificationListenerService() {
 
     override fun onListenerDisconnected() {
         isListenerBound = false
+        instance = null
         lastDebugStatus = "Listener bị ngắt kết nối (đang chờ bind lại)"
         super.onListenerDisconnected()
     }

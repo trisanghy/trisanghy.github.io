@@ -496,6 +496,8 @@ class NavigationForegroundService : Service() {
     }
 
     fun updateSettings(newSettings: AppSettings) {
+        val clockChanged = newSettings.smartClockStyle != currentSettings.smartClockStyle ||
+            newSettings.smartClockWeatherEnabled != currentSettings.smartClockWeatherEnabled
         currentSettings = newSettings
         if (!newSettings.voiceAlertsEnabled) {
             try { ttsEngine?.stop() } catch (_: Throwable) {}
@@ -539,6 +541,9 @@ class NavigationForegroundService : Service() {
             .putInt("smart_clock_style", newSettings.smartClockStyle.coerceIn(0, 3))
             .putInt("schema_ver", 3)
             .apply()
+        if (clockChanged && !_state.value.isNavigating && activeRoute == null) {
+            sendSmartStandbyClock(fullRefresh = true)
+        }
     }
 
     private fun loadSettings() {
@@ -2815,7 +2820,7 @@ class NavigationForegroundService : Service() {
                 if (!isActive || _state.value.isNavigating || activeRoute != null || !bleManager.state.value.isConnected) break
                 val hhmm = nowHHMM()
                 if (hhmm != smartClockLastMinute) {
-                    sendSmartStandbyClock(fullRefresh = false)
+                    sendSmartStandbyClock(fullRefresh = true)
                 }
             }
         }
@@ -2847,109 +2852,344 @@ class NavigationForegroundService : Service() {
         }
     }
 
+    private var cachedWeatherSource: String = ""
+
+    private fun metSymbolToWmo(symbol: String): Int {
+        val s = symbol.lowercase(Locale.US)
+        return when {
+            s.contains("thunder") -> 95
+            s.contains("heavyrain") || s.contains("rainshowers") -> 80
+            s.contains("rain") || s.contains("sleet") -> 61
+            s.contains("drizzle") -> 51
+            s.contains("snow") -> 71
+            s.contains("fog") -> 45
+            s.contains("cloudy") -> 3
+            s.contains("partlycloudy") || s.contains("fair") -> 2
+            else -> 0
+        }
+    }
+
+    private fun wwoCodeToWmo(code: Int): Int = when (code) {
+        113 -> 0
+        116 -> 2
+        119, 122 -> 3
+        143, 248, 260 -> 45
+        176, 263, 266, 281, 284 -> 51
+        293, 296, 299, 302, 305, 308, 311, 314 -> 61
+        353, 356, 359 -> 80
+        200, 386, 389, 392, 395 -> 95
+        179, 182, 185, 227, 230, 317, 320, 323, 326, 329, 332, 335, 338 -> 71
+        else -> 2
+    }
+
+    private fun httpGetText(urlStr: String, userAgent: String = "EinkNav/1.1 (https://trisanghy.github.io)"): String? {
+        return try {
+            val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 6000
+                readTimeout = 7000
+                setRequestProperty("User-Agent", userAgent)
+                setRequestProperty("Accept", "application/json")
+            }
+            val code = conn.responseCode
+            val text = if (code in 200..299) conn.inputStream.bufferedReader().readText() else null
+            conn.disconnect()
+            text
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun fetchFromOpenMeteo(pos: LatLng, now: Long): WeatherSnapshot? {
+        val body = httpGetText(
+            "https://api.open-meteo.com/v1/forecast?latitude=${pos.lat}&longitude=${pos.lng}&current=temperature_2m,relative_humidity_2m,wind_speed_10m,weather_code&hourly=temperature_2m,weather_code,precipitation_probability&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=8"
+        ) ?: return null
+        val root = JSONObject(body)
+        val cur = root.optJSONObject("current") ?: return null
+        val tempVal = cur.optDouble("temperature_2m")
+        if (tempVal.isNaN()) return null
+        val codeVal = cur.optInt("weather_code")
+        val humVal = cur.optInt("relative_humidity_2m")
+        val windVal = cur.optDouble("wind_speed_10m").roundToInt()
+        val labelVal = weatherCodeToVi(codeVal)
+        val nowHour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        val hourlyList = mutableListOf<HourlyForecastItem>()
+        val hourlyObj = root.optJSONObject("hourly")
+        if (hourlyObj != null) {
+            val times = hourlyObj.optJSONArray("time")
+            val temps = hourlyObj.optJSONArray("temperature_2m")
+            val codes = hourlyObj.optJSONArray("weather_code")
+            val probs = hourlyObj.optJSONArray("precipitation_probability")
+            if (times != null && temps != null && codes != null && probs != null) {
+                var idx = (nowHour + 1).coerceAtLeast(0)
+                while (idx < times.length() && hourlyList.size < 6) {
+                    val ts = times.optString(idx)
+                    val hr = if (ts.length >= 13) ts.substring(11, 13) + "h" else "${idx % 24}h"
+                    hourlyList.add(
+                        HourlyForecastItem(
+                            hourLabel = hr,
+                            tempC = temps.optDouble(idx).roundToInt(),
+                            weatherCode = codes.optInt(idx),
+                            precipProb = probs.optInt(idx)
+                        )
+                    )
+                    idx += 2
+                }
+            }
+        }
+        val dailyList = mutableListOf<DailyForecastItem>()
+        val dailyObj = root.optJSONObject("daily")
+        if (dailyObj != null) {
+            val times = dailyObj.optJSONArray("time")
+            val codes = dailyObj.optJSONArray("weather_code")
+            val maxs = dailyObj.optJSONArray("temperature_2m_max")
+            val mins = dailyObj.optJSONArray("temperature_2m_min")
+            val inFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+            if (times != null && codes != null && maxs != null && mins != null) {
+                for (i in 0 until minOf(7, times.length())) {
+                    val dObj = try { inFmt.parse(times.optString(i)) } catch (_: Throwable) { null }
+                    val c = java.util.Calendar.getInstance()
+                    if (dObj != null) c.time = dObj
+                    val dow = c.get(java.util.Calendar.DAY_OF_WEEK)
+                    val dayLbl = when (dow) {
+                        java.util.Calendar.MONDAY -> "T2"
+                        java.util.Calendar.TUESDAY -> "T3"
+                        java.util.Calendar.WEDNESDAY -> "T4"
+                        java.util.Calendar.THURSDAY -> "T5"
+                        java.util.Calendar.FRIDAY -> "T6"
+                        java.util.Calendar.SATURDAY -> "T7"
+                        else -> "CN"
+                    }
+                    val dateLbl = "${String.format(Locale.US, "%02d", c.get(java.util.Calendar.DAY_OF_MONTH))}/${c.get(java.util.Calendar.MONTH) + 1}"
+                    dailyList.add(
+                        DailyForecastItem(
+                            dayLabel = dayLbl,
+                            dateLabel = dateLbl,
+                            isWeekend = (dow == java.util.Calendar.SATURDAY || dow == java.util.Calendar.SUNDAY),
+                            weatherCode = codes.optInt(i),
+                            highC = maxs.optDouble(i).roundToInt(),
+                            lowC = mins.optDouble(i).roundToInt()
+                        )
+                    )
+                }
+            }
+        }
+        return WeatherSnapshot(
+            tempC = tempVal,
+            weatherCode = codeVal,
+            label = labelVal,
+            humidityPercent = humVal,
+            windKmh = windVal,
+            locationName = cachedLocationName,
+            hourly = hourlyList,
+            daily = dailyList,
+            fetchedAtMs = now
+        )
+    }
+
+    private fun fetchFromMetNorway(pos: LatLng, now: Long): WeatherSnapshot? {
+        val lat = String.format(Locale.US, "%.4f", pos.lat)
+        val lon = String.format(Locale.US, "%.4f", pos.lng)
+        val body = httpGetText(
+            "https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=$lat&lon=$lon"
+        ) ?: return null
+        val root = JSONObject(body)
+        val series = root.optJSONObject("properties")?.optJSONArray("timeseries") ?: return null
+        if (series.length() == 0) return null
+        val first = series.optJSONObject(0) ?: return null
+        val data = first.optJSONObject("data") ?: return null
+        val inst = data.optJSONObject("instant")?.optJSONObject("details") ?: return null
+        val tempVal = inst.optDouble("air_temperature")
+        if (tempVal.isNaN()) return null
+        val humVal = inst.optDouble("relative_humidity").roundToInt()
+        val windVal = (inst.optDouble("wind_speed") * 3.6).roundToInt()
+        val sym = data.optJSONObject("next_1_hours")?.optJSONObject("summary")?.optString("symbol_code")
+            ?: data.optJSONObject("next_6_hours")?.optJSONObject("summary")?.optString("symbol_code")
+            ?: "partlycloudy_day"
+        val codeVal = metSymbolToWmo(sym)
+        val hourlyList = mutableListOf<HourlyForecastItem>()
+        val dayBuckets = linkedMapOf<String, MutableList<Pair<Double, Int>>>()
+        val isoFmt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
+            timeZone = java.util.TimeZone.getTimeZone("UTC")
+        }
+        val hrFmt = SimpleDateFormat("HH", Locale.getDefault())
+        val dayKeyFmt = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
+        for (i in 0 until series.length()) {
+            val item = series.optJSONObject(i) ?: continue
+            val ts = item.optString("time")
+            val dObj = try { isoFmt.parse(ts) } catch (_: Throwable) { null } ?: continue
+            val itemData = item.optJSONObject("data") ?: continue
+            val t = itemData.optJSONObject("instant")?.optJSONObject("details")?.optDouble("air_temperature") ?: continue
+            if (t.isNaN()) continue
+            val iSym = itemData.optJSONObject("next_1_hours")?.optJSONObject("summary")?.optString("symbol_code")
+                ?: itemData.optJSONObject("next_6_hours")?.optJSONObject("summary")?.optString("symbol_code")
+                ?: sym
+            val cVal = metSymbolToWmo(iSym)
+            if (i >= 1 && i <= 12 && i % 2 == 1 && hourlyList.size < 6) {
+                hourlyList.add(
+                    HourlyForecastItem(
+                        hourLabel = hrFmt.format(dObj) + "h",
+                        tempC = t.roundToInt(),
+                        weatherCode = cVal,
+                        precipProb = 0
+                    )
+                )
+            }
+            val dk = dayKeyFmt.format(dObj)
+            dayBuckets.getOrPut(dk) { mutableListOf() }.add(t to cVal)
+        }
+        val dailyList = mutableListOf<DailyForecastItem>()
+        val inFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        for ((dk, list) in dayBuckets) {
+            if (dailyList.size >= 7) break
+            val dObj = try { inFmt.parse(dk) } catch (_: Throwable) { null } ?: continue
+            val c = java.util.Calendar.getInstance().apply { time = dObj }
+            val dow = c.get(java.util.Calendar.DAY_OF_WEEK)
+            val dayLbl = when (dow) {
+                java.util.Calendar.MONDAY -> "T2"
+                java.util.Calendar.TUESDAY -> "T3"
+                java.util.Calendar.WEDNESDAY -> "T4"
+                java.util.Calendar.THURSDAY -> "T5"
+                java.util.Calendar.FRIDAY -> "T6"
+                java.util.Calendar.SATURDAY -> "T7"
+                else -> "CN"
+            }
+            val dateLbl = "${String.format(Locale.US, "%02d", c.get(java.util.Calendar.DAY_OF_MONTH))}/${c.get(java.util.Calendar.MONTH) + 1}"
+            val hi = list.maxOf { it.first }.roundToInt()
+            val lo = list.minOf { it.first }.roundToInt()
+            val midCode = list[list.size / 2].second
+            dailyList.add(
+                DailyForecastItem(
+                    dayLabel = dayLbl,
+                    dateLabel = dateLbl,
+                    isWeekend = (dow == java.util.Calendar.SATURDAY || dow == java.util.Calendar.SUNDAY),
+                    weatherCode = midCode,
+                    highC = hi,
+                    lowC = lo
+                )
+            )
+        }
+        return WeatherSnapshot(
+            tempC = tempVal,
+            weatherCode = codeVal,
+            label = weatherCodeToVi(codeVal),
+            humidityPercent = humVal,
+            windKmh = windVal,
+            locationName = cachedLocationName,
+            hourly = hourlyList,
+            daily = dailyList,
+            fetchedAtMs = now
+        )
+    }
+
+    private fun fetchFromWttr(pos: LatLng, now: Long): WeatherSnapshot? {
+        val lat = String.format(Locale.US, "%.4f", pos.lat)
+        val lon = String.format(Locale.US, "%.4f", pos.lng)
+        val body = httpGetText("https://wttr.in/$lat,$lon?format=j1") ?: return null
+        val root = JSONObject(body)
+        val cur = root.optJSONArray("current_condition")?.optJSONObject(0) ?: return null
+        val tempVal = cur.optString("temp_C").toDoubleOrNull() ?: return null
+        val codeVal = wwoCodeToWmo(cur.optString("weatherCode").toIntOrNull() ?: 116)
+        val humVal = cur.optString("humidity").toIntOrNull() ?: 0
+        val windVal = cur.optString("windspeedKmph").toIntOrNull() ?: 0
+        val hourlyList = mutableListOf<HourlyForecastItem>()
+        val dailyList = mutableListOf<DailyForecastItem>()
+        val weatherArr = root.optJSONArray("weather")
+        val inFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        if (weatherArr != null) {
+            for (i in 0 until minOf(7, weatherArr.length())) {
+                val wObj = weatherArr.optJSONObject(i) ?: continue
+                val dObj = try { inFmt.parse(wObj.optString("date")) } catch (_: Throwable) { null }
+                val c = java.util.Calendar.getInstance()
+                if (dObj != null) c.time = dObj
+                val dow = c.get(java.util.Calendar.DAY_OF_WEEK)
+                val dayLbl = when (dow) {
+                    java.util.Calendar.MONDAY -> "T2"
+                    java.util.Calendar.TUESDAY -> "T3"
+                    java.util.Calendar.WEDNESDAY -> "T4"
+                    java.util.Calendar.FRIDAY -> "T6"
+                    java.util.Calendar.THURSDAY -> "T5"
+                    java.util.Calendar.SATURDAY -> "T7"
+                    else -> "CN"
+                }
+                val dateLbl = "${String.format(Locale.US, "%02d", c.get(java.util.Calendar.DAY_OF_MONTH))}/${c.get(java.util.Calendar.MONTH) + 1}"
+                val hi = wObj.optString("maxtempC").toIntOrNull() ?: tempVal.roundToInt()
+                val lo = wObj.optString("mintempC").toIntOrNull() ?: tempVal.roundToInt()
+                val hrs = wObj.optJSONArray("hourly")
+                val midWwo = hrs?.optJSONObject(hrs.length() / 2)?.optString("weatherCode")?.toIntOrNull() ?: 116
+                dailyList.add(
+                    DailyForecastItem(
+                        dayLabel = dayLbl,
+                        dateLabel = dateLbl,
+                        isWeekend = (dow == java.util.Calendar.SATURDAY || dow == java.util.Calendar.SUNDAY),
+                        weatherCode = wwoCodeToWmo(midWwo),
+                        highC = hi,
+                        lowC = lo
+                    )
+                )
+                if (i == 0 && hrs != null) {
+                    for (j in 0 until minOf(6, hrs.length())) {
+                        val h = hrs.optJSONObject(j) ?: continue
+                        val hTime = (h.optString("time").toIntOrNull() ?: 0) / 100
+                        hourlyList.add(
+                            HourlyForecastItem(
+                                hourLabel = "${String.format(Locale.US, "%02d", hTime)}h",
+                                tempC = h.optString("tempC").toIntOrNull() ?: tempVal.roundToInt(),
+                                weatherCode = wwoCodeToWmo(h.optString("weatherCode").toIntOrNull() ?: 116),
+                                precipProb = h.optString("chanceofrain").toIntOrNull() ?: 0
+                            )
+                        )
+                    }
+                }
+            }
+        }
+        return WeatherSnapshot(
+            tempC = tempVal,
+            weatherCode = codeVal,
+            label = weatherCodeToVi(codeVal),
+            humidityPercent = humVal,
+            windKmh = windVal,
+            locationName = cachedLocationName,
+            hourly = hourlyList,
+            daily = dailyList,
+            fetchedAtMs = now
+        )
+    }
+
     fun sendSmartStandbyClock(fullRefresh: Boolean = true, extraFastRefreshes: Int = 0) {
         scope.launch {
             val now = System.currentTimeMillis()
-            if (currentSettings.smartClockWeatherEnabled && now - cachedWeatherMs > 1_800_000L) {
+            val needWeather = currentSettings.smartClockWeatherEnabled || currentSettings.smartClockStyle >= 2
+            val isStaleOrMissing = cachedWeatherSnapshot == null ||
+                cachedWeatherSnapshot?.hourly.isNullOrEmpty() ||
+                cachedWeatherSnapshot?.daily.isNullOrEmpty() ||
+                (now - cachedWeatherMs > 1_800_000L)
+            if (needWeather && isStaleOrMissing) {
                 withContext(Dispatchers.IO) {
-                    try {
-                        val pos = lastKnownLocation
-                        val loc = reverseGeocodeShort(pos)
+                    val pos = lastKnownLocation
+                    var snap: WeatherSnapshot? = null
+                    var sourceName = ""
+                    val providers: List<Pair<String, () -> WeatherSnapshot?>> = listOf(
+                        "Open-Meteo" to { fetchFromOpenMeteo(pos, now) },
+                        "MET Norway" to { fetchFromMetNorway(pos, now) },
+                        "wttr.in" to { fetchFromWttr(pos, now) }
+                    )
+                    for ((name, fn) in providers) {
+                        val res = runCatching { fn() }.getOrNull()
+                        if (res != null) {
+                            snap = res
+                            sourceName = name
+                            break
+                        }
+                    }
+                    if (snap != null) {
+                        val loc = runCatching { reverseGeocodeShort(pos) }.getOrDefault("")
                         if (loc.isNotEmpty()) cachedLocationName = loc
-                        val url = URL("https://api.open-meteo.com/v1/forecast?latitude=${pos.lat}&longitude=${pos.lng}&current=temperature_2m,relative_humidity_2m,wind_speed_10m,weather_code&hourly=temperature_2m,weather_code,precipitation_probability&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=8")
-                        val conn = (url.openConnection() as HttpURLConnection).apply {
-                            connectTimeout = 6000
-                            readTimeout = 6000
-                        }
-                        val body = conn.inputStream.bufferedReader().readText()
-                        conn.disconnect()
-                        val root = JSONObject(body)
-                        val cur = root.optJSONObject("current")
-                        if (cur != null) {
-                            val tempVal = cur.optDouble("temperature_2m")
-                            val codeVal = cur.optInt("weather_code")
-                            val humVal = cur.optInt("relative_humidity_2m")
-                            val windVal = cur.optDouble("wind_speed_10m").roundToInt()
-                            val labelVal = weatherCodeToVi(codeVal)
-                            cachedWeatherTemp = "${tempVal.roundToInt()}°C"
-                            cachedWeatherLabel = labelVal
-                            val nowHour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
-                            val hourlyObj = root.optJSONObject("hourly")
-                            val hourlyList = mutableListOf<HourlyForecastItem>()
-                            if (hourlyObj != null) {
-                                val times = hourlyObj.optJSONArray("time")
-                                val temps = hourlyObj.optJSONArray("temperature_2m")
-                                val codes = hourlyObj.optJSONArray("weather_code")
-                                val probs = hourlyObj.optJSONArray("precipitation_probability")
-                                val startIdx = ((nowHour + 1).coerceAtLeast(0))
-                                if (times != null && temps != null && codes != null && probs != null) {
-                                    var idx = startIdx
-                                    while (idx < times.length() && hourlyList.size < 6) {
-                                        val ts = times.optString(idx)
-                                        val hr = if (ts.length >= 13) ts.substring(11, 13) + "h" else "${idx % 24}h"
-                                        hourlyList.add(
-                                            HourlyForecastItem(
-                                                hourLabel = hr,
-                                                tempC = temps.optDouble(idx).roundToInt(),
-                                                weatherCode = codes.optInt(idx),
-                                                precipProb = probs.optInt(idx)
-                                            )
-                                        )
-                                        idx += 2
-                                    }
-                                }
-                            }
-                            val dailyObj = root.optJSONObject("daily")
-                            val dailyList = mutableListOf<DailyForecastItem>()
-                            if (dailyObj != null) {
-                                val times = dailyObj.optJSONArray("time")
-                                val codes = dailyObj.optJSONArray("weather_code")
-                                val maxs = dailyObj.optJSONArray("temperature_2m_max")
-                                val mins = dailyObj.optJSONArray("temperature_2m_min")
-                                val inFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-                                if (times != null && codes != null && maxs != null && mins != null) {
-                                    for (i in 0 until minOf(7, times.length())) {
-                                        val dObj = try { inFmt.parse(times.optString(i)) } catch (_: Throwable) { null }
-                                        val c = java.util.Calendar.getInstance()
-                                        if (dObj != null) c.time = dObj
-                                        val dow = c.get(java.util.Calendar.DAY_OF_WEEK)
-                                        val dayLbl = when (dow) {
-                                            java.util.Calendar.MONDAY -> "T2"
-                                            java.util.Calendar.TUESDAY -> "T3"
-                                            java.util.Calendar.WEDNESDAY -> "T4"
-                                            java.util.Calendar.THURSDAY -> "T5"
-                                            java.util.Calendar.FRIDAY -> "T6"
-                                            java.util.Calendar.SATURDAY -> "T7"
-                                            else -> "CN"
-                                        }
-                                        val dateLbl = "${String.format(Locale.US, "%02d", c.get(java.util.Calendar.DAY_OF_MONTH))}/${c.get(java.util.Calendar.MONTH) + 1}"
-                                        dailyList.add(
-                                            DailyForecastItem(
-                                                dayLabel = dayLbl,
-                                                dateLabel = dateLbl,
-                                                isWeekend = (dow == java.util.Calendar.SATURDAY || dow == java.util.Calendar.SUNDAY),
-                                                weatherCode = codes.optInt(i),
-                                                highC = maxs.optDouble(i).roundToInt(),
-                                                lowC = mins.optDouble(i).roundToInt()
-                                            )
-                                        )
-                                    }
-                                }
-                            }
-                            cachedWeatherSnapshot = WeatherSnapshot(
-                                tempC = tempVal,
-                                weatherCode = codeVal,
-                                label = labelVal,
-                                humidityPercent = humVal,
-                                windKmh = windVal,
-                                locationName = cachedLocationName,
-                                hourly = hourlyList,
-                                daily = dailyList,
-                                fetchedAtMs = now
-                            )
-                            cachedWeatherMs = now
-                        }
-                    } catch (_: Throwable) {}
+                        cachedWeatherTemp = "${snap.tempC.roundToInt()}°C"
+                        cachedWeatherLabel = snap.label
+                        cachedWeatherSource = sourceName
+                        cachedWeatherSnapshot = snap.copy(locationName = cachedLocationName)
+                        cachedWeatherMs = now
+                    }
                 }
             }
             val dateStr = SimpleDateFormat("dd/MM", Locale.getDefault()).format(Date())
@@ -2965,23 +3205,16 @@ class NavigationForegroundService : Service() {
                 locationName = cachedLocationName,
                 weather = cachedWeatherSnapshot
             )
+            val srcSuffix = if (cachedWeatherSource.isEmpty()) "" else " · $cachedWeatherSource"
             _state.value = _state.value.copy(
                 previewBitmap = bmp,
-                lastRefreshReason = "Mặt đồng hồ ($hhmm · $dateStr${if (cachedWeatherTemp.isEmpty()) "" else " · $cachedWeatherTemp"})"
+                lastRefreshReason = "Mặt đồng hồ 3 màu ($hhmm · $dateStr${if (cachedWeatherTemp.isEmpty()) "" else " · $cachedWeatherTemp"}$srcSuffix)"
             )
             if (bleManager.state.value.isConnected) {
                 val pixels = IntArray(CpuMapRenderer.WIDTH * CpuMapRenderer.HEIGHT)
                 bmp.getPixels(pixels, 0, CpuMapRenderer.WIDTH, 0, 0, CpuMapRenderer.WIDTH, CpuMapRenderer.HEIGHT)
-                val bwPlane = EpdCodec.packArgbTo1BitBw(pixels, CpuMapRenderer.WIDTH, CpuMapRenderer.HEIGHT, currentSettings.rotationDeg)
-                bleManager.enqueueBwFrame(bwPlane, fullRefresh = fullRefresh, renderMs = 12L, hardwareFull = false)
-                if (extraFastRefreshes > 0) {
-                    repeat(extraFastRefreshes.coerceAtMost(3)) {
-                        delay(260L)
-                        if (bleManager.state.value.isConnected) {
-                            bleManager.enqueueBwFrame(bwPlane, fullRefresh = false, renderMs = 6L, hardwareFull = false)
-                        }
-                    }
-                }
+                val (bwPlane, redPlane) = EpdCodec.packArgbToBwrPlanes(pixels, CpuMapRenderer.WIDTH, CpuMapRenderer.HEIGHT, currentSettings.rotationDeg)
+                bleManager.enqueueBwrFrame(bwPlane, redPlane, renderMs = 12L)
                 if (!_state.value.isNavigating && activeRoute == null) {
                     scheduleSmartClockMinuteTick()
                 }

@@ -43,8 +43,8 @@ final class NavigationController: NSObject, ObservableObject {
             }
             saveSettings()
             applySchedulerSettings()
-            if settings.smartClockStyle != oldValue.smartClockStyle && !isNavigating && activeRoute == nil {
-                sendSmartStandbyClock(fullRefresh: false)
+            if (settings.smartClockStyle != oldValue.smartClockStyle || settings.smartClockWeatherEnabled != oldValue.smartClockWeatherEnabled) && !isNavigating && activeRoute == nil {
+                sendSmartStandbyClock(fullRefresh: true)
             }
         }
     }
@@ -2109,11 +2109,255 @@ extension NavigationController: CLLocationManagerDelegate {
         return "Pin thẻ: \(pct)% · Đang đo hao pin (\(batteryFramesSinceRef) khung)"
     }
 
+    private var cachedWeatherSource: String = ""
+
+    private static func metSymbolToWmo(_ symbol: String) -> Int {
+        let s = symbol.lowercased()
+        if s.contains("thunder") { return 95 }
+        if s.contains("heavyrain") || s.contains("rainshowers") { return 80 }
+        if s.contains("rain") || s.contains("sleet") { return 61 }
+        if s.contains("drizzle") { return 51 }
+        if s.contains("snow") { return 71 }
+        if s.contains("fog") { return 45 }
+        if s.contains("cloudy") { return 3 }
+        if s.contains("partlycloudy") || s.contains("fair") { return 2 }
+        return 0
+    }
+
+    private static func wwoCodeToWmo(_ code: Int) -> Int {
+        switch code {
+        case 113: return 0
+        case 116: return 2
+        case 119, 122: return 3
+        case 143, 248, 260: return 45
+        case 176, 263, 266, 281, 284: return 51
+        case 293, 296, 299, 302, 305, 308, 311, 314: return 61
+        case 353, 356, 359: return 80
+        case 200, 386, 389, 392, 395: return 95
+        case 179, 182, 185, 227, 230, 317, 320, 323, 326, 329, 332, 335, 338: return 71
+        default: return 2
+        }
+    }
+
+    private func fetchData(urlStr: String) async -> Data? {
+        guard let url = URL(string: urlStr) else { return nil }
+        var req = URLRequest(url: url, timeoutInterval: 7)
+        req.setValue("EinkNav/1.1 (https://trisanghy.github.io)", forHTTPHeaderField: "User-Agent")
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+              let http = resp as? HTTPURLResponse,
+              (200...299).contains(http.statusCode) else { return nil }
+        return data
+    }
+
+    private func fetchOpenMeteo(pos: LatLng, now: TimeInterval, locName: String) async -> WeatherSnapshot? {
+        let urlStr = "https://api.open-meteo.com/v1/forecast?latitude=\(pos.lat)&longitude=\(pos.lng)&current=temperature_2m,relative_humidity_2m,wind_speed_10m,weather_code&hourly=temperature_2m,weather_code,precipitation_probability&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=8"
+        guard let data = await fetchData(urlStr: urlStr),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let cur = obj["current"] as? [String: Any],
+              let temp = cur["temperature_2m"] as? Double else { return nil }
+        let code = (cur["weather_code"] as? Int) ?? 0
+        let hum = (cur["relative_humidity_2m"] as? Int) ?? Int((cur["relative_humidity_2m"] as? Double ?? 0).rounded())
+        let wind = Int((cur["wind_speed_10m"] as? Double ?? 0).rounded())
+        var hourlyItems: [HourlyForecastItem] = []
+        if let hObj = obj["hourly"] as? [String: Any],
+           let times = hObj["time"] as? [String],
+           let temps = hObj["temperature_2m"] as? [Double],
+           let codes = hObj["weather_code"] as? [Int],
+           let probs = hObj["precipitation_probability"] as? [Int] {
+            var idx = Calendar.current.component(.hour, from: Date()) + 1
+            while idx < times.count && idx < temps.count && idx < codes.count && idx < probs.count && hourlyItems.count < 6 {
+                let ts = times[idx]
+                let hr: String
+                if ts.count >= 13 {
+                    let sIdx = ts.index(ts.startIndex, offsetBy: 11)
+                    let eIdx = ts.index(ts.startIndex, offsetBy: 13)
+                    hr = String(ts[sIdx..<eIdx]) + "h"
+                } else {
+                    hr = "\(idx % 24)h"
+                }
+                hourlyItems.append(HourlyForecastItem(hourLabel: hr, tempC: Int(temps[idx].rounded()), weatherCode: codes[idx], precipProb: probs[idx]))
+                idx += 2
+            }
+        }
+        var dailyItems: [DailyForecastItem] = []
+        if let dObj = obj["daily"] as? [String: Any],
+           let times = dObj["time"] as? [String],
+           let codes = dObj["weather_code"] as? [Int],
+           let maxs = dObj["temperature_2m_max"] as? [Double],
+           let mins = dObj["temperature_2m_min"] as? [Double] {
+            let df = DateFormatter()
+            df.dateFormat = "yyyy-MM-dd"
+            for i in 0..<min(7, min(times.count, min(codes.count, min(maxs.count, mins.count)))) {
+                let dateObj = df.date(from: times[i]) ?? Date()
+                let c = Calendar.current
+                let wd = c.component(.weekday, from: dateObj)
+                let dayLbl: String = {
+                    switch wd {
+                    case 2: return "T2"
+                    case 3: return "T3"
+                    case 4: return "T4"
+                    case 5: return "T5"
+                    case 6: return "T6"
+                    case 7: return "T7"
+                    default: return "CN"
+                    }
+                }()
+                let dateLbl = String(format: "%02d/%d", c.component(.day, from: dateObj), c.component(.month, from: dateObj))
+                dailyItems.append(DailyForecastItem(
+                    dayLabel: dayLbl,
+                    dateLabel: dateLbl,
+                    isWeekend: (wd == 1 || wd == 7),
+                    weatherCode: codes[i],
+                    highC: Int(maxs[i].rounded()),
+                    lowC: Int(mins[i].rounded())
+                ))
+            }
+        }
+        return WeatherSnapshot(
+            tempC: temp,
+            weatherCode: code,
+            label: Self.weatherCodeToVietnamese(code),
+            fetchedAt: now,
+            humidityPercent: hum,
+            windKmh: wind,
+            locationName: locName,
+            hourly: hourlyItems,
+            daily: dailyItems
+        )
+    }
+
+    private func fetchMetNorway(pos: LatLng, now: TimeInterval, locName: String) async -> WeatherSnapshot? {
+        let urlStr = String(format: "https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=%.4f&lon=%.4f", pos.lat, pos.lng)
+        guard let data = await fetchData(urlStr: urlStr),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let props = obj["properties"] as? [String: Any],
+              let series = props["timeseries"] as? [[String: Any]],
+              let first = series.first,
+              let fData = first["data"] as? [String: Any],
+              let inst = (fData["instant"] as? [String: Any])?["details"] as? [String: Any],
+              let temp = inst["air_temperature"] as? Double else { return nil }
+        let hum = Int((inst["relative_humidity"] as? Double ?? 0).rounded())
+        let wind = Int(((inst["wind_speed"] as? Double ?? 0) * 3.6).rounded())
+        let sym = (((fData["next_1_hours"] as? [String: Any])?["summary"] as? [String: Any])?["symbol_code"] as? String)
+            ?? (((fData["next_6_hours"] as? [String: Any])?["summary"] as? [String: Any])?["symbol_code"] as? String)
+            ?? "partlycloudy_day"
+        let code = Self.metSymbolToWmo(sym)
+        let iso = ISO8601DateFormatter()
+        let hrDf = DateFormatter(); hrDf.dateFormat = "HH"
+        let dkDf = DateFormatter(); dkDf.dateFormat = "yyyy-MM-dd"
+        var hourlyItems: [HourlyForecastItem] = []
+        var dayOrder: [String] = []
+        var dayBuckets: [String: [(Double, Int)]] = [:]
+        for (i, item) in series.enumerated() {
+            guard let ts = item["time"] as? String,
+                  let dObj = iso.date(from: ts),
+                  let iData = item["data"] as? [String: Any],
+                  let t = ((iData["instant"] as? [String: Any])?["details"] as? [String: Any])?["air_temperature"] as? Double else { continue }
+            let iSym = (((iData["next_1_hours"] as? [String: Any])?["summary"] as? [String: Any])?["symbol_code"] as? String)
+                ?? (((iData["next_6_hours"] as? [String: Any])?["summary"] as? [String: Any])?["symbol_code"] as? String)
+                ?? sym
+            let cVal = Self.metSymbolToWmo(iSym)
+            if i >= 1 && i <= 12 && i % 2 == 1 && hourlyItems.count < 6 {
+                hourlyItems.append(HourlyForecastItem(hourLabel: hrDf.string(from: dObj) + "h", tempC: Int(t.rounded()), weatherCode: cVal, precipProb: 0))
+            }
+            let dk = dkDf.string(from: dObj)
+            if dayBuckets[dk] == nil { dayOrder.append(dk); dayBuckets[dk] = [] }
+            dayBuckets[dk]?.append((t, cVal))
+        }
+        var dailyItems: [DailyForecastItem] = []
+        for dk in dayOrder.prefix(7) {
+            guard let list = dayBuckets[dk], !list.isEmpty, let dateObj = dkDf.date(from: dk) else { continue }
+            let c = Calendar.current
+            let wd = c.component(.weekday, from: dateObj)
+            let dayLbl: String = {
+                switch wd {
+                case 2: return "T2"
+                case 3: return "T3"
+                case 4: return "T4"
+                case 5: return "T5"
+                case 6: return "T6"
+                case 7: return "T7"
+                default: return "CN"
+                }
+            }()
+            let dateLbl = String(format: "%02d/%d", c.component(.day, from: dateObj), c.component(.month, from: dateObj))
+            let hi = Int((list.map { $0.0 }.max() ?? temp).rounded())
+            let lo = Int((list.map { $0.0 }.min() ?? temp).rounded())
+            let midCode = list[list.count / 2].1
+            dailyItems.append(DailyForecastItem(dayLabel: dayLbl, dateLabel: dateLbl, isWeekend: (wd == 1 || wd == 7), weatherCode: midCode, highC: hi, lowC: lo))
+        }
+        return WeatherSnapshot(tempC: temp, weatherCode: code, label: Self.weatherCodeToVietnamese(code), fetchedAt: now, humidityPercent: hum, windKmh: wind, locationName: locName, hourly: hourlyItems, daily: dailyItems)
+    }
+
+    private func fetchWttr(pos: LatLng, now: TimeInterval, locName: String) async -> WeatherSnapshot? {
+        let urlStr = String(format: "https://wttr.in/%.4f,%.4f?format=j1", pos.lat, pos.lng)
+        guard let data = await fetchData(urlStr: urlStr),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let curArr = obj["current_condition"] as? [[String: Any]],
+              let cur = curArr.first,
+              let temp = Double((cur["temp_C"] as? String) ?? "") else { return nil }
+        let code = Self.wwoCodeToWmo(Int((cur["weatherCode"] as? String) ?? "") ?? 116)
+        let hum = Int((cur["humidity"] as? String) ?? "") ?? 0
+        let wind = Int((cur["windspeedKmph"] as? String) ?? "") ?? 0
+        var hourlyItems: [HourlyForecastItem] = []
+        var dailyItems: [DailyForecastItem] = []
+        let df = DateFormatter(); df.dateFormat = "yyyy-MM-dd"
+        if let wArr = obj["weather"] as? [[String: Any]] {
+            for (i, w) in wArr.prefix(7).enumerated() {
+                let dateObj = df.date(from: (w["date"] as? String) ?? "") ?? Date()
+                let c = Calendar.current
+                let wd = c.component(.weekday, from: dateObj)
+                let dayLbl: String = {
+                    switch wd {
+                    case 2: return "T2"
+                    case 3: return "T3"
+                    case 4: return "T4"
+                    case 5: return "T5"
+                    case 6: return "T6"
+                    case 7: return "T7"
+                    default: return "CN"
+                    }
+                }()
+                let dateLbl = String(format: "%02d/%d", c.component(.day, from: dateObj), c.component(.month, from: dateObj))
+                let hi = Int((w["maxtempC"] as? String) ?? "") ?? Int(temp.rounded())
+                let lo = Int((w["mintempC"] as? String) ?? "") ?? Int(temp.rounded())
+                let hrs = w["hourly"] as? [[String: Any]] ?? []
+                let midWwo = hrs.isEmpty ? 116 : (Int((hrs[hrs.count / 2]["weatherCode"] as? String) ?? "") ?? 116)
+                dailyItems.append(DailyForecastItem(dayLabel: dayLbl, dateLabel: dateLbl, isWeekend: (wd == 1 || wd == 7), weatherCode: Self.wwoCodeToWmo(midWwo), highC: hi, lowC: lo))
+                if i == 0 {
+                    for h in hrs.prefix(6) {
+                        let hrInt = (Int((h["time"] as? String) ?? "") ?? 0) / 100
+                        hourlyItems.append(HourlyForecastItem(
+                            hourLabel: String(format: "%02dh", hrInt),
+                            tempC: Int((h["tempC"] as? String) ?? "") ?? Int(temp.rounded()),
+                            weatherCode: Self.wwoCodeToWmo(Int((h["weatherCode"] as? String) ?? "") ?? 116),
+                            precipProb: Int((h["chanceofrain"] as? String) ?? "") ?? 0
+                        ))
+                    }
+                }
+            }
+        }
+        return WeatherSnapshot(tempC: temp, weatherCode: code, label: Self.weatherCodeToVietnamese(code), fetchedAt: now, humidityPercent: hum, windKmh: wind, locationName: locName, hourly: hourlyItems, daily: dailyItems)
+    }
+
     func fetchWeatherIfNeeded(at pos: LatLng, force: Bool = false) async {
-        guard settings.smartClockWeatherEnabled else { return }
+        guard settings.smartClockWeatherEnabled || settings.smartClockStyle >= 2 else { return }
         let now = Date().timeIntervalSince1970
-        if !force, let cached = weatherSnapshot, now - cached.fetchedAt < 1800 { return }
-        var locName = weatherSnapshot?.locationName ?? ""
+        let missingLists = (weatherSnapshot?.hourly.isEmpty ?? true) || (weatherSnapshot?.daily.isEmpty ?? true)
+        if !force, !missingLists, let cached = weatherSnapshot, now - cached.fetchedAt < 1800 { return }
+        let existingLoc = weatherSnapshot?.locationName ?? ""
+        var snap: WeatherSnapshot? = nil
+        var source = ""
+        if let om = await fetchOpenMeteo(pos: pos, now: now, locName: existingLoc) {
+            snap = om; source = "Open-Meteo"
+        } else if let mn = await fetchMetNorway(pos: pos, now: now, locName: existingLoc) {
+            snap = mn; source = "MET Norway"
+        } else if let wt = await fetchWttr(pos: pos, now: now, locName: existingLoc) {
+            snap = wt; source = "wttr.in"
+        }
+        guard let finalSnap = snap else { return }
+        var locName = existingLoc
         if let pm = try? await CLGeocoder().reverseGeocodeLocation(CLLocation(latitude: pos.lat, longitude: pos.lng)).first {
             let raw = pm.subAdministrativeArea ?? pm.administrativeArea ?? pm.locality ?? ""
             let clean = raw
@@ -2125,87 +2369,18 @@ extension NavigationController: CLLocationManagerDelegate {
                 .trimmingCharacters(in: .whitespaces)
             if !clean.isEmpty { locName = clean }
         }
-        let urlStr = "https://api.open-meteo.com/v1/forecast?latitude=\(pos.lat)&longitude=\(pos.lng)&current=temperature_2m,relative_humidity_2m,wind_speed_10m,weather_code&hourly=temperature_2m,weather_code,precipitation_probability&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=8"
-        guard let url = URL(string: urlStr) else { return }
-        do {
-            let (data, _) = try await URLSession.shared.data(from: url)
-            if let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-               let cur = obj["current"] as? [String: Any],
-               let temp = cur["temperature_2m"] as? Double {
-                let code = (cur["weather_code"] as? Int) ?? 0
-                let hum = (cur["relative_humidity_2m"] as? Int) ?? Int((cur["relative_humidity_2m"] as? Double ?? 0).rounded())
-                let wind = Int((cur["wind_speed_10m"] as? Double ?? 0).rounded())
-                let label = Self.weatherCodeToVietnamese(code)
-                var hourlyItems: [HourlyForecastItem] = []
-                if let hObj = obj["hourly"] as? [String: Any],
-                   let times = hObj["time"] as? [String],
-                   let temps = hObj["temperature_2m"] as? [Double],
-                   let codes = hObj["weather_code"] as? [Int],
-                   let probs = hObj["precipitation_probability"] as? [Int] {
-                    var idx = Calendar.current.component(.hour, from: Date()) + 1
-                    while idx < times.count && idx < temps.count && idx < codes.count && idx < probs.count && hourlyItems.count < 6 {
-                        let ts = times[idx]
-                        let hr: String
-                        if ts.count >= 13 {
-                            let sIdx = ts.index(ts.startIndex, offsetBy: 11)
-                            let eIdx = ts.index(ts.startIndex, offsetBy: 13)
-                            hr = String(ts[sIdx..<eIdx]) + "h"
-                        } else {
-                            hr = "\(idx % 24)h"
-                        }
-                        hourlyItems.append(HourlyForecastItem(hourLabel: hr, tempC: Int(temps[idx].rounded()), weatherCode: codes[idx], precipProb: probs[idx]))
-                        idx += 2
-                    }
-                }
-                var dailyItems: [DailyForecastItem] = []
-                if let dObj = obj["daily"] as? [String: Any],
-                   let times = dObj["time"] as? [String],
-                   let codes = dObj["weather_code"] as? [Int],
-                   let maxs = dObj["temperature_2m_max"] as? [Double],
-                   let mins = dObj["temperature_2m_min"] as? [Double] {
-                    let df = DateFormatter()
-                    df.dateFormat = "yyyy-MM-dd"
-                    for i in 0..<min(7, min(times.count, min(codes.count, min(maxs.count, mins.count)))) {
-                        let dateObj = df.date(from: times[i]) ?? Date()
-                        let c = Calendar.current
-                        let wd = c.component(.weekday, from: dateObj)
-                        let dayLbl: String = {
-                            switch wd {
-                            case 2: return "T2"
-                            case 3: return "T3"
-                            case 4: return "T4"
-                            case 5: return "T5"
-                            case 6: return "T6"
-                            case 7: return "T7"
-                            default: return "CN"
-                            }
-                        }()
-                        let dateLbl = String(format: "%02d/%d", c.component(.day, from: dateObj), c.component(.month, from: dateObj))
-                        dailyItems.append(DailyForecastItem(
-                            dayLabel: dayLbl,
-                            dateLabel: dateLbl,
-                            isWeekend: (wd == 1 || wd == 7),
-                            weatherCode: codes[i],
-                            highC: Int(maxs[i].rounded()),
-                            lowC: Int(mins[i].rounded())
-                        ))
-                    }
-                }
-                self.weatherSnapshot = WeatherSnapshot(
-                    tempC: temp,
-                    weatherCode: code,
-                    label: label,
-                    fetchedAt: now,
-                    humidityPercent: hum,
-                    windKmh: wind,
-                    locationName: locName,
-                    hourly: hourlyItems,
-                    daily: dailyItems
-                )
-            }
-        } catch {
-            // Silent weather fallback
-        }
+        cachedWeatherSource = source
+        self.weatherSnapshot = WeatherSnapshot(
+            tempC: finalSnap.tempC,
+            weatherCode: finalSnap.weatherCode,
+            label: finalSnap.label,
+            fetchedAt: finalSnap.fetchedAt,
+            humidityPercent: finalSnap.humidityPercent,
+            windKmh: finalSnap.windKmh,
+            locationName: locName,
+            hourly: finalSnap.hourly,
+            daily: finalSnap.daily
+        )
     }
 
     private static func weatherCodeToVietnamese(_ code: Int) -> String {
@@ -2233,7 +2408,7 @@ extension NavigationController: CLLocationManagerDelegate {
                 guard !Task.isCancelled, !self.isNavigating, self.activeRoute == nil, self.ble.isConnected else { break }
                 let hhmm = self.nowHHMM()
                 if hhmm != self.smartClockLastMinute {
-                    self.sendSmartStandbyClock(fullRefresh: false)
+                    self.sendSmartStandbyClock(fullRefresh: true)
                 }
             }
         }
@@ -2268,36 +2443,11 @@ extension NavigationController: CLLocationManagerDelegate {
         )
         previewImage = rendered.cgImage
         let suffix = tempStr.isEmpty ? "" : " · \(tempStr)"
-        lastRefreshReason = "Mặt đồng hồ (\(hhmm) · \(dateStr)\(suffix))"
+        let srcSuffix = cachedWeatherSource.isEmpty ? "" : " · \(cachedWeatherSource)"
+        lastRefreshReason = "Mặt đồng hồ 3 màu (\(hhmm) · \(dateStr)\(suffix)\(srcSuffix))"
         guard ble.isConnected else { return }
-        let rgba = rendered.rgbaBytes
-        var gray: [UInt8] = []
-        gray.reserveCapacity(rgba.count / 4)
-        var idx = 0
-        while idx + 2 < rgba.count {
-            let r = Int(rgba[idx])
-            let g = Int(rgba[idx + 1])
-            let b = Int(rgba[idx + 2])
-            if r > 130 && g < 90 && b < 90 {
-                gray.append(0)
-            } else {
-                let lum = (r * 77 + g * 150 + b * 29) >> 8
-                gray.append(UInt8(lum))
-            }
-            idx += 4
-        }
-        let bwPlane = EpdCodec.packGray8To1BitBw(gray: gray, width: CpuMapRenderer.width, height: CpuMapRenderer.height, rotationDeg: settings.rotationDeg)
-        ble.enqueueBwFrame(bwPlane, fullRefresh: fullRefresh, renderMs: 12, hardwareFull: false)
-        if extraFastRefreshes > 0 {
-            let count = min(extraFastRefreshes, 3)
-            Task { @MainActor [weak self] in
-                for _ in 0..<count {
-                    try? await Task.sleep(nanoseconds: 260_000_000)
-                    guard let self = self, self.ble.isConnected else { break }
-                    self.ble.enqueueBwFrame(bwPlane, fullRefresh: false, renderMs: 6, hardwareFull: false)
-                }
-            }
-        }
+        let planes = EpdCodec.packRgbaToBwrPlanes(rgba: rendered.rgbaBytes, width: CpuMapRenderer.width, height: CpuMapRenderer.height, rotationDeg: settings.rotationDeg)
+        ble.enqueueBwrFrame(bwPlane: planes.bw, redPlane: planes.red, renderMs: 12)
         if !isNavigating && activeRoute == nil {
             scheduleSmartClockMinuteTick()
         }
