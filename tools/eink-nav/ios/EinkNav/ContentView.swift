@@ -1108,7 +1108,7 @@ struct ContentView: View {
                             }
                     }
                 }
-                if nav.isMockMode && showMockSpeedDrawer {
+                if nav.isMockMode && showMockSpeedDrawer && !isArrived {
                     HStack {
                         Text("Tốc độ chạy thử: \(Int(nav.mockSpeedKmh)) km/h").font(.caption).foregroundStyle(.secondary)
                         Slider(
