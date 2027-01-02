@@ -98,6 +98,7 @@ final class NavigationController: NSObject, ObservableObject {
     private var lastSpokenSpeedLimitAt: TimeInterval = 0
     private var candidateSpeedLimit: Int? = nil
     private var candidateSpeedLimitSince: TimeInterval = 0
+    private var cachedWeatherSource: String = ""
     private var lastSpokenNextSpeedKey = ""
     private var lastSpokenNextSpeedAt: TimeInterval = 0
     private var lastSpokenResidentialState: Bool? = nil
@@ -2108,8 +2109,6 @@ extension NavigationController: CLLocationManagerDelegate {
         }
         return "Pin thẻ: \(pct)% · Đang đo hao pin (\(batteryFramesSinceRef) khung)"
     }
-
-    private var cachedWeatherSource: String = ""
 
     private static func metSymbolToWmo(_ symbol: String) -> Int {
         let s = symbol.lowercased()

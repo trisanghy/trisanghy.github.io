@@ -995,12 +995,7 @@ enum CpuMapRenderer {
 
             case 2:
                 drawSymmetricClock(ctx: ctx, timeText: timeText, cx: 38.0, topY: 3.0, size: 19.5, red: red)
-                if !locShort.isEmpty {
-                    drawPinIcon(ctx: ctx, cx: 84.0, cy: 14.5, r: 3.6, red: .black)
-                    drawTextColor(ctx: ctx, text: String(locShort.prefix(13)), x: 93.0, y: 8.5, size: 11.5, weight: .bold, align: .left, color: .black)
-                } else {
-                    drawTextColor(ctx: ctx, text: "\(wdLabel) \(dateText) · ÂL:\(lunarStr)", x: 78.0, y: 9.0, size: 10.5, weight: .bold, align: .left, color: .black)
-                }
+                drawTextColor(ctx: ctx, text: "\(wdLabel) \(dateText) · ÂL:\(lunarStr)", x: 76.0, y: 9.0, size: 10.5, weight: .bold, align: .left, color: .black)
                 drawBatteryRight(ctx: ctx, percent: batteryPercent, rightX: rightX, topY: 7.0, size: 10.5, red: red)
                 ctx.setFillColor(UIColor.black.cgColor)
                 ctx.fill(CGRect(x: padX, y: 27.0, width: rightX - padX, height: 1.0))
@@ -1044,12 +1039,7 @@ enum CpuMapRenderer {
 
             default:
                 drawSymmetricClock(ctx: ctx, timeText: timeText, cx: 38.0, topY: 3.0, size: 19.5, red: red)
-                if !locShort.isEmpty {
-                    drawPinIcon(ctx: ctx, cx: 84.0, cy: 14.5, r: 3.6, red: .black)
-                    drawTextColor(ctx: ctx, text: String(locShort.prefix(13)), x: 93.0, y: 8.5, size: 11.5, weight: .bold, align: .left, color: .black)
-                } else {
-                    drawTextColor(ctx: ctx, text: "\(wdLabel) \(dateText) · ÂL:\(lunarStr)", x: 78.0, y: 9.0, size: 10.5, weight: .bold, align: .left, color: .black)
-                }
+                drawTextColor(ctx: ctx, text: "\(wdLabel) \(dateText) · ÂL:\(lunarStr)", x: 76.0, y: 9.0, size: 10.5, weight: .bold, align: .left, color: .black)
                 drawBatteryRight(ctx: ctx, percent: batteryPercent, rightX: rightX, topY: 7.0, size: 10.5, red: red)
                 ctx.setFillColor(UIColor.black.cgColor)
                 ctx.fill(CGRect(x: padX, y: 27.0, width: rightX - padX, height: 1.0))

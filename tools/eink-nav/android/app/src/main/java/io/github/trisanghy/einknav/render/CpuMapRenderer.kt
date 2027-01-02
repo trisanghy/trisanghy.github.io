@@ -1262,15 +1262,11 @@ object CpuMapRenderer {
                 }
             }
             2 -> {
-                // Màn 3 · Thời tiết theo giờ (icon viền rỗng lớn, vị trí rõ trên thanh giờ, nhãn mưa giọt nước)
+                // Màn 3 · Thời tiết theo giờ (icon viền rỗng lớn, luôn hiện thứ/ngày/âm lịch, nhãn mưa giọt nước)
                 drawSymmetricClock(canvas, timeText, 38f, 21f, 20f, blackP, redP)
-                if (locShort.isNotEmpty()) {
-                    val locP = Paint(blackP).apply { textSize = 11.5f; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD) }
-                    drawPinIcon(canvas, 84f, 14.5f, 3.6f, blackP, whiteP)
-                    canvas.drawText(locShort.take(13), 93f, 19.5f, locP)
-                } else {
+                run {
                     val alP = Paint(blackP).apply { textSize = 10.5f; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD) }
-                    canvas.drawText("$autoWeekday $dateText · ÂL:$autoLunar", 78f, 19.5f, alP)
+                    canvas.drawText("$autoWeekday $dateText · ÂL:$autoLunar", 76f, 19.5f, alP)
                 }
                 drawBatteryRight(canvas, batteryPercent, rightX, 7f, blackP, redP, 10.5f)
                 canvas.drawRect(padX, 27f, rightX, 28f, blackP)
@@ -1316,15 +1312,11 @@ object CpuMapRenderer {
                 }
             }
             else -> {
-                // Màn 4 · Thời tiết 7 ngày (số ngày lớn 02–08, icon viền rỗng lớn, vạch chia nét đứt)
+                // Màn 4 · Thời tiết 7 ngày (số ngày lớn 02–08, luôn hiện thứ/ngày/âm lịch, vạch chia nét đứt)
                 drawSymmetricClock(canvas, timeText, 38f, 21f, 20f, blackP, redP)
-                if (locShort.isNotEmpty()) {
-                    val locP = Paint(blackP).apply { textSize = 11.5f; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD) }
-                    drawPinIcon(canvas, 84f, 14.5f, 3.6f, blackP, whiteP)
-                    canvas.drawText(locShort.take(13), 93f, 19.5f, locP)
-                } else {
+                run {
                     val alP = Paint(blackP).apply { textSize = 10.5f; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD) }
-                    canvas.drawText("$autoWeekday $dateText · ÂL:$autoLunar", 78f, 19.5f, alP)
+                    canvas.drawText("$autoWeekday $dateText · ÂL:$autoLunar", 76f, 19.5f, alP)
                 }
                 drawBatteryRight(canvas, batteryPercent, rightX, 7f, blackP, redP, 10.5f)
                 canvas.drawRect(padX, 27f, rightX, 28f, blackP)
