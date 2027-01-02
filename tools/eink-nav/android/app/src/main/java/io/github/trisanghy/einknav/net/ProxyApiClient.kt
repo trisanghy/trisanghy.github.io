@@ -52,21 +52,24 @@ class ProxyApiClient(
                 val cfg = settingsProvider()
                 val normalizedQuery = normalizeVietnameseTypo(cleaned)
                 val houseNum = extractLeadingHouseNumber(normalizedQuery)
-                val geoResults = runCatching { searchViaAndroidGeocoder(normalizedQuery) }.getOrDefault(emptyList())
+                val arcGisResults = runCatching { searchViaArcGis(normalizedQuery, bias) }.getOrDefault(emptyList())
+                val geoResults = runCatching { searchViaAndroidGeocoder(normalizedQuery, bias) }.getOrDefault(emptyList())
                 val workerResults = if (hasCustomProxy(cfg)) {
                     runCatching { searchViaWorker(cleaned, bias, cfg) }.getOrDefault(emptyList())
                 } else emptyList()
-                val photonResults = if (geoResults.size + workerResults.size < 6 ||
-                    (houseNum != null && (geoResults + workerResults).none { it.name.contains(houseNum, ignoreCase = true) })
+                val baseList = arcGisResults + geoResults + workerResults
+                val photonResults = if (baseList.size < 6 ||
+                    (houseNum != null && baseList.none { hasRealHouseNumber(it, foldVi(houseNum)) })
                 ) {
                     runCatching { searchViaPhoton(normalizedQuery, bias) }.getOrDefault(emptyList())
                 } else emptyList()
-                val shouldQueryNom = (geoResults.size + workerResults.size + photonResults.size) < 6 ||
-                    (houseNum != null && (geoResults + workerResults + photonResults).none { it.name.contains(houseNum, ignoreCase = true) })
+                val combinedSoFar = baseList + photonResults
+                val shouldQueryNom = combinedSoFar.size < 6 ||
+                    (houseNum != null && combinedSoFar.none { hasRealHouseNumber(it, foldVi(houseNum)) })
                 val nomResults = if (shouldQueryNom) {
                     runCatching { searchViaNominatim(normalizedQuery) }.getOrDefault(emptyList())
                 } else emptyList()
-                mergeAndRankSearchResults(normalizedQuery, houseNum, geoResults + workerResults + photonResults + nomResults, bias)
+                mergeAndRankSearchResults(normalizedQuery, houseNum, combinedSoFar + nomResults, bias)
             }
         }
 
@@ -149,7 +152,9 @@ class ProxyApiClient(
                     if (hnFold != null && hasRealHouseNumber(p, hnFold)) 0 else 1
                 },
                 { p ->
-                    if (p.placeId.startsWith("geo:")) 0 else 1
+                    if (p.placeId.startsWith("arcgis:PointAddress:") || p.placeId.startsWith("arcgis:Subaddress:")) 0
+                    else if (p.placeId.startsWith("geo:") || p.placeId.startsWith("arcgis:")) 1
+                    else 2
                 },
                 { p ->
                     val hay = foldVi("${p.name} ${p.address}")
@@ -162,12 +167,71 @@ class ProxyApiClient(
         ).take(8)
     }
 
+    private fun searchViaArcGis(query: String, bias: LatLng?): List<PlaceResult> {
+        val encoded = URLEncoder.encode(query, "UTF-8")
+        val locParam = if (bias != null) "&location=${bias.lng},${bias.lat}" else ""
+        val url = URL(
+            "https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates" +
+                "?f=json&singleLine=$encoded&countryCode=VNM&maxLocations=6&outFields=Match_addr,Addr_type,StAddr,City,Region$locParam"
+        )
+        val body = httpGet(url, mapOf("User-Agent" to "EinkNavApp/1.0", "Accept" to "application/json"))
+        val cands = JSONObject(body).optJSONArray("candidates") ?: return emptyList()
+        return buildList {
+            for (i in 0 until cands.length()) {
+                val c = cands.optJSONObject(i) ?: continue
+                val score = c.optDouble("score", 0.0)
+                if (score < 60.0) continue
+                val loc = c.optJSONObject("location") ?: continue
+                val lng = loc.optDouble("x", Double.NaN)
+                val lat = loc.optDouble("y", Double.NaN)
+                if (lat.isNaN() || lng.isNaN()) continue
+                val attrs = c.optJSONObject("attributes")
+                val addrType = attrs?.optString("Addr_type", "").orEmpty()
+                val fullAddr = c.optString("address", "").trim()
+                val stAddr = attrs?.optString("StAddr", "").orEmpty().trim()
+                val name = stAddr.ifBlank { fullAddr.substringBefore(",").trim().ifBlank { query } }
+                val addr = if (fullAddr.startsWith(name, ignoreCase = true)) {
+                    fullAddr.removePrefix(name).trimStart(',', ' ').ifBlank { fullAddr }
+                } else fullAddr
+                add(PlaceResult(name, addr, lat, lng, "arcgis:$addrType:$i:$lat,$lng"))
+            }
+        }
+    }
+
     @Suppress("DEPRECATION")
-    private fun searchViaAndroidGeocoder(query: String): List<PlaceResult> {
+    private suspend fun searchViaAndroidGeocoder(query: String, bias: LatLng?): List<PlaceResult> {
         val ctx = context ?: return emptyList()
         if (!Geocoder.isPresent()) return emptyList()
         val geocoder = Geocoder(ctx, Locale("vi", "VN"))
-        val addresses = runCatching { geocoder.getFromLocationName(query, 6) }.getOrNull().orEmpty()
+        val qVn = if (foldVi(query).contains("viet nam")) query else "$query, Việt Nam"
+        val addresses = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            withTimeoutOrNull(4500L) {
+                val def = CompletableDeferred<List<android.location.Address>>()
+                val listener = object : Geocoder.GeocodeListener {
+                    override fun onGeocode(addrs: MutableList<android.location.Address>) {
+                        def.complete(addrs)
+                    }
+                    override fun onError(errorMessage: String?) {
+                        def.complete(emptyList())
+                    }
+                }
+                if (bias != null) {
+                    geocoder.getFromLocationName(
+                        qVn, 6,
+                        (bias.lat - 1.5).coerceAtLeast(8.18),
+                        (bias.lng - 1.5).coerceAtLeast(102.14),
+                        (bias.lat + 1.5).coerceAtMost(23.39),
+                        (bias.lng + 1.5).coerceAtMost(109.46),
+                        listener
+                    )
+                } else {
+                    geocoder.getFromLocationName(qVn, 6, 8.18, 102.14, 23.39, 109.46, listener)
+                }
+                def.await()
+            }.orEmpty()
+        } else {
+            runCatching { geocoder.getFromLocationName(qVn, 6, 8.18, 102.14, 23.39, 109.46) }.getOrNull().orEmpty()
+        }
         return addresses.mapIndexedNotNull { idx, a ->
             if (!a.hasLatitude() || !a.hasLongitude()) return@mapIndexedNotNull null
             val line0 = a.getAddressLine(0)?.trim().orEmpty()

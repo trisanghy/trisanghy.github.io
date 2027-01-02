@@ -48,17 +48,20 @@ final class ProxyApiClient {
             return [resolved]
         }
 
-        // 2. Gather from Apple MapKit (free), optional proxy worker, Photon & Nominatim VN
-        //    NEVER short-circuit on proxy alone because default Cloud Run proxy returns OSM Nominatim without house numbers.
+        // 2. Gather from Apple MapKit (free), ArcGIS World Geocoder (free, no key, PointAddress),
+        //    optional proxy worker, Photon & Nominatim VN.
         let normalized = normalizeVietnameseTypo(cleaned)
         let houseNum = extractLeadingHouseNumber(normalized)
         let mkRes = await searchViaMapKit(query: normalized, bias: bias)
+        let arcRes = (try? await searchViaArcGis(query: normalized, bias: bias)) ?? []
         let workerRes = hasCustomProxy(settings) ? ((try? await searchViaWorker(query: cleaned, bias: bias, settings: settings)) ?? []) : []
-        let needPhoton = (mkRes.count + workerRes.count) < 6 || (houseNum != nil && !(mkRes + workerRes).contains(where: { $0.name.localizedCaseInsensitiveContains(houseNum!) }))
+        let baseRes = mkRes + arcRes + workerRes
+        let needPhoton = baseRes.count < 6 || (houseNum != nil && !baseRes.contains(where: { hasRealHouseNumber($0, hnFold: foldVi(houseNum!)) }))
         let photonRes = needPhoton ? ((try? await searchViaPhoton(query: normalized, bias: bias)) ?? []) : []
-        let needNom = (mkRes.count + workerRes.count + photonRes.count) < 6 || (houseNum != nil && !(mkRes + workerRes + photonRes).contains(where: { $0.name.localizedCaseInsensitiveContains(houseNum!) }))
+        let combined = baseRes + photonRes
+        let needNom = combined.count < 6 || (houseNum != nil && !combined.contains(where: { hasRealHouseNumber($0, hnFold: foldVi(houseNum!)) }))
         let nomRes = needNom ? ((try? await searchViaNominatim(query: normalized)) ?? []) : []
-        return mergeAndRankSearchResults(query: normalized, houseNum: houseNum, raw: mkRes + workerRes + photonRes + nomRes, bias: bias)
+        return mergeAndRankSearchResults(query: normalized, houseNum: houseNum, raw: combined + nomRes, bias: bias)
     }
 
     func computeRoute(origin: LatLng, destination: LatLng, destinationName: String, settings: AppSettings) async throws -> NavRoute {
@@ -140,6 +143,44 @@ final class ProxyApiClient {
             }
             return false
         }.prefix(8).map { $0 }
+    }
+
+    private func searchViaArcGis(query: String, bias: LatLng?) async throws -> [PlaceResult] {
+        var comps = URLComponents(string: "https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates")!
+        var items = [
+            URLQueryItem(name: "f", value: "json"),
+            URLQueryItem(name: "singleLine", value: query),
+            URLQueryItem(name: "countryCode", value: "VNM"),
+            URLQueryItem(name: "maxLocations", value: "6"),
+            URLQueryItem(name: "outFields", value: "Match_addr,Addr_type,StAddr,City,Region")
+        ]
+        if let b = bias {
+            items.append(URLQueryItem(name: "location", value: "\(b.lng),\(b.lat)"))
+        }
+        comps.queryItems = items
+        var req = URLRequest(url: comps.url!, timeoutInterval: 10)
+        req.setValue("EinkNavApp/1.0", forHTTPHeaderField: "User-Agent")
+        let (data, _) = try await URLSession.shared.data(for: req)
+        guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let cands = root["candidates"] as? [[String: Any]] else {
+            return []
+        }
+        var results: [PlaceResult] = []
+        for (idx, c) in cands.enumerated() {
+            let score = (c["score"] as? Double) ?? 0
+            guard score >= 60,
+                  let loc = c["location"] as? [String: Any],
+                  let lng = loc["x"] as? Double,
+                  let lat = loc["y"] as? Double else { continue }
+            let attrs = c["attributes"] as? [String: Any]
+            let addrType = (attrs?["Addr_type"] as? String) ?? ""
+            let fullAddr = ((c["address"] as? String) ?? "").trimmingCharacters(in: .whitespaces)
+            let stAddr = ((attrs?["StAddr"] as? String) ?? "").trimmingCharacters(in: .whitespaces)
+            let name = !stAddr.isEmpty ? stAddr : (fullAddr.components(separatedBy: ",").first?.trimmingCharacters(in: .whitespaces) ?? query)
+            let addr = fullAddr.hasPrefix(name) ? String(fullAddr.dropFirst(name.count)).trimmingCharacters(in: CharacterSet(charactersIn: ", ")) : fullAddr
+            results.append(PlaceResult(name: name, address: addr.isEmpty ? fullAddr : addr, lat: lat, lng: lng, placeId: "arcgis:\(addrType):\(idx):\(lat),\(lng)"))
+        }
+        return results
     }
 
     private func searchViaMapKit(query: String, bias: LatLng?) async -> [PlaceResult] {
