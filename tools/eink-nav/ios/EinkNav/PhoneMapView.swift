@@ -192,14 +192,14 @@ struct PhoneNavMapView: UIViewRepresentable {
       <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
       <style>
         html, body { margin:0; padding:0; width:100%; height:100%; overflow:hidden; background:#f1f3f4; }
-        body.dark { background:#11141a; }
+        body.dark { background:#181a1f; }
         #map-wrap { position:fixed; inset:0; overflow:hidden; }
         #map { position:absolute; left:50%; top:50%; width:165vmax; height:165vmax; margin:0; padding:0; background:#f1f3f4; transform:translate(-50%,-50%) rotate(0deg); transform-origin:50% 50%; transition:transform 0.35s ease-out; }
-        body.dark #map { background:#11141a; }
-        body.dark .leaflet-tile-pane { isolation: isolate; }
-        body.dark.road-layer .leaflet-tile-pane { -webkit-filter: invert(0.92) hue-rotate(180deg) saturate(0.28) brightness(0.86) contrast(1.06) !important; filter: invert(0.92) hue-rotate(180deg) saturate(0.28) brightness(0.86) contrast(1.06) !important; }
-        body.dark.road-layer.traffic-on .leaflet-tile-pane { -webkit-filter: invert(0.92) hue-rotate(180deg) saturate(0.72) brightness(0.90) contrast(1.08) !important; filter: invert(0.92) hue-rotate(180deg) saturate(0.72) brightness(0.90) contrast(1.08) !important; }
-        body.dark.terrain-layer .leaflet-tile-pane { -webkit-filter: brightness(0.72) contrast(1.08) saturate(0.75) !important; filter: brightness(0.72) contrast(1.08) saturate(0.75) !important; }
+        body.dark #map { background:#181a1f; }
+        body.dark .leaflet-tile-pane { -webkit-filter: none !important; filter: none !important; }
+        body.dark.road-layer .leaflet-tile-pane img.leaflet-tile { -webkit-filter: invert(0.92) hue-rotate(180deg) saturate(0.28) brightness(0.86) contrast(1.06) !important; filter: invert(0.92) hue-rotate(180deg) saturate(0.28) brightness(0.86) contrast(1.06) !important; }
+        body.dark.road-layer.traffic-on .leaflet-tile-pane img.leaflet-tile { -webkit-filter: invert(0.92) hue-rotate(180deg) saturate(0.72) brightness(0.90) contrast(1.08) !important; filter: invert(0.92) hue-rotate(180deg) saturate(0.72) brightness(0.90) contrast(1.08) !important; }
+        body.dark.terrain-layer .leaflet-tile-pane img.leaflet-tile { -webkit-filter: brightness(0.72) contrast(1.08) saturate(0.75) !important; filter: brightness(0.72) contrast(1.08) saturate(0.75) !important; }
         body.dark .leaflet-popup-content-wrapper, body.dark .leaflet-popup-tip { background:#1f2227; color:#f1f3f4; box-shadow:0 4px 14px rgba(0,0,0,0.45); }
         body.dark .tap-coord { color:#9aa0a6; }
         .leaflet-control-attribution { display:none !important; }
@@ -267,9 +267,13 @@ struct PhoneNavMapView: UIViewRepresentable {
         const f = currentDarkFilter();
         const pane = document.querySelector('.leaflet-tile-pane');
         if (pane) {
-          pane.style.webkitFilter = f;
-          pane.style.filter = f;
+          pane.style.webkitFilter = 'none';
+          pane.style.filter = 'none';
         }
+        document.querySelectorAll('.leaflet-tile-pane img').forEach(img => {
+          img.style.webkitFilter = f;
+          img.style.filter = f;
+        });
       }
       function applyTiles() {
         if (tileLayer) map.removeLayer(tileLayer);
@@ -280,7 +284,13 @@ struct PhoneNavMapView: UIViewRepresentable {
         document.body.classList.toggle('terrain-layer', isTerrain && currentDark);
         document.body.classList.toggle('traffic-on', tOn);
         tileLayer = L.tileLayer('https://' + 'mt{s}.google.com/vt?lyrs=' + (currentLyrs || 'm') + '&hl=vi&x={x}&y={y}&z={z}', { maxZoom:20, subdomains:['0','1','2','3'] }).addTo(map);
-        tileLayer.on('tileload', applyTileFilterInline);
+        tileLayer.on('tileload', function(e) {
+          const f = currentDarkFilter();
+          if (e && e.tile) {
+            e.tile.style.webkitFilter = f;
+            e.tile.style.filter = f;
+          }
+        });
         tileLayer.on('load', applyTileFilterInline);
         applyTileFilterInline();
         applyRouteTrafficStyle();
