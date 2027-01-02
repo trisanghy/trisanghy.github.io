@@ -1761,7 +1761,9 @@ class NavigationForegroundService : Service() {
             shortPill = islandPill,
             progressCur = traveledMetersInt,
             progressMax = totalRouteMeters,
-            isNavigating = true
+            isNavigating = true,
+            maneuver = if (isArrived) "ARRIVE" else displayManeuver,
+            distCompact = if (isArrived) "Đã đến" else distCompact
         )
 
         handleVoiceAndVibration(
@@ -2157,32 +2159,113 @@ class NavigationForegroundService : Service() {
         nm.createNotificationChannel(ch)
     }
 
+    private fun renderManeuverIcon(maneuver: String): android.graphics.drawable.Icon {
+        val sz = 96
+        val bmp = Bitmap.createBitmap(sz, sz, Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(bmp)
+        val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            style = android.graphics.Paint.Style.STROKE
+            strokeWidth = 10f
+            strokeCap = android.graphics.Paint.Cap.ROUND
+            strokeJoin = android.graphics.Paint.Join.ROUND
+        }
+        val fillP = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            style = android.graphics.Paint.Style.FILL
+        }
+        val path = android.graphics.Path()
+        when (maneuver.uppercase()) {
+            "TURN_LEFT", "TURN_SHARP_LEFT" -> {
+                path.moveTo(62f, 78f); path.lineTo(62f, 40f); path.lineTo(28f, 40f)
+                c.drawPath(path, p)
+                val head = android.graphics.Path().apply { moveTo(18f, 40f); lineTo(38f, 24f); lineTo(38f, 56f); close() }
+                c.drawPath(head, fillP)
+            }
+            "TURN_RIGHT", "TURN_SHARP_RIGHT" -> {
+                path.moveTo(34f, 78f); path.lineTo(34f, 40f); path.lineTo(68f, 40f)
+                c.drawPath(path, p)
+                val head = android.graphics.Path().apply { moveTo(78f, 40f); lineTo(58f, 24f); lineTo(58f, 56f); close() }
+                c.drawPath(head, fillP)
+            }
+            "TURN_SLIGHT_LEFT", "FORK_LEFT", "RAMP_LEFT" -> {
+                path.moveTo(58f, 78f); path.lineTo(58f, 52f); path.lineTo(32f, 26f)
+                c.drawPath(path, p)
+                val head = android.graphics.Path().apply { moveTo(24f, 18f); lineTo(46f, 22f); lineTo(28f, 40f); close() }
+                c.drawPath(head, fillP)
+            }
+            "TURN_SLIGHT_RIGHT", "FORK_RIGHT", "RAMP_RIGHT" -> {
+                path.moveTo(38f, 78f); path.lineTo(38f, 52f); path.lineTo(64f, 26f)
+                c.drawPath(path, p)
+                val head = android.graphics.Path().apply { moveTo(72f, 18f); lineTo(50f, 22f); lineTo(68f, 40f); close() }
+                c.drawPath(head, fillP)
+            }
+            "UTURN_LEFT", "UTURN_RIGHT" -> {
+                path.moveTo(64f, 76f); path.lineTo(64f, 38f)
+                path.arcTo(android.graphics.RectF(30f, 20f, 64f, 54f), 0f, -180f, false)
+                path.lineTo(30f, 62f)
+                c.drawPath(path, p)
+                val head = android.graphics.Path().apply { moveTo(30f, 76f); lineTo(16f, 56f); lineTo(44f, 56f); close() }
+                c.drawPath(head, fillP)
+            }
+            "ROUNDABOUT_LEFT", "ROUNDABOUT_RIGHT" -> {
+                c.drawCircle(48f, 44f, 18f, p)
+                c.drawLine(48f, 62f, 48f, 80f, p)
+                val head = android.graphics.Path().apply { moveTo(48f, 14f); lineTo(60f, 28f); lineTo(36f, 28f); close() }
+                c.drawPath(head, fillP)
+            }
+            "ARRIVE" -> {
+                c.drawLine(30f, 20f, 30f, 80f, p)
+                val flag = android.graphics.Path().apply { moveTo(30f, 22f); lineTo(74f, 34f); lineTo(30f, 48f); close() }
+                c.drawPath(flag, fillP)
+            }
+            else -> {
+                c.drawLine(48f, 78f, 48f, 30f, p)
+                val head = android.graphics.Path().apply { moveTo(48f, 16f); lineTo(66f, 36f); lineTo(30f, 36f); close() }
+                c.drawPath(head, fillP)
+            }
+        }
+        return android.graphics.drawable.Icon.createWithBitmap(bmp)
+    }
+
     private fun buildNavIslandNotification(
         title: String,
         subtitle: String,
         shortPill: String,
         progressCur: Int,
         progressMax: Int,
-        isNavigating: Boolean
+        isNavigating: Boolean,
+        maneuver: String = "STRAIGHT",
+        distCompact: String = shortPill
     ): Notification {
         val openIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
         val pi = PendingIntent.getActivity(this, 0, openIntent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 
+        val turnIcon = if (isNavigating) renderManeuverIcon(maneuver) else null
+        val pct = if (progressMax > 0) ((progressCur * 100.0) / progressMax).roundToInt().coerceIn(0, 100) else 0
+
         val extras = Bundle().apply {
             if (isNavigating) {
-                // Android 16+ Live Updates promoted ongoing pill
+                // Android 16+ Live Updates promoted ongoing pill (same path as Google Maps)
                 putBoolean("android.requestPromotedOngoing", true)
                 putString("android.shortCriticalText", shortPill.take(12))
 
-                // Xiaomi HyperOS Focus Notification / Super Island payload
+                // Xiaomi HyperOS Focus Notification / Super Island v3 payload
                 putBoolean("miui.focus.enable", true)
                 putString("miui.focus.ticker", shortPill)
+                if (turnIcon != null) {
+                    putBundle("miui.focus.pics", Bundle().apply {
+                        putParcelable("miui.focus.pic_turn", turnIcon)
+                    })
+                }
                 try {
                     val paramV2 = JSONObject().apply {
-                        put("protocol", 1)
+                        put("protocol", 3)
                         put("enableFloat", false)
+                        put("islandFirstFloat", false)
+                        put("updatable", true)
                         put("ticker", shortPill)
                         put("baseInfo", JSONObject().apply {
                             put("type", 1)
@@ -2190,12 +2273,44 @@ class NavigationForegroundService : Service() {
                             put("content", subtitle)
                         })
                         if (progressMax > 0) {
-                            val pct = ((progressCur * 100.0) / progressMax).roundToInt().coerceIn(0, 100)
                             put("progressInfo", JSONObject().apply {
                                 put("progress", pct)
                                 put("colorProgress", "#1A73E8")
                             })
                         }
+                        put("param_island", JSONObject().apply {
+                            put("islandProperty", 1)
+                            put("bigIslandArea", JSONObject().apply {
+                                put("imageTextInfoLeft", JSONObject().apply {
+                                    put("type", 1)
+                                    put("picInfo", JSONObject().apply {
+                                        put("type", 1)
+                                        put("pic", "miui.focus.pic_turn")
+                                    })
+                                    put("textInfo", JSONObject().apply {
+                                        put("title", distCompact.take(12))
+                                        put("showHighlightColor", true)
+                                    })
+                                })
+                                if (progressMax > 0) {
+                                    put("progressTextInfo", JSONObject().apply {
+                                        put("progressInfo", JSONObject().apply {
+                                            put("progress", pct)
+                                            put("colorReach", "#1A73E8")
+                                        })
+                                        put("textInfo", JSONObject().apply {
+                                            put("title", "${pct}%")
+                                        })
+                                    })
+                                }
+                            })
+                            put("smallIslandArea", JSONObject().apply {
+                                put("picInfo", JSONObject().apply {
+                                    put("type", 1)
+                                    put("pic", "miui.focus.pic_turn")
+                                })
+                            })
+                        })
                     }
                     putString("miui.focus.param", JSONObject().put("param_v2", paramV2).toString())
                 } catch (_: Exception) {
@@ -2217,6 +2332,9 @@ class NavigationForegroundService : Service() {
             .setContentIntent(pi)
             .addExtras(extras)
 
+        if (isNavigating && turnIcon != null) {
+            builder.setLargeIcon(turnIcon)
+        }
         if (isNavigating && progressMax > 0) {
             builder.setProgress(progressMax, progressCur.coerceIn(0, progressMax), false)
         }
@@ -2266,7 +2384,7 @@ class NavigationForegroundService : Service() {
             val f = st.frameState
             val dist = GeoMath.formatDistanceCompact(f.distanceToTurnMeters)
             val pill = "${maneuverGlyph(f.maneuver)} $dist"
-            updateNavIslandNotification("$dist · ${f.shortLabel}", f.streetName, pill, 0, 0, true)
+            updateNavIslandNotification("$dist · ${f.shortLabel}", f.streetName, pill, 0, 0, true, f.maneuver, dist)
         } else {
             val bleNote = if (st.ble.isConnected) "Đã nối ${st.ble.connectedName} · Chạy nền" else "Đang chạy nền · Sẵn sàng dẫn đường"
             promoteToForeground(bleNote)
@@ -2279,11 +2397,13 @@ class NavigationForegroundService : Service() {
         shortPill: String,
         progressCur: Int,
         progressMax: Int,
-        isNavigating: Boolean
+        isNavigating: Boolean,
+        maneuver: String = "STRAIGHT",
+        distCompact: String = shortPill
     ) {
         try {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            nm.notify(NOTIF_ID, buildNavIslandNotification(title, subtitle, shortPill, progressCur, progressMax, isNavigating))
+            nm.notify(NOTIF_ID, buildNavIslandNotification(title, subtitle, shortPill, progressCur, progressMax, isNavigating, maneuver, distCompact))
         } catch (_: Exception) {
         }
     }
