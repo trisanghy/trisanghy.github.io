@@ -772,6 +772,7 @@ class PhoneMapView(
                   }
                   if (!map.getSource('alt-src')) {
                     map.addSource('alt-src', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+                    map.addLayer({ id: 'alt-hit', type: 'line', source: 'alt-src', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#5F6368', 'line-width': 34, 'line-opacity': 0.01 } });
                     map.addLayer({ id: 'alt-out', type: 'line', source: 'alt-src', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#5F6368', 'line-width': 7, 'line-opacity': 0.45 } });
                     map.addLayer({ id: 'alt-in', type: 'line', source: 'alt-src', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#9AA0A6', 'line-width': 4.5, 'line-opacity': 0.85 } });
                   }
@@ -780,12 +781,6 @@ class PhoneMapView(
                     map.addLayer({ id: 'route-out', type: 'line', source: 'route-src', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#0B57D0', 'line-width': 8, 'line-opacity': 0.92 } });
                     map.addLayer({ id: 'route-in', type: 'line', source: 'route-src', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#4285F4', 'line-width': 5, 'line-opacity': 1.0 } });
                   }
-                  map.on('click', 'alt-in', (e) => {
-                    const idx = e.features && e.features[0] && e.features[0].properties ? e.features[0].properties.index : null;
-                    if (idx !== null && idx !== undefined && window.AndroidMap && window.AndroidMap.onSelectAltRoute) {
-                      window.AndroidMap.onSelectAltRoute(idx);
-                    }
-                  });
                 }
 
                 function clearBadges() {
@@ -859,7 +854,8 @@ class PhoneMapView(
                       const el = document.createElement('div');
                       el.className = 'alt-badge';
                       el.textContent = alt.label || '';
-                      el.onclick = () => {
+                      el.onclick = (ev) => {
+                        if (ev && ev.stopPropagation) ev.stopPropagation();
                         if (window.AndroidMap && window.AndroidMap.onSelectAltRoute) {
                           window.AndroidMap.onSelectAltRoute(alt.index);
                         }
@@ -967,6 +963,17 @@ class PhoneMapView(
 
                 map.on('click', (e) => {
                   if (pinMode || lastIsNav) return;
+                  if (map.getLayer('alt-hit')) {
+                    const hits = map.queryRenderedFeatures([[e.point.x - 16, e.point.y - 16], [e.point.x + 16, e.point.y + 16]], { layers: ['alt-hit'] });
+                    if (hits && hits.length > 0) {
+                      const idx = hits[0].properties ? hits[0].properties.index : null;
+                      if (idx !== null && idx !== undefined && window.AndroidMap && window.AndroidMap.onSelectAltRoute) {
+                        clearDroppedPin();
+                        window.AndroidMap.onSelectAltRoute(idx);
+                        return;
+                      }
+                    }
+                  }
                   const lng = e.lngLat.lng, lat = e.lngLat.lat;
                   clearDroppedPin();
                   droppedPin = new maplibregl.Marker({ draggable: true, color: '#EA4335' })

@@ -555,17 +555,13 @@ final class ProxyApiClient {
               var primary = parseValhallaTrip(trip) else {
             throw ProxyApiError.noRoute
         }
-        if let altsRaw = root["alternates"] as? [[String: Any]] {
-            var altRoutes: [NavRoute] = []
-            for item in altsRaw.prefix(2) {
-                if let altTrip = item["trip"] as? [String: Any],
-                   let altRoute = parseValhallaTrip(altTrip) {
-                    altRoutes.append(altRoute)
-                }
-            }
-            primary.alternatives = altRoutes
+        let sorted = ([primary] + altRoutes).sorted { a, b in
+            if a.durationSeconds != b.durationSeconds { return a.durationSeconds < b.durationSeconds }
+            return a.distanceMeters < b.distanceMeters
         }
-        return primary
+        var best = sorted[0]
+        best.alternatives = Array(sorted.dropFirst().prefix(2))
+        return best
     }
 
     private func routeViaOsrm(origin: LatLng, destination: LatLng, destinationName: String, travelMode: String) async throws -> NavRoute {

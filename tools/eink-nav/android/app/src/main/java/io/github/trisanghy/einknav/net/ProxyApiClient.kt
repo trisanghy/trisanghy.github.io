@@ -588,7 +588,11 @@ class ProxyApiClient(
                 runCatching { parseValhallaTrip(altTrip) }.getOrNull()?.let { altRoutes.add(it) }
             }
         }
-        return primary.copy(alternatives = altRoutes.take(2))
+        val sorted = (listOf(primary) + altRoutes).sortedWith(
+            compareBy<NavRoute> { it.durationSeconds }.thenBy { it.distanceMeters }
+        )
+        val best = sorted.first()
+        return best.copy(alternatives = sorted.drop(1).take(2))
     }
 
     private fun routeViaOsrm(
