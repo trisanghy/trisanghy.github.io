@@ -38,6 +38,7 @@ struct ContentView: View {
     @State private var editorSearching = false
     @State private var pipExpanded = false
     @AppStorage("showMiniPip") private var showMiniPip = true
+    @AppStorage("map_engine") private var mapEngine = "google"
     @State private var showMiniPipSheet = false
     @AppStorage("pipOffsetX") private var pipOffsetX: Double = 0
     @AppStorage("pipOffsetY") private var pipOffsetY: Double = 0
@@ -111,6 +112,7 @@ struct ContentView: View {
                 frame: nav.frameState,
                 isDark: effectiveDark,
                 mapLyrs: nav.settings.composedMapLyrs,
+                mapEngine: mapEngine,
                 pinMode: pinMode,
                 zoomTrigger: zoomTrigger,
                 zoomDelta: zoomDelta,
@@ -1711,6 +1713,11 @@ struct ContentView: View {
                 }
 
                 Section("Bản đồ & Chuyến đi") {
+                    Picker("Bản đồ điện thoại", selection: $mapEngine) {
+                        Text("Google Maps").tag("google")
+                        Text("Vector 0đ").tag("vector")
+                    }
+                    .pickerStyle(.segmented)
                     VStack(alignment: .leading) {
                         Text("Bán kính minimap: \(formatRadius(nav.settings.minimapRadiusMeters))")
                         Slider(value: Binding(get: { Double(nav.settings.minimapRadiusMeters) }, set: { nav.setMinimapRadius(Int($0)) }), in: 100...5000, step: 50)

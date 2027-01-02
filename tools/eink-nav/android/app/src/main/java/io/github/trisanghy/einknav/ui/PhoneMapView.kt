@@ -78,6 +78,7 @@ class PhoneMapView(
     private var showBuiltInBanner = false
     private var darkModeEnabled = false
     private var voiceAlertsOnCache = true
+    private var currentMapEngine = "google"
 
     fun updateVoiceIcon(enabled: Boolean) {
         voiceAlertsOnCache = enabled
@@ -109,6 +110,7 @@ class PhoneMapView(
                     mapReady = true
                     webView.evaluateJavascript("window.setDarkMode && window.setDarkMode($darkModeEnabled);", null)
                     webView.evaluateJavascript("window.setMapLayer && window.setMapLayer('$currentMapLyrs');", null)
+                    webView.evaluateJavascript("window.setMapEngine && window.setMapEngine('$currentMapEngine');", null)
                     pendingRoute?.let { pushRouteToJs(it) }
                     pendingPos?.let { pushVehicleToJs(it, pendingBearing, pendingAccuracy, pendingHasFix, pendingIsNav) }
                 }
@@ -401,6 +403,13 @@ class PhoneMapView(
         }
     }
 
+    fun setMapEngine(engine: String) {
+        currentMapEngine = if (engine == "vector") "vector" else "google"
+        if (mapReady) {
+            webView.evaluateJavascript("window.setMapEngine && window.setMapEngine('$currentMapEngine');", null)
+        }
+    }
+
     fun recenterOnVehicle() {
         if (mapReady) webView.evaluateJavascript("window.recenterMap && window.recenterMap();", null)
     }
@@ -647,6 +656,7 @@ class PhoneMapView(
                 const STYLE_DARK = 'https://tiles.openfreemap.org/styles/dark';
                 let currentDark = false;
                 let currentLyrs = 'm';
+                let currentEngine = 'google';
                 let lastBearing = 0;
                 let lastIsNav = false;
                 let followVehicle = true;
@@ -659,15 +669,50 @@ class PhoneMapView(
                 let badgeMarkers = [];
                 let destMarker = null;
                 let pendingRoute = null;
+                let pendingFitAfterStyle = false;
                 let styleReady = false;
 
+                function makeGoogleStyle(lyrs, isDark) {
+                  const safeLyrs = encodeURIComponent(lyrs || 'm');
+                  const paint = (isDark && String(lyrs || 'm').charAt(0) === 'm')
+                    ? { 'raster-brightness-max': 0.68, 'raster-contrast': 0.18, 'raster-saturation': -0.20 }
+                    : {};
+                  return {
+                    version: 8,
+                    sources: {
+                      gmap: {
+                        type: 'raster',
+                        tiles: ['https://mt1.google.com/vt/lyrs=' + safeLyrs + '&x={x}&y={y}&z={z}&hl=vi'],
+                        tileSize: 256,
+                        maxzoom: 20
+                      }
+                    },
+                    layers: [{ id: 'gmap-layer', type: 'raster', source: 'gmap', paint }]
+                  };
+                }
+
+                function getTargetStyleSpec() {
+                  if (currentEngine === 'vector') {
+                    return {
+                      key: 'vector:' + (currentDark ? 'dark' : 'light'),
+                      spec: currentDark ? STYLE_DARK : STYLE_LIGHT
+                    };
+                  }
+                  return {
+                    key: 'google:' + (currentLyrs || 'm') + ':' + (currentDark ? '1' : '0'),
+                    spec: makeGoogleStyle(currentLyrs || 'm', currentDark)
+                  };
+                }
+
+                const initStyle = getTargetStyleSpec();
                 const map = new maplibregl.Map({
                   container: 'map',
-                  style: STYLE_LIGHT,
+                  style: initStyle.spec,
                   center: [lastPos[1], lastPos[0]],
                   zoom: 15,
                   attributionControl: false
                 });
+                map._currentStyleKey = initStyle.key;
 
                 const vehEl = document.createElement('div');
                 vehEl.className = 'veh-wrap';
@@ -725,6 +770,46 @@ class PhoneMapView(
                   badgeMarkers = [];
                 }
 
+                function getSafeFitPadding() {
+                  const h = (map.getContainer() && map.getContainer().clientHeight) || window.innerHeight || 720;
+                  const w = (map.getContainer() && map.getContainer().clientWidth) || window.innerWidth || 360;
+                  const top = Math.min(Math.max(150, Math.round(h * 0.20)), Math.round(h * 0.30));
+                  const bottom = Math.min(Math.max(220, Math.round(h * 0.30)), Math.round(h * 0.38));
+                  const left = Math.max(44, Math.round(w * 0.12));
+                  const right = Math.max(72, Math.round(w * 0.19));
+                  return { top, bottom, left, right };
+                }
+
+                function fitAllRouteBounds(routeObj) {
+                  const r = routeObj || pendingRoute;
+                  if (!r || !r.pts || r.pts.length < 2) return;
+                  followVehicle = false;
+                  rotateWithBearing = false;
+                  hasAutoCentered = true;
+                  if (typeof map.stop === 'function') map.stop();
+                  if (typeof map.resize === 'function') map.resize();
+                  const bounds = new maplibregl.LngLatBounds([r.pts[0][1], r.pts[0][0]], [r.pts[0][1], r.pts[0][0]]);
+                  r.pts.forEach(p => { if (p && p.length >= 2) bounds.extend([p[1], p[0]]); });
+                  if (Array.isArray(r.alts)) {
+                    r.alts.forEach(alt => {
+                      if (alt && Array.isArray(alt.pts)) {
+                        alt.pts.forEach(p => { if (p && p.length >= 2) bounds.extend([p[1], p[0]]); });
+                      }
+                    });
+                  }
+                  const pad = getSafeFitPadding();
+                  const cam = typeof map.cameraForBounds === 'function'
+                    ? map.cameraForBounds(bounds, { padding: pad, maxZoom: 16.5, bearing: 0 })
+                    : null;
+                  if (cam && cam.center) {
+                    const targetZoom = Math.min(16.5, Math.max(3, (cam.zoom || 15) - 0.35));
+                    map.jumpTo({ center: cam.center, zoom: targetZoom, bearing: 0, pitch: 0 });
+                  } else {
+                    map.fitBounds(bounds, { padding: pad, maxZoom: 16.5, bearing: 0, duration: 0, animate: false });
+                  }
+                  updateArrowRotation();
+                }
+
                 function drawPendingRoute(fit) {
                   if (!styleReady || !pendingRoute) return;
                   ensureCustomLayers();
@@ -774,39 +859,46 @@ class PhoneMapView(
                   if (destName) dEl.title = destName;
                   destMarker = new maplibregl.Marker({ element: dEl, anchor: 'center' }).setLngLat(endC).addTo(map);
                   if (fit) {
-                    followVehicle = false;
-                    rotateWithBearing = false;
-                    map.fitBounds(bounds, { padding: { top: 140, bottom: 180, left: 36, right: 56 }, bearing: 0, animate: false });
+                    fitAllRouteBounds(pendingRoute);
                   }
                 }
 
                 map.on('style.load', () => {
                   styleReady = true;
                   ensureCustomLayers();
-                  if (pendingRoute) drawPendingRoute(false);
+                  if (pendingRoute) {
+                    const shouldFit = pendingFitAfterStyle;
+                    pendingFitAfterStyle = false;
+                    drawPendingRoute(shouldFit);
+                  }
                   updateArrowRotation();
                 });
 
+                function applyBaseStyle() {
+                  const target = getTargetStyleSpec();
+                  if (map._currentStyleKey !== target.key) {
+                    styleReady = false;
+                    map._currentStyleKey = target.key;
+                    map.setStyle(target.spec);
+                  }
+                }
+
                 window.setMapLayer = function(lyrs) {
                   currentLyrs = lyrs || 'm';
-                  const target = currentDark ? STYLE_DARK : STYLE_LIGHT;
-                  if (map.getStyle && map._currentStyleUrl !== target) {
-                    styleReady = false;
-                    map._currentStyleUrl = target;
-                    map.setStyle(target);
+                  if (currentEngine === 'google') applyBaseStyle();
+                };
+                window.setMapEngine = function(engine) {
+                  const next = engine === 'vector' ? 'vector' : 'google';
+                  if (next !== currentEngine) {
+                    currentEngine = next;
+                    applyBaseStyle();
                   }
                 };
                 window.setDarkMode = function(isDark) {
                   currentDark = !!isDark;
                   document.body.classList.toggle('dark', currentDark);
-                  const target = currentDark ? STYLE_DARK : STYLE_LIGHT;
-                  if (map._currentStyleUrl !== target) {
-                    styleReady = false;
-                    map._currentStyleUrl = target;
-                    map.setStyle(target);
-                  }
+                  applyBaseStyle();
                 };
-                map._currentStyleUrl = STYLE_LIGHT;
 
                 map.on('dragstart', () => {
                   followVehicle = false;
@@ -893,17 +985,16 @@ class PhoneMapView(
                 window.setRoute = function(pts, destName, alts, mainLabel) {
                   clearDroppedPin();
                   pendingRoute = { pts, destName, alts, mainLabel };
-                  if (styleReady) drawPendingRoute(true);
+                  if (styleReady) {
+                    pendingFitAfterStyle = false;
+                    drawPendingRoute(true);
+                  } else {
+                    pendingFitAfterStyle = true;
+                  }
                 };
 
                 window.fitRouteBounds = function() {
-                  if (!pendingRoute || !pendingRoute.pts || pendingRoute.pts.length < 2) return;
-                  followVehicle = false;
-                  rotateWithBearing = false;
-                  const bounds = new maplibregl.LngLatBounds([pendingRoute.pts[0][1], pendingRoute.pts[0][0]], [pendingRoute.pts[0][1], pendingRoute.pts[0][0]]);
-                  pendingRoute.pts.forEach(p => bounds.extend([p[1], p[0]]));
-                  map.fitBounds(bounds, { padding: { top: 140, bottom: 180, left: 36, right: 56 }, bearing: 0, animate: false });
-                  updateArrowRotation();
+                  fitAllRouteBounds(pendingRoute);
                 };
 
                 window.recenterMap = function() {

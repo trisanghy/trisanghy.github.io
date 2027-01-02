@@ -464,6 +464,8 @@ class MainActivity : AppCompatActivity() {
                 tvMockSpeed.text = "Tốc độ chạy thử: $savedMock km/h"
                 sbMockSpeed.progress = ((savedMock / 10) - 1).coerceIn(0, 24)
                 phoneMapView.setMapLayers(cfg.composeMapLyrs())
+                val savedMapEngine = getSharedPreferences("eink_nav_prefs", MODE_PRIVATE).getString("map_engine", "google") ?: "google"
+                phoneMapView.setMapEngine(savedMapEngine)
                 refreshTheme()
             }
         }
@@ -2416,6 +2418,18 @@ class MainActivity : AppCompatActivity() {
         // SECTION 3: BẢN ĐỒ & CHUYẾN ĐI
         col.addView(makeSectionHeader("Bản đồ & Chuyến đi"))
         val mapCard = makeGroupedCard()
+        mapCard.addView(makeLabel("Bản đồ điện thoại").apply { setTextColor(cText); textSize = 14f; setTypeface(null, Typeface.BOLD) })
+        val engineKeys = listOf("google", "vector")
+        val engineLabels = listOf("Google Maps", "Vector 0đ")
+        val savedMapEngine = getSharedPreferences("eink_nav_prefs", MODE_PRIVATE).getString("map_engine", "google") ?: "google"
+        val curEngineIdx = engineKeys.indexOf(savedMapEngine).let { if (it >= 0) it else 0 }
+        mapCard.addView(makeSegmentedControl(engineLabels, curEngineIdx) { idx ->
+            val key = engineKeys[idx]
+            getSharedPreferences("eink_nav_prefs", MODE_PRIVATE).edit().putString("map_engine", key).apply()
+            phoneMapView.setMapEngine(key)
+            showFloatingNotice("Đã chọn bản đồ: ${engineLabels[idx]}")
+        }.first)
+        mapCard.addView(makeDivider())
         val radiusHeader = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL

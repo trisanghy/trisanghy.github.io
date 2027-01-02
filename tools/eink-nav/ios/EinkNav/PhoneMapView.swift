@@ -7,6 +7,7 @@ struct PhoneNavMapView: UIViewRepresentable {
     let frame: NavFrameState
     let isDark: Bool
     let mapLyrs: String
+    var mapEngine: String = "google"
     let pinMode: Bool
     let zoomTrigger: Int
     let zoomDelta: Int
@@ -44,6 +45,7 @@ struct PhoneNavMapView: UIViewRepresentable {
             frame: frame,
             isDark: isDark,
             mapLyrs: mapLyrs,
+            mapEngine: mapEngine,
             pinMode: pinMode,
             zoomTrigger: zoomTrigger,
             zoomDelta: zoomDelta,
@@ -62,6 +64,7 @@ struct PhoneNavMapView: UIViewRepresentable {
         private var lastRouteKey = ""
         private var lastDark: Bool? = nil
         private var lastMapLyrs: String? = nil
+        private var lastMapEngine: String? = nil
         private var lastPinMode: Bool? = nil
         private var lastZoomTrig = 0
         private var lastRecenterTrig = 0
@@ -83,6 +86,9 @@ struct PhoneNavMapView: UIViewRepresentable {
                 }
                 if let l = self.lastMapLyrs {
                     wv.evaluateJavaScript("window.setMapLayer && window.setMapLayer('\(l)');")
+                }
+                if let eng = self.lastMapEngine {
+                    wv.evaluateJavaScript("window.setMapEngine && window.setMapEngine('\(eng)');")
                 }
                 if let p = self.lastPinMode {
                     wv.evaluateJavaScript("window.setPinMode && window.setPinMode(\(p));")
@@ -116,6 +122,7 @@ struct PhoneNavMapView: UIViewRepresentable {
             frame: NavFrameState,
             isDark: Bool,
             mapLyrs: String,
+            mapEngine: String,
             pinMode: Bool,
             zoomTrigger: Int,
             zoomDelta: Int,
@@ -131,6 +138,10 @@ struct PhoneNavMapView: UIViewRepresentable {
             if lastMapLyrs != mapLyrs {
                 lastMapLyrs = mapLyrs
                 if mapReady { wv.evaluateJavaScript("window.setMapLayer && window.setMapLayer('\(mapLyrs)');") }
+            }
+            if lastMapEngine != mapEngine {
+                lastMapEngine = mapEngine
+                if mapReady { wv.evaluateJavaScript("window.setMapEngine && window.setMapEngine('\(mapEngine)');") }
             }
             if lastPinMode != pinMode {
                 lastPinMode = pinMode
@@ -219,20 +230,47 @@ struct PhoneNavMapView: UIViewRepresentable {
     <script>
       const STYLE_LIGHT = 'https://tiles.openfreemap.org/styles/liberty';
       const STYLE_DARK = 'https://tiles.openfreemap.org/styles/dark';
-      let currentLyrs = 'm', currentDark = false;
+      let currentLyrs = 'm', currentDark = false, currentEngine = 'google';
       let lastBearing = 0, lastIsNav = false;
       let follow = true, rotateWithBearing = false, pinMode = false;
       let lastPos = [21.0285, 105.8542]; // [lat, lng]
-      let droppedPin = null, activePopup = null, badgeMarkers = [], destMarker = null, pendingRoute = null, styleReady = false;
+      let droppedPin = null, activePopup = null, badgeMarkers = [], destMarker = null, pendingRoute = null, pendingFitAfterStyle = false, styleReady = false;
 
+      function makeGoogleStyle(lyrs, isDark) {
+        const safeLyrs = encodeURIComponent(lyrs || 'm');
+        const paint = (isDark && String(lyrs || 'm').charAt(0) === 'm')
+          ? { 'raster-brightness-max': 0.68, 'raster-contrast': 0.18, 'raster-saturation': -0.20 }
+          : {};
+        return {
+          version: 8,
+          sources: {
+            gmap: {
+              type: 'raster',
+              tiles: ['https://mt1.google.com/vt/lyrs=' + safeLyrs + '&x={x}&y={y}&z={z}&hl=vi'],
+              tileSize: 256,
+              maxzoom: 20
+            }
+          },
+          layers: [{ id: 'gmap-layer', type: 'raster', source: 'gmap', paint }]
+        };
+      }
+
+      function getTargetStyleSpec() {
+        if (currentEngine === 'vector') {
+          return { key: 'vector:' + (currentDark ? 'dark' : 'light'), spec: currentDark ? STYLE_DARK : STYLE_LIGHT };
+        }
+        return { key: 'google:' + (currentLyrs || 'm') + ':' + (currentDark ? '1' : '0'), spec: makeGoogleStyle(currentLyrs || 'm', currentDark) };
+      }
+
+      const initStyle = getTargetStyleSpec();
       const map = new maplibregl.Map({
         container: 'map',
-        style: STYLE_LIGHT,
+        style: initStyle.spec,
         center: [lastPos[1], lastPos[0]],
         zoom: 15,
         attributionControl: false
       });
-      map._currentStyleUrl = STYLE_LIGHT;
+      map._currentStyleKey = initStyle.key;
 
       const vehEl = document.createElement('div');
       vehEl.className = 'veh-wrap';
@@ -268,6 +306,45 @@ struct PhoneNavMapView: UIViewRepresentable {
       function clearDroppedPin() {
         if (activePopup) { activePopup.remove(); activePopup = null; }
         if (droppedPin) { droppedPin.remove(); droppedPin = null; }
+      }
+
+      function getSafeFitPadding() {
+        const h = (map.getContainer() && map.getContainer().clientHeight) || window.innerHeight || 720;
+        const w = (map.getContainer() && map.getContainer().clientWidth) || window.innerWidth || 360;
+        const top = Math.min(Math.max(150, Math.round(h * 0.20)), Math.round(h * 0.30));
+        const bottom = Math.min(Math.max(220, Math.round(h * 0.30)), Math.round(h * 0.38));
+        const left = Math.max(44, Math.round(w * 0.12));
+        const right = Math.max(72, Math.round(w * 0.19));
+        return { top, bottom, left, right };
+      }
+
+      function fitAllRouteBounds(routeObj) {
+        const r = routeObj || pendingRoute;
+        if (!r || !r.coords || r.coords.length < 2) return;
+        follow = false;
+        rotateWithBearing = false;
+        if (typeof map.stop === 'function') map.stop();
+        if (typeof map.resize === 'function') map.resize();
+        const bounds = new maplibregl.LngLatBounds([r.coords[0][1], r.coords[0][0]], [r.coords[0][1], r.coords[0][0]]);
+        r.coords.forEach(p => { if (p && p.length >= 2) bounds.extend([p[1], p[0]]); });
+        if (Array.isArray(r.alts)) {
+          r.alts.forEach(alt => {
+            if (alt && Array.isArray(alt.pts)) {
+              alt.pts.forEach(p => { if (p && p.length >= 2) bounds.extend([p[1], p[0]]); });
+            }
+          });
+        }
+        const pad = getSafeFitPadding();
+        const cam = typeof map.cameraForBounds === 'function'
+          ? map.cameraForBounds(bounds, { padding: pad, maxZoom: 16.5, bearing: 0 })
+          : null;
+        if (cam && cam.center) {
+          const targetZoom = Math.min(16.5, Math.max(3, (cam.zoom || 15) - 0.35));
+          map.jumpTo({ center: cam.center, zoom: targetZoom, bearing: 0, pitch: 0 });
+        } else {
+          map.fitBounds(bounds, { padding: pad, maxZoom: 16.5, bearing: 0, duration: 0, animate: false });
+        }
+        updateArrowRotation();
       }
 
       function drawPendingRoute(fit) {
@@ -313,37 +390,45 @@ struct PhoneNavMapView: UIViewRepresentable {
         dEl.style.cssText = 'width:15px;height:15px;border-radius:50%;background:#EA4335;border:2.5px solid #fff;box-shadow:0 2px 5px rgba(0,0,0,0.35);';
         destMarker = new maplibregl.Marker({ element:dEl, anchor:'center' }).setLngLat(mainCoords[mainCoords.length - 1]).addTo(map);
         if (fit) {
-          follow = false;
-          rotateWithBearing = false;
-          map.fitBounds(bounds, { padding:{ top:140, bottom:180, left:36, right:56 }, bearing:0, animate:false });
+          fitAllRouteBounds(pendingRoute);
         }
       }
 
       map.on('style.load', () => {
         styleReady = true;
         ensureCustomLayers();
-        if (pendingRoute) drawPendingRoute(false);
+        if (pendingRoute) {
+          const shouldFit = pendingFitAfterStyle;
+          pendingFitAfterStyle = false;
+          drawPendingRoute(shouldFit);
+        }
         updateArrowRotation();
       });
 
+      function applyBaseStyle() {
+        const target = getTargetStyleSpec();
+        if (map._currentStyleKey !== target.key) {
+          styleReady = false;
+          map._currentStyleKey = target.key;
+          map.setStyle(target.spec);
+        }
+      }
+
       window.setMapLayer = function(lyrs) {
         currentLyrs = lyrs || 'm';
-        const target = currentDark ? STYLE_DARK : STYLE_LIGHT;
-        if (map._currentStyleUrl !== target) {
-          styleReady = false;
-          map._currentStyleUrl = target;
-          map.setStyle(target);
+        if (currentEngine === 'google') applyBaseStyle();
+      };
+      window.setMapEngine = function(engine) {
+        const next = engine === 'vector' ? 'vector' : 'google';
+        if (next !== currentEngine) {
+          currentEngine = next;
+          applyBaseStyle();
         }
       };
       window.setDarkMode = function(d) {
         currentDark = !!d;
         document.body.classList.toggle('dark', currentDark);
-        const target = currentDark ? STYLE_DARK : STYLE_LIGHT;
-        if (map._currentStyleUrl !== target) {
-          styleReady = false;
-          map._currentStyleUrl = target;
-          map.setStyle(target);
-        }
+        applyBaseStyle();
       };
 
       function notifyCenter() {
@@ -401,18 +486,17 @@ struct PhoneNavMapView: UIViewRepresentable {
         updateArrowRotation();
       };
       window.fitRoute = function() {
-        if (!pendingRoute || !pendingRoute.coords || pendingRoute.coords.length < 2) return;
-        follow = false;
-        rotateWithBearing = false;
-        const bounds = new maplibregl.LngLatBounds([pendingRoute.coords[0][1], pendingRoute.coords[0][0]], [pendingRoute.coords[0][1], pendingRoute.coords[0][0]]);
-        pendingRoute.coords.forEach(p => bounds.extend([p[1], p[0]]));
-        map.fitBounds(bounds, { padding:{ top:140, bottom:180, left:36, right:56 }, bearing:0, animate:false });
-        updateArrowRotation();
+        fitAllRouteBounds(pendingRoute);
       };
       window.setRoute = function(coords, alts, mainLabel) {
         clearDroppedPin();
         pendingRoute = { coords, alts, mainLabel };
-        if (styleReady) drawPendingRoute(true);
+        if (styleReady) {
+          pendingFitAfterStyle = false;
+          drawPendingRoute(true);
+        } else {
+          pendingFitAfterStyle = true;
+        }
       };
       window.updateVehicle = function(lat, lng, bearing, isNav) {
         lastPos = [lat, lng];
