@@ -832,8 +832,8 @@ final class ProxyApiClient {
 
     func fetchNearbyRoadsWithMeta(around center: LatLng, radiusMeters: Int) async -> [RoadSegmentMeta] {
         let clampedRad = min(max(radiusMeters, 150), 5500)
-        let scale = clampedRad <= 1000 ? 1.35 : 1.55
-        let coverMeters = min(max(Double(clampedRad) * scale, 420.0), 7200.0)
+        let scale = clampedRad <= 1000 ? 1.20 : 1.45
+        let coverMeters = min(max(Double(clampedRad) * scale, 420.0), 6800.0)
         let degHalfLat = coverMeters / 111132.0
         let cosLat = max(cos(center.lat * .pi / 180.0), 0.25)
         let degHalfLng = degHalfLat / cosLat
@@ -843,21 +843,18 @@ final class ProxyApiClient {
         let e = center.lng + degHalfLng
 
         let query: String
-        if clampedRad <= 500 {
+        if clampedRad <= 450 {
             let mainFilter = "^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|pedestrian|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"
-            query = "[out:json][timeout:8];(way[\"highway\"~\"\(mainFilter)\"](\(s),\(w),\(n),\(e));way[\"highway\"~\"^(footway|path|track)$\"][\"footway\"!~\"^(sidewalk|crossing)$\"][\"access\"!=\"private\"](\(s),\(w),\(n),\(e)););out tags geom qt;"
-        } else if clampedRad <= 1000 {
-            let f = "^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|pedestrian|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"
-            query = "[out:json][timeout:8];way[\"highway\"~\"\(f)\"](\(s),\(w),\(n),\(e));out tags geom qt;"
+            query = "[out:json][timeout:6];(way[\"highway\"~\"\(mainFilter)\"](\(s),\(w),\(n),\(e));way[\"highway\"~\"^(footway|path|track)$\"][\"footway\"!~\"^(sidewalk|crossing)$\"][\"access\"!=\"private\"](\(s),\(w),\(n),\(e)););out tags geom qt;"
         } else if clampedRad <= 1600 {
-            let f = "^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|pedestrian|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"
-            query = "[out:json][timeout:8];way[\"highway\"~\"\(f)\"](\(s),\(w),\(n),\(e));out tags geom qt;"
+            let f = "^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"
+            query = "[out:json][timeout:6];way[\"highway\"~\"\(f)\"](\(s),\(w),\(n),\(e));out tags geom qt;"
         } else if clampedRad <= 2600 {
             let f = "^(motorway|trunk|primary|secondary|tertiary|unclassified|motorway_link|trunk_link|primary_link|secondary_link)$"
-            query = "[out:json][timeout:8];way[\"highway\"~\"\(f)\"](\(s),\(w),\(n),\(e));out tags geom qt;"
+            query = "[out:json][timeout:6];way[\"highway\"~\"\(f)\"](\(s),\(w),\(n),\(e));out tags geom qt;"
         } else {
             let f = "^(motorway|trunk|primary|secondary|tertiary)$"
-            query = "[out:json][timeout:8];way[\"highway\"~\"\(f)\"](\(s),\(w),\(n),\(e));out tags geom qt;"
+            query = "[out:json][timeout:6];way[\"highway\"~\"\(f)\"](\(s),\(w),\(n),\(e));out tags geom qt;"
         }
 
         let endpoints = [
@@ -871,9 +868,10 @@ final class ProxyApiClient {
             for ep in endpoints {
                 group.addTask {
                     guard let url = URL(string: ep) else { return [] }
-                    var req = URLRequest(url: url, timeoutInterval: 7)
+                    var req = URLRequest(url: url, timeoutInterval: 5.5)
                     req.httpMethod = "POST"
                     req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+                    req.setValue("EinkNav/1.0 (iOS)", forHTTPHeaderField: "User-Agent")
                     req.httpBody = encodedBody
                     do {
                         let (data, resp) = try await URLSession.shared.data(for: req)

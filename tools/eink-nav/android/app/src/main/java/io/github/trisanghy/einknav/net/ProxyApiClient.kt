@@ -920,8 +920,8 @@ class ProxyApiClient(
             val center = centerHint ?: polyline.firstOrNull() ?: return@withContext emptyList()
             val clampedRad = radiusMeters.coerceIn(150, 5500)
             // Cover full minimap diagonals with tighter bbox at small radii for faster Overpass response
-            val scale = if (clampedRad <= 1000) 1.35 else 1.55
-            val coverMeters = (clampedRad * scale).coerceIn(420.0, 7200.0)
+            val scale = if (clampedRad <= 1000) 1.20 else 1.45
+            val coverMeters = (clampedRad * scale).coerceIn(420.0, 6800.0)
             val degHalfLat = coverMeters / 111132.0
             val cosLat = kotlin.math.cos(Math.toRadians(center.lat)).coerceAtLeast(0.25)
             val degHalfLng = degHalfLat / cosLat
@@ -931,33 +931,37 @@ class ProxyApiClient(
             val e = center.lng + degHalfLng
 
             val highwayFilter = when {
-                clampedRad <= 1000 -> "^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|road|pedestrian|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"
+                clampedRad <= 450 -> "^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|road|pedestrian|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"
+                clampedRad <= 1000 -> "^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|road|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"
                 clampedRad <= 2600 -> "^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|motorway_link|trunk_link|primary_link|secondary_link)$"
                 else -> "^(motorway|trunk|primary|secondary|tertiary)$"
             }
-            val alleyClause = if (clampedRad <= 500) {
+            val alleyClause = if (clampedRad <= 450) {
                 "way[\"highway\"~\"^(footway|path|track)$\"][\"footway\"!~\"^(sidewalk|crossing)$\"][\"access\"!=\"private\"]($s,$w,$n,$e);"
             } else ""
-            val query = "[out:json][timeout:8];(way[\"highway\"~\"$highwayFilter\"]($s,$w,$n,$e);$alleyClause);out tags geom qt;"
+            val query = "[out:json][timeout:6];(way[\"highway\"~\"$highwayFilter\"]($s,$w,$n,$e);$alleyClause);out tags geom qt;"
             val endpoints = listOf(
                 "https://overpass-api.de/api/interpreter",
                 "https://overpass.kumi.systems/api/interpreter",
                 "https://maps.mail.ru/osm/tools/overpass/api/interpreter"
             )
-            // Race all 3 Overpass mirrors in parallel — first non-empty response wins immediately
+            // Race all 3 Overpass mirrors in parallel — disconnect losing sockets immediately
             val payload = "data=" + URLEncoder.encode(query, "UTF-8")
             val result = CompletableDeferred<List<RoadSegmentMeta>>()
+            val activeConns = java.util.Collections.synchronizedList(mutableListOf<HttpURLConnection>())
             val jobs = endpoints.map { ep ->
                 launch(Dispatchers.IO) {
+                    var conn: HttpURLConnection? = null
                     try {
-                        val conn = (URL(ep).openConnection() as HttpURLConnection).apply {
+                        conn = (URL(ep).openConnection() as HttpURLConnection).apply {
                             requestMethod = "POST"
-                            connectTimeout = 3500
-                            readTimeout = 7000
+                            connectTimeout = 2500
+                            readTimeout = 5500
                             doOutput = true
                             setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
                             setRequestProperty("User-Agent", "EinkNav/1.0 (Android)")
                         }
+                        activeConns.add(conn)
                         conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
                         if (conn.responseCode in 200..299) {
                             val body = conn.inputStream.bufferedReader().use { it.readText() }
@@ -986,15 +990,22 @@ class ProxyApiClient(
                             }
                         }
                     } catch (_: Exception) {
+                    } finally {
+                        try { conn?.disconnect() } catch (_: Exception) {}
+                        if (conn != null) activeConns.remove(conn)
                     }
                 }
             }
-            val winner = withTimeoutOrNull(8500L) {
+            val winner = withTimeoutOrNull(6500L) {
                 while (!result.isCompleted && jobs.any { it.isActive }) {
                     delay(40L)
                 }
                 if (result.isCompleted) result.await() else emptyList()
             } ?: emptyList()
+            synchronized(activeConns) {
+                activeConns.forEach { c -> try { c.disconnect() } catch (_: Exception) {} }
+                activeConns.clear()
+            }
             jobs.forEach { it.cancel() }
             winner
         }

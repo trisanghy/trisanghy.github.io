@@ -1071,8 +1071,37 @@ final class NavigationController: NSObject, ObservableObject {
         lastRoadsFetchPos = pos
         lastRoadsFetchRadius = rad
         roadsFetchTask = Task {
-            // Fetch traffic cameras in parallel so slow camera queries NEVER block minimap side roads
+            // 1. Instant 0ms load from persistent grid cache (weekly purge for infrequent cells)
+            if let cached = NearbyRoadCache.shared.get(at: pos, radiusMeters: rad), !cached.isEmpty {
+                if Task.isCancelled { return }
+                self.cachedRoadMetas = cached
+                let roads = cached.map { $0.points }
+                self.cachedNearbyRoads = roads
+                let signs = self.resolveRoadSigns(at: self.frameState.currentPos)
+                let nextSign = self.resolveNextSpeedLimit(at: self.frameState.currentPos, currentLimit: signs.0, route: self.activeRoute)
+                let nextCam = self.resolveNextCamera(at: self.frameState.currentPos, route: self.activeRoute)
+                var cur = self.frameState
+                cur.nearbyRoads = roads
+                cur.speedLimitKmh = signs.0
+                cur.inResidentialZone = signs.1
+                cur.nextSpeedLimitKmh = nextSign.0
+                cur.nextSpeedLimitDistanceMeters = nextSign.1
+                cur.nextCameraDistanceMeters = nextCam.0
+                cur.nextCameraType = nextCam.1
+                cur.nextCameraSpeedKmh = nextCam.2
+                self.renderAndOptionallySend(frame: cur, shouldSend: self.ble.isConnected, fullRefresh: false, reason: "Cache: \(roads.count) đường nhánh")
+                Task {
+                    try? await Task.sleep(nanoseconds: 2_000_000_000)
+                    let cams = await api.fetchTrafficCameras(around: pos, radiusMeters: min(max(rad, 1500), 3500))
+                    if !Task.isCancelled && !cams.isEmpty {
+                        self.cachedCameras = cams
+                    }
+                }
+                return
+            }
+            // 2. Cache miss -> delay camera query by 2s so it never competes with minimap side roads
             Task {
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
                 let cams = await api.fetchTrafficCameras(around: pos, radiusMeters: min(max(rad, 1500), 3500))
                 if !Task.isCancelled && !cams.isEmpty {
                     self.cachedCameras = cams
@@ -1081,6 +1110,7 @@ final class NavigationController: NSObject, ObservableObject {
             let metas = await api.fetchNearbyRoadsWithMeta(around: pos, radiusMeters: rad)
             if Task.isCancelled { return }
             if !metas.isEmpty {
+                NearbyRoadCache.shared.put(at: pos, radiusMeters: rad, roads: metas)
                 self.cachedRoadMetas = metas
                 let roads = metas.map { $0.points }
                 self.cachedNearbyRoads = roads

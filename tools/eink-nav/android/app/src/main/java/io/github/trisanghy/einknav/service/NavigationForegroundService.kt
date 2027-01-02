@@ -31,6 +31,7 @@ import io.github.trisanghy.einknav.model.*
 import io.github.trisanghy.einknav.nav.GeoMath
 import io.github.trisanghy.einknav.nav.NavRefreshScheduler
 import io.github.trisanghy.einknav.nav.OffRouteDetector
+import io.github.trisanghy.einknav.net.NearbyRoadCache
 import io.github.trisanghy.einknav.net.ProxyApiClient
 import io.github.trisanghy.einknav.render.CpuMapRenderer
 import io.github.trisanghy.einknav.ui.MainActivity
@@ -94,6 +95,7 @@ class NavigationForegroundService : Service() {
     private lateinit var locationManager: LocationManager
     private lateinit var fusedLocationClient: FusedLocationProviderClient
     private lateinit var apiClient: ProxyApiClient
+    private val roadCache by lazy { NearbyRoadCache(this) }
     private val scheduler = NavRefreshScheduler()
     private val offRouteDetector = OffRouteDetector()
     private var wakeLock: PowerManager.WakeLock? = null
@@ -912,8 +914,11 @@ class NavigationForegroundService : Service() {
                 currentStepIdx = 0
                 frozenMapPos = origin
                 frozenMapBearing = computeRouteBearing(origin)
-                cachedNearbyRoads = emptyList()
-                lastRoadsFetchPos = null
+                val prevFetchPos = lastRoadsFetchPos
+                if (prevFetchPos == null || GeoMath.distanceMeters(prevFetchPos, origin) > 1200.0) {
+                    cachedNearbyRoads = emptyList()
+                    lastRoadsFetchPos = null
+                }
                 ensureNearbyRoadsAround(origin, route, force = true)
                 val firstStep = route.steps.firstOrNull()
                 val previewFrame = NavFrameState(
@@ -1112,11 +1117,14 @@ class NavigationForegroundService : Service() {
         stopSpeedTest()
         stopNavigation(keepRoute = true)
         activeRoute = route
-        cachedNearbyRoads = emptyList()
-        lastRoadsFetchPos = null
-        lastRoadsFetchMs = 0L
-        lastRerouteMs = System.currentTimeMillis()
         val initialCenter = if (mockMode) (route.polyline.firstOrNull() ?: lastKnownLocation) else lastKnownLocation
+        val prevFetchPos = lastRoadsFetchPos
+        if (prevFetchPos == null || GeoMath.distanceMeters(prevFetchPos, initialCenter) > 1200.0) {
+            cachedNearbyRoads = emptyList()
+            lastRoadsFetchPos = null
+            lastRoadsFetchMs = 0L
+        }
+        lastRerouteMs = System.currentTimeMillis()
         ensureNearbyRoadsAround(initialCenter, route, force = true)
         prepareRouteGeometry(route)
         frozenMapPos = null
@@ -1958,8 +1966,44 @@ class NavigationForegroundService : Service() {
         lastRoadsFetchRadius = rad
         lastRoadsFetchMs = nowMs
         nearbyRoadsJob = scope.launch {
-            // Fetch traffic cameras in parallel so slow camera queries NEVER block minimap side roads
+            // 1. Instant 0ms load from persistent grid cache (weekly purge for infrequent cells)
+            val cached = withContext(Dispatchers.IO) { roadCache.get(pos, rad) }
+            if (isActive && activeRoute === route && !cached.isNullOrEmpty()) {
+                cachedRoadMetas = cached
+                val roads = cached.map { it.points }
+                cachedNearbyRoads = roads
+                val cur = _state.value.frameState
+                val (limit, resZone) = resolveRoadSigns(cur.currentPos)
+                val (nextLim, nextDist) = resolveNextSpeedLimit(cur.currentPos, limit, activeRoute)
+                val (camDist, camType, camSpeed) = resolveNextCamera(cur.currentPos, activeRoute)
+                renderAndOptionallySend(
+                    frame = cur.copy(
+                        nearbyRoads = roads,
+                        speedLimitKmh = limit,
+                        inResidentialZone = resZone,
+                        nextSpeedLimitKmh = nextLim,
+                        nextSpeedLimitDistanceMeters = nextDist,
+                        nextCameraDistanceMeters = camDist,
+                        nextCameraType = camType,
+                        nextCameraSpeedKmh = camSpeed
+                    ),
+                    forceSend = _state.value.isNavigating || bleManager.state.value.isConnected,
+                    forceFull = false,
+                    reason = "Cache: ${roads.size} đường nhánh"
+                )
+                // Delay camera lookup so it never competes with minimap Overpass slots
+                launch {
+                    delay(2000L)
+                    val cams = try { apiClient.fetchTrafficCameras(pos, rad.coerceIn(1500, 3500)) } catch (_: Exception) { emptyList() }
+                    if (isActive && activeRoute === route && cams.isNotEmpty()) {
+                        cachedCameras = cams
+                    }
+                }
+                return@launch
+            }
+            // 2. Cache miss -> fetch Overpass side roads first, delay camera query by 2s
             launch {
+                delay(2000L)
                 val cams = try { apiClient.fetchTrafficCameras(pos, rad.coerceIn(1500, 3500)) } catch (_: Exception) { emptyList() }
                 if (isActive && activeRoute === route && cams.isNotEmpty()) {
                     cachedCameras = cams
@@ -1968,6 +2012,7 @@ class NavigationForegroundService : Service() {
             val metas = apiClient.fetchNearbyRoadsWithMeta(route.polyline, pos, rad)
             if (isActive && activeRoute === route) {
                 if (metas.isNotEmpty()) {
+                    withContext(Dispatchers.IO) { roadCache.put(pos, rad, metas) }
                     cachedRoadMetas = metas
                     val roads = metas.map { it.points }
                     cachedNearbyRoads = roads
