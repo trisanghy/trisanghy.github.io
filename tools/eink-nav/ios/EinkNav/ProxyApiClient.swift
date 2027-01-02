@@ -95,6 +95,13 @@ final class ProxyApiClient {
             .lowercased()
     }
 
+    private func hasRealHouseNumber(_ item: PlaceResult, hnFold: String) -> Bool {
+        let hay = foldVi("\(item.name) \(item.address)")
+        let escaped = NSRegularExpression.escapedPattern(for: hnFold)
+        let pattern = "(^|[\\s,;:/-])\(escaped)([\\s,;:/-]|$)"
+        return hay.range(of: pattern, options: .regularExpression) != nil
+    }
+
     private func mergeAndRankSearchResults(query: String, houseNum: String?, raw: [PlaceResult], bias: LatLng?) -> [PlaceResult] {
         guard !raw.isEmpty else { return [] }
         var seen = Set<String>()
@@ -103,26 +110,24 @@ final class ProxyApiClient {
         for item in raw {
             let key = String(format: "%.4f,%.4f", item.lat, item.lng)
             guard seen.insert(key).inserted else { continue }
-            var fixedName = item.name
-            if let houseNum = houseNum, let hnFold = hnFold {
-                let fn = foldVi(item.name)
-                let startsWithNum = fn.hasPrefix("\(hnFold) ") || fn.hasPrefix("\(hnFold),")
-                let isStreet = fn.contains("pho ") || fn.contains("duong ") || fn.contains("ngo ") || fn.contains("ngach ") || fn.contains("dai lo ") || fn.contains("quoc lo ")
-                if !startsWithNum && !fn.contains(" \(hnFold)") && isStreet {
-                    fixedName = "\(houseNum) \(item.name)"
-                }
+            var fixedAddr = item.address
+            if let hnFold = hnFold, !hasRealHouseNumber(item, hnFold: hnFold) {
+                fixedAddr = item.address.isEmpty ? "Tâm đường" : "Tâm đường · \(item.address)"
             }
-            deduped.append(PlaceResult(name: fixedName, address: item.address, lat: item.lat, lng: item.lng, placeId: item.placeId))
+            deduped.append(PlaceResult(name: item.name, address: fixedAddr, lat: item.lat, lng: item.lng, placeId: item.placeId))
         }
         let tokens = foldVi(query)
             .components(separatedBy: CharacterSet(charactersIn: " ,.;/"))
             .filter { $0.count >= 2 }
         return deduped.sorted { a, b in
             if let hnFold = hnFold {
-                let aHit = foldVi(a.name).hasPrefix(hnFold)
-                let bHit = foldVi(b.name).hasPrefix(hnFold)
+                let aHit = hasRealHouseNumber(a, hnFold: hnFold)
+                let bHit = hasRealHouseNumber(b, hnFold: hnFold)
                 if aHit != bHit { return aHit }
             }
+            let aNative = a.placeId.hasPrefix("mk:")
+            let bNative = b.placeId.hasPrefix("mk:")
+            if aNative != bNative { return aNative }
             let aHay = foldVi("\(a.name) \(a.address)")
             let bHay = foldVi("\(b.name) \(b.address)")
             let aScore = tokens.filter { aHay.contains($0) }.count

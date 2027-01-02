@@ -113,6 +113,12 @@ class ProxyApiClient(
             .lowercase(Locale.ROOT)
     }
 
+    private fun hasRealHouseNumber(item: PlaceResult, hnFold: String): Boolean {
+        val hay = foldVi("${item.name} ${item.address}")
+        val rx = Regex("(^|[\\s,;:/-])${Regex.escape(hnFold)}([\\s,;:/-]|$)")
+        return rx.containsMatchIn(hay)
+    }
+
     private fun mergeAndRankSearchResults(
         query: String,
         houseNum: String?,
@@ -120,23 +126,18 @@ class ProxyApiClient(
         bias: LatLng?
     ): List<PlaceResult> {
         if (raw.isEmpty()) return emptyList()
+        val hnFold = houseNum?.let { foldVi(it) }
         val seen = HashSet<String>()
         val deduped = ArrayList<PlaceResult>(raw.size)
         for (item in raw) {
             val key = String.format(Locale.US, "%.4f,%.4f", item.lat, item.lng)
             if (seen.add(key)) {
-                val fixedName = if (houseNum != null) {
-                    val foldedName = foldVi(item.name)
-                    val hnFold = foldVi(houseNum)
-                    val startsWithNum = foldedName.startsWith("$hnFold ") || foldedName.startsWith("$hnFold,")
-                    val isStreet = foldedName.contains("pho ") || foldedName.contains("duong ") ||
-                        foldedName.contains("ngo ") || foldedName.contains("ngach ") ||
-                        foldedName.contains("dai lo ") || foldedName.contains("quoc lo ")
-                    if (!startsWithNum && !foldedName.contains(" $hnFold") && isStreet) {
-                        "$houseNum ${item.name}"
-                    } else item.name
-                } else item.name
-                deduped.add(item.copy(name = fixedName))
+                val fixedAddr = if (hnFold != null && !hasRealHouseNumber(item, hnFold)) {
+                    if (item.address.isBlank()) "Tâm đường" else "Tâm đường · ${item.address}"
+                } else {
+                    item.address
+                }
+                deduped.add(item.copy(address = fixedAddr))
             }
         }
         val queryTokens = foldVi(query)
@@ -145,7 +146,10 @@ class ProxyApiClient(
         return deduped.sortedWith(
             compareBy<PlaceResult>(
                 { p ->
-                    if (houseNum != null && foldVi(p.name).startsWith(foldVi(houseNum))) 0 else 1
+                    if (hnFold != null && hasRealHouseNumber(p, hnFold)) 0 else 1
+                },
+                { p ->
+                    if (p.placeId.startsWith("geo:")) 0 else 1
                 },
                 { p ->
                     val hay = foldVi("${p.name} ${p.address}")
