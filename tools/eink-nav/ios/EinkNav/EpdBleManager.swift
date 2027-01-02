@@ -17,6 +17,7 @@ final class EpdBleManager: NSObject, ObservableObject {
     @Published var mtu: Int = 185
     @Published var rleSupport = false
     @Published var batteryPercent: Int? = nil
+    @Published var batteryMillivolts: Int? = nil
     @Published var fastRefreshMode: Int = 1
 
     static let batteryServiceUUID = CBUUID(string: "180F")
@@ -28,6 +29,15 @@ final class EpdBleManager: NSObject, ObservableObject {
     private var central: CBCentralManager!
     private var activePeripheral: CBPeripheral?
     private var epdChar: CBCharacteristic?
+    private var vnSeq: UInt8 = 0
+
+    private func millivoltsToPercent(_ mv: Int) -> Int {
+        if mv >= 3400 {
+            return min(100, max(0, (mv - 3300) * 100 / 900))
+        }
+        return min(100, max(0, (mv - 2100) * 100 / 900))
+    }
+
     private var desiredPeripheralID: UUID?
     private var autoReconnect = true
 
@@ -96,6 +106,7 @@ final class EpdBleManager: NSObject, ObservableObject {
         isConnected = false
         isBusySending = false
         batteryPercent = nil
+        batteryMillivolts = nil
         connectedName = nil
         hasInitializedEpdInSession = false
         lastDisplayedBwPlane = nil
@@ -526,6 +537,7 @@ extension EpdBleManager: CBCentralManagerDelegate {
         isConnected = false
         isBusySending = false
         batteryPercent = nil
+        batteryMillivolts = nil
         epdChar = nil
         hasInitializedEpdInSession = false
         lastDisplayedBwPlane = nil
@@ -574,6 +586,12 @@ extension EpdBleManager: CBPeripheralDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
             peripheral.writeValue(Data([EpdCodec.cmdInit]), for: ch, type: .withResponse)
         }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.60) { [weak self] in
+            guard let self = self, self.isConnected else { return }
+            self.vnSeq &+= 1
+            let probe = Data([0xEA, 0x56, 0x4E, 0x17, self.vnSeq])
+            peripheral.writeValue(probe, for: ch, type: .withResponse)
+        }
     }
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
@@ -582,7 +600,32 @@ extension EpdBleManager: CBPeripheralDelegate {
             batteryPercent = min(100, max(0, Int(first)))
             return
         }
+        let bytes = [UInt8](data)
+        if bytes.count == 7 &&
+            bytes[0] == 0xEA && bytes[1] == 0x56 && bytes[2] == 0x4E &&
+            bytes[3] == 0x17 && bytes[5] == 0x00 {
+            let raw = Int(bytes[6])
+            if (5...100).contains(raw) {
+                let mv = raw * 100
+                let pct = millivoltsToPercent(mv)
+                batteryMillivolts = mv
+                batteryPercent = pct
+                lastTransferInfo = String(format: "Pin thẻ: %.1fV (~%d%%)", Double(mv) / 1000.0, pct)
+                return
+            }
+        }
         guard let text = String(data: data, encoding: .utf8) else { return }
+        if (5...12).contains(bytes.count),
+           let vRange = text.range(of: #"^v=(\d{3,5})\s*$"#, options: .regularExpression) {
+            let digits = text[vRange].filter { $0.isNumber }
+            if let mv = Int(digits), (500...10000).contains(mv) {
+                let pct = millivoltsToPercent(mv)
+                batteryMillivolts = mv
+                batteryPercent = pct
+                lastTransferInfo = String(format: "Pin thẻ: %.2fV (~%d%%)", Double(mv) / 1000.0, pct)
+                return
+            }
+        }
         if let range = text.range(of: #"mtu=(\d+)"#, options: .regularExpression) {
             let digits = text[range].filter { $0.isNumber }
             if let parsed = Int(digits), parsed >= 20 {

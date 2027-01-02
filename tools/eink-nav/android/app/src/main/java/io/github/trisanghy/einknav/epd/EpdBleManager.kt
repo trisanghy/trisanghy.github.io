@@ -35,6 +35,7 @@ data class BleUiState(
     val mtu: Int = 20,
     val rleSupport: Boolean = false,
     val batteryPercent: Int? = null,
+    val batteryMillivolts: Int? = null,
     val lastTransferInfo: String = "Chưa gửi khung hình",
     val scanError: String? = null,
     val devices: List<ScannedEpdDevice> = emptyList()
@@ -125,7 +126,8 @@ class EpdBleManager(private val context: Context) {
                 _state.value = _state.value.copy(
                     isConnected = false,
                     isBusySending = false,
-                    batteryPercent = null
+                    batteryPercent = null,
+                    batteryMillivolts = null
                 )
                 g.close()
                 if (gatt === g) gatt = null
@@ -177,6 +179,14 @@ class EpdBleManager(private val context: Context) {
             scope.launch {
                 delay(220)
                 writePacket(byteArrayOf(EpdCodec.CMD_INIT), withResponse = true)
+                delay(350)
+                val probeSeq = ((++vnSeq) and 0xFF).toByte()
+                try {
+                    writePacket(
+                        byteArrayOf(0xEA.toByte(), 0x56, 0x4E, 0x17, probeSeq),
+                        withResponse = true
+                    )
+                } catch (_: Exception) {}
                 if (batChar != null) {
                     delay(260)
                     try { g.readCharacteristic(batChar) } catch (_: Exception) {}
@@ -234,8 +244,52 @@ class EpdBleManager(private val context: Context) {
         }
     }
 
+    private var vnSeq: Int = 0
+
+    private fun millivoltsToPercent(mv: Int): Int {
+        return if (mv >= 3400) {
+            ((mv - 3300) * 100 / 900).coerceIn(0, 100)
+        } else {
+            ((mv - 2100) * 100 / 900).coerceIn(0, 100)
+        }
+    }
+
     private fun handleNotify(bytes: ByteArray) {
+        if (bytes.size == 7 &&
+            (bytes[0].toInt() and 0xFF) == 0xEA &&
+            (bytes[1].toInt() and 0xFF) == 0x56 &&
+            (bytes[2].toInt() and 0xFF) == 0x4E &&
+            (bytes[3].toInt() and 0xFF) == 0x17 &&
+            (bytes[5].toInt() and 0xFF) == 0x00
+        ) {
+            val raw = bytes[6].toInt() and 0xFF
+            if (raw in 5..100) {
+                val mv = raw * 100
+                val pct = millivoltsToPercent(mv)
+                val vStr = String.format(java.util.Locale.US, "%.1fV", mv / 1000.0)
+                _state.value = _state.value.copy(
+                    batteryMillivolts = mv,
+                    batteryPercent = pct,
+                    lastTransferInfo = "Pin thẻ: $vStr (~$pct%)"
+                )
+                return
+            }
+        }
         val text = String(bytes, StandardCharsets.UTF_8)
+        if (bytes.size in 5..12) {
+            val vMatch = Regex("^v=(\\d{3,5})\\s*$").find(text)
+            val mv = vMatch?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it in 500..10000 }
+            if (mv != null) {
+                val pct = millivoltsToPercent(mv)
+                val vStr = String.format(java.util.Locale.US, "%.2fV", mv / 1000.0)
+                _state.value = _state.value.copy(
+                    batteryMillivolts = mv,
+                    batteryPercent = pct,
+                    lastTransferInfo = "Pin thẻ: $vStr (~$pct%)"
+                )
+                return
+            }
+        }
         val mtuMatch = Regex("mtu=(\\d+)").find(text)
         var nextMtu = _state.value.mtu
         if (mtuMatch != null) {
