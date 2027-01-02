@@ -48,6 +48,7 @@ class PhoneMapView(
     private val tvGpsBadge: TextView
     private val rightControls: LinearLayout
     private val btnMyLocation: ImageView
+    private val btnFollowVehicle: ImageView
     private val btnFitRoute: ImageView
     private val btnLayer: ImageView
     private val btnVoiceToggle: ImageView
@@ -238,6 +239,10 @@ class PhoneMapView(
             if (mapReady) webView.evaluateJavascript("window.fitRouteBounds && window.fitRouteBounds();", null)
         }.apply { visibility = View.GONE }
 
+        btnFollowVehicle = makeCircleIconButton("follow_nav", iconColor = "#1A73E8", sizeDp = 44, iconDp = 20, desc = "Theo dõi vị trí") {
+            if (mapReady) webView.evaluateJavascript("window.recenterMap && window.recenterMap();", null)
+        }
+
         btnMyLocation = makeCircleIconButton("my_location", iconColor = "#1A73E8", sizeDp = 44, iconDp = 20, desc = "Vị trí của tôi") {
             onRequestMyLocation()
             if (mapReady) webView.evaluateJavascript("window.recenterMap && window.recenterMap();", null)
@@ -248,6 +253,7 @@ class PhoneMapView(
         rightControls.addView(btnZoomIn)
         rightControls.addView(btnZoomOut)
         rightControls.addView(btnFitRoute)
+        rightControls.addView(btnFollowVehicle)
         rightControls.addView(btnMyLocation)
         addView(rightControls)
 
@@ -355,6 +361,7 @@ class PhoneMapView(
             btnZoomIn to "plus",
             btnZoomOut to "minus",
             btnFitRoute to "expand",
+            btnFollowVehicle to "follow_nav",
             btnMyLocation to "my_location"
         ).forEach { (b, iconName) ->
             b.background = GradientDrawable().apply {
@@ -362,7 +369,8 @@ class PhoneMapView(
                 setColor(Color.parseColor(bgHex))
                 setStroke(dp(1), Color.parseColor(strokeHex))
             }
-            val c = if (iconName == "my_location") blueColor else fgColor
+            val isBlue = iconName == "my_location" || iconName == "follow_nav"
+            val c = if (isBlue) blueColor else fgColor
             val sz = if (iconName == "my_location") 22 else 20
             b.setImageDrawable(UiIcons.icon(context, iconName, sz, c))
         }

@@ -361,7 +361,7 @@ struct PhoneNavMapView: UIViewRepresentable {
         }
         const el = vehMarker.getElement()?.querySelector('.veh-arrow');
         if (el) el.style.transform = 'rotate(' + lastBearing.toFixed(1) + 'deg)';
-        map.setView(lastPos, Math.max(map.getZoom(), 16));
+        map.setView(lastPos, Math.max(map.getZoom(), 17));
       };
       window.fitRoute = function() {
         if (routeLine) {

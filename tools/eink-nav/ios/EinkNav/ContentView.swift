@@ -345,6 +345,7 @@ struct ContentView: View {
                             if nav.activeRoute != nil {
                                 mapFab(icon: "arrow.up.left.and.arrow.down.right") { fitTrigger += 1 }
                             }
+                            mapFab(icon: "location.north.fill") { recenterTrigger += 1 }
                             mapFab(icon: "location.fill") { recenterTrigger += 1 }
                         }
                     }

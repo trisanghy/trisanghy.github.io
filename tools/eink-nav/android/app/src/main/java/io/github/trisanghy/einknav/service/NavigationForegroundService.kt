@@ -76,6 +76,10 @@ class NavigationForegroundService : Service() {
         private const val CHANNEL_ID = "eink_nav_live_v2"
         private const val NOTIF_ID = 250128
         private const val PREFS = "eink_nav_prefs"
+        private const val VOICE_GAP_MS = 1_800L
+        private const val VOICE_SAME_TYPE_GAP_MS = 800L
+        private const val VOICE_TTL_MS = 3_000L
+        private const val VOICE_MAX_SPEAK_MS = 4_500L
 
         private val _state = MutableStateFlow(NavServiceState())
         val state: StateFlow<NavServiceState> = _state.asStateFlow()
@@ -2643,13 +2647,6 @@ class NavigationForegroundService : Service() {
         if (ttsPendingAlert != null) {
             scheduleVoiceDrain(VOICE_GAP_MS)
         }
-    }
-
-    companion object {
-        private const val VOICE_GAP_MS = 1_800L
-        private const val VOICE_SAME_TYPE_GAP_MS = 800L
-        private const val VOICE_TTL_MS = 3_000L
-        private const val VOICE_MAX_SPEAK_MS = 4_500L
     }
 
     private fun trackBatteryDrainOnFrameSent(percent: Int) {

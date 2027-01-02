@@ -242,6 +242,16 @@ object UiIcons {
                     canvas.drawLine(2.5f * u, 12f * u, 5.5f * u, 12f * u, strokePaint)
                     canvas.drawLine(18.5f * u, 12f * u, 21.5f * u, 12f * u, strokePaint)
                 }
+                "follow_nav" -> {
+                    val p = Path().apply {
+                        moveTo(12f * u, 3.2f * u)
+                        lineTo(19.2f * u, 19.6f * u)
+                        lineTo(12f * u, 16.0f * u)
+                        lineTo(4.8f * u, 19.6f * u)
+                        close()
+                    }
+                    canvas.drawPath(p, fillPaint)
+                }
                 "home" -> {
                     val p = Path().apply {
                         moveTo(3.5f * u, 11.5f * u)
