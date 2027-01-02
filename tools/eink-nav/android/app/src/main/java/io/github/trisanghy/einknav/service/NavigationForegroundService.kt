@@ -410,6 +410,10 @@ class NavigationForegroundService : Service() {
         loadSettings()
         createNotificationChannel()
         promoteToForeground("E-Ink Nav · Đang chạy nền")
+        GoogleMapsNotificationListener.pendingGmapsData?.let { pending ->
+            GoogleMapsNotificationListener.pendingGmapsData = null
+            onGoogleMapsNotification(pending)
+        }
 
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
         wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "EinkNav::NavCpuLock")

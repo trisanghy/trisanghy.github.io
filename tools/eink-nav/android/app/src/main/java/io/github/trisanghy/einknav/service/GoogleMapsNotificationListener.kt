@@ -3,10 +3,12 @@ package io.github.trisanghy.einknav.service
 import android.app.Notification
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Icon
+import android.os.Build
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
@@ -28,6 +30,12 @@ class GoogleMapsNotificationListener : NotificationListenerService() {
 
     companion object {
         private const val GMAPS_PKG = "com.google.android.apps.maps"
+
+        @Volatile
+        var pendingGmapsData: GmapsNotificationData? = null
+
+        @Volatile
+        var lastDebugStatus: String = "Chưa nhận thông báo nào từ Google Maps"
 
         fun isEnabled(context: Context): Boolean {
             val enabled = Settings.Secure.getString(
@@ -169,11 +177,13 @@ class GoogleMapsNotificationListener : NotificationListenerService() {
     override fun onListenerConnected() {
         super.onListenerConnected()
         runCatching {
-            activeNotifications?.forEach { sbn ->
-                if (sbn?.packageName == GMAPS_PKG) {
-                    onNotificationPosted(sbn)
-                }
+            val mapsNotifs = activeNotifications?.filter { it?.packageName == GMAPS_PKG }.orEmpty()
+            lastDebugStatus = "Listener OK · ${mapsNotifs.size} thông báo Maps"
+            mapsNotifs.forEach { sbn ->
+                onNotificationPosted(sbn)
             }
+        }.onFailure { err ->
+            lastDebugStatus = "Listener lỗi quét: ${err.message?.take(60)}"
         }
     }
 
@@ -188,9 +198,16 @@ class GoogleMapsNotificationListener : NotificationListenerService() {
         } == true
         val iconBmp = extractLargeIconBitmap(notif)
         // Accept any ongoing Google Maps notification OR structural nav notification (HyperOS/Android 16 Live Updates)
-        if (!isOngoing && !isNavCategory && !hasNavAction && iconBmp == null) return
+        if (!isOngoing && !isNavCategory && !hasNavAction && iconBmp == null) {
+            lastDebugStatus = "Bỏ qua: ong=$isOngoing cat=${notif.category} act=$hasNavAction ico=false"
+            return
+        }
 
-        val extras = notif.extras ?: return
+        val extras = notif.extras
+        if (extras == null) {
+            lastDebugStatus = "Bỏ qua: extras=null (cat=${notif.category})"
+            return
+        }
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
             ?: extras.getCharSequence(Notification.EXTRA_TITLE_BIG)?.toString()
             ?: extras.getCharSequence("android.shortCriticalText")?.toString()
@@ -206,10 +223,30 @@ class GoogleMapsNotificationListener : NotificationListenerService() {
         // Update-proof structural detection: Android CATEGORY_NAVIGATION, exit action, or live turn-arrow icon
         val forceAccept = isNavCategory || hasNavAction || (iconBmp != null)
 
-        val parsed = parseNotificationText(title, text, subText, forceAcceptNav = forceAccept) ?: return
+        val parsed = parseNotificationText(title, text, subText, forceAcceptNav = forceAccept)
+        if (parsed == null) {
+            lastDebugStatus = "Parse=null | t=${title.take(28)} | x=${text.take(28)} | s=${subText.take(20)}"
+            return
+        }
         val enriched = parsed.copy(turnIconBitmap = iconBmp)
 
-        NavigationForegroundService.instance?.onGoogleMapsNotification(enriched)
+        val svc = NavigationForegroundService.instance
+        if (svc != null) {
+            pendingGmapsData = null
+            lastDebugStatus = "OK: ${enriched.distanceText} · ${enriched.roadOrInstruction.take(32)} | cat=${notif.category} ico=${iconBmp != null}"
+            svc.onGoogleMapsNotification(enriched)
+        } else {
+            pendingGmapsData = enriched
+            lastDebugStatus = "Chờ service: ${enriched.roadOrInstruction.take(32)}"
+            runCatching {
+                val intent = Intent(applicationContext, NavigationForegroundService::class.java)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    applicationContext.startForegroundService(intent)
+                } else {
+                    applicationContext.startService(intent)
+                }
+            }
+        }
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {

@@ -2873,10 +2873,11 @@ class MainActivity : AppCompatActivity() {
     private fun refreshGmapsPermissionBadge() {
         val tv = tvSettingsGmapsStatus ?: return
         val granted = GoogleMapsNotificationListener.isEnabled(this)
+        val diag = GoogleMapsNotificationListener.lastDebugStatus
         tv.text = if (granted) {
-            "Đã bật quyền đọc thông báo Google Maps"
+            "Đã bật quyền đọc thông báo Google Maps\n$diag"
         } else {
-            "Chưa bật quyền đọc thông báo"
+            "Chưa bật quyền đọc thông báo\n$diag"
         }
         tv.setTextColor(
             if (granted) Color.parseColor(if (currentIsDark) "#81C995" else "#137333")
