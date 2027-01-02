@@ -544,6 +544,20 @@ final class NavigationController: NSObject, ObservableObject {
         let norm = (mode == "DRIVE") ? "DRIVE" : "TWO_WHEELER"
         if settings.travelMode == norm { return }
         settings.travelMode = norm
+        recomputeActivePreviewIfNeeded()
+    }
+
+    func toggleRouteOption(_ option: String) {
+        switch option {
+        case "highways": settings.avoidHighways.toggle()
+        case "tolls": settings.avoidTolls.toggle()
+        case "ferries": settings.avoidFerries.toggle()
+        default: return
+        }
+        recomputeActivePreviewIfNeeded()
+    }
+
+    private func recomputeActivePreviewIfNeeded() {
         if !isNavigating, let route = activeRoute {
             if let p = lastPreviewPlace {
                 previewRoute(to: p)
@@ -2370,22 +2384,40 @@ extension NavigationController: CLLocationManagerDelegate {
         return WeatherSnapshot(tempC: temp, weatherCode: code, label: Self.weatherCodeToVietnamese(code), fetchedAt: now, humidityPercent: hum, windKmh: wind, locationName: locName, hourly: hourlyItems, daily: dailyItems)
     }
 
-    func fetchWeatherIfNeeded(at pos: LatLng, force: Bool = false) async {
-        let now = Date().timeIntervalSince1970
-        let missingLists = (weatherSnapshot?.hourly.isEmpty ?? true) || (weatherSnapshot?.daily.isEmpty ?? true)
-        if !force, !missingLists, let cached = weatherSnapshot, now - cached.fetchedAt < 1800 { return }
-        let existingLoc = weatherSnapshot?.locationName ?? ""
-        var snap: WeatherSnapshot? = nil
-        var source = ""
-        if let om = await fetchOpenMeteo(pos: pos, now: now, locName: existingLoc) {
-            snap = om; source = "Open-Meteo"
-        } else if let mn = await fetchMetNorway(pos: pos, now: now, locName: existingLoc) {
-            snap = mn; source = "MET Norway"
-        } else if let wt = await fetchWttr(pos: pos, now: now, locName: existingLoc) {
-            snap = wt; source = "wttr.in"
+    private func reverseGeocodeNominatim(pos: LatLng) async -> String {
+        guard let url = URL(string: "https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=\(pos.lat)&lon=\(pos.lng)&zoom=18&addressdetails=1&accept-language=vi") else { return "" }
+        var req = URLRequest(url: url, timeoutInterval: 6)
+        req.setValue("EinkNavApp/1.0", forHTTPHeaderField: "User-Agent")
+        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+              let code = (resp as? HTTPURLResponse)?.statusCode,
+              (200...299).contains(code),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let addr = root["address"] as? [String: Any] else { return "" }
+        let cleanAdmin: (String?) -> String = { raw in
+            guard let s = raw else { return "" }
+            return s
+                .replacingOccurrences(of: "Tỉnh ", with: "")
+                .replacingOccurrences(of: "Thành phố ", with: "")
+                .replacingOccurrences(of: "TP. ", with: "")
+                .replacingOccurrences(of: "Quận ", with: "")
+                .replacingOccurrences(of: "Huyện ", with: "")
+                .replacingOccurrences(of: "Thị xã ", with: "")
+                .replacingOccurrences(of: "Xã ", with: "")
+                .replacingOccurrences(of: "Phường ", with: "")
+                .replacingOccurrences(of: "Thị trấn ", with: "")
+                .trimmingCharacters(in: .whitespaces)
         }
-        guard let finalSnap = snap else { return }
-        var locName = existingLoc
+        let primary = ["road", "hamlet", "village", "neighbourhood", "quarter", "suburb", "residential"]
+            .compactMap { (addr[$0] as? String)?.trimmingCharacters(in: .whitespaces) }
+            .first { !$0.isEmpty && Int($0) == nil } ?? ""
+        let secondary = ["town", "city_district", "county", "city", "state"]
+            .map { cleanAdmin(addr[$0] as? String) }
+            .first { !$0.isEmpty && $0.lowercased() != primary.lowercased() } ?? ""
+        return [primary, secondary].filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+
+    private func reverseGeocodeShort(pos: LatLng, fallback: String) async -> String {
+        var fallbackAdmin = ""
         if let pm = try? await CLGeocoder().reverseGeocodeLocation(CLLocation(latitude: pos.lat, longitude: pos.lng)).first {
             let cleanAdmin: (String?) -> String = { raw in
                 guard let s = raw else { return "" }
@@ -2407,9 +2439,44 @@ extension NavigationController: CLLocationManagerDelegate {
             let secondary = [pm.locality, pm.subAdministrativeArea, pm.administrativeArea]
                 .map { cleanAdmin($0) }
                 .first { !$0.isEmpty && $0.lowercased() != primary.lowercased() } ?? ""
-            let parts = [primary, secondary].filter { !$0.isEmpty }
-            if !parts.isEmpty { locName = parts.joined(separator: ", ") }
+            if !primary.isEmpty {
+                return [primary, secondary].filter { !$0.isEmpty }.joined(separator: ", ")
+            }
+            fallbackAdmin = secondary
         }
+        let nom = await reverseGeocodeNominatim(pos: pos)
+        if !nom.isEmpty { return nom }
+        return fallbackAdmin.isEmpty ? fallback : fallbackAdmin
+    }
+
+    func fetchWeatherIfNeeded(at pos: LatLng, force: Bool = false) async {
+        let now = Date().timeIntervalSince1970
+        let existingLoc = weatherSnapshot?.locationName ?? ""
+        let missingLists = (weatherSnapshot?.hourly.isEmpty ?? true) || (weatherSnapshot?.daily.isEmpty ?? true)
+        if !force, !missingLists, let cached = weatherSnapshot, now - cached.fetchedAt < 1800 {
+            if existingLoc.isEmpty || !existingLoc.contains(",") {
+                let refined = await reverseGeocodeShort(pos: pos, fallback: existingLoc)
+                if !refined.isEmpty && refined != existingLoc {
+                    self.weatherSnapshot = WeatherSnapshot(
+                        tempC: cached.tempC, weatherCode: cached.weatherCode, label: cached.label,
+                        fetchedAt: cached.fetchedAt, humidityPercent: cached.humidityPercent, windKmh: cached.windKmh,
+                        locationName: refined, hourly: cached.hourly, daily: cached.daily
+                    )
+                }
+            }
+            return
+        }
+        var snap: WeatherSnapshot? = nil
+        var source = ""
+        if let om = await fetchOpenMeteo(pos: pos, now: now, locName: existingLoc) {
+            snap = om; source = "Open-Meteo"
+        } else if let mn = await fetchMetNorway(pos: pos, now: now, locName: existingLoc) {
+            snap = mn; source = "MET Norway"
+        } else if let wt = await fetchWttr(pos: pos, now: now, locName: existingLoc) {
+            snap = wt; source = "wttr.in"
+        }
+        guard let finalSnap = snap else { return }
+        let locName = await reverseGeocodeShort(pos: pos, fallback: existingLoc)
         cachedWeatherSource = source
         self.weatherSnapshot = WeatherSnapshot(
             tempC: finalSnap.tempC,

@@ -994,6 +994,39 @@ struct ContentView: View {
                     }
                     .padding(3)
                     .background(secondaryPillBg, in: Capsule())
+
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            routeOptionChip("Tránh cao tốc", active: nav.settings.avoidHighways) {
+                                nav.toggleRouteOption("highways")
+                            }
+                            routeOptionChip("Tránh thu phí", active: nav.settings.avoidTolls) {
+                                nav.toggleRouteOption("tolls")
+                            }
+                            routeOptionChip("Tránh phà", active: nav.settings.avoidFerries) {
+                                nav.toggleRouteOption("ferries")
+                            }
+                        }
+                    }
+
+                    if let previewRoute = nav.activeRoute, !previewRoute.alternatives.isEmpty {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 6) {
+                                routeSwitcherChip(
+                                    label: "Tuyến 1 · \(formatRouteShortDur(previewRoute.durationSeconds)) · \(GeoMath.formatDistanceCompact(previewRoute.distanceMeters))",
+                                    active: true
+                                ) {}
+                                ForEach(Array(previewRoute.alternatives.enumerated()), id: \.offset) { idx, alt in
+                                    routeSwitcherChip(
+                                        label: "Tuyến \(idx + 2) · \(formatRouteShortDur(alt.durationSeconds)) · \(GeoMath.formatDistanceCompact(alt.distanceMeters))",
+                                        active: false
+                                    ) {
+                                        nav.selectAlternativeRoute(index: idx)
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
 
                 // Exact demo action row: big blue primary CTA + quiet "Đồng hồ" pill
@@ -1043,6 +1076,33 @@ struct ContentView: View {
         .overlay(RoundedRectangle(cornerRadius: 26).stroke(surfaceBorder, lineWidth: 0.7))
         .shadow(color: .black.opacity(effectiveDark ? 0.40 : 0.16), radius: 14, y: -3)
         .padding(.horizontal, 8).padding(.bottom, 8)
+    }
+
+    private func formatRouteShortDur(_ sec: Int) -> String {
+        let m = max(1, sec / 60)
+        return m >= 60 ? "\(m / 60)g\(m % 60)p" : "\(m)p"
+    }
+
+    private func routeOptionChip(_ label: String, active: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(label)
+                .font(.system(size: 12, weight: .semibold))
+                .padding(.horizontal, 12).padding(.vertical, 6)
+                .background(active ? Color(red: 0.10, green: 0.45, blue: 0.91) : secondaryPillBg, in: Capsule())
+                .overlay(Capsule().stroke(active ? Color(red: 0.30, green: 0.56, blue: 1.0) : surfaceBorder, lineWidth: 0.8))
+                .foregroundStyle(active ? Color.white : Color.primary)
+        }
+    }
+
+    private func routeSwitcherChip(label: String, active: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(label)
+                .font(.system(size: 12, weight: .semibold))
+                .padding(.horizontal, 12).padding(.vertical, 6)
+                .background(active ? Color(red: 0.12, green: 0.56, blue: 0.24) : secondaryPillBg, in: Capsule())
+                .overlay(Capsule().stroke(active ? Color(red: 0.20, green: 0.66, blue: 0.33) : surfaceBorder, lineWidth: 0.8))
+                .foregroundStyle(active ? Color.white : Color.primary)
+        }
     }
 
     private func mapFab(icon: String, action: @escaping () -> Void) -> some View {

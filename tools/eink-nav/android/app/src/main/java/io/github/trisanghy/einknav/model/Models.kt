@@ -122,7 +122,10 @@ data class AppSettings(
     val alertTrafficCameraEnabled: Boolean = true,
     val tripHistoryEnabled: Boolean = true,
     val smartClockWeatherEnabled: Boolean = true,
-    val smartClockStyle: Int = 1 // 0=Cơ bản, 1=Đồng hồ lớn+GPS, 2=Trong ngày, 3=Trong tuần
+    val smartClockStyle: Int = 1, // 0=Cơ bản, 1=Đồng hồ lớn+GPS, 2=Trong ngày, 3=Trong tuần
+    val avoidHighways: Boolean = false,
+    val avoidTolls: Boolean = false,
+    val avoidFerries: Boolean = false
 ) {
     fun composeMapLyrs(): String {
         val base = when (mapType.lowercase()) {

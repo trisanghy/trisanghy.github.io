@@ -87,7 +87,7 @@ class ProxyApiClient(
                     ?.let { return@runCatching it }
             }
             // Built-in ZERO-CONFIG Valhalla routing (free, separates motorcycle vs auto cleanly)
-            runCatching { routeViaValhalla(origin, destination, destinationName, travelMode) }
+            runCatching { routeViaValhalla(origin, destination, destinationName, travelMode, cfg) }
                 .getOrNull()
                 ?.let { return@runCatching it }
             // Fallback: OSRM turn-by-turn routing
@@ -476,7 +476,8 @@ class ProxyApiClient(
         origin: LatLng,
         destination: LatLng,
         destinationName: String,
-        travelMode: String
+        travelMode: String,
+        cfg: AppSettings
     ): NavRoute {
         val isDrive = travelMode.equals("DRIVE", ignoreCase = true)
         val costing = if (isDrive) "auto" else "motorcycle"
@@ -490,15 +491,12 @@ class ProxyApiClient(
             )
             put("costing", costing)
             put("alternates", 2)
-            if (!isDrive) {
-                put(
-                    "costing_options",
-                    JSONObject().put(
-                        "motorcycle",
-                        JSONObject().put("use_highways", 0.0).put("use_tolls", 0.0)
-                    )
-                )
+            val opt = JSONObject().apply {
+                put("use_highways", if (isDrive && !cfg.avoidHighways) 1.0 else 0.0)
+                put("use_tolls", if (isDrive && !cfg.avoidTolls) 1.0 else 0.0)
+                put("use_ferry", if (cfg.avoidFerries) 0.0 else 0.5)
             }
+            put("costing_options", JSONObject().put(costing, opt))
             put(
                 "directions_options",
                 JSONObject().put("units", "kilometers").put("language", "vi-VN")

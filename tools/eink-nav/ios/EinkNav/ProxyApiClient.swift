@@ -69,7 +69,7 @@ final class ProxyApiClient {
            let workerRoute = try? await routeViaWorker(origin: origin, destination: destination, destinationName: destinationName, settings: settings) {
             return workerRoute
         }
-        if let valhallaRoute = try? await routeViaValhalla(origin: origin, destination: destination, destinationName: destinationName, travelMode: settings.travelMode) {
+        if let valhallaRoute = try? await routeViaValhalla(origin: origin, destination: destination, destinationName: destinationName, travelMode: settings.travelMode, settings: settings) {
             return valhallaRoute
         }
         return try await routeViaOsrm(origin: origin, destination: destination, destinationName: destinationName, travelMode: settings.travelMode)
@@ -452,21 +452,24 @@ final class ProxyApiClient {
         }
     }
 
-    private func routeViaValhalla(origin: LatLng, destination: LatLng, destinationName: String, travelMode: String) async throws -> NavRoute {
+    private func routeViaValhalla(origin: LatLng, destination: LatLng, destinationName: String, travelMode: String, settings: AppSettings) async throws -> NavRoute {
         let isDrive = travelMode.uppercased() == "DRIVE"
         let costing = isDrive ? "auto" : "motorcycle"
-        var bodyObj: [String: Any] = [
+        let opt: [String: Double] = [
+            "use_highways": (isDrive && !settings.avoidHighways) ? 1.0 : 0.0,
+            "use_tolls": (isDrive && !settings.avoidTolls) ? 1.0 : 0.0,
+            "use_ferry": settings.avoidFerries ? 0.0 : 0.5
+        ]
+        let bodyObj: [String: Any] = [
             "locations": [
                 ["lat": origin.lat, "lon": origin.lng],
                 ["lat": destination.lat, "lon": destination.lng]
             ],
             "costing": costing,
             "alternates": 2,
+            "costing_options": [costing: opt],
             "directions_options": ["units": "kilometers", "language": "vi-VN"]
         ]
-        if !isDrive {
-            bodyObj["costing_options"] = ["motorcycle": ["use_highways": 0.0, "use_tolls": 0.0]]
-        }
         var req = URLRequest(url: URL(string: "https://valhalla1.openstreetmap.de/route")!, timeoutInterval: 12)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")

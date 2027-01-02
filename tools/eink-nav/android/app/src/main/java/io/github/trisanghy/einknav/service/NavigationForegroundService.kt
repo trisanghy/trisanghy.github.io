@@ -489,6 +489,21 @@ class NavigationForegroundService : Service() {
         val norm = if (mode == "DRIVE") "DRIVE" else "TWO_WHEELER"
         if (currentSettings.travelMode == norm) return
         updateSettings(currentSettings.copy(travelMode = norm))
+        recomputeActivePreviewIfNeeded()
+    }
+
+    fun toggleRouteOption(option: String) {
+        val updated = when (option) {
+            "highways" -> currentSettings.copy(avoidHighways = !currentSettings.avoidHighways)
+            "tolls" -> currentSettings.copy(avoidTolls = !currentSettings.avoidTolls)
+            "ferries" -> currentSettings.copy(avoidFerries = !currentSettings.avoidFerries)
+            else -> return
+        }
+        updateSettings(updated)
+        recomputeActivePreviewIfNeeded()
+    }
+
+    private fun recomputeActivePreviewIfNeeded() {
         val route = activeRoute
         if (route != null && !_state.value.isNavigating) {
             val dest = route.polyline.lastOrNull()
@@ -3000,27 +3015,62 @@ class NavigationForegroundService : Service() {
         } catch (_: Throwable) {}
     }
 
-    private fun reverseGeocodeShort(pos: LatLng): String {
+    private fun reverseGeocodeNominatim(pos: LatLng): String {
         return try {
-            val gc = android.location.Geocoder(this, Locale("vi", "VN"))
-            @Suppress("DEPRECATION")
-            val addrs = gc.getFromLocation(pos.lat, pos.lng, 1)
-            val a = addrs?.firstOrNull() ?: return cachedLocationName
+            val url = URL("https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${pos.lat}&lon=${pos.lng}&zoom=18&addressdetails=1&accept-language=vi")
+            val conn = (url.openConnection() as HttpURLConnection).apply {
+                connectTimeout = 6000
+                readTimeout = 6000
+                setRequestProperty("User-Agent", "EinkNavApp/1.0")
+            }
+            val code = conn.responseCode
+            val body = if (code in 200..299) conn.inputStream.bufferedReader().use { it.readText() } else ""
+            conn.disconnect()
+            if (body.isBlank()) return ""
+            val addr = JSONObject(body).optJSONObject("address") ?: return ""
             val stripPrefix = Regex("^(Tỉnh|Thành phố|TP\\.|Quận|Huyện|Thị xã|Xã|Phường|Thị trấn)\\s*", RegexOption.IGNORE_CASE)
-            val primaryRaw = listOfNotNull(a.thoroughfare, a.subLocality)
-                .map { it.trim() }
+            val primaryRaw = listOf("road", "hamlet", "village", "neighbourhood", "quarter", "suburb", "residential")
+                .map { addr.optString(it, "").trim() }
                 .firstOrNull { it.isNotEmpty() && !it.matches(Regex("^\\d+$")) }
-            val secondaryRaw = listOfNotNull(a.locality, a.subAdminArea, a.adminArea)
-                .map { it.replace(stripPrefix, "").trim() }
+            val secondaryRaw = listOf("town", "city_district", "county", "city", "state")
+                .map { addr.optString(it, "").replace(stripPrefix, "").trim() }
                 .firstOrNull { it.isNotEmpty() && !it.equals(primaryRaw, ignoreCase = true) }
-            val combined = listOfNotNull(primaryRaw, secondaryRaw)
+            listOfNotNull(primaryRaw, secondaryRaw)
                 .filter { it.isNotEmpty() }
                 .distinct()
                 .joinToString(", ")
-            combined.ifEmpty { cachedLocationName }
         } catch (_: Throwable) {
-            cachedLocationName
+            ""
         }
+    }
+
+    private fun reverseGeocodeShort(pos: LatLng): String {
+        val stripPrefix = Regex("^(Tỉnh|Thành phố|TP\\.|Quận|Huyện|Thị xã|Xã|Phường|Thị trấn)\\s*", RegexOption.IGNORE_CASE)
+        var fallbackAdmin = ""
+        try {
+            val gc = android.location.Geocoder(this, Locale("vi", "VN"))
+            @Suppress("DEPRECATION")
+            val addrs = gc.getFromLocation(pos.lat, pos.lng, 1)
+            val a = addrs?.firstOrNull()
+            if (a != null) {
+                val primaryRaw = listOfNotNull(a.thoroughfare, a.subLocality)
+                    .map { it.trim() }
+                    .firstOrNull { it.isNotEmpty() && !it.matches(Regex("^\\d+$")) }
+                val secondaryRaw = listOfNotNull(a.locality, a.subAdminArea, a.adminArea)
+                    .map { it.replace(stripPrefix, "").trim() }
+                    .firstOrNull { it.isNotEmpty() && !it.equals(primaryRaw, ignoreCase = true) }
+                if (!primaryRaw.isNullOrEmpty()) {
+                    return listOfNotNull(primaryRaw, secondaryRaw)
+                        .filter { it.isNotEmpty() }
+                        .distinct()
+                        .joinToString(", ")
+                }
+                fallbackAdmin = secondaryRaw.orEmpty()
+            }
+        } catch (_: Throwable) {}
+        val nom = reverseGeocodeNominatim(pos)
+        if (nom.isNotEmpty()) return nom
+        return fallbackAdmin.ifEmpty { cachedLocationName }
     }
 
     private var cachedWeatherSource: String = ""
@@ -3378,7 +3428,7 @@ class NavigationForegroundService : Service() {
             var locUpdated = false
             withContext(Dispatchers.IO) {
                 val pos = lastKnownLocation
-                if (cachedLocationName.isBlank()) {
+                if (cachedLocationName.isBlank() || !cachedLocationName.contains(",")) {
                     val locNow = runCatching { reverseGeocodeShort(pos) }.getOrDefault("")
                     if (locNow.isNotEmpty() && locNow != cachedLocationName) {
                         cachedLocationName = locNow

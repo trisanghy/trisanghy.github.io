@@ -188,6 +188,9 @@ struct AppSettings: Codable {
     var tripHistoryEnabled: Bool = true
     var smartClockWeatherEnabled: Bool = true
     var smartClockStyle: Int = 1 // 0=Cơ bản, 1=Đồng hồ lớn+GPS, 2=Trong ngày, 3=Trong tuần
+    var avoidHighways: Bool = false
+    var avoidTolls: Bool = false
+    var avoidFerries: Bool = false
 
     var composedMapLyrs: String {
         let base = (mapType == "y" || mapType == "p") ? mapType : "m"
