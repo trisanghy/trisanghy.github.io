@@ -1481,65 +1481,115 @@ struct ContentView: View {
         }
     }
 
+    private var settingsDeviceSection: some View {
+        Section {
+            HStack(spacing: 10) {
+                Circle()
+                    .fill(nav.ble.isConnected ? Color.green : Color.gray)
+                    .frame(width: 9, height: 9)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(nav.ble.isConnected ? (nav.ble.connectedName ?? "Thẻ E-Ink") : "Chưa kết nối thẻ")
+                        .font(.headline.bold())
+                        .lineLimit(1)
+                    Text(nav.ble.isConnected ? "MTU \(nav.ble.mtu) · \(nav.batteryStatsSummary())" : "Bấm Quét để tìm thẻ E-Ink")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 4)
+                Button("Quét") {
+                    showSettings = false
+                    nav.ble.startScan()
+                    showBleSheet = true
+                }
+                .font(.subheadline.bold())
+                .padding(.horizontal, 16).padding(.vertical, 8)
+                .background(Color.blue, in: RoundedRectangle(cornerRadius: 11))
+                .foregroundStyle(.white)
+                .buttonStyle(.plain)
+            }
+
+            HStack(spacing: 12) {
+                if let cg = nav.previewImage {
+                    Image(decorative: cg, scale: 1.0)
+                        .interpolation(.none).resizable()
+                        .aspectRatio(250.0 / 128.0, contentMode: .fit)
+                        .frame(width: 116)
+                        .background(Color.white)
+                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.gray.opacity(0.4), lineWidth: 1))
+                }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Đồng hồ: \(["Cơ bản", "Lớn + GPS", "Giờ", "7 ngày"][min(max(nav.settings.smartClockStyle, 0), 3)])")
+                        .font(.subheadline.bold())
+                    Text("B&W nhanh · 250×128")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Text("Xoay \(nav.settings.rotationDeg)°")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(9)
+            .background(Color.gray.opacity(effectiveDark ? 0.14 : 0.08), in: RoundedRectangle(cornerRadius: 12))
+        } header: {
+            HStack {
+                Text("THIẾT BỊ E-INK")
+                Spacer()
+                Text("PIN \(nav.frameState.batteryPercent)%").bold()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var settingsDisplaySegmentedControls: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Mặt đồng hồ chờ").font(.subheadline.bold())
+            let clockOptions = [(0, "Cơ bản"), (1, "Lớn"), (2, "Giờ"), (3, "7 ngày")]
+            HStack(spacing: 0) {
+                ForEach(clockOptions, id: \.0) { val, lbl in
+                    let active = nav.settings.smartClockStyle == val
+                    Button(lbl) {
+                        nav.settings.smartClockStyle = val
+                        nav.sendSmartStandbyClock(fullRefresh: false, extraFastRefreshes: 2)
+                    }
+                    .font(.caption.bold())
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                    .background(active ? Color.blue : Color.clear, in: RoundedRectangle(cornerRadius: 9))
+                    .foregroundStyle(active ? Color.white : Color.secondary)
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(3)
+            .background(Color.gray.opacity(effectiveDark ? 0.18 : 0.12), in: RoundedRectangle(cornerRadius: 12))
+        }
+
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Tốc độ làm mới").font(.subheadline.bold())
+            let modes = [(0, "0.2s"), (1, "0.5s"), (2, "1.0s"), (3, "3.0s"), (4, "5.0s")]
+            HStack(spacing: 0) {
+                ForEach(modes, id: \.0) { idx, lbl in
+                    let active = nav.settings.fastRefreshMode == idx
+                    Button(lbl) { nav.setFastRefreshMode(idx) }
+                        .font(.caption.bold())
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                        .background(active ? Color.blue : Color.clear, in: RoundedRectangle(cornerRadius: 9))
+                        .foregroundStyle(active ? Color.white : Color.secondary)
+                        .buttonStyle(.plain)
+                }
+            }
+            .padding(3)
+            .background(Color.gray.opacity(effectiveDark ? 0.18 : 0.12), in: RoundedRectangle(cornerRadius: 12))
+        }
+    }
+
     private var settingsSheet: some View {
         NavigationStack {
             Form {
-                Section {
-                    HStack(spacing: 10) {
-                        Circle()
-                            .fill(nav.ble.isConnected ? Color.green : Color.gray)
-                            .frame(width: 9, height: 9)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(nav.ble.isConnected ? (nav.ble.connectedName ?? "Thẻ E-Ink") : "Chưa kết nối thẻ")
-                                .font(.headline.bold())
-                                .lineLimit(1)
-                            Text(nav.ble.isConnected ? "MTU \(nav.ble.mtu) · \(nav.batteryStatsSummary())" : "Bấm Quét để tìm thẻ E-Ink")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
-                        Spacer(minLength: 4)
-                        Button("Quét") {
-                            showSettings = false
-                            nav.ble.startScan()
-                            showBleSheet = true
-                        }
-                        .font(.subheadline.bold())
-                        .padding(.horizontal, 16).padding(.vertical, 8)
-                        .background(Color.blue, in: RoundedRectangle(cornerRadius: 11))
-                        .foregroundStyle(.white)
-                        .buttonStyle(.plain)
-                    }
-
-                    HStack(spacing: 12) {
-                        if let cg = nav.previewImage {
-                            Image(decorative: cg, scale: 1.0)
-                                .interpolation(.none).resizable()
-                                .aspectRatio(250.0 / 128.0, contentMode: .fit)
-                                .frame(width: 116)
-                                .background(Color.white)
-                                .clipShape(RoundedRectangle(cornerRadius: 6))
-                                .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.gray.opacity(0.4), lineWidth: 1))
-                        }
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("Đồng hồ: \(["Cơ bản", "Lớn + GPS", "Giờ", "7 ngày"][min(max(nav.settings.smartClockStyle, 0), 3)])")
-                                .font(.subheadline.bold())
-                            Text("B&W nhanh · 250×128")
-                                .font(.caption).foregroundStyle(.secondary)
-                            Text("Xoay \(nav.settings.rotationDeg)°")
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer(minLength: 0)
-                    }
-                    .padding(9)
-                    .background(Color.gray.opacity(effectiveDark ? 0.14 : 0.08), in: RoundedRectangle(cornerRadius: 12))
-                } header: {
-                    HStack {
-                        Text("THIẾT BỊ E-INK")
-                        Spacer()
-                        Text("PIN \(nav.frameState.batteryPercent)%").bold()
-                    }
-                }
+                settingsDeviceSection
 
                 Section("Giao diện & Màn hình") {
                     Picker("Chủ đề", selection: $nav.settings.themeMode) {
@@ -1549,48 +1599,7 @@ struct ContentView: View {
                     }
                     .pickerStyle(.segmented)
 
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Mặt đồng hồ chờ").font(.subheadline.bold())
-                        let clockOptions = [(0, "Cơ bản"), (1, "Lớn"), (2, "Giờ"), (3, "7 ngày")]
-                        HStack(spacing: 0) {
-                            ForEach(clockOptions, id: \.0) { val, lbl in
-                                let active = nav.settings.smartClockStyle == val
-                                Button(lbl) {
-                                    nav.settings.smartClockStyle = val
-                                    nav.sendSmartStandbyClock(fullRefresh: false, extraFastRefreshes: 2)
-                                }
-                                .font(.caption.bold())
-                                .lineLimit(1)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 8)
-                                .background(active ? Color.blue : Color.clear, in: RoundedRectangle(cornerRadius: 9))
-                                .foregroundStyle(active ? Color.white : Color.secondary)
-                                .buttonStyle(.plain)
-                            }
-                        }
-                        .padding(3)
-                        .background(Color.gray.opacity(effectiveDark ? 0.18 : 0.12), in: RoundedRectangle(cornerRadius: 12))
-                    }
-
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Tốc độ làm mới").font(.subheadline.bold())
-                        let modes = [(0, "0.2s"), (1, "0.5s"), (2, "1.0s"), (3, "3.0s"), (4, "5.0s")]
-                        HStack(spacing: 0) {
-                            ForEach(modes, id: \.0) { idx, lbl in
-                                let active = nav.settings.fastRefreshMode == idx
-                                Button(lbl) { nav.setFastRefreshMode(idx) }
-                                    .font(.caption.bold())
-                                    .lineLimit(1)
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 8)
-                                    .background(active ? Color.blue : Color.clear, in: RoundedRectangle(cornerRadius: 9))
-                                    .foregroundStyle(active ? Color.white : Color.secondary)
-                                    .buttonStyle(.plain)
-                            }
-                        }
-                        .padding(3)
-                        .background(Color.gray.opacity(effectiveDark ? 0.18 : 0.12), in: RoundedRectangle(cornerRadius: 12))
-                    }
+                    settingsDisplaySegmentedControls
 
                     Toggle("Thời tiết trên mặt chờ", isOn: $nav.settings.smartClockWeatherEnabled)
                     Toggle("Màn hình mini E-Ink nổi", isOn: $showMiniPip)

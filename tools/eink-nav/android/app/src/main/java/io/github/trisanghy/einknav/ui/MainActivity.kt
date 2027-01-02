@@ -2043,7 +2043,7 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
         }
         tvSettingsBleStatus = TextView(this).apply {
-            text = if (bleState.isConnected) bleState.connectedName.ifBlank { "Thẻ E-Ink" } else "Chưa kết nối thẻ"
+            text = if (bleState.isConnected) (bleState.connectedName ?: "").ifBlank { "Thẻ E-Ink" } else "Chưa kết nối thẻ"
             textSize = 15.5f
             setTypeface(null, Typeface.BOLD)
             setTextColor(cText)
@@ -2789,7 +2789,7 @@ class MainActivity : AppCompatActivity() {
                     tvBlePill.text = "● E-Ink"
                     tvBlePill.setTextColor(Color.parseColor(if (currentIsDark) "#81C995" else "#137333"))
                     tvBlePill.background = pillDrawable(if (currentIsDark) "#173322" else "#E6F4EA", if (currentIsDark) "#275A3A" else "#CEEAD6", 16)
-                    tvSettingsBleStatus?.text = ble.connectedName.ifBlank { "Thẻ E-Ink" }
+                    tvSettingsBleStatus?.text = (ble.connectedName ?: "").ifBlank { "Thẻ E-Ink" }
                     tvSettingsBleStatus?.setTextColor(Color.parseColor(if (currentIsDark) "#E8EAED" else "#1F1F1F"))
                 } else {
                     tvBlePill.text = "E-Ink"

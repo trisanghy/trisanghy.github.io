@@ -24,6 +24,7 @@ final class NavigationController: NSObject, ObservableObject {
     @Published var quickConnectSuggestion: SavedPlace?
     @Published var activeWaypoint: PlaceResult?
     @Published var weatherSnapshot: WeatherSnapshot?
+    @Published var gpsAccuracyMeters: Double = 0
     @Published var batteryLowAlertText: String?
     @Published var batteryLastPercent: Int = -1
     @Published var batteryFramesSinceRef: Int = 0
@@ -1476,6 +1477,7 @@ extension NavigationController: CLLocationManagerDelegate {
         Task { @MainActor in
             self.lastKnownLocation = pos
             self.lastSpeedMs = speedMs
+            self.gpsAccuracyMeters = acc
             let bearing = self.resolveFusedBearing(pos: pos, rawCourse: rawCourse, speedMs: speedMs, accuracy: acc, now: now)
             if self.isNavigating && !self.isMockMode {
                 self.processPositionUpdate(pos: pos, bearingDeg: bearing, speedKmh: speedKmh)
@@ -1928,7 +1930,7 @@ extension NavigationController: CLLocationManagerDelegate {
         }
     }
 
-    fun sendSmartStandbyClock(fullRefresh: Bool = true, extraFastRefreshes: Int = 0) {
+    func sendSmartStandbyClock(fullRefresh: Bool = true, extraFastRefreshes: Int = 0) {
         Task { @MainActor [weak self] in
             guard let self = self else { return }
             await self.fetchWeatherIfNeeded(at: self.lastKnownLocation, force: false)
