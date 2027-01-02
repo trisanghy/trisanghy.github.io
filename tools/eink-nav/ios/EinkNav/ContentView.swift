@@ -11,6 +11,10 @@ struct ContentView: View {
     @FocusState private var isSearchFocused: Bool
     @State private var showSettings = false
     @State private var showAudioAlertsSheet = false
+    @State private var showAutoClockSheet = false
+    @State private var showProxySheet = false
+    @State private var showTestToolsSheet = false
+    @State private var showCreditsSheet = false
     @State private var showBleSheet = false
     @State private var showMapLayers = false
     @State private var showAddressBook = false
@@ -1404,37 +1408,76 @@ struct ContentView: View {
     private var settingsSheet: some View {
         NavigationStack {
             Form {
-                Section("Giao diện (Sáng / Tối / Tự động)") {
-                    Picker("Giao diện", selection: $nav.settings.themeMode) {
+                Section("Thiết bị E-Ink") {
+                    HStack {
+                        Circle()
+                            .fill(nav.ble.isConnected ? Color.green : Color.gray)
+                            .frame(width: 9, height: 9)
+                        Text(nav.ble.isConnected ? "Đã nối: \(nav.ble.connectedName ?? "Thẻ E-Ink") · MTU \(nav.ble.mtu)" : "Chưa kết nối thẻ BLE")
+                            .font(.subheadline.bold())
+                    }
+                    Text(nav.batteryStatsSummary())
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Button("Quét thẻ E-Ink") {
+                        showSettings = false
+                        nav.ble.startScan()
+                        showBleSheet = true
+                    }
+                    .font(.subheadline.bold())
+                }
+
+                Section("Giao diện & Màn hình") {
+                    Picker("Chủ đề", selection: $nav.settings.themeMode) {
                         Text("Sáng").tag("LIGHT")
                         Text("Tối").tag("DARK")
                         Text("Tự động").tag("AUTO")
                     }
                     .pickerStyle(.segmented)
-                    Text("Tự động theo chế độ tối của máy hoặc ban đêm (18:00 – 06:00).")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
 
-                Section("Chế độ làm mới E-Ink (5 mức)") {
-                    let modes = [
-                        (0, "0.2s"), (1, "0.5s"), (2, "1.0s"),
-                        (3, "3.0s"), (4, "5.0s Refresh màn")
-                    ]
-                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
-                        ForEach(modes, id: \.0) { idx, label in
-                            let active = nav.settings.fastRefreshMode == idx
-                            Button(label) { nav.setFastRefreshMode(idx) }
-                                .font(.caption2.bold())
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Mặt đồng hồ chờ").font(.caption).foregroundStyle(.secondary)
+                        let clockOptions = [(0, "Cơ bản"), (1, "Lớn"), (2, "Giờ"), (3, "7 ngày")]
+                        HStack(spacing: 6) {
+                            ForEach(clockOptions, id: \.0) { val, lbl in
+                                let active = nav.settings.smartClockStyle == val
+                                Button(lbl) {
+                                    nav.settings.smartClockStyle = val
+                                    nav.sendSmartStandbyClock(fullRefresh: false)
+                                }
+                                .font(.caption.bold())
+                                .lineLimit(1)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 8)
                                 .background(active ? Color.blue : Color.gray.opacity(0.18), in: RoundedRectangle(cornerRadius: 10))
                                 .foregroundStyle(active ? Color.white : Color.primary)
                                 .buttonStyle(.plain)
+                            }
                         }
                     }
-                    .padding(.vertical, 4)
 
-                    Picker("Khử bóng mờ (Full) sau mỗi", selection: $nav.settings.fullRefreshEveryN) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Tốc độ làm mới").font(.caption).foregroundStyle(.secondary)
+                        let modes = [(0, "0.2s"), (1, "0.5s"), (2, "1.0s"), (3, "3.0s"), (4, "5.0s")]
+                        HStack(spacing: 6) {
+                            ForEach(modes, id: \.0) { idx, lbl in
+                                let active = nav.settings.fastRefreshMode == idx
+                                Button(lbl) { nav.setFastRefreshMode(idx) }
+                                    .font(.caption.bold())
+                                    .lineLimit(1)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 8)
+                                    .background(active ? Color.blue : Color.gray.opacity(0.18), in: RoundedRectangle(cornerRadius: 10))
+                                    .foregroundStyle(active ? Color.white : Color.primary)
+                                    .buttonStyle(.plain)
+                            }
+                        }
+                    }
+
+                    Toggle("Thời tiết trên mặt chờ", isOn: $nav.settings.smartClockWeatherEnabled)
+                    Toggle("Màn hình mini E-Ink nổi", isOn: $showMiniPip)
+
+                    Picker("Khử bóng mờ (Full)", selection: $nav.settings.fullRefreshEveryN) {
                         Text("Tắt").tag(0)
                         Text("6 lần").tag(6)
                         Text("10 lần").tag(10)
@@ -1445,59 +1488,32 @@ struct ContentView: View {
                         Text("75 lần").tag(75)
                         Text("100 lần").tag(100)
                     }
-                }
-
-                Section("Bản đồ & Thẻ E-Ink BLE") {
-                    VStack(alignment: .leading) {
-                        Text("Bán kính minimap E-Ink: \(formatRadius(nav.settings.minimapRadiusMeters))")
-                        Slider(value: Binding(get: { Double(nav.settings.minimapRadiusMeters) }, set: { nav.setMinimapRadius(Int($0)) }), in: 100...5000, step: 50)
-                    }
                     Picker("Hướng xoay thẻ", selection: $nav.settings.rotationDeg) {
                         Text("270° (Chuẩn)").tag(270)
                         Text("90°").tag(90)
                         Text("0°").tag(0)
                         Text("180°").tag(180)
                     }
+                }
+
+                Section("Bản đồ & Chuyến đi") {
+                    VStack(alignment: .leading) {
+                        Text("Bán kính minimap: \(formatRadius(nav.settings.minimapRadiusMeters))")
+                        Slider(value: Binding(get: { Double(nav.settings.minimapRadiusMeters) }, set: { nav.setMinimapRadius(Int($0)) }), in: 100...5000, step: 50)
+                    }
                     Toggle("Smart Zoom minimap", isOn: $nav.settings.smartZoomEnabled)
                     Button {
-                        showAudioAlertsSheet = true
+                        showAutoClockSheet = true
                     } label: {
                         HStack {
-                            Text("Cài đặt âm thanh & cảnh báo")
+                            Text("Tự về đồng hồ khi dừng").foregroundStyle(.primary)
                             Spacer()
+                            Text(autoClockSummary).font(.caption).foregroundStyle(.blue)
                             Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
                         }
                     }
-                    Toggle("Thời tiết trên mặt đồng hồ chờ", isOn: $nav.settings.smartClockWeatherEnabled)
-                    Toggle("Hiện màn hình mini E-Ink (nổi)", isOn: $showMiniPip)
-                    Toggle("Đến nơi tự chuyển về đồng hồ", isOn: $nav.settings.autoClockOnArrive)
-                    Picker("Chờ về đồng hồ khi dừng", selection: $nav.settings.autoClockDelaySec) {
-                        Text("10 giây").tag(10)
-                        Text("20 giây").tag(20)
-                        Text("30 giây").tag(30)
-                        Text("1 phút").tag(60)
-                        Text("2 phút").tag(120)
-                        Text("5 phút").tag(300)
-                    }
-                    Text("Dừng: chờ theo mức chọn · Đến nơi: giữ tổng kết 5 phút.")
-                        .font(.caption2).foregroundStyle(.secondary)
-                    Text(nav.batteryStatsSummary()).font(.caption).foregroundStyle(.secondary)
-                    Picker("Mẫu mặt đồng hồ chờ", selection: $nav.settings.smartClockStyle) {
-                        Text("Cơ bản").tag(0)
-                        Text("Đồng hồ lớn + GPS").tag(1)
-                        Text("Trong ngày").tag(2)
-                        Text("Trong tuần").tag(3)
-                    }
-                    Button("Quét thẻ BLE") { showSettings = false; nav.ble.startScan(); showBleSheet = true }
-                    Button("Gửi test 1 chạm") { nav.sendTestFrameNow() }.disabled(!nav.ble.isConnected)
-                }
-
-                Section("Nhật ký chuyến đi (\(nav.tripHistory.count))") {
-                    Toggle("Ghi nhật ký chuyến đi", isOn: $nav.settings.tripHistoryEnabled)
-                    if nav.tripHistory.isEmpty {
-                        Text("Chưa có chuyến đi nào được lưu.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    } else {
+                    Toggle("Ghi nhật ký chuyến đi (\(nav.tripHistory.count))", isOn: $nav.settings.tripHistoryEnabled)
+                    if !nav.tripHistory.isEmpty {
                         Button("Xoá tất cả lịch sử", role: .destructive) {
                             nav.clearTripHistory()
                         }
@@ -1525,9 +1541,21 @@ struct ContentView: View {
                     }
                 }
 
-                Section("Cập nhật & Proxy (v\(updater.currentVersion))") {
-                    Toggle("Cập nhật tự động (nghe mỗi 8s)", isOn: $updater.autoUpdateEnabled)
-                    Button(updater.isChecking ? "Đang kiểm tra..." : "Quét bản mới") {
+                Section("Cảnh báo & Tích hợp") {
+                    Button {
+                        showAudioAlertsSheet = true
+                    } label: {
+                        HStack {
+                            Text("Âm thanh & cảnh báo").foregroundStyle(.primary)
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+
+                Section("Hệ thống") {
+                    Toggle("Cập nhật tự động", isOn: $updater.autoUpdateEnabled)
+                    Button(updater.isChecking ? "Đang kiểm tra..." : "Kiểm tra bản mới") {
                         Task { await updater.checkAndAutoDownload(silentIfUpToDate: false, forceFresh: true) }
                     }
                     .disabled(updater.isChecking)
@@ -1535,6 +1563,154 @@ struct ContentView: View {
                     if updater.downloadedIpaURL != nil {
                         Button("Cập nhật LiveContainer") { updater.triggerLiveContainerInstall() }
                     }
+                    Button {
+                        showProxySheet = true
+                    } label: {
+                        HStack {
+                            Text("Nâng cao (Proxy & Hướng dẫn)").foregroundStyle(.primary)
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+
+                Section("Chẩn đoán") {
+                    Button {
+                        showTestToolsSheet = true
+                    } label: {
+                        HStack {
+                            Text("Công cụ thử nghiệm thẻ").foregroundStyle(.primary)
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+
+                Section("Thông tin & Ứng dụng khác") {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("E-Ink Nav · v\(updater.currentVersion)").font(.subheadline.bold())
+                        Text("Thiết kế & phát triển bởi Nguyễn Trí Sang · trisanghy")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Button {
+                        showCreditsSheet = true
+                    } label: {
+                        HStack {
+                            Text("Credits & Khám phá ứng dụng").foregroundStyle(.primary)
+                            Spacer()
+                            Text("8 ứng dụng").font(.caption).foregroundStyle(.blue)
+                            Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    if let siteUrl = URL(string: "https://trisanghy.github.io/") {
+                        Link("Website dự án", destination: siteUrl)
+                    }
+                    if let ghUrl = URL(string: "https://github.com/trisanghy/trisanghy.github.io") {
+                        Link("GitHub mã nguồn", destination: ghUrl)
+                    }
+                    if let prUrl = URL(string: "https://github.com/trisanghy/trisanghy.github.io/pulls") {
+                        Link("Đóng góp / Pull request", destination: prUrl)
+                    }
+                    if let shareUrl = URL(string: "https://trisanghy.github.io/") {
+                        ShareLink("Chia sẻ ứng dụng", item: shareUrl)
+                    }
+                    Text("© 2027 trisanghy · trisanghy.github.io")
+                        .font(.caption2).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .center)
+                }
+            }
+            .navigationTitle("Cài đặt")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Xong") { showSettings = false }
+                }
+            }
+            .sheet(isPresented: $showAudioAlertsSheet) { audioAlertsSheet }
+            .sheet(isPresented: $showAutoClockSheet) { autoClockSheet }
+            .sheet(isPresented: $showProxySheet) { proxySettingsSheet }
+            .sheet(isPresented: $showTestToolsSheet) { testToolsSheet }
+            .sheet(isPresented: $showCreditsSheet) { creditsSheet }
+        }
+    }
+
+    private var autoClockSummary: String {
+        guard nav.settings.autoClockOnArrive else { return "Tắt" }
+        switch nav.settings.autoClockDelaySec {
+        case 10: return "10s"
+        case 20: return "20s"
+        case 30: return "30s"
+        case 60: return "1p"
+        case 120: return "2p"
+        case 300: return "5p"
+        default: return "\(nav.settings.autoClockDelaySec)s"
+        }
+    }
+
+    private var audioAlertsSheet: some View {
+        NavigationStack {
+            Form {
+                Section("Âm thanh & Rung") {
+                    Toggle("Cảnh báo giọng nói (tổng)", isOn: $nav.settings.voiceAlertsEnabled)
+                    Toggle("Cảnh báo rung", isOn: $nav.settings.vibrationAlertsEnabled)
+                }
+                Section("Loại cảnh báo") {
+                    Toggle("Chỉ dẫn rẽ / đến nơi / tìm lại đường", isOn: $nav.settings.alertTurnsEnabled)
+                    Toggle("Cảnh báo quá tốc độ", isOn: $nav.settings.alertOverspeedEnabled)
+                    Toggle("Đọc biển tốc độ giới hạn hiện tại", isOn: $nav.settings.alertCurrentSpeedLimitEnabled)
+                    Toggle("Báo trước tốc độ giới hạn (250m)", isOn: $nav.settings.alertNextSpeedLimitEnabled)
+                    Toggle("Biển khu dân cư (vào / ra)", isOn: $nav.settings.alertResidentialEnabled)
+                    Toggle("Camera phạt nguội (500m / 250m)", isOn: $nav.settings.alertTrafficCameraEnabled)
+                }
+            }
+            .navigationTitle("Âm thanh & cảnh báo")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Xong") { showAudioAlertsSheet = false }
+                }
+            }
+        }
+    }
+
+    private var autoClockSheet: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    let options = [(0, "Tắt"), (10, "10 giây"), (20, "20 giây"), (30, "30 giây"), (60, "1 phút"), (120, "2 phút"), (300, "5 phút")]
+                    ForEach(options, id: \.0) { sec, lbl in
+                        let active = sec == 0 ? !nav.settings.autoClockOnArrive : (nav.settings.autoClockOnArrive && nav.settings.autoClockDelaySec == sec)
+                        Button {
+                            if sec == 0 {
+                                nav.settings.autoClockOnArrive = false
+                            } else {
+                                nav.settings.autoClockOnArrive = true
+                                nav.settings.autoClockDelaySec = sec
+                            }
+                            showAutoClockSheet = false
+                        } label: {
+                            HStack {
+                                Text(lbl).foregroundStyle(.primary)
+                                Spacer()
+                                if active { Image(systemName: "checkmark").foregroundStyle(.blue) }
+                            }
+                        }
+                    }
+                } header: {
+                    Text("Tự chuyển về mặt đồng hồ chờ sau khi dừng")
+                }
+            }
+            .navigationTitle("Tự về đồng hồ")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Đóng") { showAutoClockSheet = false }
+                }
+            }
+        }
+    }
+
+    private var proxySettingsSheet: some View {
+        NavigationStack {
+            Form {
+                Section("Cấu hình Proxy (tùy chọn)") {
                     TextField("URL Proxy (để trống = 100% Free)", text: $nav.settings.proxyBaseUrl)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                     TextField("X-App-Token", text: $nav.settings.appToken)
@@ -1544,35 +1720,79 @@ struct ContentView: View {
                         nav.settings.appToken = ""
                     }
                 }
-            }
-            .navigationTitle("Cài đặt E-Ink Nav")
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Xong") { showSettings = false }
+                Section("Hướng dẫn cài đặt Proxy") {
+                    Text("1. Vào Google Cloud Console, bật Places API (New) và Routes API rồi tạo API Key.")
+                        .font(.caption)
+                    Text("2. Mở Terminal trên máy tính (Node.js 18+) và chạy lệnh tạo Cloudflare Worker:")
+                        .font(.caption)
+                    Text("curl -fsSL https://raw.githubusercontent.com/trisanghy/trisanghy.github.io/tools/eink-nav/tools/eink-nav/scripts/setup-proxy.sh | bash")
+                        .font(.caption2.monospaced())
+                        .textSelection(.enabled)
+                    Text("3. Dán URL Proxy và X-App-Token vào 2 ô phía trên.")
+                        .font(.caption)
                 }
             }
-            .sheet(isPresented: $showAudioAlertsSheet) {
-                NavigationStack {
-                    Form {
-                        Section("Âm thanh & Rung") {
-                            Toggle("Cảnh báo giọng nói (tổng)", isOn: $nav.settings.voiceAlertsEnabled)
-                            Toggle("Cảnh báo rung", isOn: $nav.settings.vibrationAlertsEnabled)
-                        }
-                        Section("Loại cảnh báo") {
-                            Toggle("Chỉ dẫn rẽ / đến nơi / tìm lại đường", isOn: $nav.settings.alertTurnsEnabled)
-                            Toggle("Cảnh báo quá tốc độ", isOn: $nav.settings.alertOverspeedEnabled)
-                            Toggle("Đọc biển tốc độ giới hạn hiện tại", isOn: $nav.settings.alertCurrentSpeedLimitEnabled)
-                            Toggle("Báo trước tốc độ giới hạn (250m)", isOn: $nav.settings.alertNextSpeedLimitEnabled)
-                            Toggle("Biển khu dân cư (vào / ra)", isOn: $nav.settings.alertResidentialEnabled)
-                            Toggle("Camera phạt nguội (500m / 250m)", isOn: $nav.settings.alertTrafficCameraEnabled)
+            .navigationTitle("Proxy nâng cao")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Xong") { showProxySheet = false }
+                }
+            }
+        }
+    }
+
+    private var testToolsSheet: some View {
+        NavigationStack {
+            Form {
+                Section("Thử nghiệm thẻ E-Ink") {
+                    Button("Gửi ảnh thử 1 chạm") { nav.sendTestFrameNow() }
+                        .disabled(!nav.ble.isConnected)
+                    Button("Về mặt đồng hồ chờ") { nav.sendSmartStandbyClock(fullRefresh: false) }
+                        .disabled(!nav.ble.isConnected)
+                }
+            }
+            .navigationTitle("Công cụ thử nghiệm")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Xong") { showTestToolsSheet = false }
+                }
+            }
+        }
+    }
+
+    private var creditsSheet: some View {
+        let apps: [(name: String, badge: String, desc: String, url: String)] = [
+            ("Open Car Auto", "Mới", "Thay thế Android Auto toàn diện (Banking Shield, OEM Coach, đa màn hình)", "https://github.com/trisanghy/open-car-auto"),
+            ("Netspeed", "Mới", "Theo dõi tốc độ mạng, phần cứng, quạt PWM & Firewall (Windows 11 / macOS)", "https://github.com/trisanghy/netspeed"),
+            ("Android Deep Optimizer", "Công cụ", "Tối ưu sâu Android qua ADB không cần root (macOS & Windows)", "https://trisanghy.github.io/#du-an"),
+            ("Open Media Player", "Media", "Trình phát nhạc, video & IPTV đa nền tảng đồng bộ lời LRCLIB", "https://trisanghy.github.io/#du-an"),
+            ("Open IPTV Pro", "TV", "Xem truyền hình IPTV hiện đại, nhẹ và mượt mà", "https://trisanghy.github.io/projects/open-iptv-pro/"),
+            ("Keep Screen On", "Tiện ích", "Giữ sáng màn hình thông minh theo ứng dụng & lịch hẹn", "https://trisanghy.github.io/projects/open-awake/"),
+            ("UE BOOM Control", "Âm thanh", "Điều khiển loa UE BOOM / MEGABOOM & tinh chỉnh EQ", "https://trisanghy.github.io/ue/"),
+            ("Open Clipboard Pro", "Tiện ích", "Quản lý lịch sử clipboard & đồng bộ thông minh", "https://trisanghy.github.io/projects/open-clipboard-pro/")
+        ]
+        return NavigationStack {
+            List {
+                ForEach(Array(apps.enumerated()), id: \.offset) { _, app in
+                    if let url = URL(string: app.url) {
+                        Link(destination: url) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("\(app.name) · \(app.badge)")
+                                    .font(.subheadline.bold())
+                                    .foregroundStyle(.primary)
+                                Text(app.desc)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .padding(.vertical, 2)
                         }
                     }
-                    .navigationTitle("Âm thanh & cảnh báo")
-                    .toolbar {
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button("Xong") { showAudioAlertsSheet = false }
-                        }
-                    }
+                }
+            }
+            .navigationTitle("Hệ sinh thái trisanghy")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Xong") { showCreditsSheet = false }
                 }
             }
         }
