@@ -1407,6 +1407,35 @@ class MainActivity : AppCompatActivity() {
         btnPrimaryStart.textSize = 14.5f
         btnPrimaryStart.background = pillDrawable("#2563EB", "#3B82F6", 14)
         attachPressFeedback(btnPrimaryStart)
+        run {
+            val holdHandler = android.os.Handler(android.os.Looper.getMainLooper())
+            var longPressTriggered = false
+            val holdRunnable = Runnable {
+                longPressTriggered = true
+                btnPrimaryStart.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                setEinkPipExpanded(false)
+                phoneMapView.recenterOnVehicle()
+                showFloatingNotice("Chạy thử Phố cổ ~5km (3 điểm dừng)")
+                NavigationForegroundService.instance?.startOldQuarterDemo5km()
+            }
+            btnPrimaryStart.setOnTouchListener { v, event ->
+                when (event.actionMasked) {
+                    android.view.MotionEvent.ACTION_DOWN -> {
+                        longPressTriggered = false
+                        v.animate().scaleX(0.97f).scaleY(0.97f).setDuration(90L).start()
+                        holdHandler.removeCallbacks(holdRunnable)
+                        holdHandler.postDelayed(holdRunnable, 3000L)
+                        false
+                    }
+                    android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                        v.animate().scaleX(1f).scaleY(1f).setDuration(120L).start()
+                        holdHandler.removeCallbacks(holdRunnable)
+                        longPressTriggered
+                    }
+                    else -> false
+                }
+            }
+        }
 
         btnMockNav = makeActionPill("Đồng hồ", if (currentIsDark) "#1F2227" else "#F1F3F4", if (currentIsDark) "#E8EAED" else "#1F1F1F", weight = 0f) {
             NavigationForegroundService.instance?.returnTagToClock()

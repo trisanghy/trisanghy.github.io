@@ -495,6 +495,73 @@ final class NavigationController: NSObject, ObservableObject {
     }
 
     private var cachedOldQuarterDemoRoute: NavRoute?
+    private var cachedOldQuarter5kmDemoRoute: NavRoute?
+
+    func startOldQuarterDemo5km() {
+        searchResults = []
+        if let cached = cachedOldQuarter5kmDemoRoute {
+            beginRoute(cached, mockMode: true)
+            return
+        }
+        statusMessage = "Đang tải chạy thử Phố cổ ~5km (3 điểm dừng)..."
+        Task {
+            let waypoints: [(LatLng, String)] = [
+                (LatLng(lat: 21.02430, lng: 105.85760), "Nhà Hát Lớn"),
+                (LatLng(lat: 21.03095, lng: 105.85240), "Điểm dừng 1: Đền Ngọc Sơn"),
+                (LatLng(lat: 21.03810, lng: 105.84950), "Điểm dừng 2: Chợ Đồng Xuân"),
+                (LatLng(lat: 21.04020, lng: 105.84420), "Điểm dừng 3: Cửa Bắc")
+            ]
+            var allPts: [LatLng] = []
+            var allSteps: [RouteStep] = []
+            var totalDist = 0
+            var totalDur = 0
+            var okAll = true
+            for i in 0..<(waypoints.count - 1) {
+                guard let leg = try? await api.computeRoute(
+                    origin: waypoints[i].0,
+                    destination: waypoints[i + 1].0,
+                    destinationName: waypoints[i + 1].1,
+                    settings: settings
+                ), leg.polyline.count >= 2 else {
+                    okAll = false
+                    break
+                }
+                if allPts.isEmpty {
+                    allPts.append(contentsOf: leg.polyline)
+                } else {
+                    allPts.append(contentsOf: leg.polyline.dropFirst())
+                }
+                let isLastLeg = (i == waypoints.count - 2)
+                for var st in leg.steps {
+                    st.index = allSteps.count
+                    if !isLastLeg && st.maneuver == "ARRIVE" {
+                        st.maneuver = "STRAIGHT"
+                        st.shortLabel = "Điểm dừng \(i + 1)"
+                        st.streetName = waypoints[i + 1].1
+                    }
+                    allSteps.append(st)
+                }
+                totalDist += leg.distanceMeters
+                totalDur += leg.durationSeconds
+            }
+            let route: NavRoute
+            if okAll && allPts.count >= 4 && !allSteps.isEmpty {
+                let built = NavRoute(
+                    destinationName: "Phố cổ Hà Nội (~5km · 3 điểm dừng)",
+                    distanceMeters: totalDist,
+                    durationSeconds: totalDur,
+                    travelMode: settings.travelMode,
+                    polyline: allPts,
+                    steps: allSteps
+                )
+                self.cachedOldQuarter5kmDemoRoute = built
+                route = built
+            } else {
+                route = DemoRoutes.hanoiOldQuarter5kmDemo()
+            }
+            self.beginRoute(route, mockMode: true)
+        }
+    }
 
     func startMockNavigation() {
         searchResults = []

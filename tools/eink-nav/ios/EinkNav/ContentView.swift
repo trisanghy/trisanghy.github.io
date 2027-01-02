@@ -543,9 +543,9 @@ struct ContentView: View {
             .overlay(Capsule().stroke(surfaceBorder, lineWidth: 0.7))
             .shadow(color: .black.opacity(effectiveDark ? 0.35 : 0.12), radius: 8, y: 2)
 
-            if updater.downloadedIpaURL != nil, let ver = updater.availableVersion {
+            if updater.availableVersion != nil, updater.remoteIpaURLString != nil {
                 HStack(spacing: 8) {
-                    Label("Đã tải bản v\(ver)", systemImage: "checkmark.circle.fill")
+                    Label("Có bản mới", systemImage: "arrow.down.circle.fill")
                         .font(.caption.bold()).foregroundStyle(.green)
                     Spacer()
                     Button("Cập nhật LiveContainer") { updater.triggerLiveContainerInstall() }
@@ -934,23 +934,29 @@ struct ContentView: View {
 
                 // Exact demo action row: big blue primary CTA + quiet "Đồng hồ" pill
                 HStack(spacing: 10) {
-                    Button {
-                        if nav.activeRoute != nil {
+                    Label("Bắt đầu dẫn đường", systemImage: "paperplane.fill")
+                        .font(.system(size: 14.5, weight: .bold))
+                        .frame(maxWidth: .infinity).frame(height: 46)
+                        .background(Color(red: 0.145, green: 0.388, blue: 0.922), in: RoundedRectangle(cornerRadius: 14))
+                        .foregroundStyle(.white)
+                        .contentShape(RoundedRectangle(cornerRadius: 14))
+                        .onTapGesture {
+                            if nav.activeRoute != nil {
+                                withAnimation(.spring(response: 0.28)) { pipExpanded = false }
+                                recenterTrigger += 1
+                                nav.startActiveRouteReal()
+                            } else if !searchQuery.isEmpty {
+                                nav.search(query: searchQuery)
+                            } else {
+                                isSearchFocused = true
+                            }
+                        }
+                        .onLongPressGesture(minimumDuration: 3.0) {
+                            UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
                             withAnimation(.spring(response: 0.28)) { pipExpanded = false }
                             recenterTrigger += 1
-                            nav.startActiveRouteReal()
-                        } else if !searchQuery.isEmpty {
-                            nav.search(query: searchQuery)
-                        } else {
-                            isSearchFocused = true
+                            nav.startOldQuarterDemo5km()
                         }
-                    } label: {
-                        Label("Bắt đầu dẫn đường", systemImage: "paperplane.fill")
-                            .font(.system(size: 14.5, weight: .bold))
-                            .frame(maxWidth: .infinity).frame(height: 46)
-                            .background(Color(red: 0.145, green: 0.388, blue: 0.922), in: RoundedRectangle(cornerRadius: 14))
-                            .foregroundStyle(.white)
-                    }
                     Button {
                         nav.ble.returnToClockMode()
                     } label: {
@@ -1712,8 +1718,12 @@ struct ContentView: View {
                         Task { await updater.checkAndAutoDownload(silentIfUpToDate: false, forceFresh: true) }
                     }
                     .disabled(updater.isChecking)
+                    Button(updater.isDownloading ? "Đang tải .ipa..." : "Tải bản mới lưu vào máy (.ipa)") {
+                        Task { await updater.downloadIpaAndSaveToDevice() }
+                    }
+                    .disabled(updater.isDownloading || updater.isChecking)
                     Text(updater.hintText).font(.caption).foregroundStyle(.secondary)
-                    if updater.downloadedIpaURL != nil {
+                    if updater.remoteIpaURLString != nil {
                         Button("Cập nhật LiveContainer") { updater.triggerLiveContainerInstall() }
                     }
                     Button {

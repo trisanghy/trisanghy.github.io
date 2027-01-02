@@ -14,6 +14,7 @@ final class SelfUpdater: ObservableObject {
     @Published var downloadedIpaURL: URL? = nil
     @Published var remoteIpaURLString: String? = nil
     @Published var isChecking = false
+    @Published var isDownloading = false
 
     private static let autoUpdateKey = "eink_nav_auto_update_enabled"
     private let latestJsonUrl = ["https://github.com", "trisanghy/trisanghy.github.io", "releases", "download", "eink-nav-latest", "ios-latest.json"].joined(separator: "/")
@@ -22,7 +23,6 @@ final class SelfUpdater: ObservableObject {
 
     private var cachedEtag: String? = nil
     private var listenerTask: Task<Void, Never>? = nil
-    private var lastLaunchedVersion: String? = nil
 
     init() {
         if UserDefaults.standard.object(forKey: Self.autoUpdateKey) == nil {
@@ -130,7 +130,7 @@ final class SelfUpdater: ObservableObject {
                 return
             }
 
-            guard let newVer = bestVer, let dlUrlStr = bestUrl, let dlUrl = URL(string: dlUrlStr) else {
+            guard let newVer = bestVer, let dlUrlStr = bestUrl else {
                 statusText = silentIfUpToDate ? nil : "✓ Đang dùng bản mới nhất (v\(currentVersion))"
                 return
             }
@@ -138,21 +138,7 @@ final class SelfUpdater: ObservableObject {
             cachedEtag = nil
             availableVersion = newVer
             remoteIpaURLString = dlUrlStr
-
-            let dest = FileManager.default.temporaryDirectory.appendingPathComponent("eink-nav-v\(newVer).ipa")
-            if !FileManager.default.fileExists(atPath: dest.path) {
-                statusText = "⬇ Đang tự tải bản mới v\(newVer)..."
-                let (tmpFile, _) = try await URLSession.shared.download(from: dlUrl)
-                try? FileManager.default.removeItem(at: dest)
-                try FileManager.default.moveItem(at: tmpFile, to: dest)
-            }
-
-            downloadedIpaURL = dest
-            statusText = "✓ Đã tải xong v\(newVer) — Bấm cập nhật qua LiveContainer!"
-            if !silentIfUpToDate || lastLaunchedVersion != newVer {
-                lastLaunchedVersion = newVer
-                triggerLiveContainerInstall()
-            }
+            statusText = "Có bản mới v\(newVer)"
         } catch {
             if !silentIfUpToDate {
                 statusText = "⚠ Lỗi kiểm tra cập nhật: \(error.localizedDescription)"
@@ -160,12 +146,65 @@ final class SelfUpdater: ObservableObject {
         }
     }
 
+    func downloadIpaAndSaveToDevice() async {
+        guard !isDownloading else { return }
+        if remoteIpaURLString == nil {
+            await checkAndAutoDownload(silentIfUpToDate: false, forceFresh: true)
+        }
+        guard let ver = availableVersion, let urlStr = remoteIpaURLString, let dlUrl = URL(string: urlStr) else {
+            if statusText == nil || statusText?.isEmpty == true {
+                statusText = "Chưa có bản mới để tải (hiện tại v\(currentVersion))"
+            }
+            return
+        }
+        isDownloading = true
+        defer { isDownloading = false }
+
+        do {
+            statusText = "⬇ Đang tải eink-nav-v\(ver).ipa..."
+            let (tmpFile, _) = try await URLSession.shared.download(from: dlUrl)
+            let docsDir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+                ?? FileManager.default.temporaryDirectory
+            let dest = docsDir.appendingPathComponent("eink-nav-v\(ver).ipa")
+            try? FileManager.default.removeItem(at: dest)
+            try FileManager.default.moveItem(at: tmpFile, to: dest)
+            downloadedIpaURL = dest
+            statusText = "✓ Đã lưu eink-nav-v\(ver).ipa — chọn Lưu vào Tệp hoặc mở bằng LiveContainer"
+            presentShareSheet(for: dest)
+        } catch {
+            statusText = "⚠ Lỗi tải .ipa: \(error.localizedDescription)"
+        }
+    }
+
+    private func presentShareSheet(for fileURL: URL) {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        guard let root = scenes.first(where: { $0.activationState == .foregroundActive })?.windows.first(where: { $0.isKeyWindow })?.rootViewController
+            ?? scenes.first?.windows.first?.rootViewController else { return }
+        var top = root
+        while let presented = top.presentedViewController {
+            top = presented
+        }
+        let ac = UIActivityViewController(activityItems: [fileURL], applicationActivities: nil)
+        if let pop = ac.popoverPresentationController {
+            pop.sourceView = top.view
+            pop.sourceRect = CGRect(x: top.view.bounds.midX, y: top.view.bounds.midY, width: 1, height: 1)
+            pop.permittedArrowDirections = []
+        }
+        top.present(ac, animated: true)
+    }
+
     func triggerLiveContainerInstall() {
-        guard let urlStr = remoteIpaURLString,
-              let encoded = urlStr.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+        guard let urlStr = remoteIpaURLString else { return }
+        var allowed = CharacterSet.alphanumerics
+        allowed.insert(charactersIn: "-._~")
+        guard let encoded = urlStr.addingPercentEncoding(withAllowedCharacters: allowed),
               let lcUrl = URL(string: "livecontainer://install?url=\(encoded)") else { return }
-        if UIApplication.shared.canOpenURL(lcUrl) {
-            UIApplication.shared.open(lcUrl)
+        UIApplication.shared.open(lcUrl, options: [:]) { [weak self] ok in
+            Task { @MainActor in
+                if !ok {
+                    self?.statusText = "Không mở được LiveContainer — dùng nút 'Tải bản mới lưu vào máy (.ipa)' trong Cài đặt"
+                }
+            }
         }
     }
 

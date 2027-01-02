@@ -217,6 +217,88 @@ object DemoRoutes {
             steps = steps
         )
     }
+
+    fun hanoiOldQuarter5kmDemo(): NavRoute {
+        val pts = listOf(
+            LatLng(21.02430, 105.85760), // Xuất phát: Nhà Hát Lớn
+            LatLng(21.02435, 105.85520),
+            LatLng(21.02438, 105.85250),
+            LatLng(21.02680, 105.85245),
+            LatLng(21.02920, 105.85242),
+            LatLng(21.03095, 105.85240), // Điểm dừng 1: Đền Ngọc Sơn / Hồ Hoàn Kiếm
+            LatLng(21.03240, 105.85180),
+            LatLng(21.03420, 105.85090),
+            LatLng(21.03610, 105.85020),
+            LatLng(21.03810, 105.84950), // Điểm dừng 2: Chợ Đồng Xuân
+            LatLng(21.03940, 105.84820),
+            LatLng(21.04050, 105.84640),
+            LatLng(21.04020, 105.84420)  // Điểm dừng 3: Cửa Bắc / Phan Đình Phùng
+        )
+        val steps = listOf(
+            RouteStep(
+                index = 0,
+                maneuver = "STRAIGHT",
+                instruction = "Đi thẳng Phố Tràng Tiền về Hồ Hoàn Kiếm",
+                shortLabel = "Đi thẳng",
+                streetName = "Phố Tràng Tiền",
+                distanceMeters = 850,
+                currentRoadName = "Nhà Hát Lớn",
+                start = pts[0],
+                end = pts[2]
+            ),
+            RouteStep(
+                index = 1,
+                maneuver = "TURN_RIGHT",
+                instruction = "Rẽ phải vào Phố Đinh Tiên Hoàng (Điểm dừng 1: Đền Ngọc Sơn)",
+                shortLabel = "Điểm dừng 1",
+                streetName = "Đền Ngọc Sơn",
+                distanceMeters = 1050,
+                currentRoadName = "Phố Đinh Tiên Hoàng",
+                start = pts[2],
+                end = pts[5]
+            ),
+            RouteStep(
+                index = 2,
+                maneuver = "TURN_LEFT",
+                instruction = "Tiếp tục qua Hàng Đào - Hàng Ngang tới Chợ Đồng Xuân (Điểm dừng 2)",
+                shortLabel = "Điểm dừng 2",
+                streetName = "Chợ Đồng Xuân",
+                distanceMeters = 1650,
+                currentRoadName = "Phố Hàng Đào",
+                start = pts[5],
+                end = pts[9]
+            ),
+            RouteStep(
+                index = 3,
+                maneuver = "TURN_LEFT",
+                instruction = "Rẽ trái vào Phố Phan Đình Phùng đến Cửa Bắc (Điểm dừng 3)",
+                shortLabel = "Điểm dừng 3",
+                streetName = "Cửa Bắc",
+                distanceMeters = 1450,
+                currentRoadName = "Phố Phan Đình Phùng",
+                start = pts[9],
+                end = pts[12]
+            ),
+            RouteStep(
+                index = 4,
+                maneuver = "ARRIVE",
+                instruction = "Hoàn thành chạy thử Phố cổ ~5km (3 điểm dừng)",
+                shortLabel = "Đến đích",
+                streetName = "Cửa Bắc",
+                distanceMeters = 0,
+                start = pts[11],
+                end = pts.last()
+            )
+        )
+        return NavRoute(
+            destinationName = "Phố cổ Hà Nội (~5km · 3 điểm dừng)",
+            distanceMeters = 5000,
+            durationSeconds = 600,
+            travelMode = "TWO_WHEELER",
+            polyline = pts,
+            steps = steps
+        )
+    }
 }
 
 

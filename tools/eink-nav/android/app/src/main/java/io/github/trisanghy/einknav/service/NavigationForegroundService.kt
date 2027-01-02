@@ -1004,6 +1004,64 @@ class NavigationForegroundService : Service() {
     }
 
     private var cachedOldQuarterDemoRoute: NavRoute? = null
+    private var cachedOldQuarter5kmDemoRoute: NavRoute? = null
+
+    fun startOldQuarterDemo5km() {
+        cachedOldQuarter5kmDemoRoute?.let {
+            beginRoute(it, mockMode = true)
+            return
+        }
+        scope.launch {
+            _state.value = _state.value.copy(statusMessage = "Đang tải chạy thử Phố cổ ~5km (3 điểm dừng)...")
+            val waypoints = listOf(
+                LatLng(21.02430, 105.85760) to "Nhà Hát Lớn",
+                LatLng(21.03095, 105.85240) to "Điểm dừng 1: Đền Ngọc Sơn",
+                LatLng(21.03810, 105.84950) to "Điểm dừng 2: Chợ Đồng Xuân",
+                LatLng(21.04020, 105.84420) to "Điểm dừng 3: Cửa Bắc"
+            )
+            val allPts = mutableListOf<LatLng>()
+            val allSteps = mutableListOf<RouteStep>()
+            var totalDist = 0
+            var totalDur = 0
+            var okAll = true
+            for (i in 0 until waypoints.size - 1) {
+                val leg = apiClient.computeRoute(
+                    origin = waypoints[i].first,
+                    destination = waypoints[i + 1].first,
+                    destinationName = waypoints[i + 1].second,
+                    travelMode = currentSettings.travelMode
+                ).getOrNull()
+                if (leg == null || leg.polyline.size < 2) {
+                    okAll = false
+                    break
+                }
+                if (allPts.isEmpty()) allPts.addAll(leg.polyline) else allPts.addAll(leg.polyline.drop(1))
+                leg.steps.forEach { st ->
+                    val isLastLeg = i == waypoints.size - 2
+                    if (!isLastLeg && st.maneuver == "ARRIVE") {
+                        allSteps.add(st.copy(index = allSteps.size, maneuver = "STRAIGHT", shortLabel = "Điểm dừng ${i + 1}", streetName = waypoints[i + 1].second))
+                    } else {
+                        allSteps.add(st.copy(index = allSteps.size))
+                    }
+                }
+                totalDist += leg.distanceMeters
+                totalDur += leg.durationSeconds
+            }
+            val route = if (okAll && allPts.size >= 4 && allSteps.isNotEmpty()) {
+                NavRoute(
+                    destinationName = "Phố cổ Hà Nội (~5km · 3 điểm dừng)",
+                    distanceMeters = totalDist,
+                    durationSeconds = totalDur,
+                    travelMode = currentSettings.travelMode,
+                    polyline = allPts,
+                    steps = allSteps
+                ).also { cachedOldQuarter5kmDemoRoute = it }
+            } else {
+                DemoRoutes.hanoiOldQuarter5kmDemo()
+            }
+            beginRoute(route, mockMode = true)
+        }
+    }
 
     fun startMockNavigation(routeOverride: NavRoute? = null) {
         val direct = routeOverride ?: activeRoute ?: cachedOldQuarterDemoRoute
