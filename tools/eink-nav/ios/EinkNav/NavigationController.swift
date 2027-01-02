@@ -1959,12 +1959,21 @@ extension NavigationController: CLLocationManagerDelegate {
         let suffix = tempStr.isEmpty ? "" : " · \(tempStr)"
         lastRefreshReason = "Mặt đồng hồ (\(hhmm) · \(dateStr)\(suffix))"
         guard ble.isConnected else { return }
-        let gray: [UInt8] = stride(from: 0, to: rendered.rgbaBytes.count, by: 4).map { idx in
-            let r = Int(rendered.rgbaBytes[idx])
-            let g = Int(rendered.rgbaBytes[idx + 1])
-            let b = Int(rendered.rgbaBytes[idx + 2])
-            if r > 130 && g < 90 && b < 90 { return 0 }
-            return UInt8((r * 77 + g * 150 + b * 29) >> 8)
+        let rgba = rendered.rgbaBytes
+        var gray: [UInt8] = []
+        gray.reserveCapacity(rgba.count / 4)
+        var idx = 0
+        while idx + 2 < rgba.count {
+            let r = Int(rgba[idx])
+            let g = Int(rgba[idx + 1])
+            let b = Int(rgba[idx + 2])
+            if r > 130 && g < 90 && b < 90 {
+                gray.append(0)
+            } else {
+                let lum = (r * 77 + g * 150 + b * 29) >> 8
+                gray.append(UInt8(lum))
+            }
+            idx += 4
         }
         let bwPlane = EpdCodec.packGray8To1BitBw(gray: gray, width: CpuMapRenderer.width, height: CpuMapRenderer.height, rotationDeg: settings.rotationDeg)
         ble.enqueueBwFrame(bwPlane, fullRefresh: fullRefresh, renderMs: 12, hardwareFull: false)
